@@ -1,0 +1,626 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, Camera, Check, Eye, EyeOff, Keyboard } from 'lucide-react';
+import { BottomControlDock } from './components/BottomControlDock';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { OrbitalEventTicker } from './components/OrbitalEventTicker';
+import { CameraViewMode, LiveBodyTelemetry, OrreryViewport } from './components/OrreryViewport';
+import { ParallaxPanel } from './components/ParallaxPanel';
+import { SystemComparisonModal } from './components/SystemComparisonModal';
+import { TelemetryCard } from './components/TelemetryCard';
+import {
+  computeUpcomingOrbitalEvents,
+  getEventLookaheadDays,
+  OrbitalEvent,
+} from './data/orbitalEvents';
+import { ParallaxLiveTelemetry } from './data/parallax';
+import { STAR_SYSTEMS, StarSystemData } from './data/systems';
+
+// J2000 reference epoch: Jan 1, 2000 12:00 UTC
+const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+const INITIAL_SOLAR_OFFSET_DAYS = 9825; // ~Nov 2026 epoch offset from J2000
+
+function formatSimEpoch(simDays: number): string {
+  const date = new Date(J2000_MS + simDays * 86400000);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  if (y < 1 || y > 9999) {
+    return '';
+  }
+  return `${String(y).padStart(4, '0')}-${m}-${d}`;
+}
+
+function parseEpochDateToSimDays(dateStr: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const utcDate = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  utcDate.setUTCFullYear(year);
+  if (
+    utcDate.getUTCFullYear() !== year ||
+    utcDate.getUTCMonth() !== month - 1 ||
+    utcDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return (utcDate.getTime() - J2000_MS) / 86400000;
+}
+
+function getDefaultTimeScaleForSystem(systemId: string): number {
+  switch (systemId) {
+    case 'trappist1':
+    case 'hd189733':
+      return 0.5;
+    case 'kepler186':
+      return 2.0;
+    case 'cancri55':
+      return 1.5;
+    case 'solar':
+    default:
+      return 14.0;
+  }
+}
+
+export default function App() {
+  const [activeSystemId, setActiveSystemId] = useState<string>('solar');
+  const [focusedBodyId, setFocusedBodyId] = useState<string | null>(null);
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(14.0);
+  const [showOrbits, setShowOrbits] = useState<boolean>(true);
+  const [showTrails, setShowTrails] = useState<boolean>(true);
+  const [showLabels, setShowLabels] = useState<boolean>(true);
+  const [showHabitableZone, setShowHabitableZone] = useState<boolean>(true);
+  const [showOrreryDial, setShowOrreryDial] = useState<boolean>(true);
+  const [showLagrangePoints, setShowLagrangePoints] = useState<boolean>(false);
+  const [showHeliopause, setShowHeliopause] = useState<boolean>(false);
+  const [parallaxView, setParallaxView] = useState<boolean>(false);
+  const [sunIntensity, setSunIntensity] = useState<number>(1.0);
+  const [ambientLightEnabled, setAmbientLightEnabled] = useState<boolean>(true);
+  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [zenMode, setZenMode] = useState<boolean>(false);
+  const [comparisonOpen, setComparisonOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
+  const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
+  const [overviewSignal, setOverviewSignal] = useState<number>(0);
+  const [resetTrailsSignal, setResetTrailsSignal] = useState<number>(0);
+
+  const simDaysRef = useRef<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const screenshotCaptureRef = useRef<((filename?: string) => boolean) | null>(null);
+  const screenshotTimerRef = useRef<number | null>(null);
+  const [displayDays, setDisplayDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const [eventAnchorDays, setEventAnchorDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const [liveTelemetry, setLiveTelemetry] = useState<Record<string, LiveBodyTelemetry>>({});
+  const [parallaxTelemetry, setParallaxTelemetry] = useState<ParallaxLiveTelemetry | null>(null);
+  const [isEditingDate, setIsEditingDate] = useState<boolean>(false);
+  const [draftDate, setDraftDate] = useState<string>('');
+  const [screenshotSaved, setScreenshotSaved] = useState<boolean>(false);
+
+  const activeSystem: StarSystemData = useMemo(
+    () => STAR_SYSTEMS.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0],
+    [activeSystemId]
+  );
+
+  const formattedEpoch = useMemo(() => formatSimEpoch(displayDays), [displayDays]);
+
+  const lookaheadDays = useMemo(() => getEventLookaheadDays(activeSystem), [activeSystem]);
+
+  useEffect(() => {
+    if (
+      displayDays < eventAnchorDays - 0.05 ||
+      displayDays > eventAnchorDays + lookaheadDays * 0.35
+    ) {
+      setEventAnchorDays(displayDays);
+    }
+  }, [displayDays, eventAnchorDays, lookaheadDays]);
+
+  const upcomingEvents = useMemo(
+    () => computeUpcomingOrbitalEvents(activeSystem, eventAnchorDays, 12),
+    [activeSystem, eventAnchorDays]
+  );
+
+  const visibleUpcomingEvents = useMemo(
+    () => upcomingEvents.filter((ev) => ev.simDays >= displayDays - 0.02),
+    [upcomingEvents, displayDays]
+  );
+
+  const handleSelectSystem = useCallback((systemId: string) => {
+    const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+    setActiveSystemId(systemId);
+    setFocusedBodyId(null);
+    setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+    simDaysRef.current = startDays;
+    setDisplayDays(startDays);
+    setEventAnchorDays(startDays);
+    setIsEditingDate(false);
+  }, []);
+
+  const handleResetOverview = useCallback(() => {
+    setFocusedBodyId(null);
+    setOverviewSignal((n) => n + 1);
+  }, []);
+
+  const handleResetEpoch = useCallback(() => {
+    const resetDays = activeSystemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+    simDaysRef.current = resetDays;
+    setDisplayDays(resetDays);
+    setEventAnchorDays(resetDays);
+    setIsEditingDate(false);
+    setResetTrailsSignal((n) => n + 1);
+  }, [activeSystemId]);
+
+  const handleJumpToDate = useCallback((dateStr: string) => {
+    const targetDays = parseEpochDateToSimDays(dateStr);
+    if (targetDays === null) return;
+    simDaysRef.current = targetDays;
+    setDisplayDays(targetDays);
+    setEventAnchorDays(targetDays);
+    setResetTrailsSignal((n) => n + 1);
+  }, []);
+
+  const handleJumpToEvent = useCallback((ev: OrbitalEvent) => {
+    simDaysRef.current = ev.simDays;
+    setDisplayDays(ev.simDays);
+    setEventAnchorDays(ev.simDays);
+    setIsEditingDate(false);
+    setResetTrailsSignal((n) => n + 1);
+  }, []);
+
+  const handleHalfOrbitJump = useCallback((halfPeriodDays: number) => {
+    if (!Number.isFinite(halfPeriodDays) || halfPeriodDays <= 0) return;
+    const nextDays = simDaysRef.current + halfPeriodDays;
+    simDaysRef.current = nextDays;
+    setDisplayDays(nextDays);
+    setEventAnchorDays(nextDays);
+    setIsEditingDate(false);
+    setResetTrailsSignal((n) => n + 1);
+  }, []);
+
+  const handleTelemetryUpdate = useCallback(
+    (simDays: number, telemetry: Record<string, LiveBodyTelemetry>) => {
+      setDisplayDays(simDays);
+      setLiveTelemetry(telemetry);
+    },
+    []
+  );
+
+  const handleChangeCameraViewMode = useCallback((mode: CameraViewMode) => {
+    setCameraViewMode(mode);
+    setCameraViewSignal((n) => n + 1);
+  }, []);
+
+  const handleExportScreenshot = useCallback(() => {
+    const capture = screenshotCaptureRef.current;
+    if (!capture) return;
+    const epochPart = formattedEpoch || 'snapshot';
+    const filename = `celestial-orrery-${activeSystem.id}-${epochPart}.png`;
+    if (capture(filename)) {
+      setScreenshotSaved(true);
+      if (screenshotTimerRef.current !== null) {
+        window.clearTimeout(screenshotTimerRef.current);
+      }
+      screenshotTimerRef.current = window.setTimeout(() => {
+        setScreenshotSaved(false);
+        screenshotTimerRef.current = null;
+      }, 1500);
+    }
+  }, [activeSystem.id, formattedEpoch]);
+
+  useEffect(() => {
+    return () => {
+      if (screenshotTimerRef.current !== null) {
+        window.clearTimeout(screenshotTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleInspectFromModal = useCallback(
+    (systemId: string, bodyId?: string) => {
+      if (systemId !== activeSystemId) {
+        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        setActiveSystemId(systemId);
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+        simDaysRef.current = startDays;
+        setDisplayDays(startDays);
+        setEventAnchorDays(startDays);
+      }
+      setFocusedBodyId(bodyId ?? null);
+      if (!bodyId) {
+        setOverviewSignal((n) => n + 1);
+      }
+      setComparisonOpen(false);
+    },
+    [activeSystemId]
+  );
+
+  // Global Keyboard Shortcuts
+  useEffect(() => {
+    const viewOrder: CameraViewMode[] = ['system-follow', 'top-down', 'isometric'];
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === 'Escape') {
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+        } else if (comparisonOpen) {
+          setComparisonOpen(false);
+        } else {
+          handleResetOverview();
+        }
+        return;
+      }
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setComparisonOpen(false);
+        setShortcutsOpen((o) => !o);
+        return;
+      }
+
+      if (e.key === 'c' || e.key === 'C') {
+        setShortcutsOpen(false);
+        setComparisonOpen((o) => !o);
+        return;
+      }
+
+      if (comparisonOpen || shortcutsOpen) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.key === 'h' || e.key === 'H') {
+        setZenMode((z) => !z);
+      } else if (e.key === 'r' || e.key === 'R') {
+        setTimeScaleDaysPerSec((s) => -s);
+      } else if (e.key === '[') {
+        setTimeScaleDaysPerSec((s) => {
+          const sign = s < 0 ? -1 : 1;
+          return sign * Math.max(0.05, Math.abs(s) * 0.5);
+        });
+      } else if (e.key === ']') {
+        setTimeScaleDaysPerSec((s) => {
+          const sign = s < 0 ? -1 : 1;
+          return sign * Math.min(730, Math.abs(s) * 2);
+        });
+      } else if (e.key === '0') {
+        handleResetEpoch();
+      } else if (e.key >= '1' && e.key <= '5') {
+        const target = STAR_SYSTEMS[Number(e.key) - 1];
+        if (target) handleSelectSystem(target.id);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const bodies = [activeSystem.star, ...activeSystem.planets];
+        if (bodies.length === 0) return;
+        const dir = e.key === 'ArrowRight' ? 1 : -1;
+        const curIdx = focusedBodyId ? bodies.findIndex((b) => b.id === focusedBodyId) : -1;
+        const nextIdx =
+          curIdx === -1
+            ? dir > 0
+              ? 1 % bodies.length
+              : bodies.length - 1
+            : (curIdx + dir + bodies.length) % bodies.length;
+        setFocusedBodyId(bodies[nextIdx].id);
+      } else if (e.key === 'v' || e.key === 'V') {
+        const nextMode = viewOrder[(viewOrder.indexOf(cameraViewMode) + 1) % viewOrder.length];
+        handleChangeCameraViewMode(nextMode);
+      } else if (e.key === 'o' || e.key === 'O') {
+        setShowOrbits((v) => !v);
+      } else if (e.key === 't' || e.key === 'T') {
+        setShowTrails((v) => !v);
+      } else if (e.key === 'l' || e.key === 'L') {
+        setShowLabels((v) => !v);
+      } else if (e.key === 'z' || e.key === 'Z') {
+        setShowHabitableZone((v) => !v);
+      } else if (e.key === 'd' || e.key === 'D') {
+        setShowOrreryDial((v) => !v);
+      } else if (e.key === 'b' || e.key === 'B') {
+        setShowHeliopause((v) => !v);
+      } else if (e.key === 'g' || e.key === 'G') {
+        setShowLagrangePoints((v) => !v);
+      } else if (e.key === 'p' || e.key === 'P') {
+        setParallaxView((v) => !v);
+      } else if (e.key === 'a' || e.key === 'A') {
+        setAmbientLightEnabled((v) => !v);
+      } else if (e.key === 's' || e.key === 'S') {
+        handleExportScreenshot();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeSystem,
+    cameraViewMode,
+    comparisonOpen,
+    focusedBodyId,
+    handleChangeCameraViewMode,
+    handleExportScreenshot,
+    handleResetEpoch,
+    handleResetOverview,
+    handleSelectSystem,
+    shortcutsOpen,
+  ]);
+
+  return (
+    <main className="relative w-screen h-screen overflow-hidden bg-[#05070d] text-slate-100">
+      {/* Full-Bleed Interactive 3D Three.js Orrery */}
+      <OrreryViewport
+        system={activeSystem}
+        focusedBodyId={focusedBodyId}
+        onSelectBody={setFocusedBodyId}
+        isPlaying={isPlaying}
+        timeScaleDaysPerSec={timeScaleDaysPerSec}
+        simDaysRef={simDaysRef}
+        showOrbits={showOrbits}
+        showTrails={showTrails}
+        showLabels={showLabels && !zenMode}
+        showHabitableZone={showHabitableZone}
+        showOrreryDial={showOrreryDial}
+        showLagrangePoints={showLagrangePoints}
+        showLagrangeLabels={showLagrangePoints && !zenMode}
+        showHeliopause={showHeliopause}
+        showHeliopauseLabels={showHeliopause && showLabels && !zenMode}
+        parallaxView={parallaxView}
+        showParallaxLabels={parallaxView && !zenMode}
+        sunIntensity={sunIntensity}
+        ambientLightEnabled={ambientLightEnabled}
+        cameraViewMode={cameraViewMode}
+        cameraViewSignal={cameraViewSignal}
+        overviewSignal={overviewSignal}
+        resetTrailsSignal={resetTrailsSignal}
+        captureScreenshotRef={screenshotCaptureRef}
+        onTelemetryUpdate={handleTelemetryUpdate}
+        onParallaxUpdate={setParallaxTelemetry}
+      />
+
+      {/* Top Navigation & System Switcher Ribbon */}
+      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-4 px-4 sm:px-6 py-3">
+        {/* Zone 1: Brand Wordmark */}
+        <div className="pointer-events-auto flex items-center gap-4 shrink-0">
+          <button
+            type="button"
+            onClick={handleResetOverview}
+            className="font-display text-base sm:text-lg font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Celestial Orrery
+          </button>
+        </div>
+
+        {/* Zone 2: Star System Switcher */}
+        {!zenMode && (
+          <nav
+            aria-label="Star Systems"
+            className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 overflow-x-auto orrery-scroll max-w-[38vw] lg:max-w-[48vw]"
+          >
+            {STAR_SYSTEMS.map((sys) => {
+              const isSelected = sys.id === activeSystem.id;
+              return (
+                <button
+                  key={sys.id}
+                  type="button"
+                  onClick={() => handleSelectSystem(sys.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                      : 'text-slate-300 border border-transparent hover:text-white hover:bg-slate-800/70'
+                  }`}
+                >
+                  {sys.shortLabel}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+
+        {/* Zone 3: Epoch Clock, Compare & HUD Visibility Toggle */}
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          {!zenMode && (
+            <>
+              <label
+                htmlFor="epoch-date-picker"
+                title="Jump to a specific calendar date (UTC)"
+                className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 hover:border-slate-700 focus-within:border-cyan-400/70 focus-within:ring-1 focus-within:ring-cyan-400/30 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span className="text-slate-400 select-none">Epoch</span>
+                <input
+                  id="epoch-date-picker"
+                  type="date"
+                  min="0001-01-01"
+                  max="9999-12-31"
+                  aria-label="Jump to simulation epoch date"
+                  value={isEditingDate ? draftDate : formattedEpoch}
+                  onFocus={() => {
+                    setIsEditingDate(true);
+                    setDraftDate(formattedEpoch);
+                  }}
+                  onBlur={() => {
+                    setIsEditingDate(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setDraftDate(nextVal);
+                    handleJumpToDate(nextVal);
+                  }}
+                  className="orrery-date-input bg-transparent font-mono-tabular font-medium text-slate-100 text-xs focus:outline-none cursor-pointer"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setComparisonOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <span>Compare</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportScreenshot}
+            title="Export current 3D view as PNG screenshot"
+            aria-label="Export current 3D view as PNG screenshot"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-[#0a0f1c]/92 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+              screenshotSaved
+                ? 'border-emerald-400/60 text-emerald-300'
+                : 'border-slate-800/90 text-slate-300 hover:text-white hover:border-slate-700'
+            }`}
+          >
+            {screenshotSaved ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">Saved</span>
+              </>
+            ) : (
+              <>
+                <Camera className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="hidden sm:inline">Screenshot</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen(true)}
+            title="Keyboard shortcuts (?)"
+            aria-label="Open keyboard shortcuts"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+          >
+            <Keyboard className="w-3.5 h-3.5 text-slate-400" />
+            <span className="hidden xl:inline">Shortcuts</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setZenMode((z) => !z)}
+            title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {zenMode ? (
+              <>
+                <Eye className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="hidden sm:inline">Show HUD</span>
+              </>
+            ) : (
+              <>
+                <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                <span className="hidden sm:inline">Zen</span>
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Orbital Telemetry Card (Top-Left, Collapsible) */}
+      {!zenMode && (
+        <div className="pointer-events-none fixed top-[60px] left-4 sm:left-6 z-20">
+          <TelemetryCard
+            system={activeSystem}
+            focusedBodyId={focusedBodyId}
+            liveTelemetry={liveTelemetry}
+            onSelectBody={setFocusedBodyId}
+            onResetOverview={handleResetOverview}
+            onOpenCompare={() => setComparisonOpen(true)}
+          />
+        </div>
+      )}
+
+      {/* Stellar Parallax Measurement Panel (Top-Right, when Parallax View active) */}
+      {!zenMode && parallaxView && (
+        <div className="pointer-events-none fixed top-[60px] right-4 sm:right-6 z-20">
+          <ParallaxPanel
+            telemetry={parallaxTelemetry}
+            onHalfOrbitJump={handleHalfOrbitJump}
+            onClose={() => setParallaxView(false)}
+          />
+        </div>
+      )}
+
+      {/* Unified Collapsible Bottom Control Dock */}
+      {!zenMode && (
+        <BottomControlDock
+          system={activeSystem}
+          focusedBodyId={focusedBodyId}
+          onSelectBody={setFocusedBodyId}
+          onResetOverview={handleResetOverview}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          timeScaleDaysPerSec={timeScaleDaysPerSec}
+          onChangeTimeScale={setTimeScaleDaysPerSec}
+          onResetEpoch={handleResetEpoch}
+          showOrbits={showOrbits}
+          onToggleOrbits={() => setShowOrbits((v) => !v)}
+          showTrails={showTrails}
+          onToggleTrails={() => setShowTrails((v) => !v)}
+          showLabels={showLabels}
+          onToggleLabels={() => setShowLabels((v) => !v)}
+          showHabitableZone={showHabitableZone}
+          onToggleHabitableZone={() => setShowHabitableZone((v) => !v)}
+          showOrreryDial={showOrreryDial}
+          onToggleOrreryDial={() => setShowOrreryDial((v) => !v)}
+          showLagrangePoints={showLagrangePoints}
+          onToggleLagrangePoints={() => setShowLagrangePoints((v) => !v)}
+          showHeliopause={showHeliopause}
+          onToggleHeliopause={() => setShowHeliopause((v) => !v)}
+          parallaxView={parallaxView}
+          onToggleParallaxView={() => setParallaxView((v) => !v)}
+          sunIntensity={sunIntensity}
+          onChangeSunIntensity={setSunIntensity}
+          ambientLightEnabled={ambientLightEnabled}
+          onToggleAmbientLight={() => setAmbientLightEnabled((v) => !v)}
+          cameraViewMode={cameraViewMode}
+          onChangeCameraViewMode={handleChangeCameraViewMode}
+          dockCollapsed={dockCollapsed}
+          onToggleDockCollapsed={() => setDockCollapsed((c) => !c)}
+        />
+      )}
+
+      {/* Persistent Bottom Orbital Events Timeline Ticker */}
+      {!zenMode && (
+        <OrbitalEventTicker
+          systemLabel={activeSystem.shortLabel}
+          events={visibleUpcomingEvents}
+          currentSimDays={displayDays}
+          formatEpochDate={formatSimEpoch}
+          onJumpToEvent={handleJumpToEvent}
+        />
+      )}
+
+      {/* Side-by-Side Planetary System Comparison Modal */}
+      <SystemComparisonModal
+        isOpen={comparisonOpen}
+        initialSystemId={activeSystem.id}
+        onClose={() => setComparisonOpen(false)}
+        onInspectSystem={handleInspectFromModal}
+      />
+
+      {/* Keyboard Shortcuts Reference Modal */}
+      <KeyboardShortcutsModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+    </main>
+  );
+}

@@ -1,0 +1,151 @@
+import React, { useEffect } from 'react';
+import { Keyboard, X } from 'lucide-react';
+
+interface KeyboardShortcutsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+interface ShortcutItem {
+  keys: string[];
+  description: string;
+}
+
+interface ShortcutGroup {
+  title: string;
+  items: ShortcutItem[];
+}
+
+const SHORTCUT_GROUPS: ShortcutGroup[] = [
+  {
+    title: 'Playback & Time',
+    items: [
+      { keys: ['Space'], description: 'Play or pause orbital simulation' },
+      { keys: ['R'], description: 'Reverse time direction (FWD / REV)' },
+      { keys: ['['], description: 'Halve simulation speed' },
+      { keys: [']'], description: 'Double simulation speed' },
+      { keys: ['0'], description: 'Reset epoch to default date' },
+    ],
+  },
+  {
+    title: 'Camera & Navigation',
+    items: [
+      { keys: ['1', '–', '5'], description: 'Switch active star system' },
+      { keys: ['←', '→'], description: 'Focus previous or next celestial body' },
+      { keys: ['V'], description: 'Cycle camera perspective view' },
+      { keys: ['Esc'], description: 'Return to system overview or close modal' },
+    ],
+  },
+  {
+    title: 'Display & Lighting',
+    items: [
+      { keys: ['O'], description: 'Toggle orbital ellipse paths' },
+      { keys: ['T'], description: 'Toggle swept orbital trails' },
+      { keys: ['L'], description: 'Toggle 3D celestial labels' },
+      { keys: ['Z'], description: 'Toggle habitable zone band' },
+      { keys: ['D'], description: 'Toggle ecliptic orrery dial' },
+      { keys: ['B'], description: 'Toggle heliopause & termination shock' },
+      { keys: ['G'], description: 'Toggle L1–L5 Lagrange points' },
+      { keys: ['P'], description: 'Toggle Parallax View mode' },
+      { keys: ['A'], description: 'Toggle ambient starlight fill' },
+    ],
+  },
+  {
+    title: 'Interface & Tools',
+    items: [
+      { keys: ['S'], description: 'Export PNG screenshot of 3D view' },
+      { keys: ['C'], description: 'Open or close system comparison' },
+      { keys: ['H'], description: 'Toggle Zen mode (hide / show HUD)' },
+      { keys: ['?'], description: 'Open or close keyboard shortcuts' },
+    ],
+  },
+];
+
+export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
+  isOpen,
+  onClose,
+}) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="shortcuts-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Keyboard className="w-4 h-4 text-cyan-400 shrink-0" />
+            <h2
+              id="shortcuts-modal-title"
+              className="font-display text-base font-semibold text-white truncate"
+            >
+              Keyboard Shortcuts
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close keyboard shortcuts"
+            className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto orrery-scroll p-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
+          {SHORTCUT_GROUPS.map((group) => (
+            <section key={group.title} className="space-y-2.5">
+              <h3 className="text-xs font-medium text-cyan-300 border-b border-slate-800/90 pb-1.5">
+                {group.title}
+              </h3>
+              <ul className="space-y-2">
+                {group.items.map((item) => (
+                  <li
+                    key={item.description}
+                    className="flex items-center justify-between gap-3 text-xs"
+                  >
+                    <span className="text-slate-300">{item.description}</span>
+                    <span className="flex items-center gap-1 shrink-0">
+                      {item.keys.map((k, idx) =>
+                        k === '–' ? (
+                          <span key={`${k}-${idx}`} className="text-slate-500 text-[11px]">
+                            –
+                          </span>
+                        ) : (
+                          <kbd
+                            key={`${k}-${idx}`}
+                            className="font-mono-tabular px-1.5 py-0.5 rounded border border-slate-700/90 bg-slate-900 text-slate-100 text-[11px] min-w-[24px] text-center"
+                          >
+                            {k}
+                          </kbd>
+                        )
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};

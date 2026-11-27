@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #05070d;
+    font-family: var(--font-sans);
+    color: #f1f5f9;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek range slider for time-scale scrubbing */
+input[type='range'].orrery-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].orrery-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+input[type='range'].orrery-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #22d3ee;
+  border: 2px solid #0b1120;
+  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.5);
+  transition: transform 0.15s ease;
+}
+
+input[type='range'].orrery-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+input[type='range'].orrery-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+input[type='range'].orrery-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #22d3ee;
+  border: 2px solid #0b1120;
+}
+
+/* Subtle custom scrollbar for telemetry card if needed on small screens */
+.orrery-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.orrery-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.orrery-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 2px;
+}
+
+/* Dark theme styling for Epoch date-picker input */
+input[type='date'].orrery-date-input {
+  color-scheme: dark;
+}
+
+input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+
+input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+
+/* Smooth persistent orbital timeline ticker */
+@keyframes orrery-ticker-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.orrery-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: orrery-ticker-scroll 48s linear infinite;
+}
+
+.orrery-ticker-wrap:hover .orrery-ticker-track,
+.orrery-ticker-wrap:focus-within .orrery-ticker-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orrery-ticker-track {
+    animation: none;
+  }
+}
+
+
