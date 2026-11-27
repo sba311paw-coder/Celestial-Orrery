@@ -98,3 +98,62 @@ export function detectSystemResonances(
 
   return detected;
 }
+
+export interface NeighborPeriodComparison {
+  neighbor: CelestialBodyData;
+  position: 'inner' | 'outer';
+  actualRatio: number;
+  nearestRatioLabel: string;
+  deviationPct: number;
+}
+
+/**
+ * Finds the immediate inner and outer neighboring planets for a body and
+ * computes their period ratio and nearest simple integer resonance.
+ */
+export function getNeighborPeriodComparisons(
+  system: StarSystemData,
+  bodyId: string
+): NeighborPeriodComparison[] {
+  const sorted = [...system.planets]
+    .filter((p) => p.orbitalPeriodDays > 0)
+    .sort((a, b) => a.orbitalPeriodDays - b.orbitalPeriodDays);
+
+  const idx = sorted.findIndex((p) => p.id === bodyId);
+  if (idx === -1) return [];
+
+  const targetBody = sorted[idx];
+  const results: NeighborPeriodComparison[] = [];
+
+  const compare = (neighbor: CelestialBodyData, position: 'inner' | 'outer') => {
+    const actualRatio =
+      position === 'outer'
+        ? neighbor.orbitalPeriodDays / targetBody.orbitalPeriodDays
+        : targetBody.orbitalPeriodDays / neighbor.orbitalPeriodDays;
+
+    let bestLabel = '2:1';
+    let bestDev = Infinity;
+    for (const [p, q] of CANDIDATE_RESONANCES) {
+      const target = p / q;
+      const devPct = (Math.abs(actualRatio - target) / target) * 100;
+      if (devPct < bestDev) {
+        bestDev = devPct;
+        bestLabel = `${p}:${q}`;
+      }
+    }
+
+    results.push({
+      neighbor,
+      position,
+      actualRatio,
+      nearestRatioLabel: bestLabel,
+      deviationPct: bestDev,
+    });
+  };
+
+  if (idx > 0) compare(sorted[idx - 1], 'inner');
+  if (idx < sorted.length - 1) compare(sorted[idx + 1], 'outer');
+
+  return results;
+}
+

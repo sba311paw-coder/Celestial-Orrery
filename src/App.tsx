@@ -4,12 +4,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, Camera, Check, Eye, EyeOff, Keyboard } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Camera, Check, Eye, EyeOff, Keyboard } from 'lucide-react';
 import { BottomControlDock } from './components/BottomControlDock';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { OrbitalEventTicker } from './components/OrbitalEventTicker';
 import { CameraViewMode, LiveBodyTelemetry, OrreryViewport } from './components/OrreryViewport';
 import { ParallaxPanel } from './components/ParallaxPanel';
+import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { TelemetryCard } from './components/TelemetryCard';
 import {
@@ -19,6 +20,7 @@ import {
 } from './data/orbitalEvents';
 import { ParallaxLiveTelemetry } from './data/parallax';
 import { STAR_SYSTEMS, StarSystemData } from './data/systems';
+import { SurfaceColorMode } from './three/proceduralTextures';
 
 // J2000 reference epoch: Jan 1, 2000 12:00 UTC
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
@@ -74,6 +76,7 @@ function getDefaultTimeScaleForSystem(systemId: string): number {
 export default function App() {
   const [activeSystemId, setActiveSystemId] = useState<string>('solar');
   const [focusedBodyId, setFocusedBodyId] = useState<string | null>(null);
+  const [focusedMoonId, setFocusedMoonId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(14.0);
   const [showOrbits, setShowOrbits] = useState<boolean>(true);
@@ -82,17 +85,21 @@ export default function App() {
   const [showHabitableZone, setShowHabitableZone] = useState<boolean>(true);
   const [showOrreryDial, setShowOrreryDial] = useState<boolean>(true);
   const [showLagrangePoints, setShowLagrangePoints] = useState<boolean>(false);
+  const [showHillSphere, setShowHillSphere] = useState<boolean>(false);
   const [showHeliopause, setShowHeliopause] = useState<boolean>(false);
   const [parallaxView, setParallaxView] = useState<boolean>(false);
   const [sunIntensity, setSunIntensity] = useState<number>(1.0);
   const [ambientLightEnabled, setAmbientLightEnabled] = useState<boolean>(true);
+  const [surfaceColorMode, setSurfaceColorMode] = useState<SurfaceColorMode>('true-color');
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [zenMode, setZenMode] = useState<boolean>(false);
   const [comparisonOpen, setComparisonOpen] = useState<boolean>(false);
+  const [notesOpen, setNotesOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
   const [overviewSignal, setOverviewSignal] = useState<number>(0);
+  const [focusSignal, setFocusSignal] = useState<number>(0);
   const [resetTrailsSignal, setResetTrailsSignal] = useState<number>(0);
 
   const simDaysRef = useRef<number>(INITIAL_SOLAR_OFFSET_DAYS);
@@ -138,6 +145,7 @@ export default function App() {
     const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
     setActiveSystemId(systemId);
     setFocusedBodyId(null);
+    setFocusedMoonId(null);
     setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
     simDaysRef.current = startDays;
     setDisplayDays(startDays);
@@ -145,8 +153,21 @@ export default function App() {
     setIsEditingDate(false);
   }, []);
 
+  const handleSelectBody = useCallback((bodyId: string | null) => {
+    setFocusedBodyId(bodyId);
+    setFocusedMoonId(null);
+    setFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectMoon = useCallback((bodyId: string, moonId: string) => {
+    setFocusedBodyId(bodyId);
+    setFocusedMoonId(moonId);
+    setFocusSignal((n) => n + 1);
+  }, []);
+
   const handleResetOverview = useCallback(() => {
     setFocusedBodyId(null);
+    setFocusedMoonId(null);
     setOverviewSignal((n) => n + 1);
   }, []);
 
@@ -235,10 +256,33 @@ export default function App() {
         setEventAnchorDays(startDays);
       }
       setFocusedBodyId(bodyId ?? null);
-      if (!bodyId) {
+      setFocusedMoonId(null);
+      if (bodyId) {
+        setFocusSignal((n) => n + 1);
+      } else {
         setOverviewSignal((n) => n + 1);
       }
       setComparisonOpen(false);
+      setNotesOpen(false);
+    },
+    [activeSystemId]
+  );
+
+  const handleInspectMoonFromModal = useCallback(
+    (systemId: string, bodyId: string, moonId: string) => {
+      if (systemId !== activeSystemId) {
+        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        setActiveSystemId(systemId);
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+        simDaysRef.current = startDays;
+        setDisplayDays(startDays);
+        setEventAnchorDays(startDays);
+      }
+      setFocusedBodyId(bodyId);
+      setFocusedMoonId(moonId);
+      setFocusSignal((n) => n + 1);
+      setComparisonOpen(false);
+      setNotesOpen(false);
     },
     [activeSystemId]
   );
@@ -259,6 +303,8 @@ export default function App() {
       if (e.key === 'Escape') {
         if (shortcutsOpen) {
           setShortcutsOpen(false);
+        } else if (notesOpen) {
+          setNotesOpen(false);
         } else if (comparisonOpen) {
           setComparisonOpen(false);
         } else {
@@ -270,17 +316,26 @@ export default function App() {
       if (e.key === '?') {
         e.preventDefault();
         setComparisonOpen(false);
+        setNotesOpen(false);
         setShortcutsOpen((o) => !o);
         return;
       }
 
       if (e.key === 'c' || e.key === 'C') {
         setShortcutsOpen(false);
+        setNotesOpen(false);
         setComparisonOpen((o) => !o);
         return;
       }
 
-      if (comparisonOpen || shortcutsOpen) return;
+      if (e.key === 'n' || e.key === 'N') {
+        setShortcutsOpen(false);
+        setComparisonOpen(false);
+        setNotesOpen((o) => !o);
+        return;
+      }
+
+      if (comparisonOpen || shortcutsOpen || notesOpen) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -317,6 +372,8 @@ export default function App() {
               : bodies.length - 1
             : (curIdx + dir + bodies.length) % bodies.length;
         setFocusedBodyId(bodies[nextIdx].id);
+        setFocusedMoonId(null);
+        setFocusSignal((n) => n + 1);
       } else if (e.key === 'v' || e.key === 'V') {
         const nextMode = viewOrder[(viewOrder.indexOf(cameraViewMode) + 1) % viewOrder.length];
         handleChangeCameraViewMode(nextMode);
@@ -332,10 +389,14 @@ export default function App() {
         setShowOrreryDial((v) => !v);
       } else if (e.key === 'b' || e.key === 'B') {
         setShowHeliopause((v) => !v);
+      } else if (e.key === 'k' || e.key === 'K') {
+        setShowHillSphere((v) => !v);
       } else if (e.key === 'g' || e.key === 'G') {
         setShowLagrangePoints((v) => !v);
       } else if (e.key === 'p' || e.key === 'P') {
         setParallaxView((v) => !v);
+      } else if (e.key === 'm' || e.key === 'M') {
+        setSurfaceColorMode((m) => (m === 'true-color' ? 'false-albedo' : 'true-color'));
       } else if (e.key === 'a' || e.key === 'A') {
         setAmbientLightEnabled((v) => !v);
       } else if (e.key === 's' || e.key === 'S') {
@@ -354,6 +415,7 @@ export default function App() {
     handleResetEpoch,
     handleResetOverview,
     handleSelectSystem,
+    notesOpen,
     shortcutsOpen,
   ]);
 
@@ -363,7 +425,9 @@ export default function App() {
       <OrreryViewport
         system={activeSystem}
         focusedBodyId={focusedBodyId}
-        onSelectBody={setFocusedBodyId}
+        focusedMoonId={focusedMoonId}
+        onSelectBody={handleSelectBody}
+        onSelectMoon={handleSelectMoon}
         isPlaying={isPlaying}
         timeScaleDaysPerSec={timeScaleDaysPerSec}
         simDaysRef={simDaysRef}
@@ -374,15 +438,19 @@ export default function App() {
         showOrreryDial={showOrreryDial}
         showLagrangePoints={showLagrangePoints}
         showLagrangeLabels={showLagrangePoints && !zenMode}
+        showHillSphere={showHillSphere}
+        showHillSphereLabels={showHillSphere && showLabels && !zenMode}
         showHeliopause={showHeliopause}
         showHeliopauseLabels={showHeliopause && showLabels && !zenMode}
         parallaxView={parallaxView}
         showParallaxLabels={parallaxView && !zenMode}
         sunIntensity={sunIntensity}
         ambientLightEnabled={ambientLightEnabled}
+        surfaceColorMode={surfaceColorMode}
         cameraViewMode={cameraViewMode}
         cameraViewSignal={cameraViewSignal}
         overviewSignal={overviewSignal}
+        focusSignal={focusSignal}
         resetTrailsSignal={resetTrailsSignal}
         captureScreenshotRef={screenshotCaptureRef}
         onTelemetryUpdate={handleTelemetryUpdate}
@@ -474,6 +542,16 @@ export default function App() {
                 <ArrowLeftRight className="w-3.5 h-3.5" />
                 <span>Compare</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setNotesOpen(true)}
+                title="Open Solar System visualization & reference notes (N)"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-amber-300 hover:text-amber-200 hover:border-amber-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Review Notes</span>
+              </button>
             </>
           )}
 
@@ -539,10 +617,13 @@ export default function App() {
           <TelemetryCard
             system={activeSystem}
             focusedBodyId={focusedBodyId}
+            focusedMoonId={focusedMoonId}
             liveTelemetry={liveTelemetry}
-            onSelectBody={setFocusedBodyId}
+            onSelectBody={handleSelectBody}
+            onSelectMoon={handleSelectMoon}
             onResetOverview={handleResetOverview}
             onOpenCompare={() => setComparisonOpen(true)}
+            onOpenNotes={() => setNotesOpen(true)}
           />
         </div>
       )}
@@ -563,7 +644,7 @@ export default function App() {
         <BottomControlDock
           system={activeSystem}
           focusedBodyId={focusedBodyId}
-          onSelectBody={setFocusedBodyId}
+          onSelectBody={handleSelectBody}
           onResetOverview={handleResetOverview}
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -582,6 +663,8 @@ export default function App() {
           onToggleOrreryDial={() => setShowOrreryDial((v) => !v)}
           showLagrangePoints={showLagrangePoints}
           onToggleLagrangePoints={() => setShowLagrangePoints((v) => !v)}
+          showHillSphere={showHillSphere}
+          onToggleHillSphere={() => setShowHillSphere((v) => !v)}
           showHeliopause={showHeliopause}
           onToggleHeliopause={() => setShowHeliopause((v) => !v)}
           parallaxView={parallaxView}
@@ -590,6 +673,8 @@ export default function App() {
           onChangeSunIntensity={setSunIntensity}
           ambientLightEnabled={ambientLightEnabled}
           onToggleAmbientLight={() => setAmbientLightEnabled((v) => !v)}
+          surfaceColorMode={surfaceColorMode}
+          onChangeSurfaceColorMode={setSurfaceColorMode}
           cameraViewMode={cameraViewMode}
           onChangeCameraViewMode={handleChangeCameraViewMode}
           dockCollapsed={dockCollapsed}
@@ -614,6 +699,15 @@ export default function App() {
         initialSystemId={activeSystem.id}
         onClose={() => setComparisonOpen(false)}
         onInspectSystem={handleInspectFromModal}
+      />
+
+      {/* Planetary Visualization & Reference Notes Modal */}
+      <SolarSystemNotesModal
+        isOpen={notesOpen}
+        activeSystem={activeSystem}
+        onClose={() => setNotesOpen(false)}
+        onFocusBody={handleInspectFromModal}
+        onFocusMoon={handleInspectMoonFromModal}
       />
 
       {/* Keyboard Shortcuts Reference Modal */}

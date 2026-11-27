@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -11,8 +12,18 @@ import {
   RotateCw,
   X,
 } from 'lucide-react';
+import {
+  getBodyFieldNote,
+  getMoonDetail,
+  loadUserPlanetNotes,
+  saveUserPlanetNote,
+} from '../data/planetaryNotes';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
-import { detectSystemResonances, shortResonanceBodyName } from '../data/resonances';
+import {
+  detectSystemResonances,
+  getNeighborPeriodComparisons,
+  shortResonanceBodyName,
+} from '../data/resonances';
 import {
   computeTheoreticalTransitCurve,
   evaluateTransitFluxAtPhase,
@@ -22,10 +33,38 @@ import { LiveBodyTelemetry } from './OrreryViewport';
 interface TelemetryCardProps {
   system: StarSystemData;
   focusedBodyId: string | null;
+  focusedMoonId?: string | null;
   liveTelemetry: Record<string, LiveBodyTelemetry>;
   onSelectBody: (bodyId: string | null) => void;
+  onSelectMoon?: (bodyId: string, moonId: string) => void;
   onResetOverview: () => void;
   onOpenCompare?: () => void;
+  onOpenNotes?: () => void;
+}
+
+const SOLAR_MASS_IN_EARTH = 332946;
+const SIDEREAL_YEAR_DAYS = 365.25636;
+
+function computeSiderealPeriodDays(body: CelestialBodyData, starMassSolar: number): number {
+  if (body.kind === 'star' || body.semiMajorAxisAU <= 0 || starMassSolar <= 0) {
+    return 0;
+  }
+  const totalMassSolar = starMassSolar + Math.max(0, body.massEarth) / SOLAR_MASS_IN_EARTH;
+  const periodYears = Math.sqrt(Math.pow(body.semiMajorAxisAU, 3) / totalMassSolar);
+  return periodYears * SIDEREAL_YEAR_DAYS;
+}
+
+function formatSiderealEarthDays(days: number): string {
+  if (days <= 0) return '—';
+  if (days < 10) return days.toFixed(3);
+  if (days < 1000) return days.toFixed(2);
+  if (days < 10000) {
+    return days.toLocaleString('en-US', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+  }
+  return Math.round(days).toLocaleString('en-US');
 }
 
 function formatPeriod(days: number): string {
@@ -44,11 +83,14 @@ function formatPeriodSecondary(days: number): string {
       : degPerDay >= 0.1
         ? `${degPerDay.toFixed(2)}°/d`
         : `${degPerDay.toFixed(3)}°/d`;
-  if (days > 730) {
-    return `${Math.round(days).toLocaleString('en-US')} d · ${rateStr}`;
-  }
-  const earthYears = days / 365.256;
-  return `${earthYears.toFixed(earthYears < 0.1 ? 3 : 2)} yr · ${rateStr}`;
+  const earthYears = days / SIDEREAL_YEAR_DAYS;
+  const yrStr =
+    earthYears >= 100
+      ? `${earthYears.toFixed(1)} yr`
+      : earthYears >= 0.1
+        ? `${earthYears.toFixed(2)} yr`
+        : `${earthYears.toFixed(3)} yr`;
+  return `${yrStr} · ${rateStr}`;
 }
 
 function formatRadius(km: number): string {
@@ -133,15 +175,105 @@ function classifyOrbitalInclination(inclinationDeg: number): InclinationAdvisory
   };
 }
 
+type AxialOrientationTier = 'standard' | 'high-tilt' | 'extreme-tilt' | 'retrograde' | 'inverted';
+
+interface AxialOrientationAdvisory {
+  tier: AxialOrientationTier;
+  tone: 'neutral' | 'amber' | 'rose';
+  isRetrogradeSpin: boolean;
+  title: string;
+  description: string;
+}
+
+function classifyAxialOrientation(
+  axialTiltDeg: number,
+  rotationPeriodHours: number
+): AxialOrientationAdvisory {
+  const effectiveTilt = Math.abs(axialTiltDeg) % 360;
+  const normalizedTilt = effectiveTilt > 180 ? 360 - effectiveTilt : effectiveTilt;
+  const isRetrogradeSpin =
+    rotationPeriodHours < 0 || (normalizedTilt > 90 && normalizedTilt < 270);
+
+  if (normalizedTilt >= 135) {
+    return {
+      tier: 'inverted',
+      tone: 'rose',
+      isRetrogradeSpin,
+      title: 'Inverted Retrograde Rotation',
+      description:
+        'Spins clockwise on a nearly inverted axis (>135° obliquity), causing the host star to rise in the west and set in the east.',
+    };
+  }
+  if (normalizedTilt >= 60) {
+    return {
+      tier: 'extreme-tilt',
+      tone: 'amber',
+      isRetrogradeSpin,
+      title: isRetrogradeSpin
+        ? 'Extreme Sideways & Retrograde Spin'
+        : 'Extreme Sideways Axial Tilt',
+      description:
+        'Rolls nearly on its side (~90° obliquity), subjecting each pole to multi-decade continuous daylight and darkness.',
+    };
+  }
+  if (isRetrogradeSpin) {
+    return {
+      tier: 'retrograde',
+      tone: 'rose',
+      isRetrogradeSpin: true,
+      title: 'Retrograde Axial Rotation',
+      description:
+        'Rotates clockwise opposite its orbital motion, consistent with a past giant collision or strong tidal torque.',
+    };
+  }
+  if (normalizedTilt >= 45) {
+    return {
+      tier: 'high-tilt',
+      tone: 'amber',
+      isRetrogradeSpin: false,
+      title: 'High Non-Standard Axial Tilt',
+      description:
+        'Large obliquity (≥45°) produces severe seasonal insolation swings between hemispheres.',
+    };
+  }
+  return {
+    tier: 'standard',
+    tone: 'neutral',
+    isRetrogradeSpin: false,
+    title: 'Standard Axial Spin',
+    description: '',
+  };
+}
+
 export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   system,
   focusedBodyId,
+  focusedMoonId = null,
   liveTelemetry,
   onSelectBody,
+  onSelectMoon,
   onResetOverview,
   onOpenCompare,
+  onOpenNotes,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
+  const [userNotes, setUserNotes] = useState<Record<string, string>>(() => loadUserPlanetNotes());
+  const activeNoteTargetId = focusedMoonId ?? focusedBodyId ?? '';
+  const [draftNote, setDraftNote] = useState<string>(() =>
+    activeNoteTargetId ? userNotes[activeNoteTargetId] ?? '' : ''
+  );
+
+  useEffect(() => {
+    if (focusedBodyId || focusedMoonId) {
+      setCollapsed(false);
+    }
+  }, [focusedBodyId, focusedMoonId]);
+
+  useEffect(() => {
+    const latest = loadUserPlanetNotes();
+    setUserNotes(latest);
+    setDraftNote(activeNoteTargetId ? latest[activeNoteTargetId] ?? '' : '');
+  }, [activeNoteTargetId]);
 
   const systemResonances = useMemo(() => detectSystemResonances(system), [system]);
 
@@ -154,6 +286,40 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     if (!activeBody || activeBody.kind === 'star') return null;
     return computeTheoreticalTransitCurve(activeBody, system.star);
   }, [activeBody, system.star]);
+
+  const neighborComparisons = useMemo(() => {
+    if (!activeBody || activeBody.kind === 'star') return [];
+    return getNeighborPeriodComparisons(system, activeBody.id);
+  }, [system, activeBody]);
+
+  const isStarBody = activeBody?.kind === 'star';
+
+  const calculatedSiderealDays = useMemo(
+    () => (activeBody ? computeSiderealPeriodDays(activeBody, system.starMassSolar) : 0),
+    [activeBody, system.starMassSolar]
+  );
+
+  const inclinationAdvisory = useMemo(
+    () =>
+      !activeBody || isStarBody
+        ? { tier: 'coplanar' as const, title: 'Coplanar Orbit', description: '' }
+        : classifyOrbitalInclination(activeBody.inclinationDeg),
+    [activeBody, isStarBody]
+  );
+
+  const axialAdvisory = useMemo(
+    () =>
+      !activeBody || isStarBody
+        ? {
+            tier: 'standard' as const,
+            tone: 'neutral' as const,
+            isRetrogradeSpin: false,
+            title: 'Standard Axial Spin',
+            description: '',
+          }
+        : classifyAxialOrientation(activeBody.axialTiltDeg, activeBody.rotationPeriodHours),
+    [activeBody, isStarBody]
+  );
 
   const activeIndex = activeBody ? orderedBodies.findIndex((b) => b.id === activeBody.id) : -1;
 
@@ -178,7 +344,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     ).slice(0, 6);
 
     return (
-      <aside className="pointer-events-auto w-[310px] sm:w-[336px] max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl">
+      <aside className="pointer-events-auto w-[310px] sm:w-[336px] max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl">
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -269,6 +435,10 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               <div className="divide-y divide-slate-800/60">
                 {system.planets.map((planet) => {
                   const incInfo = classifyOrbitalInclination(planet.inclinationDeg);
+                  const axialInfo = classifyAxialOrientation(
+                    planet.axialTiltDeg,
+                    planet.rotationPeriodHours
+                  );
                   return (
                     <button
                       key={planet.id}
@@ -296,6 +466,20 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                             }`}
                           >
                             <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                          </span>
+                        )}
+                        {axialInfo.tier !== 'standard' && (
+                          <span
+                            title={`${axialInfo.title} (${planet.axialTiltDeg.toFixed(1)}° tilt · ${planet.rotationPeriodHours.toFixed(1)}h)`}
+                            className={`inline-flex items-center shrink-0 ${
+                              axialInfo.tone === 'rose' ? 'text-rose-400' : 'text-amber-400'
+                            }`}
+                          >
+                            {axialInfo.isRetrogradeSpin ? (
+                              <RotateCw className="w-3 h-3" aria-hidden="true" />
+                            ) : (
+                              <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                            )}
                           </span>
                         )}
                       </span>
@@ -354,6 +538,16 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             )}
 
             <div className="pt-2 border-t border-slate-800/80 space-y-2">
+              {onOpenNotes && (
+                <button
+                  type="button"
+                  onClick={onOpenNotes}
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-200 transition-colors cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Review All Planet Notes</span>
+                </button>
+              )}
               {onOpenCompare && (
                 <button
                   type="button"
@@ -424,16 +618,23 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     !isStar &&
     (activeBody.orbitalPeriodDays < 0 ||
       (activeBody.inclinationDeg > 90 && activeBody.inclinationDeg < 270));
-  const inclinationAdvisory = useMemo(
-    () =>
-      isStar
-        ? { tier: 'coplanar' as const, title: 'Coplanar Orbit', description: '' }
-        : classifyOrbitalInclination(activeBody.inclinationDeg),
-    [activeBody.inclinationDeg, isStar]
-  );
+  const selectedMoonSpec =
+    !isStar && focusedMoonId && activeBody.moons
+      ? activeBody.moons.find((m) => m.id === focusedMoonId) ?? null
+      : null;
+  const selectedMoonDetail = selectedMoonSpec
+    ? getMoonDetail(selectedMoonSpec, activeBody.id)
+    : null;
+  const activeFieldNote = getBodyFieldNote(activeBody);
+  const handleNoteChange = (nextText: string) => {
+    setDraftNote(nextText);
+    if (activeNoteTargetId) {
+      setUserNotes(saveUserPlanetNote(activeNoteTargetId, nextText));
+    }
+  };
 
   return (
-    <aside className="pointer-events-auto w-[316px] sm:w-[344px] max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/94 text-slate-100 shadow-2xl">
+    <aside className="pointer-events-auto w-[316px] sm:w-[344px] max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/94 text-slate-100 shadow-2xl">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80 shrink-0">
         <div className="min-w-0">
@@ -496,6 +697,69 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       {/* Body Telemetry */}
       {!collapsed && (
         <div className="p-4 space-y-3.5 overflow-y-auto orrery-scroll">
+          {/* Selected Natural Satellite Details Panel */}
+          {selectedMoonSpec && selectedMoonDetail && (
+            <div className="rounded-lg border border-sky-400/45 bg-sky-950/25 p-3 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: selectedMoonSpec.color }}
+                    />
+                    <span className="text-[10px] uppercase tracking-wider text-sky-300 font-semibold">
+                      Focused Satellite
+                    </span>
+                  </div>
+                  <h3 className="font-display text-sm font-semibold text-white truncate mt-0.5">
+                    {selectedMoonDetail.name}
+                  </h3>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {selectedMoonDetail.classification}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectBody(activeBody.id)}
+                  className="px-2 py-1 rounded border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 text-[10px] font-medium text-cyan-300 shrink-0 cursor-pointer"
+                >
+                  Back to {activeBody.name}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] pt-1.5 border-t border-sky-500/20">
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Mean Radius</span>
+                  <span className="font-mono-tabular text-slate-100 font-medium">
+                    {selectedMoonDetail.radiusKm.toLocaleString('en-US')} km
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Orbit Distance</span>
+                  <span className="font-mono-tabular text-slate-100 font-medium">
+                    {selectedMoonDetail.semiMajorAxisKm.toLocaleString('en-US')} km
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Orbital Period</span>
+                  <span className="font-mono-tabular text-cyan-300 font-medium">
+                    {formatPeriod(Math.abs(selectedMoonSpec.orbitalPeriodDays))}
+                    {selectedMoonSpec.orbitalPeriodDays < 0 ? ' (Retro)' : ''}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px]">Surface Gravity / Temp</span>
+                  <span className="font-mono-tabular text-slate-100 font-medium">
+                    {selectedMoonDetail.gravityG.toFixed(3)}g · {selectedMoonDetail.meanTempK} K
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-200 leading-relaxed pt-1 border-t border-sky-500/20">
+                {selectedMoonDetail.features}
+              </p>
+            </div>
+          )}
           {/* Live Relative Distance to Sun / Host Star & Orbital State (for planets) */}
           {!isStar && (
             <div className="space-y-3 pb-3 border-b border-slate-800/80">
@@ -646,13 +910,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     {activeBody.semiMajorAxisAU} AU
                   </div>
                 </div>
-                <div>
+                <div title="Calculated sidereal orbital period from Kepler's Third Law in Earth days">
                   <div className="text-[11px] text-slate-400">Orbital Period</div>
                   <div className="font-mono-tabular font-medium text-slate-100 mt-0.5">
-                    {formatPeriod(activeBody.orbitalPeriodDays)}
+                    {formatSiderealEarthDays(calculatedSiderealDays)}{' '}
+                    <span className="text-[10px] text-slate-400 font-normal">Earth days</span>
                   </div>
                   <div className="font-mono-tabular text-[10px] text-slate-400 mt-0.5">
-                    {formatPeriodSecondary(activeBody.orbitalPeriodDays)}
+                    {formatPeriodSecondary(calculatedSiderealDays)}
                   </div>
                 </div>
                 <div>
@@ -682,9 +947,34 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-400">Axial Tilt / Day</div>
-                  <div className="font-mono-tabular font-medium text-slate-100 mt-0.5">
-                    {activeBody.axialTiltDeg.toFixed(1)}° ·{' '}
-                    {Math.abs(activeBody.rotationPeriodHours).toFixed(1)}h
+                  <div className="font-mono-tabular font-medium mt-0.5 flex items-center gap-1.5">
+                    <span
+                      className={
+                        axialAdvisory.tone === 'rose'
+                          ? 'text-rose-300'
+                          : axialAdvisory.tone === 'amber'
+                            ? 'text-amber-300'
+                            : 'text-slate-100'
+                      }
+                    >
+                      {activeBody.axialTiltDeg.toFixed(1)}° ·{' '}
+                      {Math.abs(activeBody.rotationPeriodHours).toFixed(1)}h
+                      {axialAdvisory.isRetrogradeSpin ? ' CW' : ''}
+                    </span>
+                    {axialAdvisory.tier !== 'standard' &&
+                      (axialAdvisory.isRetrogradeSpin ? (
+                        <RotateCw
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            axialAdvisory.tone === 'rose' ? 'text-rose-400' : 'text-amber-400'
+                          }`}
+                          aria-label={axialAdvisory.title}
+                        />
+                      ) : (
+                        <AlertTriangle
+                          className="w-3.5 h-3.5 shrink-0 text-amber-400"
+                          aria-label={axialAdvisory.title}
+                        />
+                      ))}
                   </div>
                 </div>
               </>
@@ -697,9 +987,12 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-400">Rotation Period</div>
+                  <div className="text-[11px] text-slate-400">Orbital Period</div>
                   <div className="font-mono-tabular font-medium text-slate-100 mt-0.5">
-                    {(activeBody.rotationPeriodHours / 24).toFixed(1)} d
+                    — <span className="text-[10px] text-slate-400 font-normal">(Host Star)</span>
+                  </div>
+                  <div className="font-mono-tabular text-[10px] text-slate-400 mt-0.5">
+                    Rot. {(activeBody.rotationPeriodHours / 24).toFixed(1)} Earth days
                   </div>
                 </div>
               </>
@@ -769,6 +1062,52 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               </div>
               <p className="text-[11px] text-slate-300 leading-snug">
                 {inclinationAdvisory.description}
+              </p>
+            </div>
+          )}
+
+          {/* Retrograde Rotation / Non-Standard Axial Tilt Advisory */}
+          {!isStar && axialAdvisory.tier !== 'standard' && (
+            <div
+              role="status"
+              className={`rounded-lg border px-3 py-2 space-y-1 ${
+                axialAdvisory.tone === 'rose'
+                  ? 'border-rose-500/40 bg-rose-500/10'
+                  : 'border-amber-500/35 bg-amber-500/10'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span
+                  className={`flex items-center gap-1.5 font-medium ${
+                    axialAdvisory.tone === 'rose' ? 'text-rose-200' : 'text-amber-200'
+                  }`}
+                >
+                  {axialAdvisory.isRetrogradeSpin ? (
+                    <RotateCw
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        axialAdvisory.tone === 'rose' ? 'text-rose-400' : 'text-amber-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertTriangle
+                      className="w-3.5 h-3.5 shrink-0 text-amber-400"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{axialAdvisory.title}</span>
+                </span>
+                <span
+                  className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap ${
+                    axialAdvisory.tone === 'rose' ? 'text-rose-300' : 'text-amber-300'
+                  }`}
+                >
+                  ε = {activeBody.axialTiltDeg.toFixed(1)}°
+                  {axialAdvisory.isRetrogradeSpin ? ' · CW' : ''}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                {axialAdvisory.description}
               </p>
             </div>
           )}
@@ -1115,71 +1454,161 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               );
             })()}
 
-          {/* Orbital Resonances */}
-          {!isStar && bodyResonances.length > 0 && (
-            <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
+          {/* Resonance Insight */}
+          {!isStar && system.planets.length >= 2 && (
+            <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span>Orbital Resonances</span>
-                <span className="font-mono-tabular text-[10px] text-slate-500">P_out : P_in</span>
+                <span>Resonance Insight</span>
+                <span className="font-mono-tabular text-[10px] text-slate-500">
+                  {bodyResonances.length > 0
+                    ? `${bodyResonances.length} locked · P_out : P_in`
+                    : 'Neighbor period ratios'}
+                </span>
               </div>
-              <div className="divide-y divide-slate-800/60">
-                {bodyResonances.map((res) => {
-                  const isInner = res.innerBody.id === activeBody.id;
-                  const partner = isInner ? res.outerBody : res.innerBody;
-                  return (
-                    <button
-                      key={res.id}
-                      type="button"
-                      onClick={() => onSelectBody(partner.id)}
-                      title={`Focus ${partner.name} (${res.actualRatio.toFixed(3)}× period ratio)`}
-                      className="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded hover:bg-slate-800/50 transition-colors text-left cursor-pointer"
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0 text-xs text-slate-200">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: partner.swatchColor }}
-                        />
-                        <span className="truncate">
-                          with {shortResonanceBodyName(partner.name)}
-                        </span>
-                        <span className="text-[10px] text-slate-500 shrink-0">
-                          {isInner ? 'outer' : 'inner'}
-                        </span>
-                      </span>
-                      <span className="font-mono-tabular text-[11px] whitespace-nowrap shrink-0">
-                        <span className="font-semibold text-amber-300">{res.ratioLabel}</span>
-                        <span className="text-slate-500 ml-1.5">
-                          · {res.actualRatio.toFixed(2)}× (Δ{res.deviationPct.toFixed(1)}%)
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+
+              {bodyResonances.length > 0 ? (
+                <>
+                  {(() => {
+                    const primaryRes = bodyResonances[0];
+                    const innerName = shortResonanceBodyName(primaryRes.innerBody.name);
+                    const outerName = shortResonanceBodyName(primaryRes.outerBody.name);
+                    return (
+                      <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 px-2.5 py-2 text-[11px]">
+                        <div className="font-medium text-amber-300">
+                          {primaryRes.ratioLabel}{' '}
+                          {primaryRes.isAdjacent ? 'Adjacent Resonance' : 'Harmonic Resonance'} ·{' '}
+                          {innerName} : {outerName}
+                        </div>
+                        <div className="text-slate-300 leading-snug mt-0.5">
+                          {innerName} completes {primaryRes.p} orbits per {primaryRes.q} orbits of{' '}
+                          {outerName} (Δ{primaryRes.deviationPct.toFixed(2)}% from exact ratio).
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="divide-y divide-slate-800/60">
+                    {bodyResonances.map((res) => {
+                      const isInner = res.innerBody.id === activeBody.id;
+                      const partner = isInner ? res.outerBody : res.innerBody;
+                      const roleLabel = res.isAdjacent
+                        ? isInner
+                          ? 'Outer Neighbor'
+                          : 'Inner Neighbor'
+                        : isInner
+                          ? 'Outer'
+                          : 'Inner';
+                      return (
+                        <button
+                          key={res.id}
+                          type="button"
+                          onClick={() => onSelectBody(partner.id)}
+                          title={`Focus ${partner.name} (${res.actualRatio.toFixed(3)}× period ratio)`}
+                          className="w-full flex items-center justify-between gap-2 py-1.5 px-1 rounded hover:bg-slate-800/50 transition-colors text-left cursor-pointer"
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0 text-xs text-slate-200">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: partner.swatchColor }}
+                            />
+                            <span className="truncate">{shortResonanceBodyName(partner.name)}</span>
+                            <span className="text-[10px] text-slate-500 shrink-0">{roleLabel}</span>
+                          </span>
+                          <span className="font-mono-tabular text-[11px] whitespace-nowrap shrink-0">
+                            <span className="font-semibold text-amber-300">{res.ratioLabel}</span>
+                            <span className="text-slate-500 ml-1.5">
+                              · {res.actualRatio.toFixed(2)}× (Δ{res.deviationPct.toFixed(1)}%)
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-lg border border-slate-800/80 bg-[#060a14]/70 px-2.5 py-2 space-y-1.5">
+                  <div className="text-[11px] text-slate-400 leading-snug">
+                    No simple integer orbital resonance locked within ±2.0% tolerance.
+                  </div>
+                  {neighborComparisons.length > 0 && (
+                    <div className="divide-y divide-slate-800/60">
+                      {neighborComparisons.map((comp) => (
+                        <button
+                          key={`${comp.position}-${comp.neighbor.id}`}
+                          type="button"
+                          onClick={() => onSelectBody(comp.neighbor.id)}
+                          title={`Focus ${comp.neighbor.name} (${comp.actualRatio.toFixed(3)}× period ratio)`}
+                          className="w-full flex items-center justify-between gap-2 py-1 px-0.5 rounded hover:bg-slate-800/50 transition-colors text-left cursor-pointer"
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0 text-xs text-slate-200">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: comp.neighbor.swatchColor }}
+                            />
+                            <span className="truncate">
+                              {shortResonanceBodyName(comp.neighbor.name)}
+                            </span>
+                            <span className="text-[10px] text-slate-500 shrink-0">
+                              {comp.position === 'inner' ? 'Inner Neighbor' : 'Outer Neighbor'}
+                            </span>
+                          </span>
+                          <span className="font-mono-tabular text-[11px] whitespace-nowrap shrink-0">
+                            <span className="text-cyan-300">{comp.actualRatio.toFixed(2)}×</span>
+                            <span className="text-slate-500 ml-1.5">
+                              near {comp.nearestRatioLabel} (Δ{comp.deviationPct.toFixed(1)}%)
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Natural Satellites Orbital Periods */}
+          {/* Interactive Natural Satellites List */}
           {!isStar && activeBody.moons && activeBody.moons.length > 0 && (
             <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
-              <div className="text-[11px] font-medium text-slate-400">
-                Natural Satellites (Orbital Period)
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span className="font-medium">Natural Satellites (Click to Inspect)</span>
+                <span className="font-mono-tabular text-[10px] text-slate-500">
+                  {activeBody.moons.length} modeled
+                </span>
               </div>
               <div className="divide-y divide-slate-800/60">
                 {activeBody.moons.map((moon) => {
                   const moonInc = classifyOrbitalInclination(moon.inclinationDeg);
                   const isMoonExtreme = moonInc.tier === 'high' || moonInc.tier === 'polar';
+                  const isMoonActive = focusedMoonId === moon.id;
                   return (
-                    <div
+                    <button
                       key={moon.id}
-                      className="flex items-center justify-between gap-2 py-1 text-xs"
+                      type="button"
+                      onClick={() => {
+                        if (isMoonActive) {
+                          onSelectBody(activeBody.id);
+                        } else if (onSelectMoon) {
+                          onSelectMoon(activeBody.id, moon.id);
+                        }
+                      }}
+                      title={
+                        isMoonActive
+                          ? `Return focus to ${activeBody.name}`
+                          : `Inspect ${moon.name} in 3D`
+                      }
+                      className={`w-full flex items-center justify-between gap-2 py-1.5 px-1.5 rounded text-xs text-left transition-colors cursor-pointer ${
+                        isMoonActive
+                          ? 'bg-sky-500/15 text-sky-200'
+                          : 'hover:bg-slate-800/55 text-slate-200'
+                      }`}
                     >
-                      <span className="flex items-center gap-1.5 text-slate-200 min-w-0">
+                      <span className="flex items-center gap-1.5 min-w-0">
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: moon.color }}
                         />
-                        <span className="truncate">{moon.name}</span>
+                        <span className="truncate font-medium">{moon.name}</span>
                         {isMoonExtreme && (
                           <span
                             title={`${moonInc.title} (${moon.inclinationDeg.toFixed(1)}°)`}
@@ -1194,9 +1623,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                       <span className="font-mono-tabular text-[11px] text-slate-300 whitespace-nowrap shrink-0">
                         {formatPeriod(Math.abs(moon.orbitalPeriodDays))}
                         {isMoonExtreme ? ` · ${moon.inclinationDeg.toFixed(1)}° inc` : ''}
-                        {moon.orbitalPeriodDays < 0 ? ' · Retrograde (CW)' : ''}
+                        {moon.orbitalPeriodDays < 0 ? ' · Retro' : ''}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1209,14 +1638,65 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <p className="text-xs text-slate-300 leading-relaxed">{activeBody.summary}</p>
           </div>
 
-          <button
-            type="button"
-            onClick={onResetOverview}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
-          >
-            <Compass className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Return to System Overview</span>
-          </button>
+          {/* Field & Albedo Review Notes + Personal Saved Study Note */}
+          <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-amber-300">
+                Field & Albedo Review Notes
+              </span>
+              {onOpenNotes && (
+                <button
+                  type="button"
+                  onClick={onOpenNotes}
+                  className="text-[11px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
+                >
+                  All Planet Notes
+                </button>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-slate-800/80 bg-[#060a14] p-2.5 space-y-1.5 text-[11px] leading-relaxed text-slate-300">
+              <p>
+                <span className="text-slate-100 font-medium">Surface View: </span>
+                {activeFieldNote.trueColorFeatures}
+              </p>
+              <p>
+                <span className="text-amber-300 font-medium">False Color Albedo: </span>
+                {activeFieldNote.falseAlbedoInterpretation}
+              </p>
+              <p className="text-slate-400">
+                <span className="text-slate-300 font-medium">Highlights: </span>
+                {activeFieldNote.scienceHighlights}
+              </p>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="flex items-center justify-between text-[10px] text-slate-400">
+                <span>
+                  My Review Note ({selectedMoonDetail ? selectedMoonDetail.name : activeBody.name})
+                </span>
+                <span className="text-slate-500">Saved locally</span>
+              </span>
+              <textarea
+                rows={2}
+                value={draftNote}
+                onChange={(e) => handleNoteChange(e.target.value)}
+                placeholder={`Jot down observations for ${selectedMoonDetail ? selectedMoonDetail.name : activeBody.name}...`}
+                className="w-full rounded-lg border border-slate-800 bg-[#060a14] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60 resize-y"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={onResetOverview}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+            >
+              <Compass className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Return to System Overview</span>
+            </button>
+          </div>
         </div>
       )}
     </aside>

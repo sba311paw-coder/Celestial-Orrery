@@ -45,8 +45,10 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['Z'], description: 'Toggle habitable zone band' },
       { keys: ['D'], description: 'Toggle ecliptic orrery dial' },
       { keys: ['B'], description: 'Toggle heliopause & termination shock' },
+      { keys: ['K'], description: 'Toggle focused planet Hill sphere' },
       { keys: ['G'], description: 'Toggle L1–L5 Lagrange points' },
       { keys: ['P'], description: 'Toggle Parallax View mode' },
+      { keys: ['M'], description: 'Toggle True Color / False Color Albedo' },
       { keys: ['A'], description: 'Toggle ambient starlight fill' },
     ],
   },
@@ -55,6 +57,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ['S'], description: 'Export PNG screenshot of 3D view' },
       { keys: ['C'], description: 'Open or close system comparison' },
+      { keys: ['N'], description: 'Open or close Solar System review notes' },
       { keys: ['H'], description: 'Toggle Zen mode (hide / show HUD)' },
       { keys: ['?'], description: 'Open or close keyboard shortcuts' },
     ],

@@ -7,7 +7,7 @@ import {
   RingSpec,
   StarSystemData,
 } from '../data/systems';
-import { ProceduralTextureLibrary } from './proceduralTextures';
+import { ProceduralTextureLibrary, SurfaceColorMode } from './proceduralTextures';
 
 export interface OrbitalTrail {
   line: THREE.Line;
@@ -128,6 +128,8 @@ export interface BuiltMoon {
   spec: MoonSpec;
   pivot: THREE.Group;
   mesh: THREE.Mesh;
+  focusRing: THREE.Mesh;
+  rayProxy: THREE.Mesh;
   trail: OrbitalTrail;
 }
 
@@ -148,6 +150,16 @@ export interface BuiltPlanet {
   trail: OrbitalTrail;
   rayProxy: THREE.Mesh;
   moons: BuiltMoon[];
+  trueColorMap: THREE.Texture;
+  falseAlbedoMap: THREE.Texture;
+  baseBumpScale: number;
+  baseCloudOpacity: number;
+  baseAtmosphereOpacity: number;
+  baseEmissiveIntensity: number;
+  isLava: boolean;
+  appliedSurfaceMode: SurfaceColorMode;
+  nightLightsUniform: { value: number } | null;
+  ringShadowPosUniform: { value: THREE.Vector3 } | null;
 }
 
 export interface BuiltStar {
@@ -275,18 +287,26 @@ export function buildStarGroup(
       }
 
       void main() {
-        vec3 p = vLocalPos * 4.5 + vec3(uTime * 0.08, -uTime * 0.05, uTime * 0.06);
+        vec3 p = vLocalPos * 4.8 + vec3(uTime * 0.08, -uTime * 0.05, uTime * 0.06);
         float n1 = fbm(p);
-        float n2 = fbm(p * 2.2 - vec3(uTime * 0.12));
-        float plasma = clamp(n1 * 0.65 + n2 * 0.35, 0.0, 1.0);
+        float n2 = fbm(p * 2.4 - vec3(uTime * 0.12));
+        float plasma = clamp(n1 * 0.62 + n2 * 0.38, 0.0, 1.0);
+
+        // Active mid-latitude sunspot belt + bright magnetic faculae
+        float spotBelt = exp(-pow((abs(vLocalPos.y) - 0.24) / 0.16, 2.0));
+        float spotField = fbm(vLocalPos * 6.5 + vec3(0.0, 0.0, uTime * 0.02));
+        float spotMask = spotBelt * smoothstep(0.68, 0.80, spotField);
+        float faculae = spotBelt * smoothstep(0.60, 0.68, spotField) * (1.0 - smoothstep(0.68, 0.74, spotField));
 
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float ndotv = max(0.0, dot(normalize(vNormal), viewDir));
-        float limb = pow(ndotv, 0.42);
+        float limb = pow(ndotv, 0.44);
 
-        vec3 col = mix(uEdgeColor, uMidColor, smoothstep(0.15, 0.62, plasma));
-        col = mix(col, uCoreColor, smoothstep(0.55, 0.92, plasma) * (0.45 + 0.55 * limb));
-        col *= (0.78 + 0.45 * limb);
+        vec3 col = mix(uEdgeColor, uMidColor, smoothstep(0.14, 0.62, plasma));
+        col = mix(col, uCoreColor, smoothstep(0.54, 0.92, plasma) * (0.45 + 0.55 * limb));
+        col += uCoreColor * faculae * 0.26;
+        col *= mix(1.0, 0.24, spotMask);
+        col *= (0.78 + 0.46 * limb);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -294,7 +314,7 @@ export function buildStarGroup(
   });
 
   const photosphere = new THREE.Mesh(
-    new THREE.SphereGeometry(R, 48, 48),
+    new THREE.SphereGeometry(R, 64, 48),
     photosphereMaterial
   );
   root.add(photosphere);
@@ -434,52 +454,121 @@ export function buildPlanetGroup(
 
   // 1. Primary Planetary Surface Globe (PBR with procedural albedo, bump, and roughness)
   const isLava = body.textureType === 'lava';
+  const baseBumpScale =
+    body.kind === 'terrestrial' || body.kind === 'super-earth' ? 0.045 : 0.015;
+  const baseEmissiveIntensity = isLava ? 0.42 : 0;
   const surfaceMat = new THREE.MeshStandardMaterial({
     map: texSet.map,
     bumpMap: texSet.bumpMap,
-    bumpScale: body.kind === 'terrestrial' || body.kind === 'super-earth' ? 0.045 : 0.015,
+    bumpScale: baseBumpScale,
     roughnessMap: texSet.roughnessMap,
     roughness: 1.0,
-    metalness: body.textureType === 'mercury' ? 0.18 : 0.04,
+    metalness: body.textureType === 'mercury' ? 0.12 : 0.0,
     emissive: isLava ? new THREE.Color('#ea580c') : new THREE.Color('#000000'),
     emissiveMap: isLava ? texSet.map : null,
-    emissiveIntensity: isLava ? 0.42 : 0,
+    emissiveIntensity: baseEmissiveIntensity,
   });
 
-  const surfaceMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 44, 32), surfaceMat);
+  let nightLightsUniform: { value: number } | null = null;
+  if (texSet.nightLightsMap) {
+    const nightTex = texSet.nightLightsMap;
+    const enabledUniform = { value: 1.0 };
+    nightLightsUniform = enabledUniform;
+    surfaceMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uNightLightsMap = { value: nightTex };
+      shader.uniforms.uNightLightsEnabled = enabledUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec2 vCityUv;
+           varying vec3 vWorldPosCity;
+           varying vec3 vWorldNormalCity;`
+        )
+        .replace(
+          '#include <uv_vertex>',
+          `#include <uv_vertex>
+           vCityUv = uv;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vWorldPosCity = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vWorldNormalCity = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform sampler2D uNightLightsMap;
+           uniform float uNightLightsEnabled;
+           varying vec2 vCityUv;
+           varying vec3 vWorldPosCity;
+           varying vec3 vWorldNormalCity;`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           float sunFacing = dot(normalize(vWorldNormalCity), normalize(-vWorldPosCity));
+           float nightFactor = smoothstep(0.14, -0.22, sunFacing);
+           vec3 cityGlow = texture2D(uNightLightsMap, vCityUv).rgb;
+           totalEmissiveRadiance += cityGlow * nightFactor * uNightLightsEnabled * 1.25;`
+        );
+    };
+    surfaceMat.customProgramCacheKey = () => `earth-night-lights-${body.id}`;
+  }
+
+  const oblateY =
+    body.textureType === 'saturn' ? 0.902 : body.textureType === 'jupiter' ? 0.935 : 1.0;
+
+  const surfaceMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), surfaceMat);
+  surfaceMesh.scale.y = oblateY;
   surfaceMesh.castShadow = !isSoftwareGl;
   surfaceMesh.receiveShadow = !isSoftwareGl;
   tiltGroup.add(surfaceMesh);
 
   // 2. Cloud / Storm Deck Layer
   let cloudMesh: THREE.Mesh | null = null;
+  const baseCloudOpacity =
+    body.textureType === 'venus' ? 0.85 : body.textureType === 'earth' ? 0.56 : 0.72;
   if (body.hasClouds) {
-    const cloudTex = textures.getCloudTexture(body.cloudTint ?? '#ffffff', variantIndex + 2);
+    const cloudTex = textures.getCloudTexture(
+      body.cloudTint ?? '#ffffff',
+      variantIndex + 2,
+      body.textureType
+    );
     const cloudMat = new THREE.MeshStandardMaterial({
       map: cloudTex,
       transparent: true,
-      opacity: body.textureType === 'venus' ? 0.85 : 0.72,
-      roughness: 0.9,
+      opacity: baseCloudOpacity,
+      roughness: 0.92,
       metalness: 0.0,
       depthWrite: false,
     });
-    cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.022, 36, 28), cloudMat);
+    cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.018, 48, 36), cloudMat);
+    cloudMesh.scale.y = oblateY;
     tiltGroup.add(cloudMesh);
   }
 
-  // 3. Fresnel Atmosphere Scattering Rim Shell
+  // 3. Directional Sunlit-Limb Rayleigh Atmosphere Scattering Rim Shell
   let atmosphereMesh: THREE.Mesh | null = null;
+  const baseAtmosphereOpacity = body.atmosphereOpacity ?? 0.35;
   if (body.atmosphereColor) {
     const atmoMat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(body.atmosphereColor) },
-        uOpacity: { value: body.atmosphereOpacity ?? 0.35 },
+        uOpacity: { value: baseAtmosphereOpacity },
       },
       vertexShader: `
         varying vec3 vNormal;
         varying vec3 vViewDir;
+        varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vWorldNormal = normalize(mat3(modelMatrix) * normal);
+          vec4 mv = viewMatrix * wp;
           vNormal = normalize(normalMatrix * normal);
           vViewDir = normalize(-mv.xyz);
           gl_Position = projectionMatrix * mv;
@@ -490,9 +579,13 @@ export function buildPlanetGroup(
         uniform float uOpacity;
         varying vec3 vNormal;
         varying vec3 vViewDir;
+        varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
         void main() {
-          float rim = 1.0 - max(0.0, dot(vNormal, vViewDir));
-          float glow = pow(rim, 3.0) * uOpacity;
+          float rim = 1.0 - max(0.0, dot(normalize(vNormal), normalize(vViewDir)));
+          float sunDot = dot(normalize(vWorldNormal), normalize(-vWorldPos));
+          float daylight = mix(0.12, 1.25, smoothstep(-0.35, 0.45, sunDot));
+          float glow = pow(rim, 3.6) * uOpacity * daylight;
           gl_FragColor = vec4(uColor, glow);
         }
       `,
@@ -500,16 +593,18 @@ export function buildPlanetGroup(
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    atmosphereMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.065, 36, 28), atmoMat);
+    atmosphereMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.038, 48, 36), atmoMat);
+    atmosphereMesh.scale.y = oblateY;
     tiltGroup.add(atmosphereMesh);
   }
 
-  // 4. Planetary Ring System (Saturn, Uranus, 55 Cancri d)
+  // 4. Planetary Ring System with radial planetary shadow cone
   let ringMesh: THREE.Mesh | null = null;
+  let ringShadowPosUniform: { value: THREE.Vector3 } | null = null;
   if (body.rings) {
     const innerR = R * body.rings.innerScale;
     const outerR = R * body.rings.outerScale;
-    const ringGeo = new THREE.RingGeometry(innerR, outerR, 96, 4);
+    const ringGeo = new THREE.RingGeometry(innerR, outerR, 128, 4);
     applyRadialRingUVs(ringGeo, innerR, outerR);
     ringGeo.rotateX(-Math.PI / 2);
 
@@ -523,6 +618,46 @@ export function buildPlanetGroup(
       metalness: 0.05,
       depthWrite: false,
     });
+
+    const planetPosUniform = { value: new THREE.Vector3() };
+    ringShadowPosUniform = planetPosUniform;
+    ringMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPlanetPos = planetPosUniform;
+      shader.uniforms.uPlanetRadius = { value: R };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vRingWorldPos;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vRingWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform vec3 uPlanetPos;
+           uniform float uPlanetRadius;
+           varying vec3 vRingWorldPos;`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           vec3 dirToStar = normalize(-vRingWorldPos);
+           vec3 toPlanet = uPlanetPos - vRingWorldPos;
+           float proj = dot(toPlanet, dirToStar);
+           if (proj > 0.0) {
+             float perpDist = length(toPlanet - dirToStar * proj);
+             float ringShadow = smoothstep(uPlanetRadius * 0.94, uPlanetRadius * 1.04, perpDist);
+             diffuseColor.rgb *= mix(0.08, 1.0, ringShadow);
+           }`
+        );
+    };
+    ringMat.customProgramCacheKey = () => `planetary-ring-shadow-${body.id}`;
+
     ringMesh = new THREE.Mesh(ringGeo, ringMat);
     ringMesh.receiveShadow = !isSoftwareGl;
     tiltGroup.add(ringMesh);
@@ -563,16 +698,48 @@ export function buildPlanetGroup(
       const mPivot = new THREE.Group();
       mPivot.rotation.z = THREE.MathUtils.degToRad(mSpec.inclinationDeg);
 
+      const moonTex = textures.getMoonTexture(mSpec.id, mSpec.color);
       const mMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(mSpec.radiusScene, 18, 14),
+        new THREE.SphereGeometry(mSpec.radiusScene, 28, 22),
         new THREE.MeshStandardMaterial({
-          color: mSpec.color,
-          roughness: 0.88,
-          metalness: 0.06,
+          map: moonTex,
+          roughness: mSpec.id === 'enceladus' || mSpec.id === 'europa' ? 0.55 : 0.9,
+          metalness: 0.0,
         })
       );
       mMesh.position.x = mSpec.orbitRadiusScene;
       mPivot.add(mMesh);
+
+      const mFocusGeo = new THREE.RingGeometry(
+        mSpec.radiusScene * 1.55,
+        mSpec.radiusScene * 1.78,
+        32
+      );
+      mFocusGeo.rotateX(-Math.PI / 2);
+      const mFocusRing = new THREE.Mesh(
+        mFocusGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        })
+      );
+      mFocusRing.position.x = mSpec.orbitRadiusScene;
+      mFocusRing.visible = false;
+      mPivot.add(mFocusRing);
+
+      const mProxyRadius = Math.max(mSpec.radiusScene * 2.4, 0.45);
+      const mRayProxy = new THREE.Mesh(
+        new THREE.SphereGeometry(mProxyRadius, 12, 10),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      mRayProxy.position.x = mSpec.orbitRadiusScene;
+      mRayProxy.layers.set(1);
+      mRayProxy.userData.bodyId = body.id;
+      mRayProxy.userData.moonId = mSpec.id;
+      mPivot.add(mRayProxy);
 
       // Subtle moon orbit ring
       const mRingPts: THREE.Vector3[] = [];
@@ -594,7 +761,14 @@ export function buildPlanetGroup(
 
       root.add(mPivot);
       const moonTrail = createOrbitalTrail(mSpec.color, 220, 0.14, 0.72);
-      moons.push({ spec: mSpec, pivot: mPivot, mesh: mMesh, trail: moonTrail });
+      moons.push({
+        spec: mSpec,
+        pivot: mPivot,
+        mesh: mMesh,
+        focusRing: mFocusRing,
+        rayProxy: mRayProxy,
+        trail: moonTrail,
+      });
     });
   }
 
@@ -649,7 +823,7 @@ export function buildPlanetGroup(
   root.add(alignmentGroup);
 
   // 8. Invisible generously-sized Raycast Proxy on Layer 1
-  const proxyRadius = Math.max(R * 1.55, 1.35);
+  const proxyRadius = Math.max(R * 1.95, 1.85);
   const rayProxy = new THREE.Mesh(
     new THREE.SphereGeometry(proxyRadius, 14, 12),
     new THREE.MeshBasicMaterial({ visible: false })
@@ -692,7 +866,61 @@ export function buildPlanetGroup(
     trail,
     rayProxy,
     moons,
+    trueColorMap: texSet.map,
+    falseAlbedoMap: texSet.falseAlbedoMap,
+    baseBumpScale,
+    baseCloudOpacity,
+    baseAtmosphereOpacity,
+    baseEmissiveIntensity,
+    isLava,
+    appliedSurfaceMode: 'true-color',
+    nightLightsUniform,
+    ringShadowPosUniform,
   };
+}
+
+/**
+ * Switches a planet's material between natural true surface colors and
+ * false-color albedo mapping (with boosted relief and translucent clouds so
+ * geological structures stand out clearly).
+ */
+export function applyPlanetSurfaceColorMode(
+  planet: BuiltPlanet,
+  mode: SurfaceColorMode
+): void {
+  if (planet.appliedSurfaceMode === mode) return;
+  planet.appliedSurfaceMode = mode;
+
+  const mat = planet.surfaceMesh.material as THREE.MeshStandardMaterial;
+  const isFalse = mode === 'false-albedo';
+
+  mat.map = isFalse ? planet.falseAlbedoMap : planet.trueColorMap;
+  mat.bumpScale = isFalse ? planet.baseBumpScale * 1.65 : planet.baseBumpScale;
+
+  if (planet.isLava) {
+    mat.emissiveMap = isFalse ? planet.falseAlbedoMap : planet.trueColorMap;
+    mat.emissiveIntensity = isFalse ? 0.16 : planet.baseEmissiveIntensity;
+  }
+  if (planet.nightLightsUniform) {
+    planet.nightLightsUniform.value = isFalse ? 0.0 : 1.0;
+  }
+  mat.needsUpdate = true;
+
+  if (planet.cloudMesh) {
+    const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
+    const isSolidWorld =
+      planet.data.kind === 'terrestrial' || planet.data.kind === 'super-earth';
+    cloudMat.opacity = isFalse
+      ? planet.baseCloudOpacity * (isSolidWorld ? 0.12 : 0.25)
+      : planet.baseCloudOpacity;
+  }
+
+  if (planet.atmosphereMesh) {
+    const atmoMat = planet.atmosphereMesh.material as THREE.ShaderMaterial;
+    atmoMat.uniforms.uOpacity.value = isFalse
+      ? planet.baseAtmosphereOpacity * 0.45
+      : planet.baseAtmosphereOpacity;
+  }
 }
 
 export function buildOrreryDialGroup(
@@ -1397,4 +1625,133 @@ export function buildHeliosphereBoundaryGroup(
     terminationShockShell,
   };
 }
+
+export interface BuiltHillSphereOverlay {
+  root: THREE.Group;
+  shell: THREE.Mesh;
+}
+
+/**
+ * Computes the visual Hill Sphere radius in scene units around a planet so it
+ * clears the planet globe, rings, and host star while scaling smoothly by mass ratio mu.
+ */
+export function computeVisualHillRadius(
+  planet: CelestialBodyData,
+  starMassSolar: number,
+  rScene: number,
+  starVisR: number
+): number {
+  const starMassEarth = Math.max(1, starMassSolar * 332946);
+  const mu = planet.massEarth / (starMassEarth + planet.massEarth);
+  const rHill = Math.cbrt(mu / 3);
+  const scaledHill = Math.max(rHill, 0.14 * Math.pow(Math.max(1e-7, mu) / 3e-6, 0.22));
+  const minClearance = planet.rings
+    ? planet.visualRadius * Math.max(1.85, planet.rings.outerScale * 1.18)
+    : planet.visualRadius * 1.85;
+  const maxVisualCap = planet.rings
+    ? planet.visualRadius * Math.max(2.95, planet.rings.outerScale * 1.32)
+    : planet.visualRadius * 2.95;
+  const maxStarClearance = Math.max(minClearance * 0.9, rScene - starVisR * 1.45);
+  return Math.min(
+    maxStarClearance,
+    Math.max(minClearance, Math.min(maxVisualCap, rScene * Math.min(0.28, scaledHill)))
+  );
+}
+
+/**
+ * Builds a unit-radius faint translucent spherical Hill sphere boundary (scaled per-frame
+ * to the focused planet's instantaneous Hill radius).
+ */
+export function buildHillSphereOverlayGroup(): BuiltHillSphereOverlay {
+  const root = new THREE.Group();
+  root.name = 'hill-sphere-overlay';
+  root.visible = false;
+
+  const shellMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(0x818cf8) },
+      uRimColor: { value: new THREE.Color(0x38bdf8) },
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform vec3 uRimColor;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+        float rim = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.4);
+        float alpha = 0.03 + rim * 0.25;
+        vec3 col = mix(uColor, uRimColor, rim);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), shellMat);
+  shell.renderOrder = 3;
+  root.add(shell);
+
+  const ringSegs = 72;
+  const makeUnitRing = (
+    plane: 'xz' | 'xy' | 'yz',
+    colorHex: number,
+    opacity: number,
+    dashed = false
+  ) => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < ringSegs; i++) {
+      const a = (i / ringSegs) * Math.PI * 2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      if (plane === 'xz') pts.push(new THREE.Vector3(c, 0, s));
+      else if (plane === 'xy') pts.push(new THREE.Vector3(c, s, 0));
+      else pts.push(new THREE.Vector3(0, s, c));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = dashed
+      ? new THREE.LineDashedMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity,
+          dashSize: 0.09,
+          gapSize: 0.07,
+          depthWrite: false,
+        })
+      : new THREE.LineBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+        });
+    const loop = new THREE.LineLoop(geo, mat);
+    if (dashed) {
+      loop.computeLineDistances();
+    }
+    return loop;
+  };
+
+  root.add(makeUnitRing('xz', 0x60a5fa, 0.34));
+  root.add(makeUnitRing('xy', 0x818cf8, 0.14, true));
+  root.add(makeUnitRing('yz', 0x818cf8, 0.14, true));
+
+  return {
+    root,
+    shell,
+  };
+}
+
 

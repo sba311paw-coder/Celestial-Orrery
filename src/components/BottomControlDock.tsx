@@ -9,6 +9,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { StarSystemData } from '../data/systems';
+import { SurfaceColorMode } from '../three/proceduralTextures';
 import { CameraViewMode } from './OrreryViewport';
 
 interface BottomControlDockProps {
@@ -33,6 +34,8 @@ interface BottomControlDockProps {
   onToggleOrreryDial: () => void;
   showLagrangePoints: boolean;
   onToggleLagrangePoints: () => void;
+  showHillSphere: boolean;
+  onToggleHillSphere: () => void;
   showHeliopause: boolean;
   onToggleHeliopause: () => void;
   parallaxView: boolean;
@@ -41,6 +44,8 @@ interface BottomControlDockProps {
   onChangeSunIntensity: (val: number) => void;
   ambientLightEnabled: boolean;
   onToggleAmbientLight: () => void;
+  surfaceColorMode: SurfaceColorMode;
+  onChangeSurfaceColorMode: (mode: SurfaceColorMode) => void;
   cameraViewMode: CameraViewMode;
   onChangeCameraViewMode: (mode: CameraViewMode) => void;
   dockCollapsed: boolean;
@@ -106,6 +111,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleOrreryDial,
   showLagrangePoints,
   onToggleLagrangePoints,
+  showHillSphere,
+  onToggleHillSphere,
   showHeliopause,
   onToggleHeliopause,
   parallaxView,
@@ -114,6 +121,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onChangeSunIntensity,
   ambientLightEnabled,
   onToggleAmbientLight,
+  surfaceColorMode,
+  onChangeSurfaceColorMode,
   cameraViewMode,
   onChangeCameraViewMode,
   dockCollapsed,
@@ -130,7 +139,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const bodies = [system.star, ...system.planets];
 
   return (
-    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1040px,95vw)] overflow-hidden">
+    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1140px,96vw)] overflow-hidden">
       <div
         className={`pb-2 transition-transform duration-300 ease-out ${
           dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
@@ -329,21 +338,15 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           </div>
         </div>
 
-        {/* Row 3: Global Scene Lighting Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0">
-              Scene Lighting
-            </span>
-
-            <div className="w-px h-3.5 bg-slate-800 shrink-0" />
-
+        {/* Row 3: Global Scene Lighting, Surface Albedo Mapping & Analytical Overlays */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <label
               htmlFor="sun-intensity-slider"
-              className="flex items-center gap-2 text-xs text-slate-300 whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
             >
               <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-              <span>Sun Intensity</span>
+              <span>Sun</span>
               <input
                 id="sun-intensity-slider"
                 type="range"
@@ -353,15 +356,71 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 value={sunIntensity}
                 aria-label="Sun light intensity"
                 onChange={(e) => onChangeSunIntensity(Number(e.target.value))}
-                className="orrery-slider w-24 sm:w-32"
+                className="orrery-slider w-16 sm:w-20"
               />
-              <span className="font-mono-tabular text-xs font-medium text-amber-300 w-11 text-right whitespace-nowrap">
+              <span className="font-mono-tabular text-xs font-medium text-amber-300 w-10 text-right whitespace-nowrap">
                 {Math.round(sunIntensity * 100)}%
               </span>
             </label>
+
+            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
+
+            <div
+              role="group"
+              aria-label="Planetary surface color mode"
+              className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => onChangeSurfaceColorMode('true-color')}
+                aria-pressed={surfaceColorMode === 'true-color'}
+                title="Render planets in natural True Surface Color (M)"
+                className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                  surfaceColorMode === 'true-color'
+                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                True Surface Color
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeSurfaceColorMode('false-albedo')}
+                aria-pressed={surfaceColorMode === 'false-albedo'}
+                title="Switch to False Color Albedo Mapping to highlight geological surface features (M)"
+                className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                  surfaceColorMode === 'false-albedo'
+                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                False Color Albedo Mapping
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleHillSphere}
+              aria-pressed={showHillSphere}
+              title="Toggle gravitational Hill sphere boundary around the focused planet (K)"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                showHillSphere
+                  ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Hill Sphere</span>
+              <span
+                className={`font-mono-tabular ${
+                  showHillSphere ? 'text-indigo-300' : 'text-slate-500'
+                }`}
+              >
+                {showHillSphere ? 'On' : 'Off'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={onToggleHeliopause}
