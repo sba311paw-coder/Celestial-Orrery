@@ -7,16 +7,50 @@ export type OrbitalEventKind =
   | 'periapsis'
   | 'eclipse';
 
+export type OrbitalEventCategory =
+  | 'solar-transit'
+  | 'solar-eclipse'
+  | 'lunar-eclipse'
+  | 'secondary-eclipse'
+  | 'planetary-eclipse'
+  | 'conjunction'
+  | 'opposition'
+  | 'periapsis';
+
 export interface OrbitalEvent {
   id: string;
   kind: OrbitalEventKind;
+  category: OrbitalEventCategory;
   label: string;
   title: string;
   detail: string;
   simDays: number;
   primaryBodyId: string;
   secondaryBodyId?: string;
+  moonId?: string;
+  impactParam?: number;
 }
+
+export type ActiveEclipseKind = 'solar-eclipse' | 'lunar-eclipse';
+export type EclipseTotalityPhase = 'total' | 'partial' | 'penumbral';
+
+export interface ActiveEclipseTelemetry {
+  id: string;
+  kind: ActiveEclipseKind;
+  label: 'Solar Eclipse' | 'Lunar Eclipse';
+  planetId: string;
+  planetName: string;
+  shortPlanetName: string;
+  moonId: string;
+  moonName: string;
+  impactParam: number;
+  obscuration: number;
+  phase: EclipseTotalityPhase;
+  simDays: number;
+}
+
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
 
 function wrapAngleRad(rad: number): number {
   let a = rad % (Math.PI * 2);
@@ -38,13 +72,13 @@ export function getEventLookaheadDays(system: StarSystemData): number {
     case 'solar':
       return 480;
     case 'trappist1':
-      return 16;
+      return 18;
     case 'kepler186':
       return 48;
     case 'cancri55':
       return 50;
     case 'hd189733':
-      return 9;
+      return 10;
     default: {
       const periods = system.planets.map((p) => p.orbitalPeriodDays).filter((p) => p > 0);
       const minP = periods.length > 0 ? Math.min(...periods) : 30;
@@ -62,7 +96,7 @@ function bisectZero(
   let lo = t0;
   let hi = t1;
   let flo = v0;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     const mid = (lo + hi) * 0.5;
     const fmid = fn(mid);
     if ((flo <= 0 && fmid <= 0) || (flo >= 0 && fmid >= 0)) {
@@ -81,13 +115,48 @@ function getLonXZ(body: CelestialBodyData, simDays: number, starMassSolar: numbe
 }
 
 /**
- * Computes upcoming orbital events (conjunctions, oppositions, transits, periapses)
- * for the active planetary system using the exact Keplerian solver.
+ * Computes distance from point P to the ray starting at origin (0,0,0) through rayTarget.
+ * Returns { perpDist, proj } along the normalized ray.
+ */
+function rayPerpDistanceFromOrigin(
+  rx: number,
+  ry: number,
+  rz: number,
+  px: number,
+  py: number,
+  pz: number
+): { perpDist: number; proj: number; rayLen: number } {
+  const rayLen = Math.hypot(rx, ry, rz);
+  if (rayLen <= 1e-6) {
+    return { perpDist: Math.hypot(px, py, pz), proj: 0, rayLen: 0 };
+  }
+  const ux = rx / rayLen;
+  const uy = ry / rayLen;
+  const uz = rz / rayLen;
+  const proj = px * ux + py * uy + pz * uz;
+  const dx = px - ux * proj;
+  const dy = py - uy * proj;
+  const dz = pz - uz * proj;
+  return { perpDist: Math.hypot(dx, dy, dz), proj, rayLen };
+}
+
+function formatTransitDepth(planetRadiusKm: number, starRadiusKm: number): string {
+  if (starRadiusKm <= 0 || planetRadiusKm <= 0) return '';
+  const ratio = planetRadiusKm / starRadiusKm;
+  const depthPct = ratio * ratio * 100;
+  if (depthPct >= 0.1) return `${depthPct.toFixed(2)}%`;
+  const ppm = Math.round(depthPct * 10000);
+  return `${ppm.toLocaleString('en-US')} ppm`;
+}
+
+/**
+ * Computes upcoming orbital, transit, and eclipse events for the active system
+ * using exact 3D Keplerian orbital geometry and moon sub-orbit alignments.
  */
 export function computeUpcomingOrbitalEvents(
   system: StarSystemData,
   startSimDays: number,
-  maxEvents = 12
+  maxEvents = 24
 ): OrbitalEvent[] {
   const planets = system.planets;
   if (planets.length === 0) return [];
@@ -102,6 +171,7 @@ export function computeUpcomingOrbitalEvents(
 
   const rawEvents: OrbitalEvent[] = [];
   const starMass = system.starMassSolar;
+  const starVisR = Math.max(0.2, system.star.visualRadius);
 
   // Sample positions across [startSimDays, startSimDays + horizonDays]
   const lonGrid: number[][] = Array.from({ length: planets.length }, () => new Array(numSteps + 1));
@@ -116,7 +186,7 @@ export function computeUpcomingOrbitalEvents(
     }
   }
 
-  // 1. Pairwise Planetary Conjunctions (and Earth Oppositions / Inferior Conjunctions in Sol)
+  // 1. Pairwise Planetary Conjunctions, Oppositions, Solar Transits (inner-Earth) & Mutual Planetary Eclipses
   for (let i = 0; i < planets.length; i++) {
     for (let j = i + 1; j < planets.length; j++) {
       const pA = planets[i];
@@ -138,34 +208,108 @@ export function computeUpcomingOrbitalEvents(
             prevDiff
           );
 
-          let kind: OrbitalEventKind = 'conjunction';
-          let label = 'Conjunction';
-          if (system.id === 'solar') {
-            if (pA.id === 'earth' || pB.id === 'earth') {
-              const other = pA.id === 'earth' ? pB : pA;
-              if (other.id === 'mercury' || other.id === 'venus') {
-                label = 'Inferior Conj.';
-              } else {
-                kind = 'opposition';
-                label = 'Opposition';
-              }
-            }
-          }
-
           const stateA = computeKeplerianState(pA, exactT, starMass);
           const stateB = computeKeplerianState(pB, exactT, starMass);
-          const nameA = shortEventBodyName(pA.name);
-          const nameB = shortEventBodyName(pB.name);
+          const innerIsA = stateA.distanceAU <= stateB.distanceAU;
+          const innerP = innerIsA ? pA : pB;
+          const outerP = innerIsA ? pB : pA;
+          const innerState = innerIsA ? stateA : stateB;
+          const outerState = innerIsA ? stateB : stateA;
+
+          const nameInner = shortEventBodyName(innerP.name);
+          const nameOuter = shortEventBodyName(outerP.name);
+
+          // 3D angular separation between inner & outer planet vectors from host star
+          const lenIn = Math.hypot(innerState.x, innerState.y, innerState.z);
+          const lenOut = Math.hypot(outerState.x, outerState.y, outerState.z);
+          const cosAngle =
+            lenIn > 1e-6 && lenOut > 1e-6
+              ? Math.max(
+                  -1,
+                  Math.min(
+                    1,
+                    (innerState.x * outerState.x +
+                      innerState.y * outerState.y +
+                      innerState.z * outerState.z) /
+                      (lenIn * lenOut)
+                  )
+                )
+              : 1;
+          const sepDeg = Math.acos(cosAngle) * RAD_TO_DEG;
+
+          // Star -> inner planet shadow ray to outer planet
+          const { perpDist } = rayPerpDistanceFromOrigin(
+            innerState.x,
+            innerState.y,
+            innerState.z,
+            outerState.x,
+            outerState.y,
+            outerState.z
+          );
+          const mutualShadowR = innerP.visualRadius + outerP.visualRadius * 0.55;
+          const bMutual = perpDist / Math.max(0.1, mutualShadowR);
+
+          let kind: OrbitalEventKind = 'conjunction';
+          let category: OrbitalEventCategory = 'conjunction';
+          let label = 'Conjunction';
+          let title = `${nameInner} · ${nameOuter}`;
+          let detail = `${innerState.distanceAU.toFixed(2)} / ${outerState.distanceAU.toFixed(2)} AU · Δ${sepDeg.toFixed(1)}°`;
+          let impactParam: number | undefined;
+
+          if (system.id === 'solar' && (pA.id === 'earth' || pB.id === 'earth')) {
+            if (innerP.id === 'mercury' || innerP.id === 'venus') {
+              // Check if Earth -> InnerPlanet sightline intersects solar disc
+              const vx = innerState.x - outerState.x;
+              const vy = innerState.y - outerState.y;
+              const vz = innerState.z - outerState.z;
+              const vLen = Math.hypot(vx, vy, vz);
+              const crossX = outerState.y * vz - outerState.z * vy;
+              const crossY = outerState.z * vx - outerState.x * vz;
+              const crossZ = outerState.x * vy - outerState.y * vx;
+              const dStar = vLen > 1e-6 ? Math.hypot(crossX, crossY, crossZ) / vLen : 99;
+              const bSolar = dStar / (starVisR * 0.45);
+
+              if (bSolar <= 1.05 || sepDeg <= 1.15) {
+                kind = 'transit';
+                category = 'solar-transit';
+                label = 'Solar Transit';
+                title = `${nameInner} across Sol`;
+                impactParam = bSolar;
+                detail = `b=${bSolar.toFixed(2)} · Δ${sepDeg.toFixed(2)}°`;
+              } else {
+                kind = 'conjunction';
+                category = 'conjunction';
+                label = 'Inferior Conj.';
+                title = `${nameInner} · Earth`;
+                detail = `Δβ ${sepDeg.toFixed(1)}° · ${innerState.distanceAU.toFixed(2)} AU`;
+              }
+            } else {
+              kind = 'opposition';
+              category = 'opposition';
+              label = 'Opposition';
+              title = `${nameOuter} · Earth`;
+              detail = `${outerState.distanceAU.toFixed(2)} AU · Δ${sepDeg.toFixed(1)}°`;
+            }
+          } else if (bMutual <= 0.65 && sepDeg <= 0.65) {
+            kind = 'eclipse';
+            category = 'planetary-eclipse';
+            label = 'Planetary Eclipse';
+            title = `${nameInner} → ${nameOuter}`;
+            impactParam = bMutual;
+            detail = `b=${bMutual.toFixed(2)} · Δ${sepDeg.toFixed(2)}°`;
+          }
 
           rawEvents.push({
-            id: `${kind}-${pA.id}-${pB.id}-${exactT.toFixed(3)}`,
+            id: `${category}-${innerP.id}-${outerP.id}-${exactT.toFixed(3)}`,
             kind,
+            category,
             label,
-            title: `${nameA} · ${nameB}`,
-            detail: `${stateA.distanceAU.toFixed(2)} / ${stateB.distanceAU.toFixed(2)} AU`,
+            title,
+            detail,
             simDays: exactT,
-            primaryBodyId: pA.id,
-            secondaryBodyId: pB.id,
+            primaryBodyId: outerP.id,
+            secondaryBodyId: innerP.id,
+            impactParam,
           });
         }
         prevDiff = curDiff;
@@ -173,68 +317,199 @@ export function computeUpcomingOrbitalEvents(
     }
   }
 
-  // 2. Observer-Line Transits (+Z crossing) & Secondary Eclipses (single-planet systems)
-  for (let i = 0; i < planets.length; i++) {
-    const p = planets[i];
-    if (p.orbitalPeriodDays > horizonDays * 2.5) continue;
+  // 2. Exoplanet Observer-Line Solar Transits (+Z) & Secondary Eclipses (-Z) checked against 3D stellar disk geometry
+  if (system.id !== 'solar') {
+    for (let i = 0; i < planets.length; i++) {
+      const p = planets[i];
+      if (p.orbitalPeriodDays > horizonDays * 2.5) continue;
 
-    let prevLon = lonGrid[i][0];
-    let prevBack = wrapAngleRad(lonGrid[i][0] - Math.PI);
+      let prevLon = lonGrid[i][0];
+      let prevBack = wrapAngleRad(lonGrid[i][0] - Math.PI);
+      const depthStr = formatTransitDepth(p.radiusKm, system.star.radiusKm);
 
-    for (let s = 1; s <= numSteps; s++) {
-      const curLon = lonGrid[i][s];
-      const t0 = startSimDays + (s - 1) * dt;
-      const t1 = startSimDays + s * dt;
+      for (let s = 1; s <= numSteps; s++) {
+        const curLon = lonGrid[i][s];
+        const t0 = startSimDays + (s - 1) * dt;
+        const t1 = startSimDays + s * dt;
 
-      // Primary Transit (+Z line of sight crossing, lon crosses 0)
-      if (
-        Math.abs(curLon - prevLon) < Math.PI * 0.7 &&
-        ((prevLon < 0 && curLon >= 0) || (prevLon > 0 && curLon <= 0))
-      ) {
-        const exactT = bisectZero((t) => getLonXZ(p, t, starMass), t0, t1, prevLon);
-        const k = computeKeplerianState(p, exactT, starMass);
-        rawEvents.push({
-          id: `transit-${p.id}-${exactT.toFixed(3)}`,
-          kind: 'transit',
-          label: system.id === 'solar' ? 'Meridian Transit' : 'Transit',
-          title: shortEventBodyName(p.name),
-          detail: `${k.distanceAU.toFixed(3)} AU`,
-          simDays: exactT,
-          primaryBodyId: p.id,
-        });
+        // Primary Solar Transit (+Z observer sightline crossing)
+        if (
+          Math.abs(curLon - prevLon) < Math.PI * 0.7 &&
+          ((prevLon < 0 && curLon >= 0) || (prevLon > 0 && curLon <= 0))
+        ) {
+          const exactT = bisectZero((t) => getLonXZ(p, t, starMass), t0, t1, prevLon);
+          const k = computeKeplerianState(p, exactT, starMass);
+          const impactParam = Math.abs(k.y) / starVisR;
+          if (impactParam <= 1.05) {
+            rawEvents.push({
+              id: `solar-transit-${p.id}-${exactT.toFixed(3)}`,
+              kind: 'transit',
+              category: 'solar-transit',
+              label: 'Solar Transit',
+              title: shortEventBodyName(p.name),
+              detail: depthStr
+                ? `b=${impactParam.toFixed(2)} · ${depthStr}`
+                : `b=${impactParam.toFixed(2)} · ${k.distanceAU.toFixed(3)} AU`,
+              simDays: exactT,
+              primaryBodyId: p.id,
+              impactParam,
+            });
+          }
+        }
+
+        // Secondary Eclipse (planet occulted behind host star along -Z)
+        const curBack = wrapAngleRad(curLon - Math.PI);
+        if (
+          (planets.length <= 2 || p.meanTempK >= 320 || p.orbitalPeriodDays <= 15) &&
+          Math.abs(curBack - prevBack) < Math.PI * 0.7 &&
+          ((prevBack < 0 && curBack >= 0) || (prevBack > 0 && curBack <= 0))
+        ) {
+          const exactT = bisectZero(
+            (t) => wrapAngleRad(getLonXZ(p, t, starMass) - Math.PI),
+            t0,
+            t1,
+            prevBack
+          );
+          const k = computeKeplerianState(p, exactT, starMass);
+          const impactParam = Math.abs(k.y) / starVisR;
+          if (impactParam <= 1.05) {
+            rawEvents.push({
+              id: `secondary-eclipse-${p.id}-${exactT.toFixed(3)}`,
+              kind: 'eclipse',
+              category: 'secondary-eclipse',
+              label: 'Secondary Eclipse',
+              title: shortEventBodyName(p.name),
+              detail: `Occultation · b=${impactParam.toFixed(2)}`,
+              simDays: exactT,
+              primaryBodyId: p.id,
+              impactParam,
+            });
+          }
+        }
+
+        prevLon = curLon;
+        prevBack = curBack;
       }
-
-      // Secondary Eclipse for single-planet systems (e.g. HD 189733 b)
-      const curBack = wrapAngleRad(curLon - Math.PI);
-      if (
-        planets.length === 1 &&
-        Math.abs(curBack - prevBack) < Math.PI * 0.7 &&
-        ((prevBack < 0 && curBack >= 0) || (prevBack > 0 && curBack <= 0))
-      ) {
-        const exactT = bisectZero(
-          (t) => wrapAngleRad(getLonXZ(p, t, starMass) - Math.PI),
-          t0,
-          t1,
-          prevBack
-        );
-        const k = computeKeplerianState(p, exactT, starMass);
-        rawEvents.push({
-          id: `eclipse-${p.id}-${exactT.toFixed(3)}`,
-          kind: 'eclipse',
-          label: 'Secondary Eclipse',
-          title: shortEventBodyName(p.name),
-          detail: `${k.distanceAU.toFixed(3)} AU`,
-          simDays: exactT,
-          primaryBodyId: p.id,
-        });
-      }
-
-      prevLon = curLon;
-      prevBack = curBack;
     }
   }
 
-  // 3. Eccentric Periapsis / Perihelion Passages
+  // 3. Planet–Moon Solar & Lunar Eclipses (3D Star-Moon-Planet syzygy & shadow cone intersection)
+  for (let i = 0; i < planets.length; i++) {
+    const p = planets[i];
+    if (!p.moons || p.moons.length === 0) continue;
+
+    for (let mIdx = 0; mIdx < p.moons.length; mIdx++) {
+      const m = p.moons[mIdx];
+      const absPeriod = Math.abs(m.orbitalPeriodDays);
+      if (absPeriod < 0.05) continue;
+
+      const moonHorizon = Math.min(horizonDays, Math.max(absPeriod * 2.6, 36));
+      const moonSteps = Math.min(180, Math.max(36, Math.ceil((moonHorizon / absPeriod) * 14)));
+      const mDt = moonHorizon / moonSteps;
+      const nMoon = (Math.PI * 2) / m.orbitalPeriodDays;
+      const inclRad = m.inclinationDeg * DEG_TO_RAD;
+      const cosIncl = Math.cos(inclRad);
+      const sinIncl = Math.sin(inclRad);
+
+      // Solar Eclipse phase: moon between Star & Planet -> ang = atan2(pz, -px)
+      const evalSolarPhase = (t: number) => {
+        const ks = computeKeplerianState(p, t, starMass);
+        const targetAng = Math.atan2(ks.z, -ks.x);
+        return wrapAngleRad(t * nMoon - targetAng);
+      };
+
+      // Lunar Eclipse phase: moon behind Planet in umbra -> ang = atan2(-pz, px)
+      const evalLunarPhase = (t: number) => {
+        const ks = computeKeplerianState(p, t, starMass);
+        const targetAng = Math.atan2(-ks.z, ks.x);
+        return wrapAngleRad(t * nMoon - targetAng);
+      };
+
+      let prevSol = evalSolarPhase(startSimDays);
+      let prevLun = evalLunarPhase(startSimDays);
+      let addedSolar = false;
+      let addedLunar = false;
+
+      for (let s = 1; s <= moonSteps; s++) {
+        const t0 = startSimDays + (s - 1) * mDt;
+        const t1 = startSimDays + s * mDt;
+        const curSol = evalSolarPhase(t1);
+        const curLun = evalLunarPhase(t1);
+
+        if (
+          !addedSolar &&
+          Math.abs(curSol - prevSol) < Math.PI * 0.7 &&
+          ((prevSol < 0 && curSol >= 0) || (prevSol > 0 && curSol <= 0))
+        ) {
+          const exactT = bisectZero(evalSolarPhase, t0, t1, prevSol);
+          const kp = computeKeplerianState(p, exactT, starMass);
+          const ang = exactT * nMoon;
+          const mx = kp.x + m.orbitRadiusScene * cosIncl * Math.cos(ang);
+          const my = kp.y + m.orbitRadiusScene * sinIncl;
+          const mz = kp.z - m.orbitRadiusScene * cosIncl * Math.sin(ang);
+
+          const { perpDist, proj, rayLen } = rayPerpDistanceFromOrigin(mx, my, mz, kp.x, kp.y, kp.z);
+          const hitRadius = p.visualRadius + m.radiusScene * 0.55;
+          const bEclipse = perpDist / Math.max(0.05, hitRadius);
+
+          if (proj > rayLen && bEclipse <= 1.0) {
+            addedSolar = true;
+            rawEvents.push({
+              id: `solar-eclipse-${p.id}-${m.id}-${exactT.toFixed(3)}`,
+              kind: 'eclipse',
+              category: 'solar-eclipse',
+              label: 'Solar Eclipse',
+              title: `${shortEventBodyName(p.name)} · ${m.name}`,
+              detail: `Umbra b=${bEclipse.toFixed(2)}`,
+              simDays: exactT,
+              primaryBodyId: p.id,
+              moonId: m.id,
+              impactParam: bEclipse,
+            });
+          }
+        }
+
+        if (
+          !addedLunar &&
+          Math.abs(curLun - prevLun) < Math.PI * 0.7 &&
+          ((prevLun < 0 && curLun >= 0) || (prevLun > 0 && curLun <= 0))
+        ) {
+          const exactT = bisectZero(evalLunarPhase, t0, t1, prevLun);
+          const kp = computeKeplerianState(p, exactT, starMass);
+          const ang = exactT * nMoon;
+          const mx = kp.x + m.orbitRadiusScene * cosIncl * Math.cos(ang);
+          const my = kp.y + m.orbitRadiusScene * sinIncl;
+          const mz = kp.z - m.orbitRadiusScene * cosIncl * Math.sin(ang);
+
+          const { perpDist, proj, rayLen } = rayPerpDistanceFromOrigin(kp.x, kp.y, kp.z, mx, my, mz);
+          const hitRadius = p.visualRadius + m.radiusScene * 0.55;
+          const bEclipse = perpDist / Math.max(0.05, hitRadius);
+
+          if (proj > rayLen && bEclipse <= 1.0) {
+            addedLunar = true;
+            rawEvents.push({
+              id: `lunar-eclipse-${p.id}-${m.id}-${exactT.toFixed(3)}`,
+              kind: 'eclipse',
+              category: 'lunar-eclipse',
+              label: 'Lunar Eclipse',
+              title: `${shortEventBodyName(p.name)} · ${m.name}`,
+              detail: `Shadow b=${bEclipse.toFixed(2)}`,
+              simDays: exactT,
+              primaryBodyId: p.id,
+              moonId: m.id,
+              impactParam: bEclipse,
+            });
+          }
+        }
+
+        prevSol = curSol;
+        prevLun = curLun;
+        if (addedSolar && addedLunar) break;
+      }
+    }
+  }
+
+  // 4. Eccentric Periapsis / Perihelion Passages
   for (let i = 0; i < planets.length; i++) {
     const p = planets[i];
     if (p.eccentricity < 0.045 || p.orbitalPeriodDays > horizonDays * 2) continue;
@@ -255,6 +530,7 @@ export function computeUpcomingOrbitalEvents(
         rawEvents.push({
           id: `periapsis-${p.id}-${exactT.toFixed(3)}`,
           kind: 'periapsis',
+          category: 'periapsis',
           label: system.id === 'solar' ? 'Perihelion' : 'Periapsis',
           title: shortEventBodyName(p.name),
           detail: `${k.distanceAU.toFixed(3)} AU · ${k.velocityKmS.toFixed(1)} km/s`,
@@ -266,21 +542,175 @@ export function computeUpcomingOrbitalEvents(
     }
   }
 
-  // Sort chronologically and enforce diversity so rapid inner worlds don't crowd out outer events
+  // Sort chronologically and enforce category/body diversity so fast inner moons/planets never crowd out Earth or outer alignments
   rawEvents.sort((a, b) => a.simDays - b.simDays);
 
   const perKeyCount = new Map<string, number>();
+  const perCategoryCount = new Map<string, number>();
+  const perPlanetMoonEclipseCount = new Map<string, number>();
   const diverse: OrbitalEvent[] = [];
+
   for (const ev of rawEvents) {
     if (ev.simDays < startSimDays) continue;
-    const key = `${ev.kind}:${ev.primaryBodyId}:${ev.secondaryBodyId ?? ''}`;
+    const key = `${ev.category}:${ev.primaryBodyId}:${ev.secondaryBodyId ?? ''}:${ev.moonId ?? ''}`;
     const count = perKeyCount.get(key) ?? 0;
-    const limit = planets.length <= 2 ? 3 : 2;
-    if (count >= limit) continue;
+    const keyLimit = planets.length <= 2 ? 3 : ev.moonId ? 1 : 2;
+    if (count >= keyLimit) continue;
+
+    if (ev.moonId) {
+      const pmKey = `${ev.primaryBodyId}:${ev.category}`;
+      const pmCount = perPlanetMoonEclipseCount.get(pmKey) ?? 0;
+      if (pmCount >= 1) continue;
+      perPlanetMoonEclipseCount.set(pmKey, pmCount + 1);
+    }
+
+    const catCount = perCategoryCount.get(ev.category) ?? 0;
+    const isEarthMoon = ev.primaryBodyId === 'earth' && Boolean(ev.moonId);
+    const catLimit =
+      ev.category === 'solar-eclipse' || ev.category === 'lunar-eclipse'
+        ? isEarthMoon
+          ? 6
+          : 3
+        : ev.category === 'planetary-eclipse'
+          ? 3
+          : ev.category === 'secondary-eclipse'
+            ? 4
+            : planets.length <= 2
+              ? 8
+              : 6;
+    if (catCount >= catLimit) continue;
+
     perKeyCount.set(key, count + 1);
+    perCategoryCount.set(ev.category, catCount + 1);
     diverse.push(ev);
     if (diverse.length >= maxEvents) break;
   }
 
   return diverse;
+}
+
+/**
+ * Evaluates live 3D star-moon-planet syzygy geometry for an active solar or lunar eclipse.
+ * Matches the orbital event solver and GPU eclipse shadow shader cones.
+ */
+export function evaluatePlanetMoonEclipse(
+  planetId: string,
+  planetName: string,
+  planetVisualRadius: number,
+  px: number,
+  py: number,
+  pz: number,
+  moonId: string,
+  moonName: string,
+  moonRadiusScene: number,
+  mx: number,
+  my: number,
+  mz: number,
+  simDays: number
+): ActiveEclipseTelemetry | null {
+  const hitRadius = Math.max(0.05, planetVisualRadius + moonRadiusScene * 0.55);
+
+  // 1. Solar Eclipse: moon passes between host star (origin) and planet
+  const solarCheck = rayPerpDistanceFromOrigin(mx, my, mz, px, py, pz);
+  if (solarCheck.proj > solarCheck.rayLen && solarCheck.perpDist <= hitRadius) {
+    const b = solarCheck.perpDist / hitRadius;
+    const phase: EclipseTotalityPhase =
+      b <= 0.45 ? 'total' : b <= 0.85 ? 'partial' : 'penumbral';
+    const obscuration = Math.max(0, Math.min(1, 1 - b * b * 0.65));
+    return {
+      id: `live-solar-eclipse-${planetId}-${moonId}`,
+      kind: 'solar-eclipse',
+      label: 'Solar Eclipse',
+      planetId,
+      planetName,
+      shortPlanetName: shortEventBodyName(planetName),
+      moonId,
+      moonName,
+      impactParam: b,
+      obscuration,
+      phase,
+      simDays,
+    };
+  }
+
+  // 2. Lunar Eclipse: moon passes behind planet inside planetary umbra/penumbra cone
+  const lunarCheck = rayPerpDistanceFromOrigin(px, py, pz, mx, my, mz);
+  if (lunarCheck.proj > lunarCheck.rayLen && lunarCheck.perpDist <= hitRadius) {
+    const b = lunarCheck.perpDist / hitRadius;
+    const totalRadius = Math.max(0.02, planetVisualRadius - moonRadiusScene * 0.35);
+    const phase: EclipseTotalityPhase =
+      lunarCheck.perpDist <= totalRadius
+        ? 'total'
+        : b <= 0.85
+          ? 'partial'
+          : 'penumbral';
+    const obscuration = Math.max(0, Math.min(1, 1 - b * b * 0.65));
+    return {
+      id: `live-lunar-eclipse-${planetId}-${moonId}`,
+      kind: 'lunar-eclipse',
+      label: 'Lunar Eclipse',
+      planetId,
+      planetName,
+      shortPlanetName: shortEventBodyName(planetName),
+      moonId,
+      moonName,
+      impactParam: b,
+      obscuration,
+      phase,
+      simDays,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Analytical Keplerian detector for solar and lunar eclipses occurring at a given epoch.
+ */
+export function detectActiveEclipses(
+  system: StarSystemData,
+  simDays: number
+): ActiveEclipseTelemetry[] {
+  const active: ActiveEclipseTelemetry[] = [];
+  const starMass = system.starMassSolar;
+
+  for (let i = 0; i < system.planets.length; i++) {
+    const p = system.planets[i];
+    if (!p.moons || p.moons.length === 0) continue;
+
+    const kp = computeKeplerianState(p, simDays, starMass);
+    for (let mIdx = 0; mIdx < p.moons.length; mIdx++) {
+      const m = p.moons[mIdx];
+      if (Math.abs(m.orbitalPeriodDays) < 0.05) continue;
+
+      const ang = (simDays / m.orbitalPeriodDays) * Math.PI * 2;
+      const inclRad = m.inclinationDeg * DEG_TO_RAD;
+      const cosIncl = Math.cos(inclRad);
+      const mx = kp.x + m.orbitRadiusScene * cosIncl * Math.cos(ang);
+      const my = kp.y + m.orbitRadiusScene * Math.sin(inclRad);
+      const mz = kp.z - m.orbitRadiusScene * cosIncl * Math.sin(ang);
+
+      const detected = evaluatePlanetMoonEclipse(
+        p.id,
+        p.name,
+        p.visualRadius,
+        kp.x,
+        kp.y,
+        kp.z,
+        m.id,
+        m.name,
+        m.radiusScene,
+        mx,
+        my,
+        mz,
+        simDays
+      );
+      if (detected) {
+        active.push(detected);
+      }
+    }
+  }
+
+  active.sort((a, b) => a.impactParam - b.impactParam);
+  return active;
 }

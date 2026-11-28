@@ -14,7 +14,9 @@ import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { TelemetryCard } from './components/TelemetryCard';
 import {
+  ActiveEclipseTelemetry,
   computeUpcomingOrbitalEvents,
+  detectActiveEclipses,
   getEventLookaheadDays,
   OrbitalEvent,
 } from './data/orbitalEvents';
@@ -84,12 +86,17 @@ export default function App() {
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [showHabitableZone, setShowHabitableZone] = useState<boolean>(true);
   const [showOrreryDial, setShowOrreryDial] = useState<boolean>(true);
+  const [showEclipticGrid, setShowEclipticGrid] = useState<boolean>(false);
+  const [showGravityWell, setShowGravityWell] = useState<boolean>(false);
   const [showLagrangePoints, setShowLagrangePoints] = useState<boolean>(false);
+  const [showLagrangeContours, setShowLagrangeContours] = useState<boolean>(false);
   const [showHillSphere, setShowHillSphere] = useState<boolean>(false);
   const [showHeliopause, setShowHeliopause] = useState<boolean>(false);
   const [parallaxView, setParallaxView] = useState<boolean>(false);
   const [sunIntensity, setSunIntensity] = useState<number>(1.0);
   const [ambientLightEnabled, setAmbientLightEnabled] = useState<boolean>(true);
+  const [dynamicLighting, setDynamicLighting] = useState<boolean>(true);
+  const [showVelocityVectors, setShowVelocityVectors] = useState<boolean>(false);
   const [surfaceColorMode, setSurfaceColorMode] = useState<SurfaceColorMode>('true-color');
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [zenMode, setZenMode] = useState<boolean>(false);
@@ -105,9 +112,18 @@ export default function App() {
   const simDaysRef = useRef<number>(INITIAL_SOLAR_OFFSET_DAYS);
   const screenshotCaptureRef = useRef<((filename?: string) => boolean) | null>(null);
   const screenshotTimerRef = useRef<number | null>(null);
+  const eclipseHoldRef = useRef<{
+    eclipses: ActiveEclipseTelemetry[];
+    expiresAtMs: number;
+  } | null>(null);
+  const isPlayingRef = useRef<boolean>(isPlaying);
+  isPlayingRef.current = isPlaying;
   const [displayDays, setDisplayDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
   const [eventAnchorDays, setEventAnchorDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
   const [liveTelemetry, setLiveTelemetry] = useState<Record<string, LiveBodyTelemetry>>({});
+  const [activeEclipses, setActiveEclipses] = useState<ActiveEclipseTelemetry[]>(() =>
+    detectActiveEclipses(STAR_SYSTEMS[0], INITIAL_SOLAR_OFFSET_DAYS)
+  );
   const [parallaxTelemetry, setParallaxTelemetry] = useState<ParallaxLiveTelemetry | null>(null);
   const [isEditingDate, setIsEditingDate] = useState<boolean>(false);
   const [draftDate, setDraftDate] = useState<string>('');
@@ -132,7 +148,7 @@ export default function App() {
   }, [displayDays, eventAnchorDays, lookaheadDays]);
 
   const upcomingEvents = useMemo(
-    () => computeUpcomingOrbitalEvents(activeSystem, eventAnchorDays, 12),
+    () => computeUpcomingOrbitalEvents(activeSystem, eventAnchorDays, 24),
     [activeSystem, eventAnchorDays]
   );
 
@@ -141,17 +157,34 @@ export default function App() {
     [upcomingEvents, displayDays]
   );
 
-  const handleSelectSystem = useCallback((systemId: string) => {
-    const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
-    setActiveSystemId(systemId);
-    setFocusedBodyId(null);
-    setFocusedMoonId(null);
-    setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
-    simDaysRef.current = startDays;
-    setDisplayDays(startDays);
-    setEventAnchorDays(startDays);
-    setIsEditingDate(false);
+  useEffect(() => {
+    if (!isPlaying) {
+      eclipseHoldRef.current = null;
+      setActiveEclipses(detectActiveEclipses(activeSystem, simDaysRef.current));
+    }
+  }, [isPlaying, activeSystem]);
+
+  const syncEclipsesForEpoch = useCallback((system: StarSystemData, simDays: number) => {
+    eclipseHoldRef.current = null;
+    setActiveEclipses(detectActiveEclipses(system, simDays));
   }, []);
+
+  const handleSelectSystem = useCallback(
+    (systemId: string) => {
+      const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+      const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+      setActiveSystemId(systemId);
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+      simDaysRef.current = startDays;
+      setDisplayDays(startDays);
+      setEventAnchorDays(startDays);
+      setIsEditingDate(false);
+      syncEclipsesForEpoch(targetSys, startDays);
+    },
+    [syncEclipsesForEpoch]
+  );
 
   const handleSelectBody = useCallback((bodyId: string | null) => {
     setFocusedBodyId(bodyId);
@@ -178,39 +211,84 @@ export default function App() {
     setEventAnchorDays(resetDays);
     setIsEditingDate(false);
     setResetTrailsSignal((n) => n + 1);
-  }, [activeSystemId]);
+    syncEclipsesForEpoch(activeSystem, resetDays);
+  }, [activeSystem, activeSystemId, syncEclipsesForEpoch]);
 
-  const handleJumpToDate = useCallback((dateStr: string) => {
-    const targetDays = parseEpochDateToSimDays(dateStr);
-    if (targetDays === null) return;
-    simDaysRef.current = targetDays;
-    setDisplayDays(targetDays);
-    setEventAnchorDays(targetDays);
-    setResetTrailsSignal((n) => n + 1);
+  const handleJumpToDate = useCallback(
+    (dateStr: string) => {
+      const targetDays = parseEpochDateToSimDays(dateStr);
+      if (targetDays === null) return;
+      simDaysRef.current = targetDays;
+      setDisplayDays(targetDays);
+      setEventAnchorDays(targetDays);
+      setResetTrailsSignal((n) => n + 1);
+      syncEclipsesForEpoch(activeSystem, targetDays);
+    },
+    [activeSystem, syncEclipsesForEpoch]
+  );
+
+  const handleJumpToEvent = useCallback(
+    (ev: OrbitalEvent) => {
+      simDaysRef.current = ev.simDays;
+      setDisplayDays(ev.simDays);
+      setEventAnchorDays(ev.simDays);
+      setIsEditingDate(false);
+      setResetTrailsSignal((n) => n + 1);
+      syncEclipsesForEpoch(activeSystem, ev.simDays);
+      if (ev.moonId) {
+        setFocusedBodyId(ev.primaryBodyId);
+        setFocusedMoonId(null);
+        setFocusSignal((n) => n + 1);
+      }
+    },
+    [activeSystem, syncEclipsesForEpoch]
+  );
+
+  const handleSelectActiveEclipse = useCallback((eclipse: ActiveEclipseTelemetry) => {
+    setFocusedBodyId(eclipse.planetId);
+    setFocusedMoonId(null);
+    setFocusSignal((n) => n + 1);
   }, []);
 
-  const handleJumpToEvent = useCallback((ev: OrbitalEvent) => {
-    simDaysRef.current = ev.simDays;
-    setDisplayDays(ev.simDays);
-    setEventAnchorDays(ev.simDays);
-    setIsEditingDate(false);
-    setResetTrailsSignal((n) => n + 1);
-  }, []);
-
-  const handleHalfOrbitJump = useCallback((halfPeriodDays: number) => {
-    if (!Number.isFinite(halfPeriodDays) || halfPeriodDays <= 0) return;
-    const nextDays = simDaysRef.current + halfPeriodDays;
-    simDaysRef.current = nextDays;
-    setDisplayDays(nextDays);
-    setEventAnchorDays(nextDays);
-    setIsEditingDate(false);
-    setResetTrailsSignal((n) => n + 1);
-  }, []);
+  const handleHalfOrbitJump = useCallback(
+    (halfPeriodDays: number) => {
+      if (!Number.isFinite(halfPeriodDays) || halfPeriodDays <= 0) return;
+      const nextDays = simDaysRef.current + halfPeriodDays;
+      simDaysRef.current = nextDays;
+      setDisplayDays(nextDays);
+      setEventAnchorDays(nextDays);
+      setIsEditingDate(false);
+      setResetTrailsSignal((n) => n + 1);
+      syncEclipsesForEpoch(activeSystem, nextDays);
+    },
+    [activeSystem, syncEclipsesForEpoch]
+  );
 
   const handleTelemetryUpdate = useCallback(
-    (simDays: number, telemetry: Record<string, LiveBodyTelemetry>) => {
+    (
+      simDays: number,
+      telemetry: Record<string, LiveBodyTelemetry>,
+      detectedEclipses: ActiveEclipseTelemetry[]
+    ) => {
       setDisplayDays(simDays);
       setLiveTelemetry(telemetry);
+      const now = performance.now();
+      if (detectedEclipses.length > 0) {
+        eclipseHoldRef.current = {
+          eclipses: detectedEclipses,
+          expiresAtMs: now + 900,
+        };
+        setActiveEclipses(detectedEclipses);
+      } else if (
+        isPlayingRef.current &&
+        eclipseHoldRef.current &&
+        now < eclipseHoldRef.current.expiresAtMs
+      ) {
+        setActiveEclipses(eclipseHoldRef.current.eclipses);
+      } else {
+        eclipseHoldRef.current = null;
+        setActiveEclipses((prev) => (prev.length === 0 ? prev : []));
+      }
     },
     []
   );
@@ -249,11 +327,13 @@ export default function App() {
     (systemId: string, bodyId?: string) => {
       if (systemId !== activeSystemId) {
         const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
         simDaysRef.current = startDays;
         setDisplayDays(startDays);
         setEventAnchorDays(startDays);
+        syncEclipsesForEpoch(targetSys, startDays);
       }
       setFocusedBodyId(bodyId ?? null);
       setFocusedMoonId(null);
@@ -265,18 +345,20 @@ export default function App() {
       setComparisonOpen(false);
       setNotesOpen(false);
     },
-    [activeSystemId]
+    [activeSystemId, syncEclipsesForEpoch]
   );
 
   const handleInspectMoonFromModal = useCallback(
     (systemId: string, bodyId: string, moonId: string) => {
       if (systemId !== activeSystemId) {
         const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
         simDaysRef.current = startDays;
         setDisplayDays(startDays);
         setEventAnchorDays(startDays);
+        syncEclipsesForEpoch(targetSys, startDays);
       }
       setFocusedBodyId(bodyId);
       setFocusedMoonId(moonId);
@@ -284,7 +366,7 @@ export default function App() {
       setComparisonOpen(false);
       setNotesOpen(false);
     },
-    [activeSystemId]
+    [activeSystemId, syncEclipsesForEpoch]
   );
 
   // Global Keyboard Shortcuts
@@ -387,14 +469,24 @@ export default function App() {
         setShowHabitableZone((v) => !v);
       } else if (e.key === 'd' || e.key === 'D') {
         setShowOrreryDial((v) => !v);
+      } else if (e.key === 'e' || e.key === 'E') {
+        setShowEclipticGrid((v) => !v);
+      } else if (e.key === 'f' || e.key === 'F') {
+        setShowGravityWell((v) => !v);
       } else if (e.key === 'b' || e.key === 'B') {
         setShowHeliopause((v) => !v);
       } else if (e.key === 'k' || e.key === 'K') {
         setShowHillSphere((v) => !v);
       } else if (e.key === 'g' || e.key === 'G') {
         setShowLagrangePoints((v) => !v);
+      } else if (e.key === 'j' || e.key === 'J') {
+        setShowLagrangeContours((v) => !v);
       } else if (e.key === 'p' || e.key === 'P') {
         setParallaxView((v) => !v);
+      } else if (e.key === 'w' || e.key === 'W') {
+        setShowVelocityVectors((v) => !v);
+      } else if (e.key === 'y' || e.key === 'Y') {
+        setDynamicLighting((v) => !v);
       } else if (e.key === 'm' || e.key === 'M') {
         setSurfaceColorMode((m) => (m === 'true-color' ? 'false-albedo' : 'true-color'));
       } else if (e.key === 'a' || e.key === 'A') {
@@ -436,7 +528,10 @@ export default function App() {
         showLabels={showLabels && !zenMode}
         showHabitableZone={showHabitableZone}
         showOrreryDial={showOrreryDial}
+        showEclipticGrid={showEclipticGrid}
+        showGravityWell={showGravityWell}
         showLagrangePoints={showLagrangePoints}
+        showLagrangeContours={showLagrangeContours}
         showLagrangeLabels={showLagrangePoints && !zenMode}
         showHillSphere={showHillSphere}
         showHillSphereLabels={showHillSphere && showLabels && !zenMode}
@@ -446,6 +541,8 @@ export default function App() {
         showParallaxLabels={parallaxView && !zenMode}
         sunIntensity={sunIntensity}
         ambientLightEnabled={ambientLightEnabled}
+        dynamicLighting={dynamicLighting}
+        showVelocityVectors={showVelocityVectors}
         surfaceColorMode={surfaceColorMode}
         cameraViewMode={cameraViewMode}
         cameraViewSignal={cameraViewSignal}
@@ -661,8 +758,14 @@ export default function App() {
           onToggleHabitableZone={() => setShowHabitableZone((v) => !v)}
           showOrreryDial={showOrreryDial}
           onToggleOrreryDial={() => setShowOrreryDial((v) => !v)}
+          showEclipticGrid={showEclipticGrid}
+          onToggleEclipticGrid={() => setShowEclipticGrid((v) => !v)}
+          showGravityWell={showGravityWell}
+          onToggleGravityWell={() => setShowGravityWell((v) => !v)}
           showLagrangePoints={showLagrangePoints}
           onToggleLagrangePoints={() => setShowLagrangePoints((v) => !v)}
+          showLagrangeContours={showLagrangeContours}
+          onToggleLagrangeContours={() => setShowLagrangeContours((v) => !v)}
           showHillSphere={showHillSphere}
           onToggleHillSphere={() => setShowHillSphere((v) => !v)}
           showHeliopause={showHeliopause}
@@ -673,6 +776,10 @@ export default function App() {
           onChangeSunIntensity={setSunIntensity}
           ambientLightEnabled={ambientLightEnabled}
           onToggleAmbientLight={() => setAmbientLightEnabled((v) => !v)}
+          dynamicLighting={dynamicLighting}
+          onToggleDynamicLighting={() => setDynamicLighting((v) => !v)}
+          showVelocityVectors={showVelocityVectors}
+          onToggleVelocityVectors={() => setShowVelocityVectors((v) => !v)}
           surfaceColorMode={surfaceColorMode}
           onChangeSurfaceColorMode={setSurfaceColorMode}
           cameraViewMode={cameraViewMode}
@@ -687,9 +794,12 @@ export default function App() {
         <OrbitalEventTicker
           systemLabel={activeSystem.shortLabel}
           events={visibleUpcomingEvents}
+          activeEclipses={activeEclipses}
+          focusedBodyId={focusedBodyId}
           currentSimDays={displayDays}
           formatEpochDate={formatSimEpoch}
           onJumpToEvent={handleJumpToEvent}
+          onSelectActiveEclipse={handleSelectActiveEclipse}
         />
       )}
 

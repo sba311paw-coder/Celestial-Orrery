@@ -124,6 +124,21 @@ export function appendOrbitalTrailPoint(trail: OrbitalTrail, x: number, y: numbe
   (trail.line.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
 }
 
+export interface MoonShadowUniforms {
+  uDynamicLighting: { value: number };
+  uParentPos: { value: THREE.Vector3 };
+  uParentRadius: { value: number };
+  uStarRadius: { value: number };
+}
+
+export interface PlanetShadowUniforms {
+  uDynamicLighting: { value: number };
+  uStarRadius: { value: number };
+  uPlanetPos: { value: THREE.Vector3 };
+  uMoonOccluders: { value: THREE.Vector4[] };
+  uRingNormal: { value: THREE.Vector3 };
+}
+
 export interface BuiltMoon {
   spec: MoonSpec;
   pivot: THREE.Group;
@@ -131,6 +146,7 @@ export interface BuiltMoon {
   focusRing: THREE.Mesh;
   rayProxy: THREE.Mesh;
   trail: OrbitalTrail;
+  shadowUniforms: MoonShadowUniforms;
 }
 
 export interface BuiltPlanet {
@@ -160,6 +176,9 @@ export interface BuiltPlanet {
   appliedSurfaceMode: SurfaceColorMode;
   nightLightsUniform: { value: number } | null;
   ringShadowPosUniform: { value: THREE.Vector3 } | null;
+  ringDynamicLightingUniform: { value: number } | null;
+  ringStarRadiusUniform: { value: number } | null;
+  planetShadowUniforms: PlanetShadowUniforms;
 }
 
 export interface BuiltStar {
@@ -232,6 +251,7 @@ export function buildStarGroup(
   const photosphereMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
+      uRadiance: { value: 1.28 },
       uCoreColor: { value: palette.core },
       uMidColor: { value: palette.mid },
       uEdgeColor: { value: palette.edge },
@@ -250,6 +270,7 @@ export function buildStarGroup(
     `,
     fragmentShader: `
       uniform float uTime;
+      uniform float uRadiance;
       uniform vec3 uCoreColor;
       uniform vec3 uMidColor;
       uniform vec3 uEdgeColor;
@@ -304,9 +325,9 @@ export function buildStarGroup(
 
         vec3 col = mix(uEdgeColor, uMidColor, smoothstep(0.14, 0.62, plasma));
         col = mix(col, uCoreColor, smoothstep(0.54, 0.92, plasma) * (0.45 + 0.55 * limb));
-        col += uCoreColor * faculae * 0.26;
-        col *= mix(1.0, 0.24, spotMask);
-        col *= (0.78 + 0.46 * limb);
+        col += uCoreColor * faculae * 0.36;
+        col *= mix(1.0, 0.22, spotMask);
+        col *= (0.86 + 0.50 * limb) * uRadiance;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -340,7 +361,7 @@ export function buildStarGroup(
       varying vec3 vViewDir;
       void main() {
         float rim = 1.0 - max(0.0, dot(vNormal, vViewDir));
-        float intensity = pow(rim, 2.4) * 0.85;
+        float intensity = pow(rim, 2.2) * 1.15;
         gl_FragColor = vec4(uColor * intensity, intensity);
       }
     `,
@@ -370,9 +391,9 @@ export function buildStarGroup(
   // 4-6. Three Magnetic Solar Prominence Loops (TubeGeometry)
   const prominenceGroup = new THREE.Group();
   const promMat = new THREE.MeshBasicMaterial({
-    color: palette.mid,
+    color: palette.mid.clone().multiplyScalar(1.35),
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.62,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -469,54 +490,154 @@ export function buildPlanetGroup(
     emissiveIntensity: baseEmissiveIntensity,
   });
 
+  const ringTexForPlanet = body.rings ? textures.getRingTexture(body.rings.palette) : null;
+  const tiltRad = THREE.MathUtils.degToRad(body.axialTiltDeg);
+  const planetShadowUniforms: PlanetShadowUniforms = {
+    uDynamicLighting: { value: 1.0 },
+    uStarRadius: { value: 4.0 },
+    uPlanetPos: { value: new THREE.Vector3() },
+    uMoonOccluders: {
+      value: [
+        new THREE.Vector4(0, 0, 0, 0),
+        new THREE.Vector4(0, 0, 0, 0),
+        new THREE.Vector4(0, 0, 0, 0),
+        new THREE.Vector4(0, 0, 0, 0),
+      ],
+    },
+    uRingNormal: {
+      value: new THREE.Vector3(-Math.sin(tiltRad), Math.cos(tiltRad), 0).normalize(),
+    },
+  };
+
   let nightLightsUniform: { value: number } | null = null;
-  if (texSet.nightLightsMap) {
-    const nightTex = texSet.nightLightsMap;
-    const enabledUniform = { value: 1.0 };
-    nightLightsUniform = enabledUniform;
-    surfaceMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uNightLightsMap = { value: nightTex };
-      shader.uniforms.uNightLightsEnabled = enabledUniform;
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           varying vec2 vCityUv;
-           varying vec3 vWorldPosCity;
-           varying vec3 vWorldNormalCity;`
-        )
-        .replace(
-          '#include <uv_vertex>',
-          `#include <uv_vertex>
-           vCityUv = uv;`
-        )
-        .replace(
-          '#include <worldpos_vertex>',
-          `#include <worldpos_vertex>
-           vWorldPosCity = (modelMatrix * vec4(transformed, 1.0)).xyz;
-           vWorldNormalCity = normalize(mat3(modelMatrix) * objectNormal);`
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           uniform sampler2D uNightLightsMap;
-           uniform float uNightLightsEnabled;
-           varying vec2 vCityUv;
-           varying vec3 vWorldPosCity;
-           varying vec3 vWorldNormalCity;`
-        )
-        .replace(
-          '#include <emissivemap_fragment>',
-          `#include <emissivemap_fragment>
-           float sunFacing = dot(normalize(vWorldNormalCity), normalize(-vWorldPosCity));
-           float nightFactor = smoothstep(0.14, -0.22, sunFacing);
-           vec3 cityGlow = texture2D(uNightLightsMap, vCityUv).rgb;
-           totalEmissiveRadiance += cityGlow * nightFactor * uNightLightsEnabled * 1.25;`
-        );
-    };
-    surfaceMat.customProgramCacheKey = () => `earth-night-lights-${body.id}`;
+  const nightTex = texSet.nightLightsMap ?? null;
+  if (nightTex) {
+    nightLightsUniform = { value: 1.0 };
   }
+
+  const ringInnerRWorld = body.rings ? R * body.rings.innerScale : 1.0;
+  const ringOuterRWorld = body.rings ? R * body.rings.outerScale : 2.0;
+  const ringOpacityVal = body.rings ? body.rings.opacity : 0.0;
+
+  surfaceMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDynamicLighting = planetShadowUniforms.uDynamicLighting;
+    shader.uniforms.uStarRadius = planetShadowUniforms.uStarRadius;
+    shader.uniforms.uPlanetPos = planetShadowUniforms.uPlanetPos;
+    shader.uniforms.uMoonOccluders = planetShadowUniforms.uMoonOccluders;
+    if (nightTex && nightLightsUniform) {
+      shader.uniforms.uNightLightsMap = { value: nightTex };
+      shader.uniforms.uNightLightsEnabled = nightLightsUniform;
+    }
+    if (ringTexForPlanet && body.rings) {
+      shader.uniforms.uRingNormal = planetShadowUniforms.uRingNormal;
+      shader.uniforms.uRingInnerR = { value: ringInnerRWorld };
+      shader.uniforms.uRingOuterR = { value: ringOuterRWorld };
+      shader.uniforms.uRingOpacity = { value: ringOpacityVal };
+      shader.uniforms.uRingMap = { value: ringTexForPlanet };
+    }
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         varying vec3 vWorldPosSurf;
+         ${nightTex ? 'varying vec2 vCityUv;\n varying vec3 vWorldNormalCity;' : ''}`
+      )
+      .replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
+         ${nightTex ? 'vCityUv = uv;' : ''}`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+         vWorldPosSurf = (modelMatrix * vec4(transformed, 1.0)).xyz;
+         ${nightTex ? 'vWorldNormalCity = normalize(mat3(modelMatrix) * objectNormal);' : ''}`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uDynamicLighting;
+         uniform float uStarRadius;
+         uniform vec3 uPlanetPos;
+         uniform vec4 uMoonOccluders[4];
+         varying vec3 vWorldPosSurf;
+         ${
+           nightTex
+             ? `uniform sampler2D uNightLightsMap;
+                uniform float uNightLightsEnabled;
+                varying vec2 vCityUv;
+                varying vec3 vWorldNormalCity;`
+             : ''
+         }
+         ${
+           ringTexForPlanet && body.rings
+             ? `uniform vec3 uRingNormal;
+                uniform float uRingInnerR;
+                uniform float uRingOuterR;
+                uniform float uRingOpacity;
+                uniform sampler2D uRingMap;`
+             : ''
+         }`
+      );
+
+    if (nightTex) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         float sunFacing = dot(normalize(vWorldNormalCity), normalize(-vWorldPosSurf));
+         float nightFactor = smoothstep(0.14, -0.22, sunFacing);
+         vec3 cityGlow = texture2D(uNightLightsMap, vCityUv).rgb;
+         totalEmissiveRadiance += cityGlow * nightFactor * uNightLightsEnabled * 1.25;`
+      );
+    }
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+       if (uDynamicLighting > 0.5) {
+         float rayShadow = 1.0;
+         vec3 rayDirToStar = normalize(-vWorldPosSurf);
+         float rayDistToStar = length(vWorldPosSurf);
+         for (int mi = 0; mi < 4; mi++) {
+           float mRad = uMoonOccluders[mi].w;
+           if (mRad > 0.001) {
+             vec3 toMoon = uMoonOccluders[mi].xyz - vWorldPosSurf;
+             float proj = dot(toMoon, rayDirToStar);
+             if (proj > 0.0 && proj < rayDistToStar) {
+               float perpDist = length(toMoon - rayDirToStar * proj);
+               float penumbra = max(0.02, uStarRadius * (proj / rayDistToStar) * 0.65);
+               float occ = smoothstep(max(0.0, mRad - penumbra * 0.45), mRad + penumbra, perpDist);
+               rayShadow = min(rayShadow, mix(0.04, 1.0, occ));
+             }
+           }
+         }
+         ${
+           ringTexForPlanet && body.rings
+             ? `float rDenom = dot(rayDirToStar, uRingNormal);
+                if (abs(rDenom) > 0.0001) {
+                  float tHit = dot(uPlanetPos - vWorldPosSurf, uRingNormal) / rDenom;
+                  if (tHit > 0.02) {
+                    vec3 hitPos = vWorldPosSurf + rayDirToStar * tHit;
+                    float rHit = length(hitPos - uPlanetPos);
+                    if (rHit > uRingInnerR && rHit < uRingOuterR) {
+                      float uRing = clamp((rHit - uRingInnerR) / max(0.0001, uRingOuterR - uRingInnerR), 0.0, 1.0);
+                      float rAlpha = texture2D(uRingMap, vec2(uRing, 0.5)).a * uRingOpacity;
+                      rayShadow *= (1.0 - clamp(rAlpha * 0.88, 0.0, 0.85));
+                    }
+                  }
+                }`
+             : ''
+         }
+         reflectedLight.directDiffuse *= rayShadow;
+         reflectedLight.directSpecular *= rayShadow;
+       }`
+    );
+  };
+  surfaceMat.customProgramCacheKey = () =>
+    `planet-ray-shadow-${nightTex ? 'nl' : 'std'}-${body.rings ? 'rg' : 'no'}`;
 
   const oblateY =
     body.textureType === 'saturn' ? 0.902 : body.textureType === 'jupiter' ? 0.935 : 1.0;
@@ -601,16 +722,17 @@ export function buildPlanetGroup(
   // 4. Planetary Ring System with radial planetary shadow cone
   let ringMesh: THREE.Mesh | null = null;
   let ringShadowPosUniform: { value: THREE.Vector3 } | null = null;
-  if (body.rings) {
+  let ringDynamicLightingUniform: { value: number } | null = null;
+  let ringStarRadiusUniform: { value: number } | null = null;
+  if (body.rings && ringTexForPlanet) {
     const innerR = R * body.rings.innerScale;
     const outerR = R * body.rings.outerScale;
     const ringGeo = new THREE.RingGeometry(innerR, outerR, 128, 4);
     applyRadialRingUVs(ringGeo, innerR, outerR);
     ringGeo.rotateX(-Math.PI / 2);
 
-    const ringTex = textures.getRingTexture(body.rings.palette);
     const ringMat = new THREE.MeshStandardMaterial({
-      map: ringTex,
+      map: ringTexForPlanet,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: body.rings.opacity,
@@ -620,10 +742,16 @@ export function buildPlanetGroup(
     });
 
     const planetPosUniform = { value: new THREE.Vector3() };
+    const dynUniform = { value: 1.0 };
+    const starRUniform = { value: 4.0 };
     ringShadowPosUniform = planetPosUniform;
+    ringDynamicLightingUniform = dynUniform;
+    ringStarRadiusUniform = starRUniform;
     ringMat.onBeforeCompile = (shader) => {
       shader.uniforms.uPlanetPos = planetPosUniform;
       shader.uniforms.uPlanetRadius = { value: R };
+      shader.uniforms.uDynamicLighting = dynUniform;
+      shader.uniforms.uStarRadius = starRUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -641,18 +769,24 @@ export function buildPlanetGroup(
           `#include <common>
            uniform vec3 uPlanetPos;
            uniform float uPlanetRadius;
+           uniform float uDynamicLighting;
+           uniform float uStarRadius;
            varying vec3 vRingWorldPos;`
         )
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-           vec3 dirToStar = normalize(-vRingWorldPos);
-           vec3 toPlanet = uPlanetPos - vRingWorldPos;
-           float proj = dot(toPlanet, dirToStar);
-           if (proj > 0.0) {
-             float perpDist = length(toPlanet - dirToStar * proj);
-             float ringShadow = smoothstep(uPlanetRadius * 0.94, uPlanetRadius * 1.04, perpDist);
-             diffuseColor.rgb *= mix(0.08, 1.0, ringShadow);
+           if (uDynamicLighting > 0.5) {
+             vec3 dirToStar = normalize(-vRingWorldPos);
+             float distToStar = length(vRingWorldPos);
+             vec3 toPlanet = uPlanetPos - vRingWorldPos;
+             float proj = dot(toPlanet, dirToStar);
+             if (proj > 0.0 && proj < distToStar) {
+               float perpDist = length(toPlanet - dirToStar * proj);
+               float penumbra = max(0.03, uStarRadius * (proj / max(0.1, distToStar)) * 0.55);
+               float ringShadow = smoothstep(uPlanetRadius * 0.94 - penumbra * 0.4, uPlanetRadius * 1.02 + penumbra, perpDist);
+               diffuseColor.rgb *= mix(0.08, 1.0, ringShadow);
+             }
            }`
         );
     };
@@ -699,14 +833,70 @@ export function buildPlanetGroup(
       mPivot.rotation.z = THREE.MathUtils.degToRad(mSpec.inclinationDeg);
 
       const moonTex = textures.getMoonTexture(mSpec.id, mSpec.color);
+      const mShadowUniforms: MoonShadowUniforms = {
+        uDynamicLighting: { value: 1.0 },
+        uParentPos: planetShadowUniforms.uPlanetPos,
+        uParentRadius: { value: R },
+        uStarRadius: planetShadowUniforms.uStarRadius,
+      };
+      const mMat = new THREE.MeshStandardMaterial({
+        map: moonTex,
+        roughness: mSpec.id === 'enceladus' || mSpec.id === 'europa' ? 0.55 : 0.9,
+        metalness: 0.0,
+      });
+      mMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uDynamicLighting = mShadowUniforms.uDynamicLighting;
+        shader.uniforms.uParentPos = mShadowUniforms.uParentPos;
+        shader.uniforms.uParentRadius = mShadowUniforms.uParentRadius;
+        shader.uniforms.uStarRadius = mShadowUniforms.uStarRadius;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             varying vec3 vMoonWorldPos;`
+          )
+          .replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>
+             vMoonWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             uniform float uDynamicLighting;
+             uniform vec3 uParentPos;
+             uniform float uParentRadius;
+             uniform float uStarRadius;
+             varying vec3 vMoonWorldPos;`
+          )
+          .replace(
+            '#include <lights_fragment_end>',
+            `#include <lights_fragment_end>
+             if (uDynamicLighting > 0.5) {
+               vec3 dirToStar = normalize(-vMoonWorldPos);
+               float distToStar = length(vMoonWorldPos);
+               vec3 toParent = uParentPos - vMoonWorldPos;
+               float proj = dot(toParent, dirToStar);
+               if (proj > 0.0 && proj < distToStar) {
+                 float perpDist = length(toParent - dirToStar * proj);
+                 float penumbra = max(0.02, uStarRadius * (proj / max(0.1, distToStar)) * 0.65);
+                 float occ = smoothstep(max(0.0, uParentRadius - penumbra * 0.45), uParentRadius + penumbra, perpDist);
+                 float shade = mix(0.04, 1.0, occ);
+                 reflectedLight.directDiffuse *= shade;
+                 reflectedLight.directSpecular *= shade;
+               }
+             }`
+          );
+      };
+      mMat.customProgramCacheKey = () => 'moon-ray-shadow';
+
       const mMesh = new THREE.Mesh(
         new THREE.SphereGeometry(mSpec.radiusScene, 28, 22),
-        new THREE.MeshStandardMaterial({
-          map: moonTex,
-          roughness: mSpec.id === 'enceladus' || mSpec.id === 'europa' ? 0.55 : 0.9,
-          metalness: 0.0,
-        })
+        mMat
       );
+      mMesh.castShadow = !isSoftwareGl;
+      mMesh.receiveShadow = !isSoftwareGl;
       mMesh.position.x = mSpec.orbitRadiusScene;
       mPivot.add(mMesh);
 
@@ -768,6 +958,7 @@ export function buildPlanetGroup(
         focusRing: mFocusRing,
         rayProxy: mRayProxy,
         trail: moonTrail,
+        shadowUniforms: mShadowUniforms,
       });
     });
   }
@@ -876,6 +1067,9 @@ export function buildPlanetGroup(
     appliedSurfaceMode: 'true-color',
     nightLightsUniform,
     ringShadowPosUniform,
+    ringDynamicLightingUniform,
+    ringStarRadiusUniform,
+    planetShadowUniforms,
   };
 }
 
@@ -1104,7 +1298,9 @@ export function buildStarfield(count = 2600): THREE.InstancedMesh {
     mesh.setMatrixAt(i, dummy.matrix);
 
     const baseCol = spectralPalette[Math.floor(Math.random() * spectralPalette.length)];
-    const brightness = 0.45 + Math.random() * 0.55;
+    // Give ~14% brightest stars subtle HDR lift so selective Bloom scatters luminous halos around bright stars
+    const brightness =
+      Math.random() < 0.14 ? 1.08 + Math.random() * 0.36 : 0.38 + Math.random() * 0.5;
     color.copy(baseCol).multiplyScalar(brightness);
     mesh.setColorAt(i, color);
   }
@@ -1753,5 +1949,321 @@ export function buildHillSphereOverlayGroup(): BuiltHillSphereOverlay {
     shell,
   };
 }
+
+export interface BuiltVelocityVectorOverlay {
+  root: THREE.Group;
+  forwardLine: THREE.Line;
+  arrowHead: THREE.Mesh;
+  trailingLines: THREE.Line[];
+  update: (params: {
+    visible: boolean;
+    posX: number;
+    posY: number;
+    posZ: number;
+    dirX: number;
+    dirY: number;
+    dirZ: number;
+    bodyRadius: number;
+    velocityKmS: number;
+    tipWorldOut?: THREE.Vector3;
+  }) => void;
+}
+
+const _velLookTarget = new THREE.Vector3();
+
+/**
+ * Builds a 3D velocity vector indicator for the currently focused planetary body:
+ * a forward tangent vector line + arrowhead cone plus three tapered trailing
+ * slipstream lines whose lengths scale with instantaneous orbital velocity.
+ */
+export function buildVelocityVectorOverlayGroup(): BuiltVelocityVectorOverlay {
+  const root = new THREE.Group();
+  root.name = 'velocity-vector-overlay';
+  root.visible = false;
+
+  const SEGMENTS = 20;
+  // Forward tangent vector shaft (+Z)
+  const fwdPositions = new Float32Array((SEGMENTS + 1) * 3);
+  const fwdColors = new Float32Array((SEGMENTS + 1) * 3);
+  const fwdGeo = new THREE.BufferGeometry();
+  const fwdPosAttr = new THREE.BufferAttribute(fwdPositions, 3);
+  fwdPosAttr.setUsage(THREE.DynamicDrawUsage);
+  fwdGeo.setAttribute('position', fwdPosAttr);
+  fwdGeo.setAttribute('color', new THREE.BufferAttribute(fwdColors, 3));
+
+  for (let i = 0; i <= SEGMENTS; i++) {
+    const t = i / SEGMENTS;
+    // Cyan at planet -> bright emerald-white at arrowhead
+    fwdColors[i * 3] = 0.16 + 0.35 * t;
+    fwdColors[i * 3 + 1] = 0.82 + 0.16 * t;
+    fwdColors[i * 3 + 2] = 0.96 - 0.18 * t;
+  }
+
+  const forwardLine = new THREE.Line(
+    fwdGeo,
+    new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  forwardLine.frustumCulled = false;
+  forwardLine.renderOrder = 10;
+  root.add(forwardLine);
+
+  const coneGeo = new THREE.ConeGeometry(0.18, 0.56, 16);
+  coneGeo.rotateX(Math.PI / 2); // Point along +Z
+  const arrowHead = new THREE.Mesh(
+    coneGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  arrowHead.renderOrder = 10;
+  root.add(arrowHead);
+
+  // Three trailing velocity lines (-Z) showing direction wake and speed magnitude
+  const trailOffsets = [0, -1, 1];
+  const trailingLines: THREE.Line[] = trailOffsets.map((lane) => {
+    const tPositions = new Float32Array((SEGMENTS + 1) * 3);
+    const tColors = new Float32Array((SEGMENTS + 1) * 3);
+    const tGeo = new THREE.BufferGeometry();
+    const tPosAttr = new THREE.BufferAttribute(tPositions, 3);
+    tPosAttr.setUsage(THREE.DynamicDrawUsage);
+    tGeo.setAttribute('position', tPosAttr);
+    tGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+
+    const baseWeight = lane === 0 ? 1.0 : 0.65;
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const t = i / SEGMENTS; // 0 near planet -> 1 at far tail
+      const fade = Math.pow(1 - t, 1.55) * baseWeight;
+      tColors[i * 3] = 0.22 * fade;
+      tColors[i * 3 + 1] = 0.78 * fade;
+      tColors[i * 3 + 2] = 0.98 * fade;
+    }
+
+    const line = new THREE.Line(
+      tGeo,
+      new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: lane === 0 ? 0.9 : 0.68,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    line.frustumCulled = false;
+    line.renderOrder = 9;
+    root.add(line);
+    return line;
+  });
+
+  return {
+    root,
+    forwardLine,
+    arrowHead,
+    trailingLines,
+    update: ({
+      visible,
+      posX,
+      posY,
+      posZ,
+      dirX,
+      dirY,
+      dirZ,
+      bodyRadius,
+      velocityKmS,
+      tipWorldOut,
+    }) => {
+      if (!visible || velocityKmS <= 0.001) {
+        root.visible = false;
+        return;
+      }
+
+      root.visible = true;
+      root.position.set(posX, posY, posZ);
+      _velLookTarget.set(posX + dirX, posY + dirY, posZ + dirZ);
+      root.lookAt(_velLookTarget);
+
+      // Visual magnitude scaling: reflects real orbital velocity differences (e.g. Mercury ~48 km/s vs Neptune ~5.4 km/s)
+      const magNorm = THREE.MathUtils.clamp(Math.sqrt(velocityKmS / 30), 0.38, 1.85);
+      const startZ = bodyRadius * 1.12;
+      const fwdLen = bodyRadius * 0.65 + 1.55 * magNorm;
+      const tipZ = startZ + fwdLen;
+      const trailLen = bodyRadius * 0.95 + 2.65 * magNorm;
+
+      // Update forward line
+      const fAttr = forwardLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i <= SEGMENTS; i++) {
+        const t = i / SEGMENTS;
+        fAttr.setXYZ(i, 0, 0, startZ + fwdLen * t);
+      }
+      fAttr.needsUpdate = true;
+
+      // Position & scale arrowhead at tip
+      const coneScale = THREE.MathUtils.clamp(0.7 + bodyRadius * 0.2, 0.7, 1.45);
+      arrowHead.scale.setScalar(coneScale);
+      arrowHead.position.set(0, 0, tipZ + 0.14 * coneScale);
+
+      // Update 3 trailing slipstream lines
+      const flankSpread = Math.max(bodyRadius * 0.42, 0.3);
+      for (let lIdx = 0; lIdx < trailingLines.length; lIdx++) {
+        const lane = trailOffsets[lIdx];
+        const tAttr = trailingLines[lIdx].geometry.getAttribute('position') as THREE.BufferAttribute;
+        const laneLen = lane === 0 ? trailLen : trailLen * 0.78;
+        const zStart = lane === 0 ? -bodyRadius * 1.1 : -bodyRadius * 0.85;
+        for (let i = 0; i <= SEGMENTS; i++) {
+          const t = i / SEGMENTS;
+          const xOff = lane * flankSpread * (0.85 + 0.35 * t);
+          tAttr.setXYZ(i, xOff, 0, zStart - laneLen * t);
+        }
+        tAttr.needsUpdate = true;
+      }
+
+      if (tipWorldOut) {
+        const worldTipOffset = tipZ + 0.38 * coneScale;
+        tipWorldOut.set(
+          posX + dirX * worldTipOffset,
+          posY + dirY * worldTipOffset,
+          posZ + dirZ * worldTipOffset
+        );
+      }
+    },
+  };
+}
+
+/**
+ * Builds a faint, translucent polar/radial reference grid plane at y = 0 centered
+ * on the primary star so users can judge orbital inclinations & ascending/descending
+ * nodes relative to the ecliptic plane.
+ */
+export function buildEclipticGridGroup(system: StarSystemData): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'ecliptic-radial-grid';
+  group.visible = false;
+
+  const maxPlanetR = system.planets.reduce(
+    (max, p) => Math.max(max, p.orbitRadiusScene * (1 + p.eccentricity)),
+    24
+  );
+  const outerR = Math.max(system.orreryOuterRadius * 1.04, maxPlanetR * 1.12);
+  const innerR = Math.max(system.star.visualRadius * 1.25, 1.8);
+
+  const discGeo = new THREE.CircleGeometry(outerR, 128);
+  discGeo.rotateX(-Math.PI / 2);
+
+  const discMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uInnerRadius: { value: innerR },
+      uOuterRadius: { value: outerR },
+      uBaseColor: { value: new THREE.Color(0x0ea5e9) },
+      uLineColor: { value: new THREE.Color(0x38bdf8) },
+      uCardinalColor: { value: new THREE.Color(0x7dd3fc) },
+    },
+    vertexShader: `
+      varying vec2 vLocalXZ;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vLocalXZ = worldPos.xz;
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uInnerRadius;
+      uniform float uOuterRadius;
+      uniform vec3 uBaseColor;
+      uniform vec3 uLineColor;
+      uniform vec3 uCardinalColor;
+      varying vec2 vLocalXZ;
+
+      void main() {
+        float r = length(vLocalXZ);
+        if (r > uOuterRadius || r < uInnerRadius * 0.85) {
+          discard;
+        }
+
+        float innerFade = smoothstep(uInnerRadius * 0.88, uInnerRadius * 1.32, r);
+        float outerFade = 1.0 - smoothstep(uOuterRadius * 0.84, uOuterRadius, r);
+        float radialEnv = innerFade * outerFade;
+
+        // Normalized radius across 10 concentric rings
+        float rNorm = clamp((r - uInnerRadius) / max(0.001, uOuterRadius - uInnerRadius), 0.0, 1.0);
+        float ringCoord = rNorm * 10.0;
+        float ringDist = abs(fract(ringCoord - 0.5) - 0.5);
+        float ringFw = max(fwidth(ringCoord), 0.0015);
+        float minorRing = 1.0 - smoothstep(ringFw * 0.5, ringFw * 1.65, ringDist);
+
+        float majorRingCoord = rNorm * 5.0;
+        float majorRingDist = abs(fract(majorRingCoord - 0.5) - 0.5);
+        float majorRingFw = max(fwidth(majorRingCoord), 0.001);
+        float majorRing = 1.0 - smoothstep(majorRingFw * 0.6, majorRingFw * 1.9, majorRingDist);
+
+        // 24 radial spokes (15 deg increments) + 4 cardinal axes (90 deg)
+        // Analytic angular derivative avoids atan branch-cut seam artifacts
+        float angleNorm = atan(vLocalXZ.y, vLocalXZ.x) / 6.28318530718;
+        float pxScale = max(length(vec2(fwidth(vLocalXZ.x), fwidth(vLocalXZ.y))), 0.0002);
+
+        float spokeCoord = angleNorm * 24.0;
+        float spokeDist = abs(fract(spokeCoord - 0.5) - 0.5);
+        float spokeFw = max(pxScale * 24.0 / (6.28318530718 * max(r, 0.35)), 0.0015);
+        float spokeLine = 1.0 - smoothstep(spokeFw * 0.5, spokeFw * 1.65, spokeDist);
+
+        float cardCoord = angleNorm * 4.0;
+        float cardDist = abs(fract(cardCoord - 0.5) - 0.5);
+        float cardFw = max(pxScale * 4.0 / (6.28318530718 * max(r, 0.35)), 0.0005);
+        float cardLine = 1.0 - smoothstep(cardFw * 0.65, cardFw * 1.95, cardDist);
+
+        // Faint translucent ecliptic reference sheet + crisp polar grid lines
+        float fillAlpha = 0.048 * radialEnv;
+        float minorAlpha = max(minorRing * 0.14, spokeLine * 0.11) * radialEnv;
+        float majorAlpha = max(majorRing * 0.24, cardLine * 0.28) * radialEnv;
+
+        float totalAlpha = clamp(fillAlpha + minorAlpha + majorAlpha, 0.0, 0.42);
+        vec3 col = mix(uBaseColor, uLineColor, clamp(minorAlpha * 3.2, 0.0, 1.0));
+        col = mix(col, uCardinalColor, clamp(majorAlpha * 2.6, 0.0, 1.0));
+
+        gl_FragColor = vec4(col, totalAlpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const discMesh = new THREE.Mesh(discGeo, discMat);
+  discMesh.renderOrder = 1;
+  group.add(discMesh);
+
+  // Subtle crisp outer rim perimeter ring on y = 0
+  const rimPts: THREE.Vector3[] = [];
+  const segs = 128;
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    rimPts.push(new THREE.Vector3(Math.cos(a) * outerR, 0, Math.sin(a) * outerR));
+  }
+  const rimGeo = new THREE.BufferGeometry().setFromPoints(rimPts);
+  const rimMat = new THREE.LineBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+  });
+  const rimLoop = new THREE.LineLoop(rimGeo, rimMat);
+  rimLoop.renderOrder = 2;
+  group.add(rimLoop);
+
+  return group;
+}
+
+
 
 

@@ -32,8 +32,14 @@ interface BottomControlDockProps {
   onToggleHabitableZone: () => void;
   showOrreryDial: boolean;
   onToggleOrreryDial: () => void;
+  showEclipticGrid: boolean;
+  onToggleEclipticGrid: () => void;
+  showGravityWell: boolean;
+  onToggleGravityWell: () => void;
   showLagrangePoints: boolean;
   onToggleLagrangePoints: () => void;
+  showLagrangeContours: boolean;
+  onToggleLagrangeContours: () => void;
   showHillSphere: boolean;
   onToggleHillSphere: () => void;
   showHeliopause: boolean;
@@ -44,6 +50,10 @@ interface BottomControlDockProps {
   onChangeSunIntensity: (val: number) => void;
   ambientLightEnabled: boolean;
   onToggleAmbientLight: () => void;
+  dynamicLighting: boolean;
+  onToggleDynamicLighting: () => void;
+  showVelocityVectors: boolean;
+  onToggleVelocityVectors: () => void;
   surfaceColorMode: SurfaceColorMode;
   onChangeSurfaceColorMode: (mode: SurfaceColorMode) => void;
   cameraViewMode: CameraViewMode;
@@ -109,8 +119,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleHabitableZone,
   showOrreryDial,
   onToggleOrreryDial,
+  showEclipticGrid,
+  onToggleEclipticGrid,
+  showGravityWell,
+  onToggleGravityWell,
   showLagrangePoints,
   onToggleLagrangePoints,
+  showLagrangeContours,
+  onToggleLagrangeContours,
   showHillSphere,
   onToggleHillSphere,
   showHeliopause,
@@ -121,6 +137,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onChangeSunIntensity,
   ambientLightEnabled,
   onToggleAmbientLight,
+  dynamicLighting,
+  onToggleDynamicLighting,
+  showVelocityVectors,
+  onToggleVelocityVectors,
   surfaceColorMode,
   onChangeSurfaceColorMode,
   cameraViewMode,
@@ -139,7 +159,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const bodies = [system.star, ...system.planets];
 
   return (
-    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1140px,96vw)] overflow-hidden">
+    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,96vw)] overflow-hidden">
       <div
         className={`pb-2 transition-transform duration-300 ease-out ${
           dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
@@ -277,7 +297,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 }}
                 className="orrery-slider w-24 sm:w-32"
               />
-              <span className="font-mono-tabular text-xs font-medium text-cyan-300 w-[68px] text-right whitespace-nowrap">
+              <span
+                className={`font-mono-tabular text-xs font-medium w-[68px] text-right whitespace-nowrap transition-colors ${
+                  isPlaying && absSpeed > 500 ? 'text-fuchsia-300' : 'text-cyan-300'
+                }`}
+              >
                 {isPlaying ? formatTimeScale(timeScaleDaysPerSec) : 'Paused'}
               </span>
             </div>
@@ -313,17 +337,19 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           </div>
 
           {/* Layer Visibility Toggles */}
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {[
               { label: 'Orbits', shortcut: 'O', active: showOrbits, toggle: onToggleOrbits },
               { label: 'Trails', shortcut: 'T', active: showTrails, toggle: onToggleTrails },
               { label: 'Labels', shortcut: 'L', active: showLabels, toggle: onToggleLabels },
               { label: 'HZ Band', shortcut: 'Z', active: showHabitableZone, toggle: onToggleHabitableZone },
               { label: 'Dial', shortcut: 'D', active: showOrreryDial, toggle: onToggleOrreryDial },
+              { label: 'Ecliptic Grid', shortcut: 'E', active: showEclipticGrid, toggle: onToggleEclipticGrid },
             ].map((item) => (
               <button
                 key={item.label}
                 type="button"
+                aria-pressed={item.active}
                 onClick={item.toggle}
                 title={`Toggle ${item.label} (${item.shortcut})`}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
@@ -339,8 +365,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         </div>
 
         {/* Row 3: Global Scene Lighting, Surface Albedo Mapping & Analytical Overlays */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <label
               htmlFor="sun-intensity-slider"
               className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
@@ -356,9 +382,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 value={sunIntensity}
                 aria-label="Sun light intensity"
                 onChange={(e) => onChangeSunIntensity(Number(e.target.value))}
-                className="orrery-slider w-16 sm:w-20"
+                className="orrery-slider w-14 sm:w-16"
               />
-              <span className="font-mono-tabular text-xs font-medium text-amber-300 w-10 text-right whitespace-nowrap">
+              <span className="font-mono-tabular text-xs font-medium text-amber-300 w-9 text-right whitespace-nowrap">
                 {Math.round(sunIntensity * 100)}%
               </span>
             </label>
@@ -399,13 +425,34 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleGravityWell}
+              aria-pressed={showGravityWell}
+              title="Toggle 3D spacetime curvature gravity wells around massive bodies (F)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
+                showGravityWell
+                  ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Gravity Well</span>
+              <span
+                className={`font-mono-tabular ${
+                  showGravityWell ? 'text-violet-300' : 'text-slate-500'
+                }`}
+              >
+                {showGravityWell ? 'On' : 'Off'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={onToggleHillSphere}
               aria-pressed={showHillSphere}
               title="Toggle gravitational Hill sphere boundary around the focused planet (K)"
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 showHillSphere
                   ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
                   : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
@@ -426,7 +473,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               onClick={onToggleHeliopause}
               aria-pressed={showHeliopause}
               title="Toggle heliopause & termination shock spherical boundary (B)"
-              className={`flex items-center gap-2 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 showHeliopause
                   ? 'bg-sky-500/15 border-sky-400/55 text-sky-200'
                   : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
@@ -447,7 +494,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               onClick={onToggleLagrangePoints}
               aria-pressed={showLagrangePoints}
               title="Toggle L1–L5 Lagrange gravitational stability points (G)"
-              className={`flex items-center gap-2 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 showLagrangePoints
                   ? 'bg-emerald-500/15 border-emerald-400/55 text-emerald-200'
                   : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
@@ -465,10 +512,31 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
             <button
               type="button"
+              onClick={onToggleLagrangeContours}
+              aria-pressed={showLagrangeContours}
+              title="Toggle dynamic L1–L5 Lagrange stability contour plots around gas giants & host star (J)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/60 ${
+                showLagrangeContours
+                  ? 'bg-teal-500/20 border-teal-400/60 text-teal-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>L1–L5 Contours</span>
+              <span
+                className={`font-mono-tabular ${
+                  showLagrangeContours ? 'text-teal-300' : 'text-slate-500'
+                }`}
+              >
+                {showLagrangeContours ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleParallaxView}
               aria-pressed={parallaxView}
               title="Toggle stellar parallax displacement visualization (P)"
-              className={`flex items-center gap-2 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 parallaxView
                   ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
                   : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
@@ -486,10 +554,52 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
             <button
               type="button"
+              onClick={onToggleVelocityVectors}
+              aria-pressed={showVelocityVectors}
+              title="Toggle visible velocity vector arrow & trailing lines for the focused planetary body (W)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
+                showVelocityVectors
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Velocity Vectors</span>
+              <span
+                className={`font-mono-tabular ${
+                  showVelocityVectors ? 'text-emerald-300' : 'text-slate-500'
+                }`}
+              >
+                {showVelocityVectors ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleDynamicLighting}
+              aria-pressed={dynamicLighting}
+              title="Toggle ray-traced planetary, ring & moon eclipse shadows (Y)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                dynamicLighting
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Dynamic Lighting</span>
+              <span
+                className={`font-mono-tabular ${
+                  dynamicLighting ? 'text-amber-300' : 'text-slate-500'
+                }`}
+              >
+                {dynamicLighting ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleAmbientLight}
               aria-pressed={ambientLightEnabled}
               title="Toggle ambient starlight fill on planet night sides (A)"
-              className={`flex items-center gap-2 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 ambientLightEnabled
                   ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200'
                   : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'

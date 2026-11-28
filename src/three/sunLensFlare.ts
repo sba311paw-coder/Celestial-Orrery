@@ -16,6 +16,7 @@ export interface BuiltSunLensFlare {
     occlusionFactor: number;
     sunIntensity: number;
     starFocusDim: number;
+    hasPostAnamorphic?: boolean;
   }) => void;
 }
 
@@ -37,6 +38,7 @@ const LENS_FLARE_FRAGMENT_SHADER = /* glsl */ `
   uniform float uScaleFactor;
   uniform float uEclipticFactor;
   uniform float uStarFocusDim;
+  uniform float uAnamorphicScale;
   uniform vec3 uCoreColor;
   uniform vec3 uCoronaColor;
 
@@ -89,11 +91,11 @@ const LENS_FLARE_FRAGMENT_SHADER = /* glsl */ `
     float rayFalloff = exp(-dist * (5.2 / rayReach));
     float starburst = (spike6 * 0.62 + spike12 * 0.28) * rayFalloff * innerGuard * uStarFocusDim;
 
-    // 3. Anamorphic horizontal optical streak (intensifies near ecliptic & direct Sun angle)
+    // 3. Anamorphic horizontal optical streak (reduced when HDR post-processing pass handles it)
     float streakX = exp(-abs(d.x) * (1.65 / (0.55 + 0.65 * uScaleFactor * dirBoost)));
     float streakY = exp(-abs(d.y) * (44.0 / (0.65 + 0.35 * uScaleFactor)));
     float streakCore = exp(-abs(d.y) * 140.0) * exp(-abs(d.x) * 3.4);
-    float anamorphic = (streakX * streakY * 0.42 + streakCore * 0.35) * uEclipticFactor * dirBoost * uStarFocusDim;
+    float anamorphic = (streakX * streakY * 0.42 + streakCore * 0.35) * uEclipticFactor * dirBoost * uStarFocusDim * uAnamorphicScale;
 
     // 4. Subtle chromatic iris halo ring
     float ringR = 0.28 * (0.62 + 0.42 * uScaleFactor);
@@ -162,6 +164,7 @@ export function buildSunLensFlare(coreHex: string, coronaHex: string): BuiltSunL
       uScaleFactor: { value: 0.7 },
       uEclipticFactor: { value: 0.8 },
       uStarFocusDim: { value: 1 },
+      uAnamorphicScale: { value: 1.0 },
       uCoreColor: { value: new THREE.Color(coreHex) },
       uCoronaColor: { value: new THREE.Color(coronaHex) },
     },
@@ -198,6 +201,7 @@ export function buildSunLensFlare(coreHex: string, coronaHex: string): BuiltSunL
       occlusionFactor,
       sunIntensity,
       starFocusDim,
+      hasPostAnamorphic = false,
     }) => {
       if (!sunInFront || sunIntensity <= 0.01 || occlusionFactor <= 0.005) {
         material.uniforms.uOpacity.value = 0;
@@ -226,6 +230,7 @@ export function buildSunLensFlare(coreHex: string, coronaHex: string): BuiltSunL
       material.uniforms.uScaleFactor.value = scaleFactor;
       material.uniforms.uEclipticFactor.value = eclipticFactor;
       material.uniforms.uStarFocusDim.value = starFocusDim;
+      material.uniforms.uAnamorphicScale.value = hasPostAnamorphic ? 0.16 : 1.0;
     },
   };
 }

@@ -1422,6 +1422,84 @@ export function computeKeplerianState(
   };
 }
 
+const _velPosPrev = { x: 0, y: 0, z: 0 };
+const _velPosNext = { x: 0, y: 0, z: 0 };
+
+function evalKeplerianScenePos(
+  body: CelestialBodyData,
+  simDays: number,
+  out: { x: number; y: number; z: number }
+): void {
+  const n = (2 * Math.PI) / body.orbitalPeriodDays;
+  const M0 = body.meanAnomalyEpochDeg * DEG_TO_RAD;
+  const M = ((M0 + n * simDays) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+  const e = Math.min(body.eccentricity, 0.85);
+  let E = M + e * Math.sin(M);
+  for (let i = 0; i < 6; i++) {
+    const f = E - e * Math.sin(E) - M;
+    const fp = 1 - e * Math.cos(E);
+    E -= f / fp;
+  }
+
+  const eVisual = Math.min(e, 0.28);
+  const xOrb = body.orbitRadiusScene * (Math.cos(E) - eVisual);
+  const zOrb = body.orbitRadiusScene * Math.sqrt(1 - eVisual * eVisual) * Math.sin(E);
+
+  const iRad = body.inclinationDeg * DEG_TO_RAD;
+  const omegaRad = body.argPeriapsisDeg * DEG_TO_RAD;
+  const bigOmegaRad = body.longitudeAscendingNodeDeg * DEG_TO_RAD;
+
+  const cosW = Math.cos(omegaRad);
+  const sinW = Math.sin(omegaRad);
+  const cosO = Math.cos(bigOmegaRad);
+  const sinO = Math.sin(bigOmegaRad);
+  const cosI = Math.cos(iRad);
+  const sinI = Math.sin(iRad);
+
+  const x1 = xOrb * cosW - zOrb * sinW;
+  const z1 = xOrb * sinW + zOrb * cosW;
+  const y2 = z1 * sinI;
+  const z2 = z1 * cosI;
+
+  out.x = x1 * cosO - z2 * sinO;
+  out.y = y2;
+  out.z = x1 * sinO + z2 * cosO;
+}
+
+/**
+ * Computes the unit 3D orbital velocity tangent direction in scene space (zero allocations).
+ */
+export function computeKeplerianVelocityDir(
+  body: CelestialBodyData,
+  simDays: number,
+  outDir: { x: number; y: number; z: number }
+): boolean {
+  if (body.orbitalPeriodDays === 0 || body.orbitRadiusScene <= 0) {
+    outDir.x = 0;
+    outDir.y = 0;
+    outDir.z = 0;
+    return false;
+  }
+  const eps = Math.max(1e-4, Math.abs(body.orbitalPeriodDays) * 0.0004);
+  evalKeplerianScenePos(body, simDays - eps, _velPosPrev);
+  evalKeplerianScenePos(body, simDays + eps, _velPosNext);
+
+  const dx = _velPosNext.x - _velPosPrev.x;
+  const dy = _velPosNext.y - _velPosPrev.y;
+  const dz = _velPosNext.z - _velPosPrev.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len <= 1e-8) {
+    outDir.x = 0;
+    outDir.y = 0;
+    outDir.z = 1;
+    return false;
+  }
+  outDir.x = dx / len;
+  outDir.y = dy / len;
+  outDir.z = dz / len;
+  return true;
+}
+
 /**
  * Generates an array of [x, y, z] orbit path points for the full 360-degree ellipse.
  */
