@@ -38,10 +38,14 @@ interface BottomControlDockProps {
   onToggleGravityWell: () => void;
   showLagrangePoints: boolean;
   onToggleLagrangePoints: () => void;
+  showL4L5Labels: boolean;
+  onToggleL4L5Labels: () => void;
   showLagrangeContours: boolean;
   onToggleLagrangeContours: () => void;
   showHillSphere: boolean;
   onToggleHillSphere: () => void;
+  showStabilityHeatmap: boolean;
+  onToggleStabilityHeatmap: () => void;
   showHeliopause: boolean;
   onToggleHeliopause: () => void;
   parallaxView: boolean;
@@ -54,6 +58,16 @@ interface BottomControlDockProps {
   onToggleDynamicLighting: () => void;
   showVelocityVectors: boolean;
   onToggleVelocityVectors: () => void;
+  showRings: boolean;
+  onToggleRings: () => void;
+  showConstellations: boolean;
+  onToggleConstellations: () => void;
+  showResonances: boolean;
+  onToggleResonances: () => void;
+  showSpectralClasses: boolean;
+  onToggleSpectralClasses: () => void;
+  showRotation: boolean;
+  onToggleRotation: () => void;
   surfaceColorMode: SurfaceColorMode;
   onChangeSurfaceColorMode: (mode: SurfaceColorMode) => void;
   cameraViewMode: CameraViewMode;
@@ -125,10 +139,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleGravityWell,
   showLagrangePoints,
   onToggleLagrangePoints,
+  showL4L5Labels,
+  onToggleL4L5Labels,
   showLagrangeContours,
   onToggleLagrangeContours,
   showHillSphere,
   onToggleHillSphere,
+  showStabilityHeatmap,
+  onToggleStabilityHeatmap,
   showHeliopause,
   onToggleHeliopause,
   parallaxView,
@@ -141,6 +159,16 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleDynamicLighting,
   showVelocityVectors,
   onToggleVelocityVectors,
+  showRings,
+  onToggleRings,
+  showConstellations,
+  onToggleConstellations,
+  showResonances,
+  onToggleResonances,
+  showSpectralClasses,
+  onToggleSpectralClasses,
+  showRotation,
+  onToggleRotation,
   surfaceColorMode,
   onChangeSurfaceColorMode,
   cameraViewMode,
@@ -425,7 +453,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 shrink-0">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             <button
               type="button"
               onClick={onToggleGravityWell}
@@ -451,7 +479,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               type="button"
               onClick={onToggleHillSphere}
               aria-pressed={showHillSphere}
-              title="Toggle gravitational Hill sphere boundary around the focused planet (K)"
+              title="Toggle Hill sphere, Roche lobe & SOI boundaries; hover any body to measure capacity & radii (K)"
               className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 showHillSphere
                   ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
@@ -465,6 +493,40 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 }`}
               >
                 {showHillSphere ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleStabilityHeatmap}
+              aria-pressed={showStabilityHeatmap}
+              title="Toggle Hill sphere gravitational stability heatmap gradient (cool blue stable basin to pulsed-red Roche limit) (,)"
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+                showStabilityHeatmap
+                  ? showHillSphere
+                    ? 'bg-sky-500/18 border-sky-400/60 text-sky-100'
+                    : 'bg-sky-500/8 border-sky-500/35 text-sky-300/80'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className="w-2.5 h-1.5 rounded-sm shrink-0"
+                style={{
+                  background: 'linear-gradient(90deg, #2563eb 0%, #38bdf8 45%, #ef4444 100%)',
+                }}
+              />
+              <span>Stability Heatmap</span>
+              <span
+                className={`font-mono-tabular ${
+                  showStabilityHeatmap
+                    ? showHillSphere
+                      ? 'text-sky-300'
+                      : 'text-sky-400/70'
+                    : 'text-slate-500'
+                }`}
+              >
+                {showStabilityHeatmap ? 'On' : 'Off'}
               </span>
             </button>
 
@@ -507,6 +569,33 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 }`}
               >
                 {showLagrangePoints ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleL4L5Labels}
+              aria-pressed={showL4L5Labels}
+              title="Independently toggle persistent camera-facing L4 & L5 Trojan labels"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
+                showL4L5Labels
+                  ? showLagrangePoints
+                    ? 'bg-emerald-500/15 border-emerald-400/55 text-emerald-200'
+                    : 'bg-emerald-500/8 border-emerald-500/30 text-emerald-300/75'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>L4/L5 Labels</span>
+              <span
+                className={`font-mono-tabular ${
+                  showL4L5Labels
+                    ? showLagrangePoints
+                      ? 'text-emerald-300'
+                      : 'text-emerald-400/70'
+                    : 'text-slate-500'
+                }`}
+              >
+                {showL4L5Labels ? 'On' : 'Off'}
               </span>
             </button>
 
@@ -612,6 +701,111 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 }`}
               >
                 {ambientLightEnabled ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleRings}
+              aria-pressed={showRings}
+              title="Toggle procedural 3D ring systems for gas & ice giants (I)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                showRings
+                  ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Show Rings</span>
+              <span
+                className={`font-mono-tabular ${
+                  showRings ? 'text-amber-300' : 'text-slate-500'
+                }`}
+              >
+                {showRings ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleConstellations}
+              aria-pressed={showConstellations}
+              title="Toggle celestial sphere zodiac constellations background mapping (U)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+                showConstellations
+                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Show Constellations</span>
+              <span
+                className={`font-mono-tabular ${
+                  showConstellations ? 'text-sky-300' : 'text-slate-500'
+                }`}
+              >
+                {showConstellations ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleResonances}
+              aria-pressed={showResonances}
+              title="Toggle orbital resonance synchronization beams & conjunction indicators (X)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                showResonances
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Resonances</span>
+              <span
+                className={`font-mono-tabular ${
+                  showResonances ? 'text-amber-300' : 'text-slate-500'
+                }`}
+              >
+                {showResonances ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleSpectralClasses}
+              aria-pressed={showSpectralClasses}
+              title="Toggle color-coded spectral classification halos around stars (Q)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400/60 ${
+                showSpectralClasses
+                  ? 'bg-yellow-500/20 border-yellow-400/60 text-yellow-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Show Spectral Classes</span>
+              <span
+                className={`font-mono-tabular ${
+                  showSpectralClasses ? 'text-yellow-300' : 'text-slate-500'
+                }`}
+              >
+                {showSpectralClasses ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleRotation}
+              aria-pressed={showRotation}
+              title="Toggle 3D sidereal rotation & day/night terminator cycle visualizer (;)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                showRotation
+                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Show Rotation</span>
+              <span
+                className={`font-mono-tabular ${
+                  showRotation ? 'text-cyan-300' : 'text-slate-500'
+                }`}
+              >
+                {showRotation ? 'On' : 'Off'}
               </span>
             </button>
           </div>

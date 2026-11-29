@@ -8,6 +8,13 @@ import {
   StarSystemData,
 } from '../data/systems';
 import { ProceduralTextureLibrary, SurfaceColorMode } from './proceduralTextures';
+import { resolveSpectralClassification } from './spectralClassHalo';
+import {
+  buildMoonRotationOverlay,
+  buildPlanetRotationOverlay,
+  BuiltMoonRotationOverlay,
+  BuiltPlanetRotationOverlay,
+} from './rotationCycleOverlay';
 
 export interface OrbitalTrail {
   line: THREE.Line;
@@ -147,6 +154,7 @@ export interface BuiltMoon {
   rayProxy: THREE.Mesh;
   trail: OrbitalTrail;
   shadowUniforms: MoonShadowUniforms;
+  rotationOverlay: BuiltMoonRotationOverlay;
 }
 
 export interface BuiltPlanet {
@@ -166,6 +174,7 @@ export interface BuiltPlanet {
   trail: OrbitalTrail;
   rayProxy: THREE.Mesh;
   moons: BuiltMoon[];
+  rotationOverlay: BuiltPlanetRotationOverlay;
   trueColorMap: THREE.Texture;
   falseAlbedoMap: THREE.Texture;
   baseBumpScale: number;
@@ -178,6 +187,7 @@ export interface BuiltPlanet {
   ringShadowPosUniform: { value: THREE.Vector3 } | null;
   ringDynamicLightingUniform: { value: number } | null;
   ringStarRadiusUniform: { value: number } | null;
+  ringShadowEnabledUniform: { value: number } | null;
   planetShadowUniforms: PlanetShadowUniforms;
 }
 
@@ -518,6 +528,8 @@ export function buildPlanetGroup(
   const ringInnerRWorld = body.rings ? R * body.rings.innerScale : 1.0;
   const ringOuterRWorld = body.rings ? R * body.rings.outerScale : 2.0;
   const ringOpacityVal = body.rings ? body.rings.opacity : 0.0;
+  const ringShadowEnabledUniform: { value: number } | null =
+    ringTexForPlanet && body.rings ? { value: 1.0 } : null;
 
   surfaceMat.onBeforeCompile = (shader) => {
     shader.uniforms.uDynamicLighting = planetShadowUniforms.uDynamicLighting;
@@ -528,11 +540,12 @@ export function buildPlanetGroup(
       shader.uniforms.uNightLightsMap = { value: nightTex };
       shader.uniforms.uNightLightsEnabled = nightLightsUniform;
     }
-    if (ringTexForPlanet && body.rings) {
+    if (ringTexForPlanet && body.rings && ringShadowEnabledUniform) {
       shader.uniforms.uRingNormal = planetShadowUniforms.uRingNormal;
       shader.uniforms.uRingInnerR = { value: ringInnerRWorld };
       shader.uniforms.uRingOuterR = { value: ringOuterRWorld };
       shader.uniforms.uRingOpacity = { value: ringOpacityVal };
+      shader.uniforms.uRingShadowEnabled = ringShadowEnabledUniform;
       shader.uniforms.uRingMap = { value: ringTexForPlanet };
     }
 
@@ -578,6 +591,7 @@ export function buildPlanetGroup(
                 uniform float uRingInnerR;
                 uniform float uRingOuterR;
                 uniform float uRingOpacity;
+                uniform float uRingShadowEnabled;
                 uniform sampler2D uRingMap;`
              : ''
          }`
@@ -616,16 +630,18 @@ export function buildPlanetGroup(
          }
          ${
            ringTexForPlanet && body.rings
-             ? `float rDenom = dot(rayDirToStar, uRingNormal);
-                if (abs(rDenom) > 0.0001) {
-                  float tHit = dot(uPlanetPos - vWorldPosSurf, uRingNormal) / rDenom;
-                  if (tHit > 0.02) {
-                    vec3 hitPos = vWorldPosSurf + rayDirToStar * tHit;
-                    float rHit = length(hitPos - uPlanetPos);
-                    if (rHit > uRingInnerR && rHit < uRingOuterR) {
-                      float uRing = clamp((rHit - uRingInnerR) / max(0.0001, uRingOuterR - uRingInnerR), 0.0, 1.0);
-                      float rAlpha = texture2D(uRingMap, vec2(uRing, 0.5)).a * uRingOpacity;
-                      rayShadow *= (1.0 - clamp(rAlpha * 0.88, 0.0, 0.85));
+             ? `if (uRingShadowEnabled > 0.5) {
+                  float rDenom = dot(rayDirToStar, uRingNormal);
+                  if (abs(rDenom) > 0.0001) {
+                    float tHit = dot(uPlanetPos - vWorldPosSurf, uRingNormal) / rDenom;
+                    if (tHit > 0.02) {
+                      vec3 hitPos = vWorldPosSurf + rayDirToStar * tHit;
+                      float rHit = length(hitPos - uPlanetPos);
+                      if (rHit > uRingInnerR && rHit < uRingOuterR) {
+                        float uRing = clamp((rHit - uRingInnerR) / max(0.0001, uRingOuterR - uRingInnerR), 0.0, 1.0);
+                        float rAlpha = texture2D(uRingMap, vec2(uRing, 0.5)).a * uRingOpacity;
+                        rayShadow *= (1.0 - clamp(rAlpha * 0.88, 0.0, 0.85));
+                      }
                     }
                   }
                 }`
@@ -949,6 +965,11 @@ export function buildPlanetGroup(
       );
       mPivot.add(mLine);
 
+      const mRotOverlay = buildMoonRotationOverlay(mSpec);
+      mRotOverlay.terminatorGroup.position.x = mSpec.orbitRadiusScene;
+      mPivot.add(mRotOverlay.terminatorGroup);
+      mMesh.add(mRotOverlay.meridianTick);
+
       root.add(mPivot);
       const moonTrail = createOrbitalTrail(mSpec.color, 220, 0.14, 0.72);
       moons.push({
@@ -959,6 +980,7 @@ export function buildPlanetGroup(
         rayProxy: mRayProxy,
         trail: moonTrail,
         shadowUniforms: mShadowUniforms,
+        rotationOverlay: mRotOverlay,
       });
     });
   }
@@ -1040,6 +1062,10 @@ export function buildPlanetGroup(
   const trailStep = Math.max(0.12, body.orbitRadiusScene * 0.018);
   const trail = createOrbitalTrail(trailColor, 420, trailStep, 0.94);
 
+  const rotationOverlay = buildPlanetRotationOverlay(body);
+  root.add(rotationOverlay.sunLockedGroup);
+  tiltGroup.add(rotationOverlay.spinFrameGroup);
+
   return {
     data: body,
     root,
@@ -1057,6 +1083,7 @@ export function buildPlanetGroup(
     trail,
     rayProxy,
     moons,
+    rotationOverlay,
     trueColorMap: texSet.map,
     falseAlbedoMap: texSet.falseAlbedoMap,
     baseBumpScale,
@@ -1069,6 +1096,7 @@ export function buildPlanetGroup(
     ringShadowPosUniform,
     ringDynamicLightingUniform,
     ringStarRadiusUniform,
+    ringShadowEnabledUniform,
     planetShadowUniforms,
   };
 }
@@ -1323,6 +1351,7 @@ export interface BuiltParallaxBenchmark {
   anchorMarker: THREE.Mesh;
   apparentMarker: THREE.Mesh;
   apparentHalo: THREE.Sprite;
+  spectralClassRing: THREE.Mesh;
   displacementLine: THREE.Line;
   ellipseLoop: THREE.LineLoop;
 }
@@ -1394,6 +1423,23 @@ export function buildParallaxOverlayGroup(
     apparentHalo.scale.set(9.5, 9.5, 1);
     root.add(apparentHalo);
 
+    // Color-coded spectral classification halo ring (visible when Show Spectral Classes is active)
+    const spectralInfo = resolveSpectralClassification(spec.spectral);
+    const specRingGeo = new THREE.RingGeometry(2.55, 3.25, 28);
+    const specRingMat = new THREE.MeshBasicMaterial({
+      color: spectralInfo.spec.colorHex,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const spectralClassRing = new THREE.Mesh(specRingGeo, specRingMat);
+    spectralClassRing.position.copy(apparentPos);
+    spectralClassRing.lookAt(0, 0, 0);
+    spectralClassRing.visible = false;
+    root.add(spectralClassRing);
+
     // Displacement vector line (true anchor -> apparent position)
     const dispGeo = new THREE.BufferGeometry();
     const dispArr = new Float32Array([
@@ -1441,6 +1487,7 @@ export function buildParallaxOverlayGroup(
       anchorMarker,
       apparentMarker,
       apparentHalo,
+      spectralClassRing,
       displacementLine,
       ellipseLoop,
     };
@@ -1584,6 +1631,7 @@ export interface BuiltLagrangePoint {
   ring: THREE.Mesh;
   core: THREE.Mesh;
   halo: THREE.Sprite;
+  labelSprite?: THREE.Sprite;
   position: THREE.Vector3;
 }
 
@@ -1592,6 +1640,67 @@ export interface BuiltLagrangeOverlay {
   points: BuiltLagrangePoint[];
   collinearLine: THREE.Line;
   triangleSegments: THREE.LineSegments;
+}
+
+function buildLagrangeBillboardTexture(
+  id: 'L4' | 'L5',
+  angleLabel: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Rounded dark instrument plate
+  const padX = 12;
+  const padY = 14;
+  const w = canvas.width - padX * 2;
+  const h = canvas.height - padY * 2;
+  const r = 24;
+
+  ctx.beginPath();
+  ctx.moveTo(padX + r, padY);
+  ctx.lineTo(padX + w - r, padY);
+  ctx.quadraticCurveTo(padX + w, padY, padX + w, padY + r);
+  ctx.lineTo(padX + w, padY + h - r);
+  ctx.quadraticCurveTo(padX + w, padY + h, padX + w - r, padY + h);
+  ctx.lineTo(padX + r, padY + h);
+  ctx.quadraticCurveTo(padX, padY + h, padX, padY + h - r);
+  ctx.lineTo(padX, padY + r);
+  ctx.quadraticCurveTo(padX, padY, padX + r, padY);
+  ctx.closePath();
+
+  ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.78)';
+  ctx.stroke();
+
+  // Emerald stability indicator dot
+  ctx.beginPath();
+  ctx.arc(48, canvas.height / 2, 10, 0, Math.PI * 2);
+  ctx.fillStyle = '#34d399';
+  ctx.fill();
+
+  // Primary label (e.g. L4 · +60°)
+  ctx.fillStyle = '#ecfdf5';
+  ctx.font = '700 42px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${id} · ${angleLabel}`, 74, canvas.height / 2 + 1);
+
+  // Right-aligned Trojan tag
+  ctx.fillStyle = '#34d399';
+  ctx.font = '600 28px "Inter", system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('TROJAN', canvas.width - 34, canvas.height / 2 + 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function buildLagrangeOverlayGroup(
@@ -1640,12 +1749,31 @@ export function buildLagrangeOverlayGroup(
 
     root.add(group);
 
+    let labelSprite: THREE.Sprite | undefined;
+    if (meta.id === 'L4' || meta.id === 'L5') {
+      const tex = buildLagrangeBillboardTexture(
+        meta.id,
+        meta.id === 'L4' ? '+60°' : '−60°'
+      );
+      const labelMat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      labelSprite = new THREE.Sprite(labelMat);
+      labelSprite.center.set(0.5, -0.4);
+      labelSprite.renderOrder = 12;
+      root.add(labelSprite);
+    }
+
     return {
       meta,
       group,
       ring,
       core,
       halo,
+      labelSprite,
       position: new THREE.Vector3(),
     };
   });
@@ -1822,9 +1950,198 @@ export function buildHeliosphereBoundaryGroup(
   };
 }
 
+export interface HillStabilityHeatmapParams {
+  enabled: boolean;
+  timeSec: number;
+  bodyRadiusNorm: number;
+  rocheLimitToHillRatio: number;
+  rocheToHillRatio: number;
+  soiToHillRatio: number;
+  stabilityIntegrityPct: number;
+  starDirX: number;
+  starDirY: number;
+  starDirZ: number;
+  reducedMotion: boolean;
+  intensity?: number;
+}
+
+export interface BuiltHillStabilityHeatmapDisc {
+  mesh: THREE.Mesh;
+  update: (params: HillStabilityHeatmapParams) => void;
+}
+
 export interface BuiltHillSphereOverlay {
   root: THREE.Group;
   shell: THREE.Mesh;
+  soiRing: THREE.LineLoop;
+  rocheGroup: THREE.Group;
+  stabilityDisc: BuiltHillStabilityHeatmapDisc;
+  updateRatios: (
+    soiToHillRatio: number,
+    rocheToHillRatio: number,
+    starWorldX: number,
+    starWorldY: number,
+    starWorldZ: number
+  ) => void;
+  updateHeatmap: (params: HillStabilityHeatmapParams) => void;
+}
+
+const HILL_HEATMAP_VERTEX_SHADER = `
+  varying vec2 vLocalXZ;
+  void main() {
+    vLocalXZ = position.xz;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const HILL_HEATMAP_FRAGMENT_SHADER = `
+  uniform float uTime;
+  uniform float uBodyRadiusNorm;
+  uniform float uRocheLimitRatio;
+  uniform float uRocheOuterNorm;
+  uniform float uSoiNorm;
+  uniform float uIntegrity;
+  uniform float uReducedMotion;
+  uniform vec3 uStarDir;
+  uniform float uIntensity;
+
+  varying vec2 vLocalXZ;
+
+  void main() {
+    float r = length(vLocalXZ);
+    float innerEdge = clamp(uBodyRadiusNorm, 0.12, 0.62);
+    if (r > 1.0 || r < innerEdge * 0.94) discard;
+
+    vec2 dirXZ = r > 1e-4 ? vLocalXZ / r : vec2(0.0, 1.0);
+    vec2 starXZ = length(uStarDir.xz) > 1e-4 ? normalize(uStarDir.xz) : vec2(0.0, 1.0);
+    float starAlign = abs(dot(dirXZ, starXZ));
+    float tidalStress = pow(starAlign, 2.2);
+
+    float span = max(0.22, 1.0 - innerEdge);
+    float u = clamp((r - innerEdge) / span, 0.0, 1.0);
+
+    // Physical fluid Roche limit normalized inside free Hill space, amplified when Hill sphere is pinched
+    float physRocheU = clamp((uRocheLimitRatio - innerEdge) / span, 0.16, 0.72);
+    float pinchBoost = (1.0 - clamp(uIntegrity, 0.04, 0.96)) * 0.24;
+    float rocheInnerU = clamp(max(0.22 + pinchBoost, physRocheU), 0.22, 0.68);
+    float rocheOuterU = clamp(
+      uRocheOuterNorm - 0.14 * tidalStress - 0.10 * (1.0 - uIntegrity),
+      rocheInnerU + 0.14,
+      0.94
+    );
+
+    // Gravitational stability field: drops near inner fluid Roche limit and outer L1/L2 Roche separatrix
+    float innerSafe = smoothstep(0.0, rocheInnerU + 0.14, u);
+    float outerSafe = 1.0 - smoothstep(rocheOuterU - 0.16, 0.99, u);
+    float stab = clamp(
+      innerSafe * outerSafe * (0.76 + 0.24 * uIntegrity) * (1.0 - 0.24 * tidalStress * u),
+      0.0,
+      1.0
+    );
+
+    // Subtle concentric pulse focused on unstable regions approaching the Roche limit
+    float dangerMask = 1.0 - smoothstep(0.08, 0.56, stab);
+    float motionMul = 1.0 - clamp(uReducedMotion, 0.0, 1.0);
+    float pulseWave = 0.5 + 0.5 * sin(uTime * 3.4 - u * 13.0);
+    float pulseBoost = mix(1.0, 0.74 + 0.50 * pulseWave, dangerMask * motionMul);
+
+    vec3 deepBlue = vec3(0.11, 0.34, 0.92);
+    vec3 coolCyan = vec3(0.16, 0.70, 0.98);
+    vec3 warmAmber = vec3(0.98, 0.60, 0.14);
+    vec3 pulsedRed = vec3(0.98, 0.18, 0.22);
+    vec3 crimsonGlow = vec3(1.0, 0.34, 0.26);
+
+    vec3 stableCol = mix(coolCyan, deepBlue, smoothstep(0.54, 0.96, stab));
+    vec3 midCol = mix(warmAmber, coolCyan, smoothstep(0.26, 0.54, stab));
+    vec3 dangerCol = mix(pulsedRed, warmAmber, smoothstep(0.0, 0.26, stab));
+
+    vec3 col = stab >= 0.54
+      ? stableCol
+      : (stab >= 0.26 ? midCol : dangerCol);
+
+    col = mix(col, crimsonGlow, clamp(dangerMask * pulseWave * motionMul * 0.45, 0.0, 0.45));
+
+    // Crisp anti-aliased radial iso-stability contours + Roche limit & SOI boundary markers
+    float ringCoord = u * 7.0;
+    float ringDist = abs(fract(ringCoord - 0.5) - 0.5);
+    float fw = max(fwidth(ringCoord), 0.015);
+    float contourLine = 1.0 - smoothstep(fw * 0.4, fw * 1.6, ringDist);
+
+    float rocheRing = exp(-pow((u - rocheInnerU) / 0.032, 2.0));
+    float outerSepRing = exp(-pow((u - rocheOuterU) / 0.036, 2.0));
+    float soiRingMarker = exp(-pow((r - clamp(uSoiNorm, innerEdge + 0.05, 0.96)) / 0.018, 2.0));
+
+    col = mix(col, vec3(1.0, 0.42, 0.36), clamp(rocheRing * 0.85, 0.0, 0.85));
+    col = mix(col, vec3(0.42, 0.88, 1.0), clamp(soiRingMarker * 0.55, 0.0, 0.55));
+
+    float bodyMask = smoothstep(innerEdge * 0.94, innerEdge * 1.04, r);
+    float rimFade = 1.0 - smoothstep(0.91, 1.0, r);
+
+    float baseAlpha = 0.20 + 0.24 * dangerMask + 0.08 * stab;
+    float accentAlpha =
+      contourLine * 0.14 +
+      rocheRing * 0.38 * pulseBoost +
+      outerSepRing * 0.22 * (0.45 + 0.55 * tidalStress) * pulseBoost +
+      soiRingMarker * 0.14;
+
+    float finalAlpha = clamp((baseAlpha * pulseBoost + accentAlpha) * bodyMask * rimFade * uIntensity, 0.0, 0.88);
+    gl_FragColor = vec4(col, finalAlpha);
+  }
+`;
+
+/**
+ * Builds a reusable unit-radius equatorial Hill Sphere gravitational stability heatmap disc.
+ */
+export function buildHillStabilityHeatmapDisc(): BuiltHillStabilityHeatmapDisc {
+  const geo = new THREE.CircleGeometry(1, 96);
+  geo.rotateX(-Math.PI / 2);
+
+  const uniforms: Record<string, THREE.IUniform> = {
+    uTime: { value: 0 },
+    uBodyRadiusNorm: { value: 0.35 },
+    uRocheLimitRatio: { value: 0.12 },
+    uRocheOuterNorm: { value: 0.72 },
+    uSoiNorm: { value: 0.65 },
+    uIntegrity: { value: 0.65 },
+    uReducedMotion: { value: 0 },
+    uStarDir: { value: new THREE.Vector3(0, 0, 1) },
+    uIntensity: { value: 1.0 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: HILL_HEATMAP_VERTEX_SHADER,
+    fragmentShader: HILL_HEATMAP_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 2;
+  mesh.visible = false;
+
+  return {
+    mesh,
+    update: (params) => {
+      mesh.visible = params.enabled;
+      if (!params.enabled) return;
+      uniforms.uTime.value = params.timeSec;
+      uniforms.uBodyRadiusNorm.value = Math.max(0.12, Math.min(0.62, params.bodyRadiusNorm));
+      uniforms.uRocheLimitRatio.value = Math.max(0.01, Math.min(0.92, params.rocheLimitToHillRatio));
+      uniforms.uRocheOuterNorm.value = Math.max(0.28, Math.min(0.94, params.rocheToHillRatio));
+      uniforms.uSoiNorm.value = Math.max(0.18, Math.min(0.96, params.soiToHillRatio));
+      uniforms.uIntegrity.value = Math.max(0.04, Math.min(0.96, params.stabilityIntegrityPct / 100));
+      uniforms.uReducedMotion.value = params.reducedMotion ? 1.0 : 0.0;
+      (uniforms.uStarDir.value as THREE.Vector3).set(
+        params.starDirX,
+        params.starDirY,
+        params.starDirZ
+      );
+      uniforms.uIntensity.value = params.intensity ?? 1.0;
+    },
+  };
 }
 
 /**
@@ -1842,11 +2159,11 @@ export function computeVisualHillRadius(
   const rHill = Math.cbrt(mu / 3);
   const scaledHill = Math.max(rHill, 0.14 * Math.pow(Math.max(1e-7, mu) / 3e-6, 0.22));
   const minClearance = planet.rings
-    ? planet.visualRadius * Math.max(1.85, planet.rings.outerScale * 1.18)
-    : planet.visualRadius * 1.85;
+    ? planet.visualRadius * Math.max(2.15, planet.rings.outerScale * 1.18)
+    : planet.visualRadius * 2.15;
   const maxVisualCap = planet.rings
-    ? planet.visualRadius * Math.max(2.95, planet.rings.outerScale * 1.32)
-    : planet.visualRadius * 2.95;
+    ? planet.visualRadius * Math.max(3.15, planet.rings.outerScale * 1.32)
+    : planet.visualRadius * 3.15;
   const maxStarClearance = Math.max(minClearance * 0.9, rScene - starVisR * 1.45);
   return Math.min(
     maxStarClearance,
@@ -1855,23 +2172,38 @@ export function computeVisualHillRadius(
 }
 
 /**
- * Builds a unit-radius faint translucent spherical Hill sphere boundary (scaled per-frame
- * to the focused planet's instantaneous Hill radius).
+ * Builds a unit-radius Hill Sphere boundary with concentric Sphere of Influence (SOI) ring,
+ * starward Eggleton Roche lobe equipotential contour, and toggleable Stability Heatmap shader.
  */
-export function buildHillSphereOverlayGroup(): BuiltHillSphereOverlay {
+export function buildHillSphereOverlayGroup(
+  variant: 'focused' | 'hover' = 'focused'
+): BuiltHillSphereOverlay {
   const root = new THREE.Group();
-  root.name = 'hill-sphere-overlay';
+  root.name = variant === 'hover' ? 'hill-sphere-hover-overlay' : 'hill-sphere-overlay';
   root.visible = false;
 
+  const isHover = variant === 'hover';
+  const shellColor = isHover ? 0x22d3ee : 0x818cf8;
+  const rimColor = isHover ? 0x67e8f9 : 0x38bdf8;
+
+  const shellUniforms: Record<string, THREE.IUniform> = {
+    uColor: { value: new THREE.Color(shellColor) },
+    uRimColor: { value: new THREE.Color(rimColor) },
+    uHeatmapEnabled: { value: 0.0 },
+    uTime: { value: 0.0 },
+    uIntegrity: { value: 0.65 },
+    uReducedMotion: { value: 0.0 },
+    uStarDir: { value: new THREE.Vector3(0, 0, 1) },
+  };
+
   const shellMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uColor: { value: new THREE.Color(0x818cf8) },
-      uRimColor: { value: new THREE.Color(0x38bdf8) },
-    },
+    uniforms: shellUniforms,
     vertexShader: `
       varying vec3 vNormal;
       varying vec3 vViewDir;
+      varying vec3 vLocalPos;
       void main() {
+        vLocalPos = position;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vNormal = normalize(normalMatrix * normal);
         vViewDir = normalize(-mv.xyz);
@@ -1881,14 +2213,45 @@ export function buildHillSphereOverlayGroup(): BuiltHillSphereOverlay {
     fragmentShader: `
       uniform vec3 uColor;
       uniform vec3 uRimColor;
+      uniform float uHeatmapEnabled;
+      uniform float uTime;
+      uniform float uIntegrity;
+      uniform float uReducedMotion;
+      uniform vec3 uStarDir;
       varying vec3 vNormal;
       varying vec3 vViewDir;
+      varying vec3 vLocalPos;
       void main() {
         float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
         float rim = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.4);
-        float alpha = 0.03 + rim * 0.25;
-        vec3 col = mix(uColor, uRimColor, rim);
-        gl_FragColor = vec4(col, alpha);
+        if (uHeatmapEnabled < 0.5) {
+          float alpha = ${isHover ? '0.045 + rim * 0.30' : '0.03 + rim * 0.25'};
+          vec3 col = mix(uColor, uRimColor, rim);
+          gl_FragColor = vec4(col, alpha);
+          return;
+        }
+
+        vec3 nPos = normalize(vLocalPos);
+        vec3 sDir = length(uStarDir) > 1e-4 ? normalize(uStarDir) : vec3(0.0, 0.0, 1.0);
+        float tidalAlign = abs(dot(nPos, sDir));
+        float tidalCone = smoothstep(0.45, 0.96, tidalAlign);
+        float pinch = (1.0 - clamp(uIntegrity, 0.04, 0.96)) * 0.35;
+        float heat = clamp(tidalCone * 0.78 + pinch, 0.0, 1.0);
+
+        float motionMul = 1.0 - clamp(uReducedMotion, 0.0, 1.0);
+        float pulse = mix(1.0, 0.78 + 0.30 * sin(uTime * 3.2 - tidalAlign * 5.0), heat * motionMul);
+
+        vec3 blueCore = vec3(0.14, 0.45, 0.96);
+        vec3 cyanRim = vec3(0.22, 0.76, 0.98);
+        vec3 amberMid = vec3(0.98, 0.58, 0.16);
+        vec3 redZone = vec3(0.98, 0.20, 0.24);
+
+        vec3 coolCol = mix(blueCore, cyanRim, rim);
+        vec3 warmCol = mix(amberMid, redZone, smoothstep(0.45, 0.95, heat));
+        vec3 col = mix(coolCol, warmCol, heat);
+
+        float alpha = (${isHover ? '0.055 + rim * 0.34' : '0.04 + rim * 0.28'}) * pulse;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.65));
       }
     `,
     transparent: true,
@@ -1900,6 +2263,9 @@ export function buildHillSphereOverlayGroup(): BuiltHillSphereOverlay {
   const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), shellMat);
   shell.renderOrder = 3;
   root.add(shell);
+
+  const stabilityDisc = buildHillStabilityHeatmapDisc();
+  root.add(stabilityDisc.mesh);
 
   const ringSegs = 72;
   const makeUnitRing = (
@@ -1940,13 +2306,86 @@ export function buildHillSphereOverlayGroup(): BuiltHillSphereOverlay {
     return loop;
   };
 
-  root.add(makeUnitRing('xz', 0x60a5fa, 0.34));
-  root.add(makeUnitRing('xy', 0x818cf8, 0.14, true));
-  root.add(makeUnitRing('yz', 0x818cf8, 0.14, true));
+  root.add(makeUnitRing('xz', isHover ? 0x22d3ee : 0x60a5fa, isHover ? 0.56 : 0.34));
+  root.add(makeUnitRing('xy', isHover ? 0x67e8f9 : 0x818cf8, isHover ? 0.2 : 0.14, true));
+  root.add(makeUnitRing('yz', isHover ? 0x67e8f9 : 0x818cf8, isHover ? 0.2 : 0.14, true));
+
+  // Inner Laplace Sphere of Influence (SOI) dashed ring (scaled dynamically by R_SOI / R_Hill)
+  const soiRing = makeUnitRing('xz', isHover ? 0x34d399 : 0x38bdf8, isHover ? 0.72 : 0.45, true);
+  soiRing.renderOrder = 4;
+  root.add(soiRing);
+
+  // Eggleton Roche Lobe teardrop contour oriented starward (+Z points at primary via lookAt)
+  const rocheGroup = new THREE.Group();
+  const rochePts: THREE.Vector3[] = [];
+  const rocheSegs = 80;
+  for (let i = 0; i < rocheSegs; i++) {
+    const t = (i / rocheSegs) * Math.PI * 2;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    // Starward L1 neck at z = +1.0, anti-stellar lobe at z = -0.84, transverse waist ~0.68
+    const z = 0.92 * c + 0.08 * (2 * c * c - 1);
+    const x = 0.68 * s * (1 - 0.54 * Math.pow(Math.max(0, c), 2));
+    rochePts.push(new THREE.Vector3(x, 0, z));
+  }
+  const rocheLoop = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(rochePts),
+    new THREE.LineBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: isHover ? 0.82 : 0.52,
+      depthWrite: false,
+    })
+  );
+  rocheLoop.renderOrder = 4;
+  rocheGroup.add(rocheLoop);
+
+  // Subtle L1 saddle point diamond marker on starward cusp
+  const l1Marker = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.032, 0),
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: isHover ? 0.9 : 0.65,
+    })
+  );
+  l1Marker.position.set(0, 0, 1.0);
+  rocheGroup.add(l1Marker);
+
+  root.add(rocheGroup);
 
   return {
     root,
     shell,
+    soiRing,
+    rocheGroup,
+    stabilityDisc,
+    updateRatios: (soiToHillRatio, rocheToHillRatio, starWorldX, starWorldY, starWorldZ) => {
+      soiRing.scale.setScalar(Math.max(0.16, Math.min(0.98, soiToHillRatio)));
+      const rocheScale = Math.max(0.45, Math.min(1.12, rocheToHillRatio / 0.707));
+      rocheGroup.scale.set(rocheScale, rocheScale, 1.0);
+      rocheGroup.lookAt(starWorldX, starWorldY, starWorldZ);
+    },
+    updateHeatmap: (params) => {
+      shellUniforms.uHeatmapEnabled.value = params.enabled ? 1.0 : 0.0;
+      if (params.enabled) {
+        shellUniforms.uTime.value = params.timeSec;
+        shellUniforms.uIntegrity.value = Math.max(
+          0.04,
+          Math.min(0.96, params.stabilityIntegrityPct / 100)
+        );
+        shellUniforms.uReducedMotion.value = params.reducedMotion ? 1.0 : 0.0;
+        (shellUniforms.uStarDir.value as THREE.Vector3).set(
+          params.starDirX,
+          params.starDirY,
+          params.starDirZ
+        );
+      }
+      stabilityDisc.update({
+        ...params,
+        intensity: params.intensity ?? (isHover ? 1.0 : 0.92),
+      });
+    },
   };
 }
 

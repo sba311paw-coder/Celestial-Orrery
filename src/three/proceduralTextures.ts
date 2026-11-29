@@ -1178,6 +1178,27 @@ export class ProceduralTextureLibrary {
         r = 148;
         g = 212;
         b = 228;
+      } else if (palette === 'jupiter') {
+        // Inner dusty halo, sharper Main Ring (0.42..0.55), and broad faint Gossamer envelope
+        const halo = t < 0.42 ? Math.sin((t / 0.42) * Math.PI) * 0.24 : 0;
+        const mainRing = t >= 0.42 && t <= 0.55 ? 0.72 + 0.22 * Math.sin(t * 140) : 0;
+        const gossamer =
+          t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) * (0.28 + 0.08 * Math.sin(t * 60)) : 0;
+        alpha = Math.min(1, halo + mainRing + gossamer) * Math.sin(t * Math.PI);
+        r = lerp(192, 228, mainRing > 0 ? 0.85 : 0.35);
+        g = lerp(158, 192, mainRing > 0 ? 0.8 : 0.3);
+        b = lerp(128, 156, mainRing > 0 ? 0.75 : 0.25);
+      } else if (palette === 'neptune') {
+        // Galle (0.14), Le Verrier (0.50), Lassell faint sheet (0.52..0.72), Arago (0.74), Adams (0.91)
+        const galle = Math.exp(-Math.pow((t - 0.14) / 0.032, 2)) * 0.38;
+        const leVerrier = Math.exp(-Math.pow((t - 0.50) / 0.022, 2)) * 0.72;
+        const lassell = t >= 0.50 && t <= 0.74 ? 0.18 : 0;
+        const arago = Math.exp(-Math.pow((t - 0.74) / 0.018, 2)) * 0.48;
+        const adams = Math.exp(-Math.pow((t - 0.91) / 0.024, 2)) * 0.84;
+        alpha = Math.min(1, galle + leVerrier + lassell + arago + adams) * Math.sin(t * Math.PI);
+        r = lerp(136, 178, adams + leVerrier);
+        g = lerp(172, 214, adams + leVerrier);
+        b = lerp(222, 248, adams + leVerrier);
       } else {
         const band = 0.5 + 0.5 * Math.sin(t * 64);
         alpha = Math.sin(t * Math.PI) * band * 0.65;

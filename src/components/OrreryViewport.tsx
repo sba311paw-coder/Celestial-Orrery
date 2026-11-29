@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -18,10 +18,26 @@ import {
   evaluatePlanetMoonEclipse,
 } from '../data/orbitalEvents';
 import {
+  computeMoonHillMetrics,
+  computePlanetHillMetrics,
+  computeStarHillMetrics,
+  formatBodyVolumeMultiple,
+  formatHillDistance,
+  formatHillSubDistance,
+  formatRocheCapacityVolume,
+  HillMeasurementMetrics,
+} from '../data/hillSphereMetrics';
+import {
+  detectSystemResonances,
+  shortResonanceBodyName,
+} from '../data/resonances';
+import {
+  ApparentMotionTelemetry,
   buildOrbitCurvePoints,
   CelestialBodyData,
   computeKeplerianState,
   computeKeplerianVelocityDir,
+  evaluateApparentRetrograde,
   getStarColorFromTemperature,
   KeplerianState,
   StarSystemData,
@@ -33,6 +49,7 @@ import {
   buildEclipticGridGroup,
   buildHeliosphereBoundaryGroup,
   buildHillSphereOverlayGroup,
+  buildHillStabilityHeatmapDisc,
   buildLagrangeOverlayGroup,
   buildOrreryDialGroup,
   buildParallaxOverlayGroup,
@@ -43,6 +60,7 @@ import {
   BuiltAsteroidBelt,
   BuiltHeliosphereBoundary,
   BuiltHillSphereOverlay,
+  BuiltHillStabilityHeatmapDisc,
   BuiltLagrangeOverlay,
   BuiltParallaxOverlay,
   BuiltPlanet,
@@ -64,7 +82,31 @@ import {
   LagrangeContourPlanetSnapshot,
 } from '../three/lagrangeContours';
 import { buildHighSpeedStreakPass, BuiltHighSpeedStreakPass } from '../three/highSpeedStreakPass';
+import {
+  ActiveResonanceSnapshot,
+  buildOrbitalResonanceOverlay,
+  BuiltOrbitalResonanceOverlay,
+  ResonancePlanetCoord,
+} from '../three/orbitalResonanceOverlay';
 import { buildSunLensFlare, BuiltSunLensFlare } from '../three/sunLensFlare';
+import {
+  buildHostStarSpectralHalo,
+  BuiltHostStarSpectralHalo,
+  resolveSpectralClassification,
+  SPECTRAL_CLASS_ORDER,
+  SPECTRAL_CLASS_SPECS,
+} from '../three/spectralClassHalo';
+import {
+  buildZodiacConstellationsOverlay,
+  BuiltZodiacConstellationsOverlay,
+  CONSTELLATION_SKY_RADIUS,
+  ZODIAC_CONSTELLATION_LABELS,
+} from '../three/zodiacConstellations';
+import {
+  computeMoonLocalRotationRad,
+  computeSiderealRotationRad,
+  getMoonSiderealRotationHours,
+} from '../three/rotationCycleOverlay';
 
 export type CameraViewMode = 'system-follow' | 'top-down' | 'isometric';
 
@@ -74,6 +116,7 @@ export interface LiveBodyTelemetry {
   velocityKmS: number;
   transitPhaseNorm?: number | null;
   activeEclipse?: ActiveEclipseTelemetry | null;
+  apparentMotion?: ApparentMotionTelemetry | null;
 }
 
 export interface OrreryViewportProps {
@@ -95,8 +138,11 @@ export interface OrreryViewportProps {
   showLagrangePoints: boolean;
   showLagrangeContours: boolean;
   showLagrangeLabels: boolean;
+  showL4L5Labels?: boolean;
   showHillSphere: boolean;
+  showStabilityHeatmap?: boolean;
   showHillSphereLabels: boolean;
+  showStabilityLegend?: boolean;
   showHeliopause: boolean;
   showHeliopauseLabels: boolean;
   parallaxView: boolean;
@@ -105,6 +151,15 @@ export interface OrreryViewportProps {
   ambientLightEnabled: boolean;
   dynamicLighting: boolean;
   showVelocityVectors: boolean;
+  showRings: boolean;
+  showConstellations: boolean;
+  showConstellationLabels?: boolean;
+  showResonances: boolean;
+  showResonanceLabels?: boolean;
+  showSpectralClasses: boolean;
+  showSpectralLabels?: boolean;
+  showRotation: boolean;
+  showRotationLabels?: boolean;
   surfaceColorMode: SurfaceColorMode;
   cameraViewMode: CameraViewMode;
   cameraViewSignal: number;
@@ -131,6 +186,7 @@ const _projVec = new THREE.Vector3();
 const _projAxisX = new THREE.Vector3();
 const _projAxisZ = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
+const _quatA = new THREE.Quaternion();
 const _velDir = { x: 0, y: 0, z: 0 };
 const _velTip = new THREE.Vector3();
 
@@ -153,8 +209,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   showLagrangePoints,
   showLagrangeContours,
   showLagrangeLabels,
+  showL4L5Labels = true,
   showHillSphere,
+  showStabilityHeatmap = false,
   showHillSphereLabels,
+  showStabilityLegend = false,
   showHeliopause,
   showHeliopauseLabels,
   parallaxView,
@@ -163,6 +222,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   ambientLightEnabled,
   dynamicLighting,
   showVelocityVectors,
+  showRings,
+  showConstellations,
+  showConstellationLabels = true,
+  showResonances,
+  showResonanceLabels = true,
+  showSpectralClasses,
+  showSpectralLabels = true,
+  showRotation,
+  showRotationLabels = true,
   surfaceColorMode,
   cameraViewMode,
   cameraViewSignal,
@@ -179,14 +247,45 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const parallaxLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lagrangeLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const heliopauseLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const zodiacLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const resonanceLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const resonanceSepRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const spectralClassBadgeRef = useRef<HTMLButtonElement | null>(null);
+  const rotationBadgeRef = useRef<HTMLDivElement | null>(null);
+  const rotationTextRef = useRef<HTMLSpanElement | null>(null);
   const hillSphereLabelRef = useRef<HTMLDivElement | null>(null);
   const hillRadiusTextRef = useRef<HTMLSpanElement | null>(null);
+  const hillStabilityBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorRef = useRef<HTMLDivElement | null>(null);
+  const hillReticleRef = useRef<HTMLDivElement | null>(null);
+  const hillCursorSwatchRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorNameRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorSubtitleRef = useRef<HTMLDivElement | null>(null);
+  const hillCursorRocheVolRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorRocheRadRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorSoiRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorSoiSubRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorHillRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorHillSubRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorLimitRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorMassRatioRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorStabilityRowRef = useRef<HTMLDivElement | null>(null);
+  const hillCursorStabilityPctRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorStabilityFillRef = useRef<HTMLDivElement | null>(null);
+  const hoverCursorStateRef = useRef<{
+    bodyId: string;
+    moonId?: string;
+    relX: number;
+    relY: number;
+    source: 'canvas' | 'label';
+  } | null>(null);
   const velocityLabelRef = useRef<HTMLDivElement | null>(null);
   const velocityTextRef = useRef<HTMLSpanElement | null>(null);
   const labelPointerHandledRef = useRef<boolean>(false);
   const captureHandlerRef = useRef(captureScreenshotRef);
   captureHandlerRef.current = captureScreenshotRef;
   const [contextLost, setContextLost] = useState(false);
+  const [activeResonances, setActiveResonances] = useState<ActiveResonanceSnapshot[]>([]);
 
   // Latest props mirrored in refs so WebGL scene never tears down on UI state changes
   const propsRef = useRef({
@@ -207,7 +306,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showLagrangePoints,
     showLagrangeContours,
     showLagrangeLabels,
+    showL4L5Labels,
     showHillSphere,
+    showStabilityHeatmap,
     showHillSphereLabels,
     showHeliopause,
     showHeliopauseLabels,
@@ -217,6 +318,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     ambientLightEnabled,
     dynamicLighting,
     showVelocityVectors,
+    showRings,
+    showConstellations,
+    showConstellationLabels,
+    showResonances,
+    showResonanceLabels,
+    showSpectralClasses,
+    showSpectralLabels,
+    showRotation,
+    showRotationLabels,
     surfaceColorMode,
     cameraViewMode,
     onTelemetryUpdate,
@@ -240,7 +350,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showLagrangePoints,
     showLagrangeContours,
     showLagrangeLabels,
+    showL4L5Labels,
     showHillSphere,
+    showStabilityHeatmap,
     showHillSphereLabels,
     showHeliopause,
     showHeliopauseLabels,
@@ -250,6 +362,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     ambientLightEnabled,
     dynamicLighting,
     showVelocityVectors,
+    showRings,
+    showConstellations,
+    showConstellationLabels,
+    showResonances,
+    showResonanceLabels,
+    showSpectralClasses,
+    showSpectralLabels,
+    showRotation,
+    showRotationLabels,
     surfaceColorMode,
     cameraViewMode,
     onTelemetryUpdate,
@@ -527,10 +648,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const parallaxOverlay: BuiltParallaxOverlay = buildParallaxOverlayGroup(textures);
     scene.add(parallaxOverlay.root);
+    const zodiacOverlay: BuiltZodiacConstellationsOverlay = buildZodiacConstellationsOverlay();
+    scene.add(zodiacOverlay.root);
     const lagrangeOverlay: BuiltLagrangeOverlay = buildLagrangeOverlayGroup(textures);
     scene.add(lagrangeOverlay.root);
-    const hillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup();
+    const hillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup('focused');
     scene.add(hillSphereOverlay.root);
+    const hoverHillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup('hover');
+    scene.add(hoverHillSphereOverlay.root);
     const velocityVectorOverlay: BuiltVelocityVectorOverlay = buildVelocityVectorOverlayGroup();
     scene.add(velocityVectorOverlay.root);
     const sunLensFlare: BuiltSunLensFlare = buildSunLensFlare(
@@ -555,9 +680,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     scene.add(systemRoot);
 
     let builtStar: BuiltStar | null = null;
+    let hostStarSpectralHalo: BuiltHostStarSpectralHalo | null = null;
     let baseStarIntensity = 3.8;
     let minSystemPeriodDays = 88;
     let builtPlanets: BuiltPlanet[] = [];
+    let overviewStabilityDiscs: BuiltHillStabilityHeatmapDisc[] = [];
     let builtBelt: BuiltAsteroidBelt | null = null;
     let builtHeliosphere: BuiltHeliosphereBoundary | null = null;
     let dialGroup: THREE.Group | null = null;
@@ -567,6 +694,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let gravityPosScratch: Array<{ id: string; x: number; y: number; z: number }> = [];
     let lagrangeContoursOverlay: BuiltLagrangeContoursOverlay | null = null;
     let lagrangeContourScratch: LagrangeContourPlanetSnapshot[] = [];
+    let orbitalResonanceOverlay: BuiltOrbitalResonanceOverlay | null = null;
+    let resonancePosScratch: ResonancePlanetCoord[] = [];
+    let lastResonanceUiSync = 0;
     let rayTargets: THREE.Object3D[] = [];
     const prevPlanetPos = new Map<string, THREE.Vector3>();
     const prevMoonPos = new Map<string, THREE.Vector3>();
@@ -600,6 +730,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       prevPlanetPos.clear();
       prevMoonPos.clear();
+      overviewStabilityDiscs = [];
       Object.keys(liveTelemetry).forEach((key) => {
         delete liveTelemetry[key];
       });
@@ -617,10 +748,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         88
       );
 
-      // Build Star
+      // Build Star & Spectral Classification Halo
       builtStar = buildStarGroup(sys.star, textures);
       systemRoot.add(builtStar.root);
       rayTargets.push(builtStar.rayProxy);
+
+      hostStarSpectralHalo = buildHostStarSpectralHalo(sys);
+      systemRoot.add(hostStarSpectralHalo.root);
 
       // Build Orrery Dial & Habitable Zone
       const dialAssets = buildOrreryDialGroup(sys, textures);
@@ -650,6 +784,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         tanZ: 1,
       }));
 
+      // Build Orbital Resonance Conjunction Visualizer Overlay
+      orbitalResonanceOverlay = buildOrbitalResonanceOverlay(sys);
+      systemRoot.add(orbitalResonanceOverlay.root);
+      resonancePosScratch = sys.planets.map(() => ({ x: 0, y: 0, z: 0 }));
+      setActiveResonances([]);
+
       // Build Heliopause & Termination Shock Spherical Boundary
       builtHeliosphere = buildHeliosphereBoundaryGroup(sys);
       systemRoot.add(builtHeliosphere.root);
@@ -676,10 +816,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         posAttr.array.set(pts);
         posAttr.needsUpdate = true;
 
-        // Initial Keplerian position
+        // Initial Keplerian position & sidereal axial spin
         const kState = computeKeplerianState(pData, simDaysRef.current, sys.starMassSolar);
         built.root.position.set(kState.x, kState.y, kState.z);
         built.ringShadowPosUniform?.value.set(kState.x, kState.y, kState.z);
+        const initSpinRad = computeSiderealRotationRad(
+          simDaysRef.current,
+          pData.rotationPeriodHours
+        );
+        built.surfaceMesh.rotation.y = initSpinRad;
+        if (built.cloudMesh) {
+          built.cloudMesh.rotation.y = computeSiderealRotationRad(
+            simDaysRef.current,
+            pData.rotationPeriodHours / 1.04
+          );
+        }
         built.armatureGroup.visible = false;
         prevPlanetPos.set(pData.id, new THREE.Vector3(kState.x, kState.y, kState.z));
         resetOrbitalTrail(built.trail, kState.x, kState.y, kState.z);
@@ -688,6 +839,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           trueAnomalyDeg: THREE.MathUtils.radToDeg(kState.trueAnomalyRad),
           distanceAU: kState.distanceAU,
           velocityKmS: kState.velocityKmS,
+          apparentMotion: evaluateApparentRetrograde(sys, pData, simDaysRef.current),
         };
 
         systemRoot.add(built.orbitLine);
@@ -698,6 +850,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           for (let m = 0; m < built.moons.length; m++) {
             const bm = built.moons[m];
             bm.pivot.rotation.y = (simDaysRef.current / bm.spec.orbitalPeriodDays) * Math.PI * 2;
+            bm.mesh.rotation.y = computeMoonLocalRotationRad(simDaysRef.current, bm.spec);
             built.root.updateMatrixWorld(true);
             bm.mesh.getWorldPosition(_vec3A);
             prevMoonPos.set(bm.spec.id, new THREE.Vector3(_vec3A.x, _vec3A.y, _vec3A.z));
@@ -708,6 +861,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         rayTargets.push(built.rayProxy);
         return built;
+      });
+
+      overviewStabilityDiscs = sys.planets.map(() => {
+        const disc = buildHillStabilityHeatmapDisc();
+        systemRoot.add(disc.mesh);
+        return disc;
       });
 
       if (!isSoftwareGl) {
@@ -859,18 +1018,50 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      const now = performance.now();
-      if (now - lastHoverCheck < 50) return;
-      lastHoverCheck = now;
+    let lastHoverHit: { bodyId: string; moonId?: string } | null = null;
 
-      const hit = pickCelestialObjectAtPointer(e);
-      renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = updatePointerNdc(e);
+      const relX = e.clientX - rect.left;
+      const relY = e.clientY - rect.top;
+
+      const now = performance.now();
+      if (now - lastHoverCheck >= 40) {
+        lastHoverCheck = now;
+        lastHoverHit = pickCelestialObjectAtPointer(e);
+      }
+
+      if (lastHoverHit && propsRef.current.showHillSphere) {
+        renderer.domElement.style.cursor = 'crosshair';
+        hoverCursorStateRef.current = {
+          bodyId: lastHoverHit.bodyId,
+          moonId: lastHoverHit.moonId,
+          relX,
+          relY,
+          source: 'canvas',
+        };
+      } else if (lastHoverHit) {
+        renderer.domElement.style.cursor = 'pointer';
+        hoverCursorStateRef.current = null;
+      } else {
+        renderer.domElement.style.cursor = 'grab';
+        if (hoverCursorStateRef.current?.source === 'canvas') {
+          hoverCursorStateRef.current = null;
+        }
+      }
+    };
+
+    const onPointerLeave = () => {
+      if (hoverCursorStateRef.current?.source === 'canvas') {
+        hoverCursorStateRef.current = null;
+      }
+      renderer.domElement.style.cursor = 'grab';
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     // 8. Resize Handling
     const onResize = () => {
@@ -1132,7 +1323,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         showLagrangePoints: curShowLagrange,
         showLagrangeContours: lagrangeContoursVis,
         showLagrangeLabels: curShowLagrangeLabels,
+        showL4L5Labels: curShowL4L5Labels,
         showHillSphere: curShowHillSphere,
+        showStabilityHeatmap: curShowStabilityHeatmap,
         showHillSphereLabels: curShowHillSphereLabels,
         showHeliopause: curShowHeliopause,
         showHeliopauseLabels: curShowHeliopauseLabels,
@@ -1142,6 +1335,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         ambientLightEnabled: curAmbientEnabled,
         dynamicLighting: curDynamicLighting,
         showVelocityVectors: curShowVelocityVectors,
+        showRings: ringsVis,
+        showConstellations: constellationsVis,
+        showConstellationLabels: curShowConstellationLabels,
+        showResonances: resonancesVis,
+        showResonanceLabels: curShowResonanceLabels,
+        showSpectralClasses: spectralClassesVis,
+        showSpectralLabels: curShowSpectralLabels,
+        showRotation: rotationVis,
+        showRotationLabels: curShowRotationLabels,
         surfaceColorMode: curSurfaceColorMode,
         cameraViewMode: viewMode,
         onTelemetryUpdate: pushTelemetry,
@@ -1177,6 +1379,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (eclipticGridGroup) eclipticGridGroup.visible = eclipticGridVis;
       if (gravityWellOverlay) gravityWellOverlay.root.visible = gravityWellVis;
       if (lagrangeContoursOverlay) lagrangeContoursOverlay.root.visible = lagrangeContoursVis;
+      if (orbitalResonanceOverlay) orbitalResonanceOverlay.root.visible = resonancesVis;
       if (builtHeliosphere) builtHeliosphere.root.visible = curShowHeliopause;
 
       // Update Star shader, corona & spin
@@ -1187,14 +1390,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           0.35,
           2.1
         );
-        builtStar.photosphere.rotation.y = elapsed * 0.04;
-        builtStar.prominenceGroup.rotation.y = elapsed * 0.04;
+        const starSpinRad = computeSiderealRotationRad(
+          simDays,
+          builtStar.data.rotationPeriodHours
+        );
+        builtStar.photosphere.rotation.y = starSpinRad;
+        builtStar.prominenceGroup.rotation.y = starSpinRad;
         builtStar.focusRing.visible = curFocus === builtStar.data.id;
         const coronaMat = builtStar.coronaSprite.material as THREE.SpriteMaterial;
         coronaMat.opacity = THREE.MathUtils.clamp(0.16 + 0.52 * curSunIntensity, 0.08, 0.98);
         const coronaScale =
           builtStar.data.visualRadius * (3.9 + 0.95 * Math.min(curSunIntensity, 1.8));
         builtStar.coronaSprite.scale.set(coronaScale, coronaScale, 1);
+      }
+      if (hostStarSpectralHalo) {
+        hostStarSpectralHalo.root.visible = spectralClassesVis;
+        if (spectralClassesVis) {
+          hostStarSpectralHalo.update(camera, elapsed);
+        }
       }
       if (bloomPass) {
         bloomPass.strength = THREE.MathUtils.clamp(
@@ -1221,6 +1434,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         applyPlanetSurfaceColorMode(bp, curSurfaceColorMode);
         bp.orbitLine.visible = orbitsVis;
         bp.trail.line.visible = trailsVis;
+        if (bp.ringMesh) {
+          bp.ringMesh.visible = ringsVis;
+        }
+        if (bp.ringShadowEnabledUniform) {
+          bp.ringShadowEnabledUniform.value = ringsVis ? 1.0 : 0.0;
+        }
         bp.armatureGroup.visible = false;
 
         // Subdivide trail samples when simulation moves quickly across an orbit
@@ -1310,15 +1529,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           appendOrbitalTrailPoint(bp.trail, kState.x, kState.y, kState.z);
         }
 
-        // Axial spin (scaled smoothly so planets visibly turn without dizzying strobe)
-        const spinDir = bp.data.rotationPeriodHours < 0 ? -1 : 1;
-        const spinRate = 0.25 + (24 / Math.max(8, Math.abs(bp.data.rotationPeriodHours))) * 0.35;
-        bp.surfaceMesh.rotation.y = (elapsed * spinRate * spinDir) % (Math.PI * 2);
+        // Actual sidereal axial spin physics (radian phase from simulation epoch)
+        const spinRad = computeSiderealRotationRad(simDays, bp.data.rotationPeriodHours);
+        bp.surfaceMesh.rotation.y = spinRad;
         if (bp.cloudMesh) {
-          bp.cloudMesh.rotation.y = bp.surfaceMesh.rotation.y * 1.15;
+          bp.cloudMesh.rotation.y = computeSiderealRotationRad(
+            simDays,
+            bp.data.rotationPeriodHours / 1.04
+          );
         }
+        bp.rotationOverlay.update(kState.x, kState.y, kState.z, spinRad, rotationVis);
 
-        // Moons, world-space moon trails, moon/planet eclipse shadow uniforms & live eclipse detector
+        // Moons, sidereal moon spin, world-space moon trails & eclipse detector
         const moonOccSlots = bp.planetShadowUniforms.uMoonOccluders.value;
         for (let slot = 0; slot < moonOccSlots.length; slot++) {
           moonOccSlots[slot].set(0, 0, 0, 0);
@@ -1330,6 +1552,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             const moonPeriod = bm.spec.orbitalPeriodDays;
             const moonAngle = (simDays / moonPeriod) * Math.PI * 2;
             bm.pivot.rotation.y = moonAngle;
+            bm.mesh.rotation.y = computeMoonLocalRotationRad(simDays, bm.spec);
             bm.trail.line.visible = trailsVis;
             bm.shadowUniforms.uDynamicLighting.value = curDynamicLighting ? 1.0 : 0.0;
             bm.shadowUniforms.uStarRadius.value = starVisR;
@@ -1338,6 +1561,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           for (let m = 0; m < bp.moons.length; m++) {
             const bm = bp.moons[m];
             bm.mesh.getWorldPosition(_vec3A);
+            if (rotationVis) {
+              bm.pivot.getWorldQuaternion(_quatA).invert();
+              bm.rotationOverlay.update(_vec3A.x, _vec3A.y, _vec3A.z, _quatA, true);
+            } else {
+              bm.rotationOverlay.update(0, 0, 0, _quatA, false);
+            }
             if (curDynamicLighting && m < moonOccSlots.length) {
               moonOccSlots[m].set(_vec3A.x, _vec3A.y, _vec3A.z, bm.spec.radiusScene);
             }
@@ -1365,7 +1594,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 _vec3A.x,
                 _vec3A.y,
                 _vec3A.z,
-                simDays
+                simDays,
+                { planet: bp.data, moon: bm.spec, starMassSolar: curSys.starMassSolar }
               );
               if (detected) {
                 frameEclipses.push(detected);
@@ -1389,7 +1619,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
 
-        // Store live telemetry
+        // Store live telemetry + instantaneous apparent retrograde state
+        const apparentMotion = evaluateApparentRetrograde(curSys, bp.data, simDays);
         const tEntry = liveTelemetry[bp.data.id];
         if (tEntry) {
           tEntry.trueAnomalyDeg = THREE.MathUtils.radToDeg(kState.trueAnomalyRad);
@@ -1397,6 +1628,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           tEntry.velocityKmS = kState.velocityKmS;
           tEntry.transitPhaseNorm = transitPhaseNorm;
           tEntry.activeEclipse = planetActiveEclipse;
+          tEntry.apparentMotion = apparentMotion;
         } else {
           liveTelemetry[bp.data.id] = {
             trueAnomalyDeg: THREE.MathUtils.radToDeg(kState.trueAnomalyRad),
@@ -1404,6 +1636,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             velocityKmS: kState.velocityKmS,
             transitPhaseNorm,
             activeEclipse: planetActiveEclipse,
+            apparentMotion,
           };
         }
 
@@ -1425,6 +1658,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             snap.tanZ = kState.x;
           }
         }
+        if (resonancesVis && i < resonancePosScratch.length) {
+          resonancePosScratch[i].x = kState.x;
+          resonancePosScratch[i].y = kState.y;
+          resonancePosScratch[i].z = kState.z;
+        }
       }
 
       if (gravityWellVis && gravityWellOverlay) {
@@ -1432,6 +1670,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (lagrangeContoursVis && lagrangeContoursOverlay) {
         lagrangeContoursOverlay.update(lagrangeContourScratch, curFocus, elapsed);
+      }
+      if (resonancesVis && orbitalResonanceOverlay) {
+        orbitalResonanceOverlay.update(resonancePosScratch, curFocus, elapsed);
       }
 
       // Update Instanced Asteroid Belt
@@ -1496,9 +1737,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const curPos = focusedPlanet.root.position;
           _goalTarget.copy(curPos);
 
-          const ringFactor = focusedPlanet.data.rings
-            ? focusedPlanet.data.rings.outerScale * 1.15
-            : 1.0;
+          const ringFactor =
+            focusedPlanet.data.rings && ringsVis
+              ? focusedPlanet.data.rings.outerScale * 1.15
+              : 1.0;
           const baseDist = Math.max(focusedPlanet.data.visualRadius * 3.8 * ringFactor, 3.1);
           const rCur = Math.hypot(curPos.x, curPos.y, curPos.z);
           const hillR =
@@ -1715,6 +1957,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
           bm.apparentMarker.position.copy(bm.apparentPos);
           bm.apparentHalo.position.copy(bm.apparentPos);
+          bm.spectralClassRing.visible = spectralClassesVis;
+          if (spectralClassesVis) {
+            bm.spectralClassRing.position.copy(bm.apparentPos);
+            bm.spectralClassRing.quaternion.copy(camera.quaternion);
+          }
 
           const dispAttr = bm.displacementLine.geometry.getAttribute(
             'position'
@@ -1825,6 +2072,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             const pt = lagrangeOverlay.points[k];
             pt.group.position.copy(pt.position);
             pt.group.lookAt(camera.position);
+            if (pt.labelSprite) {
+              pt.labelSprite.visible = curShowL4L5Labels;
+              if (curShowL4L5Labels) {
+                pt.labelSprite.position.copy(pt.position);
+                const dCam = Math.max(2, camera.position.distanceTo(pt.position));
+                const hWorld = dCam * 0.044;
+                pt.labelSprite.scale.set(hWorld * (512 / 144), hWorld, 1);
+              }
+            }
           }
 
           // Update collinear axis (L3 -> Star -> L1 -> Planet -> L2)
@@ -1854,9 +2110,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      // Update Focused Planet Hill Sphere Boundary
+      // Update Focused Planet Hill Sphere Boundary, Stability Heatmap & Interactive Hover Measurement Overlay
+      const heatmapActive = curShowHillSphere && curShowStabilityHeatmap;
       let activeHillRadiusScene = 0;
       let activeHillRadiusAU = 0;
+      let activeHillStabilityPct = 0;
       if (curShowHillSphere && focusedPlanet) {
         const fpPos = focusedPlanet.root.position;
         const rScene = Math.hypot(fpPos.x, fpPos.y, fpPos.z);
@@ -1867,20 +2125,221 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             rScene,
             starVisR
           );
+          const fpTele = liveTelemetry[focusedPlanet.data.id];
+          const distAU = fpTele ? fpTele.distanceAU : focusedPlanet.data.semiMajorAxisAU;
+          const focusedHillMetrics = computePlanetHillMetrics(curSys, focusedPlanet.data, distAU);
+          activeHillRadiusAU = focusedHillMetrics.hillRadiusAU;
+          activeHillStabilityPct = focusedHillMetrics.stabilityIntegrityPct;
+
           hillSphereOverlay.root.visible = true;
           hillSphereOverlay.root.position.copy(fpPos);
           hillSphereOverlay.root.scale.setScalar(activeHillRadiusScene);
-
-          const fpTele = liveTelemetry[focusedPlanet.data.id];
-          const distAU = fpTele ? fpTele.distanceAU : focusedPlanet.data.semiMajorAxisAU;
-          const starMassEarth = Math.max(1, curSys.starMassSolar * 332946);
-          const mu = focusedPlanet.data.massEarth / (starMassEarth + focusedPlanet.data.massEarth);
-          activeHillRadiusAU = distAU * Math.cbrt(mu / 3);
+          hillSphereOverlay.updateRatios(
+            focusedHillMetrics.soiToHillRatio,
+            focusedHillMetrics.rocheToHillRatio,
+            0,
+            0,
+            0
+          );
+          const invR = 1 / rScene;
+          hillSphereOverlay.updateHeatmap({
+            enabled: heatmapActive,
+            timeSec: elapsed,
+            bodyRadiusNorm: focusedPlanet.data.visualRadius / Math.max(0.1, activeHillRadiusScene),
+            rocheLimitToHillRatio: focusedHillMetrics.rocheLimitToHillRatio,
+            rocheToHillRatio: focusedHillMetrics.rocheToHillRatio,
+            soiToHillRatio: focusedHillMetrics.soiToHillRatio,
+            stabilityIntegrityPct: focusedHillMetrics.stabilityIntegrityPct,
+            starDirX: -fpPos.x * invR,
+            starDirY: -fpPos.y * invR,
+            starDirZ: -fpPos.z * invR,
+            reducedMotion: Boolean(prefersReducedMotion),
+          });
         } else {
           hillSphereOverlay.root.visible = false;
         }
       } else {
         hillSphereOverlay.root.visible = false;
+      }
+
+      const hoverState = curShowHillSphere ? hoverCursorStateRef.current : null;
+      let hoveredMetrics: HillMeasurementMetrics | null = null;
+      let hoveredPlanetIdForOverviewSkip: string | null = null;
+      if (hoverState) {
+        if (hoverState.moonId) {
+          const hBp = builtPlanets.find((bp) => bp.data.id === hoverState.bodyId);
+          const hBm = hBp?.moons.find((m) => m.spec.id === hoverState.moonId);
+          if (hBp && hBm) {
+            hBp.root.updateMatrixWorld(true);
+            hBm.mesh.getWorldPosition(_vec3B);
+            hoveredMetrics = computeMoonHillMetrics(hBp.data, hBm.spec);
+            const moonVisScale = Math.max(
+              hBm.spec.radiusScene * 2.3,
+              hBm.spec.orbitRadiusScene * 0.24
+            );
+            hoverHillSphereOverlay.root.visible = true;
+            hoverHillSphereOverlay.root.position.copy(_vec3B);
+            hoverHillSphereOverlay.root.scale.setScalar(moonVisScale);
+            hoverHillSphereOverlay.updateRatios(
+              hoveredMetrics.soiToHillRatio,
+              hoveredMetrics.rocheToHillRatio,
+              hBp.root.position.x,
+              hBp.root.position.y,
+              hBp.root.position.z
+            );
+            _vec3C.copy(hBp.root.position).sub(_vec3B);
+            const pLen = Math.max(1e-4, _vec3C.length());
+            hoverHillSphereOverlay.updateHeatmap({
+              enabled: heatmapActive,
+              timeSec: elapsed,
+              bodyRadiusNorm: hBm.spec.radiusScene / Math.max(0.05, moonVisScale),
+              rocheLimitToHillRatio: hoveredMetrics.rocheLimitToHillRatio,
+              rocheToHillRatio: hoveredMetrics.rocheToHillRatio,
+              soiToHillRatio: hoveredMetrics.soiToHillRatio,
+              stabilityIntegrityPct: hoveredMetrics.stabilityIntegrityPct,
+              starDirX: _vec3C.x / pLen,
+              starDirY: _vec3C.y / pLen,
+              starDirZ: _vec3C.z / pLen,
+              reducedMotion: Boolean(prefersReducedMotion),
+            });
+          } else {
+            hoverHillSphereOverlay.root.visible = false;
+          }
+        } else if (builtStar && hoverState.bodyId === builtStar.data.id) {
+          hoveredMetrics = computeStarHillMetrics(curSys);
+          let domBp = builtPlanets[0];
+          let domScore = -1;
+          for (let i = 0; i < builtPlanets.length; i++) {
+            const p = builtPlanets[i];
+            const sc = p.data.massEarth / Math.max(0.01, p.data.semiMajorAxisAU);
+            if (sc > domScore) {
+              domScore = sc;
+              domBp = p;
+            }
+          }
+          const refPos = domBp ? domBp.root.position : _vec3B.set(5, 0, 0);
+          const starOverlayScale = Math.max(
+            starVisR * 2.1,
+            (curSys.planets[0]?.orbitRadiusScene ?? 4) * 0.52
+          );
+          hoverHillSphereOverlay.root.visible = true;
+          hoverHillSphereOverlay.root.position.set(0, 0, 0);
+          hoverHillSphereOverlay.root.scale.setScalar(starOverlayScale);
+          hoverHillSphereOverlay.updateRatios(
+            hoveredMetrics.soiToHillRatio,
+            hoveredMetrics.rocheToHillRatio,
+            refPos.x,
+            refPos.y,
+            refPos.z
+          );
+          const refLen = Math.max(1e-4, refPos.length());
+          hoverHillSphereOverlay.updateHeatmap({
+            enabled: heatmapActive,
+            timeSec: elapsed,
+            bodyRadiusNorm: starVisR / Math.max(0.1, starOverlayScale),
+            rocheLimitToHillRatio: hoveredMetrics.rocheLimitToHillRatio,
+            rocheToHillRatio: hoveredMetrics.rocheToHillRatio,
+            soiToHillRatio: hoveredMetrics.soiToHillRatio,
+            stabilityIntegrityPct: hoveredMetrics.stabilityIntegrityPct,
+            starDirX: refPos.x / refLen,
+            starDirY: refPos.y / refLen,
+            starDirZ: refPos.z / refLen,
+            reducedMotion: Boolean(prefersReducedMotion),
+          });
+        } else {
+          const hBp = builtPlanets.find((bp) => bp.data.id === hoverState.bodyId);
+          if (hBp) {
+            hoveredPlanetIdForOverviewSkip = hBp.data.id;
+            const hpPos = hBp.root.position;
+            const hrScene = Math.hypot(hpPos.x, hpPos.y, hpPos.z);
+            const hpTele = liveTelemetry[hBp.data.id];
+            const hDistAU = hpTele ? hpTele.distanceAU : hBp.data.semiMajorAxisAU;
+            hoveredMetrics = computePlanetHillMetrics(curSys, hBp.data, hDistAU);
+            const hoverVisR =
+              hrScene > 0.2
+                ? computeVisualHillRadius(hBp.data, curSys.starMassSolar, hrScene, starVisR)
+                : hBp.data.visualRadius * 2.2;
+            if (focusedPlanet === hBp) {
+              hillSphereOverlay.root.visible = false;
+            }
+            hoverHillSphereOverlay.root.visible = true;
+            hoverHillSphereOverlay.root.position.copy(hpPos);
+            hoverHillSphereOverlay.root.scale.setScalar(hoverVisR);
+            hoverHillSphereOverlay.updateRatios(
+              hoveredMetrics.soiToHillRatio,
+              hoveredMetrics.rocheToHillRatio,
+              0,
+              0,
+              0
+            );
+            const invHr = hrScene > 1e-4 ? 1 / hrScene : 0;
+            hoverHillSphereOverlay.updateHeatmap({
+              enabled: heatmapActive,
+              timeSec: elapsed,
+              bodyRadiusNorm: hBp.data.visualRadius / Math.max(0.1, hoverVisR),
+              rocheLimitToHillRatio: hoveredMetrics.rocheLimitToHillRatio,
+              rocheToHillRatio: hoveredMetrics.rocheToHillRatio,
+              soiToHillRatio: hoveredMetrics.soiToHillRatio,
+              stabilityIntegrityPct: hoveredMetrics.stabilityIntegrityPct,
+              starDirX: invHr > 0 ? -hpPos.x * invHr : 0,
+              starDirY: invHr > 0 ? -hpPos.y * invHr : 0,
+              starDirZ: invHr > 0 ? -hpPos.z * invHr : 1,
+              reducedMotion: Boolean(prefersReducedMotion),
+            });
+          } else {
+            hoverHillSphereOverlay.root.visible = false;
+          }
+        }
+      } else {
+        hoverHillSphereOverlay.root.visible = false;
+      }
+
+      // Overview Stability Heatmap discs across all planets when no single planet is focused
+      for (let i = 0; i < overviewStabilityDiscs.length; i++) {
+        const disc = overviewStabilityDiscs[i];
+        const bp = builtPlanets[i];
+        const showOverviewDisc =
+          heatmapActive &&
+          !focusedPlanet &&
+          Boolean(bp) &&
+          bp.data.id !== hoveredPlanetIdForOverviewSkip;
+        if (!showOverviewDisc) {
+          disc.mesh.visible = false;
+          continue;
+        }
+        const pPos = bp.root.position;
+        const rScene = Math.hypot(pPos.x, pPos.y, pPos.z);
+        if (rScene <= 0.2) {
+          disc.mesh.visible = false;
+          continue;
+        }
+        const hillR = computeVisualHillRadius(bp.data, curSys.starMassSolar, rScene, starVisR);
+        const pTele = liveTelemetry[bp.data.id];
+        const distAU = pTele ? pTele.distanceAU : bp.data.semiMajorAxisAU;
+        const pMetrics = computePlanetHillMetrics(curSys, bp.data, distAU);
+        const invR = 1 / rScene;
+        disc.mesh.position.copy(pPos);
+        disc.mesh.scale.setScalar(hillR);
+        disc.update({
+          enabled: true,
+          timeSec: elapsed,
+          bodyRadiusNorm: bp.data.visualRadius / Math.max(0.1, hillR),
+          rocheLimitToHillRatio: pMetrics.rocheLimitToHillRatio,
+          rocheToHillRatio: pMetrics.rocheToHillRatio,
+          soiToHillRatio: pMetrics.soiToHillRatio,
+          stabilityIntegrityPct: pMetrics.stabilityIntegrityPct,
+          starDirX: -pPos.x * invR,
+          starDirY: -pPos.y * invR,
+          starDirZ: -pPos.z * invR,
+          reducedMotion: Boolean(prefersReducedMotion),
+          intensity: 0.82,
+        });
+      }
+
+      // Anchor Zodiac Constellations celestial sphere on camera position so panning keeps constellations at optical infinity
+      zodiacOverlay.root.visible = constellationsVis;
+      if (constellationsVis) {
+        zodiacOverlay.root.position.copy(camera.position);
       }
 
       // Update Camera-Angle & Scale Responsive Sun Lens Flare
@@ -2109,6 +2568,30 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           cw,
           ch
         );
+        const specEl = spectralClassBadgeRef.current;
+        if (specEl) {
+          if (spectralClassesVis && curShowSpectralLabels) {
+            _projVec.set(0, -builtStar.data.visualRadius * 1.45, 0).project(camera);
+            if (_projVec.z <= 1 && _projVec.z >= -1) {
+              const sx = ((_projVec.x + 1) / 2) * cw;
+              const sy = ((-_projVec.y + 1) / 2) * ch + (labelsVis ? 10 : 4);
+              if (sx >= 60 && sx <= cw - 60 && sy >= 56 && sy <= ch - 72) {
+                specEl.style.opacity = '1';
+                specEl.style.pointerEvents = 'auto';
+                specEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+              } else {
+                specEl.style.opacity = '0';
+                specEl.style.pointerEvents = 'none';
+              }
+            } else {
+              specEl.style.opacity = '0';
+              specEl.style.pointerEvents = 'none';
+            }
+          } else {
+            specEl.style.opacity = '0';
+            specEl.style.pointerEvents = 'none';
+          }
+        }
       }
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
@@ -2149,6 +2632,85 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
       }
+
+      // Projected 3D Sidereal Rotation & Day/Night Callout on focused body when Show Rotation is active
+      const rotEl = rotationBadgeRef.current;
+      if (rotEl) {
+        let rotVisible = false;
+        if (rotationVis && curShowRotationLabels) {
+          if (focusedPlanet && curMoonFocus) {
+            const fm = focusedPlanet.moons.find((m) => m.spec.id === curMoonFocus);
+            if (fm) {
+              focusedPlanet.root.updateMatrixWorld(true);
+              fm.mesh.getWorldPosition(_vec3C);
+              _projVec.set(_vec3C.x, _vec3C.y - fm.spec.radiusScene * 1.45, _vec3C.z).project(camera);
+              if (_projVec.z >= -1 && _projVec.z <= 1) {
+                const rsx = ((_projVec.x + 1) / 2) * cw;
+                const rsy = ((-_projVec.y + 1) / 2) * ch + 10;
+                if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+                  const sidH = getMoonSiderealRotationHours(fm.spec);
+                  const isSync =
+                    Math.abs(Math.abs(sidH) - Math.abs(fm.spec.orbitalPeriodDays * 24)) < 1.0;
+                  const dirLabel = sidH < 0 ? 'Retrograde' : 'Prograde';
+                  if (rotationTextRef.current) {
+                    rotationTextRef.current.textContent = isSync
+                      ? `${fm.spec.name} · Tidally Locked ${Math.abs(sidH).toFixed(1)} h (${Math.abs(fm.spec.orbitalPeriodDays).toFixed(2)} d)`
+                      : `${fm.spec.name} · Sidereal ${sidH.toFixed(1)} h · ${dirLabel}`;
+                  }
+                  rotEl.style.opacity = '1';
+                  rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                  rotVisible = true;
+                }
+              }
+            }
+          } else if (focusedPlanet) {
+            const fp = focusedPlanet.root.position;
+            const fpR = focusedPlanet.data.visualRadius;
+            _projVec.set(fp.x, fp.y - fpR * 1.45, fp.z).project(camera);
+            if (_projVec.z >= -1 && _projVec.z <= 1) {
+              const rsx = ((_projVec.x + 1) / 2) * cw;
+              const rsy = ((-_projVec.y + 1) / 2) * ch + 10;
+              if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+                const rotH = focusedPlanet.data.rotationPeriodHours;
+                const dirLabel = rotH < 0 ? 'Retrograde' : 'Prograde';
+                const absH = Math.abs(rotH);
+                const periodStr =
+                  absH >= 120
+                    ? `${(rotH / 24).toFixed(1)} d (${rotH.toFixed(0)} h)`
+                    : `${rotH.toFixed(2)} h`;
+                const isSyncPlanet =
+                  Math.abs(absH - Math.abs(focusedPlanet.data.orbitalPeriodDays * 24)) < 1.0;
+                if (rotationTextRef.current) {
+                  rotationTextRef.current.textContent = isSyncPlanet
+                    ? `Sidereal ${periodStr} · 1:1 Tidally Locked · Tilt ${focusedPlanet.data.axialTiltDeg.toFixed(1)}°`
+                    : `Sidereal ${periodStr} · ${dirLabel} · Tilt ${focusedPlanet.data.axialTiltDeg.toFixed(1)}°`;
+                }
+                rotEl.style.opacity = '1';
+                rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                rotVisible = true;
+              }
+            }
+          } else if (builtStar && curFocus === builtStar.data.id && !spectralClassesVis) {
+            _projVec.set(0, -builtStar.data.visualRadius * 1.45, 0).project(camera);
+            if (_projVec.z >= -1 && _projVec.z <= 1) {
+              const rsx = ((_projVec.x + 1) / 2) * cw;
+              const rsy = ((-_projVec.y + 1) / 2) * ch + (labelsVis ? 10 : 4);
+              if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+                const starH = builtStar.data.rotationPeriodHours;
+                if (rotationTextRef.current) {
+                  rotationTextRef.current.textContent = `Sidereal ${(starH / 24).toFixed(2)} d (${starH.toFixed(1)} h) · Tilt ${builtStar.data.axialTiltDeg.toFixed(2)}°`;
+                }
+                rotEl.style.opacity = '1';
+                rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                rotVisible = true;
+              }
+            }
+          }
+        }
+        if (!rotVisible) {
+          rotEl.style.opacity = '0';
+        }
+      }
       for (let b = 0; b < parallaxOverlay.benchmarks.length; b++) {
         const bm = parallaxOverlay.benchmarks[b];
         updateProjectedParallaxLabel(
@@ -2163,12 +2725,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       for (let k = 0; k < lagrangeOverlay.points.length; k++) {
         const lp = lagrangeOverlay.points[k];
+        const isTrojanBillboard = lp.meta.id === 'L4' || lp.meta.id === 'L5';
         updateProjectedLagrangeLabel(
           lp.meta.id,
           lp.position.x,
           lp.position.y,
           lp.position.z,
-          curShowLagrange && curShowLagrangeLabels && lagrangePlanet !== null,
+          !isTrojanBillboard && curShowLagrange && curShowLagrangeLabels && lagrangePlanet !== null,
           cw,
           ch
         );
@@ -2232,6 +2795,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       ? `${au.toFixed(4)} AU`
                       : `${Math.round(au * 149597870).toLocaleString('en-US')} km`;
               }
+              if (hillStabilityBadgeRef.current) {
+                if (heatmapActive) {
+                  hillStabilityBadgeRef.current.style.display = 'inline';
+                  hillStabilityBadgeRef.current.textContent = `· ${Math.round(activeHillStabilityPct)}% Stable`;
+                } else {
+                  hillStabilityBadgeRef.current.style.display = 'none';
+                }
+              }
             } else {
               hillEl.style.opacity = '0';
             }
@@ -2240,6 +2811,104 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         } else {
           hillEl.style.opacity = '0';
+        }
+      }
+
+      // Interactive Hill/Roche/SOI Measurement Cursor DOM Sync
+      const cursorEl = hillCursorRef.current;
+      const reticleEl = hillReticleRef.current;
+      if (cursorEl && reticleEl) {
+        if (hoveredMetrics && hoverState) {
+          reticleEl.style.opacity = '1';
+          reticleEl.style.transform = `translate3d(${hoverState.relX.toFixed(1)}px, ${hoverState.relY.toFixed(1)}px, 0) translate(-50%, -50%)`;
+
+          const flipX = hoverState.relX + 292 > cw;
+          const flipY = hoverState.relY + 195 > ch;
+          const tx = flipX ? Math.max(10, hoverState.relX - 282) : hoverState.relX + 18;
+          const ty = flipY
+            ? Math.max(58, hoverState.relY - 182)
+            : Math.max(58, hoverState.relY + 16);
+
+          cursorEl.style.opacity = '1';
+          cursorEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+
+          if (hillCursorSwatchRef.current) {
+            hillCursorSwatchRef.current.style.backgroundColor = hoveredMetrics.accentColor;
+          }
+          if (hillCursorNameRef.current) {
+            hillCursorNameRef.current.textContent = hoveredMetrics.bodyName;
+          }
+          if (hillCursorSubtitleRef.current) {
+            hillCursorSubtitleRef.current.textContent = hoveredMetrics.subtitle;
+          }
+          if (hillCursorRocheVolRef.current) {
+            hillCursorRocheVolRef.current.textContent = `${formatRocheCapacityVolume(
+              hoveredMetrics.rocheVolumeKm3
+            )} (${formatBodyVolumeMultiple(hoveredMetrics.rocheCapacityInBodyVolumes)})`;
+          }
+          if (hillCursorRocheRadRef.current) {
+            hillCursorRocheRadRef.current.textContent = `R_L ${formatHillDistance(
+              hoveredMetrics.rocheLobeKm,
+              hoveredMetrics.rocheLobeAU
+            )}`;
+          }
+          if (hillCursorSoiRef.current) {
+            hillCursorSoiRef.current.textContent = formatHillDistance(
+              hoveredMetrics.soiRadiusKm,
+              hoveredMetrics.soiRadiusAU
+            );
+          }
+          if (hillCursorSoiSubRef.current) {
+            hillCursorSoiSubRef.current.textContent = formatHillSubDistance(
+              hoveredMetrics.soiRadiusKm,
+              hoveredMetrics.soiRadiusAU
+            );
+          }
+          if (hillCursorHillRef.current) {
+            hillCursorHillRef.current.textContent = formatHillDistance(
+              hoveredMetrics.hillRadiusKm,
+              hoveredMetrics.hillRadiusAU
+            );
+          }
+          if (hillCursorHillSubRef.current) {
+            hillCursorHillSubRef.current.textContent = formatHillSubDistance(
+              hoveredMetrics.hillRadiusKm,
+              hoveredMetrics.hillRadiusAU
+            );
+          }
+          if (hillCursorLimitRef.current) {
+            const rlKm = hoveredMetrics.fluidRocheLimitKm;
+            hillCursorLimitRef.current.textContent =
+              rlKm >= 1_000_000
+                ? `${(rlKm / 1_000_000).toFixed(2)}M km`
+                : `${Math.round(rlKm).toLocaleString('en-US')} km`;
+          }
+          if (hillCursorMassRatioRef.current) {
+            const qVal = hoveredMetrics.massRatio;
+            hillCursorMassRatioRef.current.textContent =
+              qVal < 0.001 || qVal >= 1000 ? qVal.toExponential(2) : qVal.toFixed(4);
+          }
+          if (hillCursorStabilityRowRef.current) {
+            hillCursorStabilityRowRef.current.style.display = heatmapActive ? 'block' : 'none';
+            if (heatmapActive) {
+              const pct = Math.round(hoveredMetrics.stabilityIntegrityPct);
+              if (hillCursorStabilityPctRef.current) {
+                hillCursorStabilityPctRef.current.textContent = `${pct}% Bound`;
+                hillCursorStabilityPctRef.current.className =
+                  pct >= 55
+                    ? 'font-mono-tabular font-semibold text-sky-300'
+                    : pct >= 30
+                      ? 'font-mono-tabular font-semibold text-amber-300'
+                      : 'font-mono-tabular font-semibold text-rose-400';
+              }
+              if (hillCursorStabilityFillRef.current) {
+                hillCursorStabilityFillRef.current.style.width = `${pct}%`;
+              }
+            }
+          }
+        } else {
+          cursorEl.style.opacity = '0';
+          reticleEl.style.opacity = '0';
         }
       }
 
@@ -2266,6 +2935,67 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         } else {
           velEl.style.opacity = '0';
+        }
+      }
+
+      const showZodiacLabelsNow = constellationsVis && curShowConstellationLabels;
+      for (let z = 0; z < zodiacOverlay.labels.length; z++) {
+        const zLbl = zodiacOverlay.labels[z];
+        const zEl = zodiacLabelRefs.current[zLbl.id];
+        if (!zEl) continue;
+        if (!showZodiacLabelsNow) {
+          zEl.style.opacity = '0';
+          continue;
+        }
+        _projVec
+          .set(
+            camera.position.x + zLbl.dir.x * CONSTELLATION_SKY_RADIUS,
+            camera.position.y + zLbl.dir.y * CONSTELLATION_SKY_RADIUS,
+            camera.position.z + zLbl.dir.z * CONSTELLATION_SKY_RADIUS
+          )
+          .project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          zEl.style.opacity = '0';
+          continue;
+        }
+        const sx = ((_projVec.x + 1) / 2) * cw;
+        const sy = ((-_projVec.y + 1) / 2) * ch;
+        if (sx < 36 || sx > cw - 36 || sy < 52 || sy > ch - 68) {
+          zEl.style.opacity = '0';
+          continue;
+        }
+        zEl.style.opacity = '1';
+        zEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+
+      // Update projected Orbital Resonance midpoint indicators (zero React re-renders!)
+      if (orbitalResonanceOverlay) {
+        const showResNow = resonancesVis && curShowResonanceLabels;
+        for (let r = 0; r < orbitalResonanceOverlay.pairs.length; r++) {
+          const snap = orbitalResonanceOverlay.pairs[r];
+          const rEl = resonanceLabelRefs.current[snap.id];
+          if (!rEl) continue;
+          if (!showResNow || snap.intensity <= 0.14) {
+            rEl.style.opacity = '0';
+            continue;
+          }
+          _projVec.set(snap.midX, snap.midY + 0.7, snap.midZ).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            rEl.style.opacity = '0';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 44 || sx > cw - 44 || sy < 52 || sy > ch - 68) {
+            rEl.style.opacity = '0';
+            continue;
+          }
+          const sepEl = resonanceSepRefs.current[snap.id];
+          if (sepEl) {
+            sepEl.textContent = `Δ${snap.separationDeg.toFixed(1)}°`;
+          }
+          rEl.style.opacity = String(THREE.MathUtils.clamp(snap.intensity * 1.15, 0, 1));
+          rEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
         }
       }
 
@@ -2301,6 +3031,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             orbitalPeriodDays: observerPlanet.orbitalPeriodDays,
             stars: parallaxStarTelemetry.map((s) => ({ ...s })),
           });
+        }
+        if (nowMs - lastResonanceUiSync >= 140) {
+          lastResonanceUiSync = nowMs;
+          if (resonancesVis && orbitalResonanceOverlay) {
+            const activeList = orbitalResonanceOverlay.pairs
+              .filter((p) => p.intensity > 0.14)
+              .sort((a, b) => a.separationDeg - b.separationDeg)
+              .map((p) => ({ ...p }));
+            setActiveResonances((prev) =>
+              prev.length === 0 && activeList.length === 0 ? prev : activeList
+            );
+          } else {
+            setActiveResonances((prev) => (prev.length === 0 ? prev : []));
+          }
         }
       }
 
@@ -2351,6 +3095,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       renderPass?.dispose();
@@ -2370,6 +3115,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   }, [simDaysRef]);
 
   const allBodies: CelestialBodyData[] = [system.star, ...system.planets];
+  const systemResonances = useMemo(() => detectSystemResonances(system).slice(0, 8), [system]);
+  const hostSpectralInfo = useMemo(
+    () => resolveSpectralClassification(system.star.spectralOrClass, system.starTempK),
+    [system]
+  );
   const focusedPlanetMoons =
     system.planets.find((p) => p.id === focusedBodyId)?.moons?.map((m) => ({
       parentBodyId: focusedBodyId!,
@@ -2392,6 +3142,31 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 labelRefs.current[body.id] = el;
               }}
               type="button"
+              onPointerEnter={(e) => {
+                if (!propsRef.current.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: body.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!propsRef.current.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: body.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerLeave={() => {
+                if (hoverCursorStateRef.current?.source === 'label') {
+                  hoverCursorStateRef.current = null;
+                }
+              }}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 if (e.button === 0) {
@@ -2434,6 +3209,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 moonLabelRefs.current[moon.id] = el;
               }}
               type="button"
+              onPointerEnter={(e) => {
+                if (!propsRef.current.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: parentBodyId,
+                  moonId: moon.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!propsRef.current.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: parentBodyId,
+                  moonId: moon.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerLeave={() => {
+                if (hoverCursorStateRef.current?.source === 'label') {
+                  hoverCursorStateRef.current = null;
+                }
+              }}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 if (e.button === 0 && onSelectMoon) {
@@ -2464,25 +3266,40 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           );
         })}
 
-        {PARALLAX_BENCHMARK_STARS.map((star) => (
-          <div
-            key={star.id}
-            ref={(el) => {
-              parallaxLabelRefs.current[star.id] = el;
-            }}
-            style={{ opacity: 0, left: 0, top: 0 }}
-            className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-cyan-500/35 text-[10px] whitespace-nowrap"
-          >
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: star.color }}
-            />
-            <span className="font-medium text-slate-100">{star.name}</span>
-            <span className="font-mono-tabular text-cyan-300">
-              {star.distancePc.toFixed(star.distancePc < 10 ? 2 : 1)} pc
-            </span>
-          </div>
-        ))}
+        {PARALLAX_BENCHMARK_STARS.map((star) => {
+          const starSpecInfo = resolveSpectralClassification(star.spectral);
+          return (
+            <div
+              key={star.id}
+              ref={(el) => {
+                parallaxLabelRefs.current[star.id] = el;
+              }}
+              style={{ opacity: 0, left: 0, top: 0 }}
+              className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-cyan-500/35 text-[10px] whitespace-nowrap"
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{
+                  backgroundColor: showSpectralClasses
+                    ? starSpecInfo.spec.colorHex
+                    : star.color,
+                }}
+              />
+              <span className="font-medium text-slate-100">{star.name}</span>
+              {showSpectralClasses && (
+                <span
+                  className="font-mono-tabular font-semibold"
+                  style={{ color: starSpecInfo.spec.accentHex }}
+                >
+                  {starSpecInfo.mkCode}
+                </span>
+              )}
+              <span className="font-mono-tabular text-cyan-300">
+                {star.distancePc.toFixed(star.distancePc < 10 ? 2 : 1)} pc
+              </span>
+            </div>
+          );
+        })}
 
         {LAGRANGE_POINT_META.map((pt) => (
           <div
@@ -2541,6 +3358,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
           <span className="font-semibold">Hill Sphere</span>
           <span ref={hillRadiusTextRef} className="text-indigo-300" />
+          <span ref={hillStabilityBadgeRef} style={{ display: 'none' }} className="text-sky-300" />
         </div>
 
         <div
@@ -2551,7 +3369,329 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
           <span ref={velocityTextRef} className="font-semibold" />
         </div>
+
+        {ZODIAC_CONSTELLATION_LABELS.map((c) => (
+          <div
+            key={c.id}
+            ref={(el) => {
+              zodiacLabelRefs.current[c.id] = el;
+            }}
+            style={{ opacity: 0, left: 0, top: 0 }}
+            className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/78 border border-sky-400/35 text-[10px] whitespace-nowrap text-sky-200"
+          >
+            <span className="text-sky-300 font-semibold">{c.symbol}</span>
+            <span className="font-medium tracking-wide">{c.name}</span>
+            <span className="font-mono-tabular text-[9px] text-slate-400">{c.eclipticLonRange}</span>
+          </div>
+        ))}
+
+        {systemResonances.map((res) => {
+          const isFirstOrder = res.p - res.q === 1;
+          return (
+            <div
+              key={res.id}
+              ref={(el) => {
+                resonanceLabelRefs.current[res.id] = el;
+              }}
+              style={{ opacity: 0, left: 0, top: 0 }}
+              className={`pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 text-[10px] whitespace-nowrap border ${
+                isFirstOrder
+                  ? 'border-amber-400/65 text-amber-200'
+                  : 'border-sky-400/60 text-sky-200'
+              }`}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: res.innerBody.swatchColor }}
+              />
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: res.outerBody.swatchColor }}
+              />
+              <span className="font-mono-tabular font-semibold">{res.ratioLabel}</span>
+              <span className="text-slate-300">
+                {shortResonanceBodyName(res.innerBody.name)} ·{' '}
+                {shortResonanceBodyName(res.outerBody.name)}
+              </span>
+              <span
+                ref={(el) => {
+                  resonanceSepRefs.current[res.id] = el;
+                }}
+                className="font-mono-tabular text-[9px] text-amber-300"
+              />
+            </div>
+          );
+        })}
+        <button
+          ref={spectralClassBadgeRef}
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.button === 0) {
+              labelPointerHandledRef.current = true;
+              onSelectBody(system.star.id);
+            }
+          }}
+          onClick={() => {
+            if (labelPointerHandledRef.current) {
+              labelPointerHandledRef.current = false;
+              return;
+            }
+            onSelectBody(system.star.id);
+          }}
+          style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+          title={`Spectral class ${hostSpectralInfo.mkCode} (${hostSpectralInfo.spec.typeTag} · ${hostSpectralInfo.spec.tempRange}) — click to focus ${system.star.name}`}
+          className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border text-[10px] whitespace-nowrap cursor-pointer hover:brightness-110 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-yellow-400 ${hostSpectralInfo.spec.badgeBorderClass}`}
+        >
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: hostSpectralInfo.spec.colorHex }}
+          />
+          <span
+            className={`font-mono-tabular font-semibold ${hostSpectralInfo.spec.badgeTextClass}`}
+          >
+            {hostSpectralInfo.mkCode}
+          </span>
+          <span className="text-slate-300">
+            {hostSpectralInfo.spec.typeTag} · {hostSpectralInfo.spec.classificationLabel}
+          </span>
+          <span className="font-mono-tabular text-slate-400">
+            {system.starTempK.toLocaleString('en-US')} K
+          </span>
+          <span className="hidden sm:inline-flex items-center gap-0.5 pl-1 ml-0.5 border-l border-slate-700/80 font-mono-tabular text-[9px]">
+            {SPECTRAL_CLASS_ORDER.map((cls) => {
+              const activeCls = cls === hostSpectralInfo.spec.key;
+              return (
+                <span
+                  key={cls}
+                  className={
+                    activeCls
+                      ? 'px-1 rounded font-bold text-slate-950'
+                      : 'text-slate-500 px-0.5'
+                  }
+                  style={
+                    activeCls
+                      ? { backgroundColor: SPECTRAL_CLASS_SPECS[cls].colorHex }
+                      : undefined
+                  }
+                >
+                  {cls}
+                </span>
+              );
+            })}
+          </span>
+        </button>
+        <div
+          ref={rotationBadgeRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border border-cyan-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-cyan-200"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+          <span ref={rotationTextRef} className="font-medium" />
+        </div>
       </div>
+
+      {/* Interactive Hill Sphere / Roche Lobe / SOI Measurement Cursor HUD */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden z-30">
+        <div
+          ref={hillReticleRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute w-6 h-6"
+          aria-hidden="true"
+        >
+          <svg viewBox="0 0 24 24" className="w-full h-full">
+            <circle
+              cx="12"
+              cy="12"
+              r="7.5"
+              fill="none"
+              stroke="#22d3ee"
+              strokeWidth="1"
+              strokeOpacity="0.85"
+            />
+            <line x1="12" y1="1" x2="12" y2="5.5" stroke="#fbbf24" strokeWidth="1.1" />
+            <line x1="12" y1="18.5" x2="12" y2="23" stroke="#fbbf24" strokeWidth="1.1" />
+            <line x1="1" y1="12" x2="5.5" y2="12" stroke="#22d3ee" strokeWidth="1.1" />
+            <line x1="18.5" y1="12" x2="23" y2="12" stroke="#22d3ee" strokeWidth="1.1" />
+          </svg>
+        </div>
+
+        <div
+          ref={hillCursorRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute w-[264px] rounded-lg border border-cyan-400/55 bg-[#070b14]/95 px-3 py-2 text-slate-100 shadow-2xl"
+        >
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/90">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                ref={hillCursorSwatchRef}
+                className="w-2 h-2 rounded-full shrink-0"
+              />
+              <span
+                ref={hillCursorNameRef}
+                className="font-display text-xs font-semibold text-white truncate"
+              />
+            </div>
+            <span className="font-mono-tabular text-[9px] uppercase tracking-wider text-cyan-300 shrink-0">
+              Gravity Probe
+            </span>
+          </div>
+          <div
+            ref={hillCursorSubtitleRef}
+            className="text-[10px] text-slate-400 truncate mt-1 mb-1.5"
+          />
+
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">Roche Lobe Cap.</span>
+              <div className="text-right min-w-0">
+                <span
+                  ref={hillCursorRocheVolRef}
+                  className="font-mono-tabular font-semibold text-amber-300 block"
+                />
+                <span
+                  ref={hillCursorRocheRadRef}
+                  className="font-mono-tabular text-[10px] text-amber-200/80 block"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">SOI Radius</span>
+              <div className="text-right">
+                <span
+                  ref={hillCursorSoiRef}
+                  className="font-mono-tabular font-semibold text-emerald-300"
+                />
+                <span
+                  ref={hillCursorSoiSubRef}
+                  className="font-mono-tabular text-[10px] text-slate-400 ml-1.5"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">Hill Sphere</span>
+              <div className="text-right">
+                <span
+                  ref={hillCursorHillRef}
+                  className="font-mono-tabular font-semibold text-cyan-300"
+                />
+                <span
+                  ref={hillCursorHillSubRef}
+                  className="font-mono-tabular text-[10px] text-slate-400 ml-1.5"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
+            <span>
+              Tidal Roche: <span ref={hillCursorLimitRef} className="text-slate-200" />
+            </span>
+            <span>
+              q: <span ref={hillCursorMassRatioRef} className="text-slate-200" />
+            </span>
+          </div>
+
+          <div
+            ref={hillCursorStabilityRowRef}
+            style={{ display: 'none' }}
+            className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1"
+          >
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-slate-400">Stability Integrity</span>
+              <span ref={hillCursorStabilityPctRef} className="font-mono-tabular text-sky-300" />
+            </div>
+            <div className="relative h-1.5 w-full rounded-full bg-slate-800/95 overflow-hidden">
+              <div
+                ref={hillCursorStabilityFillRef}
+                className="h-full rounded-full transition-[width] duration-100"
+                style={{
+                  width: '0%',
+                  background: 'linear-gradient(90deg, #ef4444 0%, #f59e0b 32%, #38bdf8 68%, #2563eb 100%)',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Top-Center Analytical Indicator Stack: Stability Heatmap Legend & Active Resonances */}
+      {((showHillSphere && showStabilityHeatmap && showStabilityLegend) ||
+        (showResonances && showResonanceLabels && activeResonances.length > 0)) && (
+        <div className="pointer-events-none fixed top-[58px] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[92vw]">
+          {showHillSphere && showStabilityHeatmap && showStabilityLegend && (
+            <div
+              role="note"
+              aria-label="Hill sphere stability heatmap legend"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-sky-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+            >
+              <span className="font-display font-semibold text-sky-200">
+                Hill Stability
+              </span>
+              <span className="flex items-center gap-1 text-rose-300 font-mono-tabular">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                Roche Limit
+              </span>
+              <div
+                aria-hidden="true"
+                className="w-24 sm:w-32 h-1.5 rounded-full border border-slate-700/80"
+                style={{
+                  background:
+                    'linear-gradient(90deg, #ef4444 0%, #f59e0b 20%, #38bdf8 44%, #1d4ed8 60%, #38bdf8 76%, #f59e0b 88%, #ef4444 100%)',
+                }}
+              />
+              <span className="flex items-center gap-1 text-sky-300 font-mono-tabular">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                High Stability
+              </span>
+              <span className="hidden sm:inline text-slate-500">·</span>
+              <span className="hidden sm:inline font-mono-tabular text-rose-300/90">
+                L1/L2 Escape
+              </span>
+            </div>
+          )}
+
+          {showResonances && showResonanceLabels && activeResonances.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {activeResonances.slice(0, 2).map((res) => (
+                <button
+                  key={res.id}
+                  type="button"
+                  onClick={() => onSelectBody(res.innerId)}
+                  title={`Resonant conjunction synchronized (${res.ratioLabel}) — click to focus ${res.innerName}`}
+                  className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-400/55 bg-[#0a0f1c]/95 text-[11px] text-amber-100 hover:border-amber-300 transition-colors cursor-pointer whitespace-nowrap shadow-lg"
+                >
+                  <span className="font-mono-tabular font-semibold text-amber-300">
+                    {res.ratioLabel} Resonance
+                  </span>
+                  <span className="text-slate-500">·</span>
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: res.innerColor }}
+                  />
+                  <span>{res.innerName}</span>
+                  <span className="text-slate-500">/</span>
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: res.outerColor }}
+                  />
+                  <span>{res.outerName}</span>
+                  <span className="font-mono-tabular text-[10px] text-amber-300/90 ml-0.5">
+                    Δ{res.separationDeg.toFixed(1)}°
+                  </span>
+                </button>
+              ))}
+              {activeResonances.length > 2 && (
+                <span className="px-2 py-1 rounded-lg border border-amber-400/40 bg-[#0a0f1c]/95 font-mono-tabular text-[10px] text-amber-300 whitespace-nowrap">
+                  +{activeResonances.length - 2} synced
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Graceful WebGL Context Loss Fallback */}
       {contextLost && (

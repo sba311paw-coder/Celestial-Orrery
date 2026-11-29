@@ -76,8 +76,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   );
 
   const sortedActiveEclipses = useMemo(() => {
-    if (activeEclipses.length <= 1) return activeEclipses;
-    return [...activeEclipses].sort((a, b) => {
+    const liveOnly = activeEclipses.filter((ae) => ae.status !== 'imminent');
+    if (liveOnly.length <= 1) return liveOnly;
+    return [...liveOnly].sort((a, b) => {
       const aFocused = focusedBodyId === a.planetId ? 0 : 1;
       const bFocused = focusedBodyId === b.planetId ? 0 : 1;
       if (aFocused !== bFocused) return aFocused - bFocused;

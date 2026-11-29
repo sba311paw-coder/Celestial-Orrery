@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, BookOpen, Camera, Check, Eye, EyeOff, Keyboard } from 'lucide-react';
 import { BottomControlDock } from './components/BottomControlDock';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { MoonPhasesPanel } from './components/MoonPhasesPanel';
 import { OrbitalEventTicker } from './components/OrbitalEventTicker';
 import { CameraViewMode, LiveBodyTelemetry, OrreryViewport } from './components/OrreryViewport';
 import { ParallaxPanel } from './components/ParallaxPanel';
@@ -89,14 +90,21 @@ export default function App() {
   const [showEclipticGrid, setShowEclipticGrid] = useState<boolean>(false);
   const [showGravityWell, setShowGravityWell] = useState<boolean>(false);
   const [showLagrangePoints, setShowLagrangePoints] = useState<boolean>(false);
+  const [showL4L5Labels, setShowL4L5Labels] = useState<boolean>(true);
   const [showLagrangeContours, setShowLagrangeContours] = useState<boolean>(false);
   const [showHillSphere, setShowHillSphere] = useState<boolean>(false);
+  const [showStabilityHeatmap, setShowStabilityHeatmap] = useState<boolean>(false);
   const [showHeliopause, setShowHeliopause] = useState<boolean>(false);
   const [parallaxView, setParallaxView] = useState<boolean>(false);
   const [sunIntensity, setSunIntensity] = useState<number>(1.0);
   const [ambientLightEnabled, setAmbientLightEnabled] = useState<boolean>(true);
   const [dynamicLighting, setDynamicLighting] = useState<boolean>(true);
   const [showVelocityVectors, setShowVelocityVectors] = useState<boolean>(false);
+  const [showRings, setShowRings] = useState<boolean>(true);
+  const [showConstellations, setShowConstellations] = useState<boolean>(false);
+  const [showResonances, setShowResonances] = useState<boolean>(true);
+  const [showSpectralClasses, setShowSpectralClasses] = useState<boolean>(false);
+  const [showRotation, setShowRotation] = useState<boolean>(false);
   const [surfaceColorMode, setSurfaceColorMode] = useState<SurfaceColorMode>('true-color');
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [zenMode, setZenMode] = useState<boolean>(false);
@@ -133,6 +141,12 @@ export default function App() {
     () => STAR_SYSTEMS.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0],
     [activeSystemId]
   );
+
+  const focusedPlanetWithMoons = useMemo(() => {
+    if (!focusedBodyId) return null;
+    const found = activeSystem.planets.find((p) => p.id === focusedBodyId);
+    return found && found.moons && found.moons.length > 0 ? found : null;
+  }, [activeSystem, focusedBodyId]);
 
   const formattedEpoch = useMemo(() => formatSimEpoch(displayDays), [displayDays]);
 
@@ -190,6 +204,16 @@ export default function App() {
     setFocusedBodyId(bodyId);
     setFocusedMoonId(null);
     setFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleToggleStabilityHeatmap = useCallback(() => {
+    setShowStabilityHeatmap((prev) => {
+      const next = !prev;
+      if (next) {
+        setShowHillSphere(true);
+      }
+      return next;
+    });
   }, []);
 
   const handleSelectMoon = useCallback((bodyId: string, moonId: string) => {
@@ -477,6 +501,8 @@ export default function App() {
         setShowHeliopause((v) => !v);
       } else if (e.key === 'k' || e.key === 'K') {
         setShowHillSphere((v) => !v);
+      } else if (e.key === ',') {
+        handleToggleStabilityHeatmap();
       } else if (e.key === 'g' || e.key === 'G') {
         setShowLagrangePoints((v) => !v);
       } else if (e.key === 'j' || e.key === 'J') {
@@ -491,6 +517,16 @@ export default function App() {
         setSurfaceColorMode((m) => (m === 'true-color' ? 'false-albedo' : 'true-color'));
       } else if (e.key === 'a' || e.key === 'A') {
         setAmbientLightEnabled((v) => !v);
+      } else if (e.key === 'i' || e.key === 'I') {
+        setShowRings((v) => !v);
+      } else if (e.key === 'u' || e.key === 'U') {
+        setShowConstellations((v) => !v);
+      } else if (e.key === 'x' || e.key === 'X') {
+        setShowResonances((v) => !v);
+      } else if (e.key === 'q' || e.key === 'Q') {
+        setShowSpectralClasses((v) => !v);
+      } else if (e.key === ';') {
+        setShowRotation((v) => !v);
       } else if (e.key === 's' || e.key === 'S') {
         handleExportScreenshot();
       }
@@ -507,6 +543,7 @@ export default function App() {
     handleResetEpoch,
     handleResetOverview,
     handleSelectSystem,
+    handleToggleStabilityHeatmap,
     notesOpen,
     shortcutsOpen,
   ]);
@@ -533,8 +570,11 @@ export default function App() {
         showLagrangePoints={showLagrangePoints}
         showLagrangeContours={showLagrangeContours}
         showLagrangeLabels={showLagrangePoints && !zenMode}
+        showL4L5Labels={showL4L5Labels}
         showHillSphere={showHillSphere}
+        showStabilityHeatmap={showStabilityHeatmap}
         showHillSphereLabels={showHillSphere && showLabels && !zenMode}
+        showStabilityLegend={showHillSphere && showStabilityHeatmap && !zenMode}
         showHeliopause={showHeliopause}
         showHeliopauseLabels={showHeliopause && showLabels && !zenMode}
         parallaxView={parallaxView}
@@ -543,6 +583,15 @@ export default function App() {
         ambientLightEnabled={ambientLightEnabled}
         dynamicLighting={dynamicLighting}
         showVelocityVectors={showVelocityVectors}
+        showRings={showRings}
+        showConstellations={showConstellations}
+        showConstellationLabels={showConstellations && !zenMode}
+        showResonances={showResonances}
+        showResonanceLabels={showResonances && !zenMode}
+        showSpectralClasses={showSpectralClasses}
+        showSpectralLabels={showSpectralClasses && !zenMode}
+        showRotation={showRotation}
+        showRotationLabels={showRotation && !zenMode}
         surfaceColorMode={surfaceColorMode}
         cameraViewMode={cameraViewMode}
         cameraViewSignal={cameraViewSignal}
@@ -725,14 +774,27 @@ export default function App() {
         </div>
       )}
 
-      {/* Stellar Parallax Measurement Panel (Top-Right, when Parallax View active) */}
-      {!zenMode && parallaxView && (
-        <div className="pointer-events-none fixed top-[60px] right-4 sm:right-6 z-20">
-          <ParallaxPanel
-            telemetry={parallaxTelemetry}
-            onHalfOrbitJump={handleHalfOrbitJump}
-            onClose={() => setParallaxView(false)}
-          />
+      {/* Top-Right Telemetry Stack: Parallax Measurement & Moon Phases */}
+      {!zenMode && (parallaxView || focusedPlanetWithMoons) && (
+        <div className="pointer-events-none fixed top-[60px] right-4 sm:right-6 z-20 flex flex-col items-end gap-2.5 max-h-[calc(100vh-235px)]">
+          {parallaxView && (
+            <ParallaxPanel
+              telemetry={parallaxTelemetry}
+              onHalfOrbitJump={handleHalfOrbitJump}
+              onClose={() => setParallaxView(false)}
+            />
+          )}
+          {focusedPlanetWithMoons && (
+            <MoonPhasesPanel
+              system={activeSystem}
+              planet={focusedPlanetWithMoons}
+              focusedMoonId={focusedMoonId}
+              simDays={displayDays}
+              activeEclipses={activeEclipses}
+              onSelectMoon={handleSelectMoon}
+              onSelectPlanet={(planetId) => handleSelectBody(planetId)}
+            />
+          )}
         </div>
       )}
 
@@ -764,10 +826,14 @@ export default function App() {
           onToggleGravityWell={() => setShowGravityWell((v) => !v)}
           showLagrangePoints={showLagrangePoints}
           onToggleLagrangePoints={() => setShowLagrangePoints((v) => !v)}
+          showL4L5Labels={showL4L5Labels}
+          onToggleL4L5Labels={() => setShowL4L5Labels((v) => !v)}
           showLagrangeContours={showLagrangeContours}
           onToggleLagrangeContours={() => setShowLagrangeContours((v) => !v)}
           showHillSphere={showHillSphere}
           onToggleHillSphere={() => setShowHillSphere((v) => !v)}
+          showStabilityHeatmap={showStabilityHeatmap}
+          onToggleStabilityHeatmap={handleToggleStabilityHeatmap}
           showHeliopause={showHeliopause}
           onToggleHeliopause={() => setShowHeliopause((v) => !v)}
           parallaxView={parallaxView}
@@ -780,6 +846,16 @@ export default function App() {
           onToggleDynamicLighting={() => setDynamicLighting((v) => !v)}
           showVelocityVectors={showVelocityVectors}
           onToggleVelocityVectors={() => setShowVelocityVectors((v) => !v)}
+          showRings={showRings}
+          onToggleRings={() => setShowRings((v) => !v)}
+          showConstellations={showConstellations}
+          onToggleConstellations={() => setShowConstellations((v) => !v)}
+          showResonances={showResonances}
+          onToggleResonances={() => setShowResonances((v) => !v)}
+          showSpectralClasses={showSpectralClasses}
+          onToggleSpectralClasses={() => setShowSpectralClasses((v) => !v)}
+          showRotation={showRotation}
+          onToggleRotation={() => setShowRotation((v) => !v)}
           surfaceColorMode={surfaceColorMode}
           onChangeSurfaceColorMode={setSurfaceColorMode}
           cameraViewMode={cameraViewMode}

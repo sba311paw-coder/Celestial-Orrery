@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronUp,
   Compass,
+  Rewind,
   RotateCcw,
   RotateCw,
   X,
@@ -439,6 +440,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     planet.axialTiltDeg,
                     planet.rotationPeriodHours
                   );
+                  const apparentState = liveTelemetry[planet.id]?.apparentMotion?.state;
+                  const isApparentRetrograde = apparentState === 'retrograde';
                   return (
                     <button
                       key={planet.id}
@@ -458,6 +461,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                             .replace('55 Cancri ', '55 Cnc ')
                             .replace(/\s*\([^)]*\)/g, '')}
                         </span>
+                        {isApparentRetrograde && (
+                          <span
+                            title="Currently exhibiting apparent retrograde motion against background stars"
+                            className="px-1 py-0.2 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold text-rose-300 shrink-0"
+                          >
+                            RETRO
+                          </span>
+                        )}
                         {incInfo.tier !== 'coplanar' && (
                           <span
                             title={`${incInfo.title} (${planet.inclinationDeg.toFixed(2)}°)`}
@@ -860,6 +871,83 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     </span>
                   </span>
                 </div>
+
+                {/* Dynamic Apparent Retrograde Motion Indicator against Background Stars */}
+                {live?.apparentMotion &&
+                  (() => {
+                    const am = live.apparentMotion;
+                    const rateAbs = Math.abs(am.angularRateDegPerDay);
+                    const rateSign = am.angularRateDegPerDay < 0 ? '−' : '+';
+                    const formattedRate =
+                      rateAbs >= 0.05
+                        ? `${rateSign}${rateAbs.toFixed(2)}°/d`
+                        : `${rateSign}${(rateAbs * 60).toFixed(2)}′/d`;
+                    const isRetro = am.state === 'retrograde';
+                    const isStationary = am.state === 'stationary';
+                    return (
+                      <div
+                        role="status"
+                        className={`rounded-lg border px-2.5 py-2 space-y-1 transition-colors ${
+                          isRetro
+                            ? 'border-rose-500/50 bg-rose-500/12'
+                            : isStationary
+                              ? 'border-amber-500/45 bg-amber-500/10'
+                              : 'border-slate-800/80 bg-[#060a14]/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span
+                            className={`flex items-center gap-1.5 font-medium ${
+                              isRetro
+                                ? 'text-rose-200'
+                                : isStationary
+                                  ? 'text-amber-200'
+                                  : 'text-slate-300'
+                            }`}
+                          >
+                            <Rewind
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isRetro
+                                  ? 'text-rose-400'
+                                  : isStationary
+                                    ? 'text-amber-400'
+                                    : 'text-cyan-400'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {isRetro
+                                ? 'Retrograde Motion'
+                                : isStationary
+                                  ? 'Stationary Turnaround'
+                                  : 'Apparent Sky Motion'}
+                            </span>
+                          </span>
+                          <span
+                            className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap ${
+                              isRetro
+                                ? 'text-rose-300'
+                                : isStationary
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-300'
+                            }`}
+                          >
+                            {formattedRate}{' '}
+                            <span className="text-[10px] font-normal text-slate-400">
+                              vs {am.observerName}
+                            </span>
+                          </span>
+                        </div>
+                        {(isRetro || isStationary) && (
+                          <p className="text-[10px] text-slate-300 leading-snug">
+                            {isRetro
+                              ? `Exhibiting apparent westward retrograde drift against the background zodiac stars as viewed from ${am.observerName}.`
+                              : `Near zero apparent ecliptic drift — reversing between prograde and retrograde motion as viewed from ${am.observerName}.`}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/60 text-xs">
                   <button
