@@ -113,6 +113,7 @@ const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
 ];
 
 const SPEED_PRESETS = [
+  { label: '0.05 d/s', value: 0.05 },
   { label: '0.2 d/s', value: 0.2 },
   { label: '1 d/s', value: 1 },
   { label: '10 d/s', value: 10 },
@@ -364,6 +365,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const isArActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'ar';
 
   const direction = timeScaleDaysPerSec < 0 ? -1 : 1;
+  const isSlowMoEngaged = isPlaying && eclipseDilatedSpeed !== null;
+  const displayedSpeed = isSlowMoEngaged ? eclipseDilatedSpeed : timeScaleDaysPerSec;
   const absSpeed = Math.abs(timeScaleDaysPerSec);
   const sliderVal = speedToSlider(absSpeed);
 
@@ -2223,6 +2226,29 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 {showVelocityVectors ? 'On' : 'Off'}
               </span>
             </button>
+
+            {onToggleEclipseAutoSlow && (
+              <button
+                type="button"
+                onClick={onToggleEclipseAutoSlow}
+                aria-pressed={eclipseAutoSlow}
+                title="Automatically slow playback during live solar or lunar eclipses on the focused planet"
+                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                  eclipseAutoSlow
+                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>Eclipse Slow-Mo</span>
+                <span
+                  className={`font-mono-tabular ${
+                    eclipseAutoSlow ? 'text-amber-300' : 'text-slate-500'
+                  }`}
+                >
+                  {eclipseAutoSlow ? 'On' : 'Off'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

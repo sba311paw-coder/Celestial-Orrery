@@ -172,6 +172,7 @@ export default function App() {
   const [systemSearchQuery, setSystemSearchQuery] = useState<string>('');
   const [focusedBodyId, setFocusedBodyId] = useState<string | null>(null);
   const [focusedMoonId, setFocusedMoonId] = useState<string | null>(null);
+  const [focusedParallaxStarId, setFocusedParallaxStarId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(5.0);
   const [effectiveTimeScaleState, setEffectiveTimeScaleState] = useState<{
@@ -241,6 +242,9 @@ export default function App() {
   );
   const [aimClusterStarSignal, setAimClusterStarSignal] = useState<number>(0);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
+  const [orbitSnap, setOrbitSnap] = useState<boolean>(false);
+  const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(true);
+  const [eclipseDilatedSpeed, setEclipseDilatedSpeed] = useState<number | null>(null);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
   const [overviewSignal, setOverviewSignal] = useState<number>(0);
   const [focusSignal, setFocusSignal] = useState<number>(0);
@@ -600,6 +604,7 @@ export default function App() {
   const handleSelectMoon = useCallback((bodyId: string, moonId: string) => {
     setFocusedBodyId(bodyId);
     setFocusedMoonId(moonId);
+    setFocusedParallaxStarId(null);
     setFocusSignal((n) => n + 1);
   }, []);
 
@@ -607,6 +612,7 @@ export default function App() {
     setFastTravelTransit(null);
     setFocusedBodyId(null);
     setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
     setOverviewSignal((n) => n + 1);
   }, []);
 
@@ -644,7 +650,24 @@ export default function App() {
       if (ev.moonId) {
         setFocusedBodyId(ev.primaryBodyId);
         setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
         setFocusSignal((n) => n + 1);
+      } else if (ev.category === 'solar-transit') {
+        setFocusedBodyId(ev.secondaryBodyId ?? ev.primaryBodyId);
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+        setFocusSignal((n) => n + 1);
+      }
+      if (ev.category === 'solar-eclipse' || ev.category === 'lunar-eclipse') {
+        setTimeScaleDaysPerSec((prev) => {
+          const dir = prev < 0 ? -1 : 1;
+          return Math.abs(prev) > 0.2 ? dir * 0.08 : prev;
+        });
+      } else if (ev.category === 'solar-transit') {
+        setTimeScaleDaysPerSec((prev) => {
+          const dir = prev < 0 ? -1 : 1;
+          return Math.abs(prev) > 0.5 ? dir * 0.25 : prev;
+        });
       }
     },
     [activeSystem, syncEclipsesForEpoch]
@@ -815,12 +838,14 @@ export default function App() {
       }
       setFocusedBodyId(bodyId ?? null);
       setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
       if (bodyId) {
         setFocusSignal((n) => n + 1);
       } else {
         setOverviewSignal((n) => n + 1);
       }
       setComparisonOpen(false);
+      setHzChartOpen(false);
       setNotesOpen(false);
       setLightCurveOpen(false);
     },
@@ -860,8 +885,10 @@ export default function App() {
       }
       setFocusedBodyId(bodyId);
       setFocusedMoonId(moonId);
+      setFocusedParallaxStarId(null);
       setFocusSignal((n) => n + 1);
       setComparisonOpen(false);
+      setHzChartOpen(false);
       setNotesOpen(false);
       setLightCurveOpen(false);
     },
@@ -967,6 +994,7 @@ export default function App() {
         setExportModalOpen(false);
         setSurfaceViewerOpen(false);
         setComparisonOpen(false);
+        setHzChartOpen(false);
         setNotesOpen(false);
         setLightCurveOpen(false);
         setShortcutsOpen((o) => !o);
@@ -977,6 +1005,7 @@ export default function App() {
         setExportModalOpen(false);
         setSurfaceViewerOpen(false);
         setShortcutsOpen(false);
+        setHzChartOpen(false);
         setNotesOpen(false);
         setLightCurveOpen(false);
         setComparisonOpen((o) => !o);
@@ -987,6 +1016,7 @@ export default function App() {
         setExportModalOpen(false);
         setSurfaceViewerOpen(false);
         setShortcutsOpen(false);
+        setHzChartOpen(false);
         setComparisonOpen(false);
         setLightCurveOpen(false);
         setNotesOpen((o) => !o);
@@ -1095,6 +1125,7 @@ export default function App() {
             : (curIdx + dir + bodies.length) % bodies.length;
         setFocusedBodyId(bodies[nextIdx].id);
         setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
         setFocusSignal((n) => n + 1);
       } else if (e.key === 'V' && e.shiftKey) {
         setDisplaySettings((prev) => ({
@@ -1227,6 +1258,7 @@ export default function App() {
     comparisonOpen,
     exportModalOpen,
     focusedBodyId,
+    focusedParallaxStarId,
     handleChangeCameraViewMode,
     handleExportScreenshot,
     handleResetEpoch,
@@ -1252,8 +1284,10 @@ export default function App() {
         system={activeSystem}
         focusedBodyId={focusedBodyId}
         focusedMoonId={focusedMoonId}
+        focusedParallaxStarId={focusedParallaxStarId}
         onSelectBody={handleSelectBody}
         onSelectMoon={handleSelectMoon}
+        onSelectParallaxStar={handleSelectParallaxStar}
         isPlaying={isPlaying}
         timeScaleDaysPerSec={timeScaleDaysPerSec}
         simDaysRef={simDaysRef}
@@ -1282,6 +1316,7 @@ export default function App() {
         toggleVrSessionRef={toggleVrSessionRef}
         toggleArSessionRef={toggleArSessionRef}
         onTelemetryUpdate={handleTelemetryUpdate}
+        onEclipseDilationChange={setEclipseDilatedSpeed}
         onParallaxUpdate={setParallaxTelemetry}
         onWebXrStatusChange={setWebXrStatus}
         onFastTravelComplete={handleFastTravelComplete}
@@ -1327,6 +1362,47 @@ export default function App() {
         onSelectResonanceChainLink={setSelectedResonanceChainLinkId}
         onHoverResonanceChainLink={setHoveredResonanceChainLinkId}
       />
+
+      {/* WebXR AR DOM Overlay HUD (active during immersive-ar passthrough) */}
+      <div
+        ref={xrDomOverlayRef}
+        className={
+          xrActiveMode === 'immersive-ar'
+            ? 'fixed inset-x-0 top-4 z-50 flex justify-center px-4 pointer-events-none'
+            : 'hidden'
+        }
+      >
+        <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-cyan-500/45 bg-[#0a0f1c]/92 px-3 py-2 shadow-2xl">
+          <span className="text-xs font-medium text-cyan-200 whitespace-nowrap">
+            AR · {focusedTargetLabel}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsPlaying((p) => !p)}
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+          >
+            {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
+          {(focusedBodyId !== null || focusedParallaxStarId !== null) && (
+            <button
+              type="button"
+              onClick={handleResetOverview}
+              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              Overview
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => xrControlRef.current?.exitXr()}
+            className="flex items-center gap-1 rounded-md border border-rose-500/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer whitespace-nowrap"
+          >
+            <X className="w-3 h-3" />
+            <span>Exit AR</span>
+          </button>
+        </div>
+      </div>
 
       {/* Top Navigation & System Switcher Ribbon */}
       <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 lg:gap-4 px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 lg:py-3">
@@ -1517,12 +1593,22 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={() => setHzChartOpen(true)}
+                title="Open Mass vs. Semi-Major Axis Habitable Zone clustering chart (/)"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:border-emerald-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ScatterChart className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">HZ Clustering</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setNotesOpen(true)}
                 title="Open Solar System visualization & reference notes (N)"
                 className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-amber-300 hover:text-amber-200 hover:border-amber-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Review Notes</span>
+                <span className="hidden xl:inline">Review Notes</span>
               </button>
             </div>
 
