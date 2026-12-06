@@ -1,0 +1,370 @@
+import { computeKeplerianState, StarSystemData } from './systems';
+import {
+  computeVisualMassRatio,
+  Cr3bpPoint3D,
+  LagrangeTargetId,
+  pickLagrangePathTargetPlanet,
+  ROUTH_CRITICAL_MASS_RATIO,
+  solveCr3bpLagrangePoints,
+} from './lagrangePath';
+
+const AU_KM = 149_597_870.7;
+const SOLAR_MASS_IN_EARTH_MASSES = 332_946.0487;
+
+export const LAGRANGE_NOTIFICATION_DURATION_MS = 5600;
+export const LAGRANGE_NOTIFICATION_COOLDOWN_MS = 12000;
+export const MAX_VISIBLE_LAGRANGE_NOTIFICATIONS = 3;
+
+export type LagrangeThresholdEntityKind = 'spacecraft' | 'moon' | 'planet';
+export type LagrangeThresholdPhase = 'entering' | 'captured';
+export type LagrangeStabilityClass = 'Stable' | 'Unstable';
+
+export interface LagrangeMarkerWorldInput {
+  id: LagrangeTargetId;
+  visible: boolean;
+  position: Cr3bpPoint3D;
+}
+
+export interface LagrangeThresholdEntityInput {
+  id: string;
+  name: string;
+  kind: LagrangeThresholdEntityKind;
+  colorHex: string;
+  visualRadius: number;
+  parentPlanetId?: string;
+  /** Optional target Lagrange point for a maneuver spacecraft */
+  targetPointId?: LagrangeTargetId | null;
+  /** Normalized progress [0, 1] along a ghost maneuver trajectory (spacecraft only) */
+  progress01?: number;
+  scenePos: Cr3bpPoint3D;
+}
+
+export interface LagrangeThresholdEntryEvent {
+  /** Stable key used for exit hysteresis and cooldown tracking */
+  key: string;
+  systemId: string;
+  primaryName: string;
+  secondaryBodyId: string;
+  secondaryName: string;
+  pointId: LagrangeTargetId;
+  entityKind: LagrangeThresholdEntityKind;
+  entityId: string;
+  entityName: string;
+  parentPlanetId?: string;
+  entityColor: string;
+  stabilityClass: LagrangeStabilityClass;
+  stabilityLabel: 'Stable Well' | 'Unstable Saddle';
+  phase: LagrangeThresholdPhase;
+  distanceKm: number;
+  thresholdKm: number;
+  /** 0 at threshold boundary, 1 at exact equilibrium nucleus */
+  penetration01: number;
+  accentHex: string;
+}
+
+export interface ActiveLagrangeNotification extends LagrangeThresholdEntryEvent {
+  toastId: string;
+  triggeredAtMs: number;
+  durationMs: number;
+}
+
+export interface LagrangeNotificationTrackerState {
+  activeKeys: Set<string>;
+  lastNotifiedAtMs: Map<string, number>;
+  sequence: number;
+}
+
+export function createLagrangeNotificationTracker(): LagrangeNotificationTrackerState {
+  return {
+    activeKeys: new Set<string>(),
+    lastNotifiedAtMs: new Map<string, number>(),
+    sequence: 0,
+  };
+}
+
+/**
+ * Computes the normalized CR3BP stability-threshold capture envelope radius around each
+ * Lagrange point (in units where M1–M2 separation = 1.0):
+ * - L1 / L2: Halo-orbit and stable-manifold capture radius scaled to the visual Hill radius.
+ * - L3: Collinear saddle perturbation threshold on the opposite side of the primary star.
+ * - L4 / L5: Equilateral Trojan tadpole stability well envelope.
+ */
+export function computeLagrangeStabilityThresholdNorm(
+  pointId: LagrangeTargetId,
+  muVisInput: number
+): number {
+  const mu = Math.max(1e-6, Math.min(0.08, Number.isFinite(muVisInput) ? muVisInput : 0.002));
+  const rH = Math.cbrt(mu / 3);
+  if (pointId === 'L1' || pointId === 'L2') {
+    return Math.max(0.068, Math.min(0.145, rH * 0.56));
+  }
+  if (pointId === 'L3') {
+    return 0.115;
+  }
+  return 0.155;
+}
+
+/**
+ * Evaluates whether any spacecraft or celestial body (moon or planet) has entered the
+ * stability threshold envelope around L1–L5 in the active Primary–Secondary CR3BP pair.
+ */
+export function evaluateLagrangeThresholdEntries(params: {
+  systemId: string;
+  primaryName: string;
+  secondaryBodyId: string;
+  secondaryName: string;
+  muPhys: number;
+  muVis: number;
+  rScene: number;
+  separationAU: number;
+  markers: ReadonlyArray<LagrangeMarkerWorldInput>;
+  entities: ReadonlyArray<LagrangeThresholdEntityInput>;
+}): LagrangeThresholdEntryEvent[] {
+  const {
+    systemId,
+    primaryName,
+    secondaryBodyId,
+    secondaryName,
+    muPhys,
+    muVis,
+    rScene,
+    separationAU,
+    markers,
+    entities,
+  } = params;
+
+  if (!Number.isFinite(rScene) || rScene <= 1e-4 || markers.length === 0 || entities.length === 0) {
+    return [];
+  }
+
+  const safeSepAU = Math.max(1e-4, Number.isFinite(separationAU) ? separationAU : 1);
+  const isL4L5Stable = muPhys < ROUTH_CRITICAL_MASS_RATIO;
+  const entries: LagrangeThresholdEntryEvent[] = [];
+
+  for (let ei = 0; ei < entities.length; ei++) {
+    const entity = entities[ei];
+    if (entity.id === secondaryBodyId) continue;
+
+    // For a hypothetical ghost spacecraft, wait until the terminal approach/insertion leg
+    // so departure near the planet does not trigger premature L1/L2 alerts.
+    if (
+      entity.kind === 'spacecraft' &&
+      entity.progress01 !== undefined &&
+      entity.progress01 < 0.62
+    ) {
+      continue;
+    }
+
+    for (let mi = 0; mi < markers.length; mi++) {
+      const marker = markers[mi];
+      if (!marker.visible) continue;
+
+      if (
+        entity.kind === 'spacecraft' &&
+        entity.targetPointId &&
+        marker.id !== entity.targetPointId
+      ) {
+        continue;
+      }
+
+      const dx = entity.scenePos.x - marker.position.x;
+      const dy = entity.scenePos.y - marker.position.y;
+      const dz = entity.scenePos.z - marker.position.z;
+      const centerDistScene = Math.hypot(dx, dy, dz);
+
+      const thresholdNorm = computeLagrangeStabilityThresholdNorm(marker.id, muVis);
+      const thresholdScene = thresholdNorm * rScene;
+      const clearanceScene = Math.max(0, centerDistScene - Math.max(0, entity.visualRadius));
+
+      if (clearanceScene > thresholdScene) continue;
+
+      const penetration01 = Math.max(0, Math.min(1, 1 - clearanceScene / Math.max(1e-6, thresholdScene)));
+      const phase: LagrangeThresholdPhase = penetration01 >= 0.56 ? 'captured' : 'entering';
+      const stabilityClass: LagrangeStabilityClass =
+        (marker.id === 'L4' || marker.id === 'L5') && isL4L5Stable ? 'Stable' : 'Unstable';
+      const stabilityLabel = stabilityClass === 'Stable' ? 'Stable Well' : 'Unstable Saddle';
+      const accentHex =
+        stabilityClass === 'Stable'
+          ? '#34d399'
+          : marker.id === 'L3'
+            ? '#fb7185'
+            : '#fbbf24';
+
+      const distanceKm = (clearanceScene / rScene) * safeSepAU * AU_KM;
+      const thresholdKm = thresholdNorm * safeSepAU * AU_KM;
+
+      entries.push({
+        key: `${systemId}:${secondaryBodyId}:${entity.id}:${marker.id}`,
+        systemId,
+        primaryName,
+        secondaryBodyId,
+        secondaryName,
+        pointId: marker.id,
+        entityKind: entity.kind,
+        entityId: entity.id,
+        entityName: entity.name,
+        parentPlanetId: entity.parentPlanetId,
+        entityColor: entity.colorHex,
+        stabilityClass,
+        stabilityLabel,
+        phase,
+        distanceKm,
+        thresholdKm,
+        penetration01,
+        accentHex,
+      });
+    }
+  }
+
+  entries.sort((a, b) => {
+    if (a.entityKind === 'spacecraft' && b.entityKind !== 'spacecraft') return -1;
+    if (b.entityKind === 'spacecraft' && a.entityKind !== 'spacecraft') return 1;
+    if (a.phase === 'captured' && b.phase !== 'captured') return -1;
+    if (b.phase === 'captured' && a.phase !== 'captured') return 1;
+    return b.penetration01 - a.penetration01;
+  });
+
+  return entries;
+}
+
+/**
+ * Pure Keplerian fallback evaluator for automated Lagrange stability-threshold detection
+ * when the 3D Lagrange Point Path overlay is disabled. Computes the active planet's
+ * instantaneous CR3BP co-rotating L1–L5 frame and checks whether any neighboring planet
+ * enters one of its stability threshold zones.
+ */
+export function evaluateSystemLagrangeThresholdEntries(
+  system: StarSystemData,
+  focusedBodyId: string | null,
+  simDays: number
+): LagrangeThresholdEntryEvent[] {
+  if (system.planets.length < 2) return [];
+  const targetPlanet = pickLagrangePathTargetPlanet(system, focusedBodyId);
+  if (!targetPlanet) return [];
+
+  const targetState = computeKeplerianState(targetPlanet, simDays, system.starMassSolar);
+  const rScene = Math.hypot(targetState.x, targetState.y, targetState.z);
+  if (!Number.isFinite(rScene) || rScene <= 0.2) return [];
+
+  const dtDays = Math.max(0.01, targetPlanet.orbitalPeriodDays * 0.002);
+  const aheadState = computeKeplerianState(targetPlanet, simDays + dtDays, system.starMassSolar);
+
+  // Build instantaneous co-rotating orthonormal basis (eRadial, eNormal, eTangential)
+  const rx = targetState.x / rScene;
+  const ry = targetState.y / rScene;
+  const rz = targetState.z / rScene;
+
+  let tx = aheadState.x - targetState.x;
+  let ty = aheadState.y - targetState.y;
+  let tz = aheadState.z - targetState.z;
+  const tDotR = tx * rx + ty * ry + tz * rz;
+  tx -= rx * tDotR;
+  ty -= ry * tDotR;
+  tz -= rz * tDotR;
+  const tLen = Math.hypot(tx, ty, tz);
+  if (tLen <= 1e-6) return [];
+  tx /= tLen;
+  ty /= tLen;
+  tz /= tLen;
+
+  const starMassEarth = Math.max(1, system.starMassSolar * SOLAR_MASS_IN_EARTH_MASSES);
+  const muPhys = targetPlanet.massEarth / (starMassEarth + targetPlanet.massEarth);
+  const approxHillRatio = Math.max(0.08, Math.min(0.22, Math.cbrt(muPhys / 3) * 3.4));
+  const muVis = computeVisualMassRatio(muPhys, approxHillRatio);
+  const pts = solveCr3bpLagrangePoints(muVis);
+
+  const toWorld = (lx: number, lz: number): Cr3bpPoint3D => ({
+    x: (rx * lx + tx * lz) * rScene,
+    y: (ry * lx + ty * lz) * rScene,
+    z: (rz * lx + tz * lz) * rScene,
+  });
+
+  const markers: LagrangeMarkerWorldInput[] = [
+    { id: 'L1', visible: true, position: toWorld(pts.l1.x, pts.l1.z) },
+    { id: 'L2', visible: true, position: toWorld(pts.l2.x, pts.l2.z) },
+    { id: 'L3', visible: true, position: toWorld(pts.l3.x, pts.l3.z) },
+    { id: 'L4', visible: true, position: toWorld(pts.l4.x, pts.l4.z) },
+    { id: 'L5', visible: true, position: toWorld(pts.l5.x, pts.l5.z) },
+  ];
+
+  const entities: LagrangeThresholdEntityInput[] = [];
+  for (let i = 0; i < system.planets.length; i++) {
+    const p = system.planets[i];
+    if (p.id === targetPlanet.id) continue;
+    const st = computeKeplerianState(p, simDays, system.starMassSolar);
+    entities.push({
+      id: p.id,
+      name: p.name,
+      kind: 'planet',
+      colorHex: p.swatchColor,
+      visualRadius: p.visualRadius,
+      scenePos: { x: st.x, y: st.y, z: st.z },
+    });
+  }
+
+  return evaluateLagrangeThresholdEntries({
+    systemId: system.id,
+    primaryName: system.star.name,
+    secondaryBodyId: targetPlanet.id,
+    secondaryName: targetPlanet.name,
+    muPhys,
+    muVis,
+    rScene,
+    separationAU: targetState.distanceAU || targetPlanet.semiMajorAxisAU,
+    markers,
+    entities,
+  });
+}
+
+/**
+ * Filters live Lagrange stability-threshold entries through exit hysteresis and per-event
+ * cooldown so automated notifications remain brief, meaningful, and non-intrusive even
+ * across rapid simulation playback or repeating ghost spacecraft cruise cycles.
+ */
+export function selectNewLagrangeNotifications(
+  entries: ReadonlyArray<LagrangeThresholdEntryEvent>,
+  tracker: LagrangeNotificationTrackerState,
+  nowMs: number,
+  options?: {
+    cooldownMs?: number;
+    durationMs?: number;
+  }
+): ActiveLagrangeNotification[] {
+  const cooldownMs = options?.cooldownMs ?? LAGRANGE_NOTIFICATION_COOLDOWN_MS;
+  const durationMs = options?.durationMs ?? LAGRANGE_NOTIFICATION_DURATION_MS;
+  const currentKeys = new Set<string>(entries.map((e) => e.key));
+
+  // Clear keys that have exited their stability threshold envelope so they re-arm cleanly
+  for (const activeKey of Array.from(tracker.activeKeys)) {
+    if (!currentKeys.has(activeKey)) {
+      tracker.activeKeys.delete(activeKey);
+    }
+  }
+
+  const newlyTriggered: ActiveLagrangeNotification[] = [];
+
+  for (const entry of entries) {
+    if (tracker.activeKeys.has(entry.key)) {
+      continue;
+    }
+
+    const lastSent = tracker.lastNotifiedAtMs.get(entry.key);
+    if (lastSent !== undefined && nowMs - lastSent < cooldownMs) {
+      tracker.activeKeys.add(entry.key);
+      continue;
+    }
+
+    tracker.activeKeys.add(entry.key);
+    tracker.lastNotifiedAtMs.set(entry.key, nowMs);
+    tracker.sequence += 1;
+
+    newlyTriggered.push({
+      ...entry,
+      toastId: `lag-${tracker.sequence}-${entry.key}`,
+      triggeredAtMs: nowMs,
+      durationMs,
+    });
+  }
+
+  return newlyTriggered;
+}
