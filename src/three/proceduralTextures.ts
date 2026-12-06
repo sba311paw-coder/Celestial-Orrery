@@ -161,7 +161,7 @@ export type SurfaceColorMode = 'true-color' | 'false-albedo';
 
 export interface PlanetTextureSet {
   map: THREE.CanvasTexture;
-  falseAlbedoMap: THREE.CanvasTexture;
+  getFalseAlbedoMap: () => THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
   nightLightsMap?: THREE.CanvasTexture;
@@ -169,6 +169,7 @@ export interface PlanetTextureSet {
 
 export class ProceduralTextureLibrary {
   private planetCache = new Map<string, PlanetTextureSet>();
+  private falseAlbedoCache = new Map<string, THREE.CanvasTexture>();
   private moonCache = new Map<string, THREE.CanvasTexture>();
   private ringCache = new Map<string, THREE.CanvasTexture>();
   private cloudCache = new Map<string, THREE.CanvasTexture>();
@@ -186,44 +187,109 @@ export class ProceduralTextureLibrary {
     const cached = this.planetCache.get(key);
     if (cached) return cached;
 
+    const { map, bumpMap, roughnessMap, nightLightsMap } = this.synthesizePlanetMaps(
+      type,
+      variantSeed,
+      'base'
+    );
+
+    const set: PlanetTextureSet = {
+      map: map!,
+      getFalseAlbedoMap: () => this.getPlanetFalseAlbedoTexture(type, variantSeed),
+      bumpMap: bumpMap!,
+      roughnessMap: roughnessMap!,
+      nightLightsMap,
+    };
+    this.planetCache.set(key, set);
+    return set;
+  }
+
+  public getPlanetFalseAlbedoTexture(
+    type: PlanetTextureType,
+    variantSeed = 1
+  ): THREE.CanvasTexture {
+    const key = `${type}_${variantSeed}`;
+    const cached = this.falseAlbedoCache.get(key);
+    if (cached) return cached;
+
+    const { falseAlbedoMap } = this.synthesizePlanetMaps(
+      type,
+      variantSeed,
+      'false-albedo'
+    );
+    const tex = falseAlbedoMap!;
+    this.falseAlbedoCache.set(key, tex);
+    return tex;
+  }
+
+  private synthesizePlanetMaps(
+    type: PlanetTextureType,
+    variantSeed: number,
+    target: 'base' | 'false-albedo'
+  ): {
+    map?: THREE.CanvasTexture;
+    falseAlbedoMap?: THREE.CanvasTexture;
+    bumpMap?: THREE.CanvasTexture;
+    roughnessMap?: THREE.CanvasTexture;
+    nightLightsMap?: THREE.CanvasTexture;
+  } {
+    const buildBase = target === 'base';
+    const buildFalse = target === 'false-albedo';
+
     // Earth & Mars get crisp 2048x1024 geographic maps; other planets 1024x512
     const w = type === 'earth' || type === 'mars' ? 2048 : 1024;
     const h = type === 'earth' || type === 'mars' ? 1024 : 512;
 
-    const colorCanvas = document.createElement('canvas');
-    colorCanvas.width = w;
-    colorCanvas.height = h;
-    const cCtx = colorCanvas.getContext('2d')!;
-    const cImg = cCtx.createImageData(w, h);
-
-    const falseCanvas = document.createElement('canvas');
-    falseCanvas.width = w;
-    falseCanvas.height = h;
-    const fCtx = falseCanvas.getContext('2d')!;
-    const fImg = fCtx.createImageData(w, h);
-
-    const bumpCanvas = document.createElement('canvas');
-    bumpCanvas.width = w;
-    bumpCanvas.height = h;
-    const bCtx = bumpCanvas.getContext('2d')!;
-    const bImg = bCtx.createImageData(w, h);
-
-    const roughCanvas = document.createElement('canvas');
-    roughCanvas.width = w;
-    roughCanvas.height = h;
-    const rCtx = roughCanvas.getContext('2d')!;
-    const rImg = rCtx.createImageData(w, h);
-
-    const isEarth = type === 'earth';
+    let colorCanvas: HTMLCanvasElement | null = null;
+    let cCtx: CanvasRenderingContext2D | null = null;
+    let cImg: ImageData | null = null;
+    let bumpCanvas: HTMLCanvasElement | null = null;
+    let bCtx: CanvasRenderingContext2D | null = null;
+    let bImg: ImageData | null = null;
+    let roughCanvas: HTMLCanvasElement | null = null;
+    let rCtx: CanvasRenderingContext2D | null = null;
+    let rImg: ImageData | null = null;
     let nightCanvas: HTMLCanvasElement | null = null;
     let nCtx: CanvasRenderingContext2D | null = null;
     let nImg: ImageData | null = null;
-    if (isEarth) {
-      nightCanvas = document.createElement('canvas');
-      nightCanvas.width = w;
-      nightCanvas.height = h;
-      nCtx = nightCanvas.getContext('2d')!;
-      nImg = nCtx.createImageData(w, h);
+
+    if (buildBase) {
+      colorCanvas = document.createElement('canvas');
+      colorCanvas.width = w;
+      colorCanvas.height = h;
+      cCtx = colorCanvas.getContext('2d')!;
+      cImg = cCtx.createImageData(w, h);
+
+      bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = w;
+      bumpCanvas.height = h;
+      bCtx = bumpCanvas.getContext('2d')!;
+      bImg = bCtx.createImageData(w, h);
+
+      roughCanvas = document.createElement('canvas');
+      roughCanvas.width = w;
+      roughCanvas.height = h;
+      rCtx = roughCanvas.getContext('2d')!;
+      rImg = rCtx.createImageData(w, h);
+
+      if (type === 'earth') {
+        nightCanvas = document.createElement('canvas');
+        nightCanvas.width = w;
+        nightCanvas.height = h;
+        nCtx = nightCanvas.getContext('2d')!;
+        nImg = nCtx.createImageData(w, h);
+      }
+    }
+
+    let falseCanvas: HTMLCanvasElement | null = null;
+    let fCtx: CanvasRenderingContext2D | null = null;
+    let fImg: ImageData | null = null;
+    if (buildFalse) {
+      falseCanvas = document.createElement('canvas');
+      falseCanvas.width = w;
+      falseCanvas.height = h;
+      fCtx = falseCanvas.getContext('2d')!;
+      fImg = fCtx.createImageData(w, h);
     }
 
     const earthGeo = type === 'earth' ? getEarthGeography(w, h) : null;
@@ -866,83 +932,94 @@ export class ProceduralTextureLibrary {
         }
 
         const idx = pxIdx * 4;
-        cImg.data[idx] = clampByte(r);
-        cImg.data[idx + 1] = clampByte(g);
-        cImg.data[idx + 2] = clampByte(b);
-        cImg.data[idx + 3] = 255;
+        if (cImg && bImg && rImg) {
+          cImg.data[idx] = clampByte(r);
+          cImg.data[idx + 1] = clampByte(g);
+          cImg.data[idx + 2] = clampByte(b);
+          cImg.data[idx + 3] = 255;
 
-        fImg.data[idx] = clampByte(fr);
-        fImg.data[idx + 1] = clampByte(fg);
-        fImg.data[idx + 2] = clampByte(fb);
-        fImg.data[idx + 3] = 255;
+          const bByte = clampByte(bump * 255);
+          bImg.data[idx] = bByte;
+          bImg.data[idx + 1] = bByte;
+          bImg.data[idx + 2] = bByte;
+          bImg.data[idx + 3] = 255;
 
-        const bByte = clampByte(bump * 255);
-        bImg.data[idx] = bByte;
-        bImg.data[idx + 1] = bByte;
-        bImg.data[idx + 2] = bByte;
-        bImg.data[idx + 3] = 255;
+          const rByte = clampByte(rough * 255);
+          rImg.data[idx] = rByte;
+          rImg.data[idx + 1] = rByte;
+          rImg.data[idx + 2] = rByte;
+          rImg.data[idx + 3] = 255;
 
-        const rByte = clampByte(rough * 255);
-        rImg.data[idx] = rByte;
-        rImg.data[idx + 1] = rByte;
-        rImg.data[idx + 2] = rByte;
-        rImg.data[idx + 3] = 255;
+          if (nImg) {
+            nImg.data[idx] = clampByte(nightR);
+            nImg.data[idx + 1] = clampByte(nightG);
+            nImg.data[idx + 2] = clampByte(nightB);
+            nImg.data[idx + 3] = 255;
+          }
+        }
 
-        if (nImg) {
-          nImg.data[idx] = clampByte(nightR);
-          nImg.data[idx + 1] = clampByte(nightG);
-          nImg.data[idx + 2] = clampByte(nightB);
-          nImg.data[idx + 3] = 255;
+        if (fImg) {
+          fImg.data[idx] = clampByte(fr);
+          fImg.data[idx + 1] = clampByte(fg);
+          fImg.data[idx + 2] = clampByte(fb);
+          fImg.data[idx + 3] = 255;
         }
       }
     }
 
-    cCtx.putImageData(cImg, 0, 0);
-    fCtx.putImageData(fImg, 0, 0);
-    bCtx.putImageData(bImg, 0, 0);
-    rCtx.putImageData(rImg, 0, 0);
-
-    const map = new THREE.CanvasTexture(colorCanvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.wrapS = THREE.RepeatWrapping;
-    map.wrapT = THREE.ClampToEdgeWrapping;
-    map.anisotropy = this.maxAnisotropy;
-
-    const falseAlbedoMap = new THREE.CanvasTexture(falseCanvas);
-    falseAlbedoMap.colorSpace = THREE.SRGBColorSpace;
-    falseAlbedoMap.wrapS = THREE.RepeatWrapping;
-    falseAlbedoMap.wrapT = THREE.ClampToEdgeWrapping;
-    falseAlbedoMap.anisotropy = this.maxAnisotropy;
-
-    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-    bumpMap.wrapS = THREE.RepeatWrapping;
-    bumpMap.wrapT = THREE.ClampToEdgeWrapping;
-    bumpMap.anisotropy = this.maxAnisotropy;
-
-    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-    roughnessMap.wrapS = THREE.RepeatWrapping;
-    roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
-    roughnessMap.anisotropy = this.maxAnisotropy;
-
+    let map: THREE.CanvasTexture | undefined;
+    let bumpMap: THREE.CanvasTexture | undefined;
+    let roughnessMap: THREE.CanvasTexture | undefined;
     let nightLightsMap: THREE.CanvasTexture | undefined;
-    if (nightCanvas && nCtx && nImg) {
-      nCtx.putImageData(nImg, 0, 0);
-      nightLightsMap = new THREE.CanvasTexture(nightCanvas);
-      nightLightsMap.colorSpace = THREE.SRGBColorSpace;
-      nightLightsMap.wrapS = THREE.RepeatWrapping;
-      nightLightsMap.wrapT = THREE.ClampToEdgeWrapping;
-      nightLightsMap.anisotropy = this.maxAnisotropy;
+    let falseAlbedoMap: THREE.CanvasTexture | undefined;
+
+    if (buildBase && colorCanvas && cCtx && cImg && bumpCanvas && bCtx && bImg && roughCanvas && rCtx && rImg) {
+      cCtx.putImageData(cImg, 0, 0);
+      bCtx.putImageData(bImg, 0, 0);
+      rCtx.putImageData(rImg, 0, 0);
+
+      map = new THREE.CanvasTexture(colorCanvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = THREE.RepeatWrapping;
+      map.wrapT = THREE.ClampToEdgeWrapping;
+      map.anisotropy = this.maxAnisotropy;
+
+      bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = THREE.RepeatWrapping;
+      bumpMap.wrapT = THREE.ClampToEdgeWrapping;
+      bumpMap.anisotropy = this.maxAnisotropy;
+
+      roughnessMap = new THREE.CanvasTexture(roughCanvas);
+      roughnessMap.wrapS = THREE.RepeatWrapping;
+      roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
+      roughnessMap.anisotropy = this.maxAnisotropy;
+
+      if (nightCanvas && nCtx && nImg) {
+        nCtx.putImageData(nImg, 0, 0);
+        nightLightsMap = new THREE.CanvasTexture(nightCanvas);
+        nightLightsMap.colorSpace = THREE.SRGBColorSpace;
+        nightLightsMap.wrapS = THREE.RepeatWrapping;
+        nightLightsMap.wrapT = THREE.ClampToEdgeWrapping;
+        nightLightsMap.anisotropy = this.maxAnisotropy;
+      }
     }
 
-    const set: PlanetTextureSet = {
+    if (buildFalse && falseCanvas && fCtx && fImg) {
+      fCtx.putImageData(fImg, 0, 0);
+      falseAlbedoMap = new THREE.CanvasTexture(falseCanvas);
+      falseAlbedoMap.colorSpace = THREE.SRGBColorSpace;
+      falseAlbedoMap.wrapS = THREE.RepeatWrapping;
+      falseAlbedoMap.wrapT = THREE.ClampToEdgeWrapping;
+      falseAlbedoMap.anisotropy = this.maxAnisotropy;
+    }
+
+    return {
       map,
       falseAlbedoMap,
       bumpMap,
       roughnessMap,
       nightLightsMap,
     };
-    this.planetCache.set(key, set);
-    return set;
   }
 
   public getMoonTexture(moonId: string, baseColorHex: string): THREE.CanvasTexture {
@@ -1178,6 +1255,27 @@ export class ProceduralTextureLibrary {
         r = 148;
         g = 212;
         b = 228;
+      } else if (palette === 'jupiter') {
+        // Inner dusty halo, sharper Main Ring (0.42..0.55), and broad faint Gossamer envelope
+        const halo = t < 0.42 ? Math.sin((t / 0.42) * Math.PI) * 0.24 : 0;
+        const mainRing = t >= 0.42 && t <= 0.55 ? 0.72 + 0.22 * Math.sin(t * 140) : 0;
+        const gossamer =
+          t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) * (0.28 + 0.08 * Math.sin(t * 60)) : 0;
+        alpha = Math.min(1, halo + mainRing + gossamer) * Math.sin(t * Math.PI);
+        r = lerp(192, 228, mainRing > 0 ? 0.85 : 0.35);
+        g = lerp(158, 192, mainRing > 0 ? 0.8 : 0.3);
+        b = lerp(128, 156, mainRing > 0 ? 0.75 : 0.25);
+      } else if (palette === 'neptune') {
+        // Galle (0.14), Le Verrier (0.50), Lassell faint sheet (0.52..0.72), Arago (0.74), Adams (0.91)
+        const galle = Math.exp(-Math.pow((t - 0.14) / 0.032, 2)) * 0.38;
+        const leVerrier = Math.exp(-Math.pow((t - 0.50) / 0.022, 2)) * 0.72;
+        const lassell = t >= 0.50 && t <= 0.74 ? 0.18 : 0;
+        const arago = Math.exp(-Math.pow((t - 0.74) / 0.018, 2)) * 0.48;
+        const adams = Math.exp(-Math.pow((t - 0.91) / 0.024, 2)) * 0.84;
+        alpha = Math.min(1, galle + leVerrier + lassell + arago + adams) * Math.sin(t * Math.PI);
+        r = lerp(136, 178, adams + leVerrier);
+        g = lerp(172, 214, adams + leVerrier);
+        b = lerp(222, 248, adams + leVerrier);
       } else {
         const band = 0.5 + 0.5 * Math.sin(t * 64);
         alpha = Math.sin(t * Math.PI) * band * 0.65;
@@ -1326,12 +1424,13 @@ export class ProceduralTextureLibrary {
   public dispose(): void {
     this.planetCache.forEach((s) => {
       s.map.dispose();
-      s.falseAlbedoMap.dispose();
       s.bumpMap.dispose();
       s.roughnessMap.dispose();
       s.nightLightsMap?.dispose();
     });
     this.planetCache.clear();
+    this.falseAlbedoCache.forEach((t) => t.dispose());
+    this.falseAlbedoCache.clear();
     this.moonCache.forEach((t) => t.dispose());
     this.moonCache.clear();
     this.cloudCache.forEach((t) => t.dispose());

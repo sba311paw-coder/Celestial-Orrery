@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -6,6 +6,25 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import {
+  applyXrThumbstickLocomotion,
+  buildArPlacementReticle,
+  BuiltArPlacementReticle,
+  buildVrControllerPointerRay,
+  computeArRigInverseScale,
+  computeArTabletopRigPose,
+  computeVrRigYawRadians,
+  DEFAULT_WEBXR_STATUS,
+  getArScalePreset,
+  getArUnavailableReason,
+  getNavigatorXr,
+  getVrUnavailableReason,
+  probeAllWebXrCapabilities,
+  probeWebXrSupport,
+  requestCrossPlatformArSession,
+  WebXrStatusSnapshot,
+  XrSessionMode,
+} from '../three/webXrController';
 import {
   computeVisualBaselineFactor,
   getObserverPlanet,
@@ -15,24 +34,52 @@ import {
 } from '../data/parallax';
 import {
   ActiveEclipseTelemetry,
+  evaluatePlanetEclipsesAtEpoch,
   evaluatePlanetMoonEclipse,
 } from '../data/orbitalEvents';
+import { HabitabilityTier } from '../data/habitability';
 import {
+  computeMoonHillMetrics,
+  computePlanetHillMetrics,
+  computeStarHillMetrics,
+  formatBodyVolumeMultiple,
+  formatHillDistance,
+  formatHillSubDistance,
+  formatRocheCapacityVolume,
+  HillMeasurementMetrics,
+} from '../data/hillSphereMetrics';
+import {
+  detectSystemResonances,
+  getResonanceHarmonicStyle,
+  RESONANCE_MAP_LEGEND_ITEMS,
+  shortResonanceBodyName,
+} from '../data/resonances';
+import {
+  buildCollisionProximityPairs,
+  PROXIMITY_LEGEND_ITEMS,
+  shortProximityBodyName,
+} from '../data/collisionProximity';
+import {
+  ApparentMotionTelemetry,
   buildOrbitCurvePoints,
   CelestialBodyData,
   computeKeplerianState,
   computeKeplerianVelocityDir,
+  evalPhysicalKeplerianPosAU,
+  evaluateApparentRetrograde,
   getStarColorFromTemperature,
   KeplerianState,
   StarSystemData,
 } from '../data/systems';
 import {
   appendOrbitalTrailPoint,
-  applyPlanetSurfaceColorMode,
+  applyMoonSurfaceMaterial,
+  applyPlanetSurfaceMaterial,
   buildAsteroidBelt,
   buildEclipticGridGroup,
   buildHeliosphereBoundaryGroup,
   buildHillSphereOverlayGroup,
+  buildHillStabilityHeatmapDisc,
   buildLagrangeOverlayGroup,
   buildOrreryDialGroup,
   buildParallaxOverlayGroup,
@@ -43,6 +90,7 @@ import {
   BuiltAsteroidBelt,
   BuiltHeliosphereBoundary,
   BuiltHillSphereOverlay,
+  BuiltHillStabilityHeatmapDisc,
   BuiltLagrangeOverlay,
   BuiltParallaxOverlay,
   BuiltPlanet,
@@ -54,9 +102,61 @@ import {
   PARALLAX_SKY_RADIUS,
   PARALLAX_VISUAL_GAIN,
   resetOrbitalTrail,
+  syncOrbitalTrailAppearance,
+  syncOrbitalTrailDepthUniforms,
 } from '../three/celestialModels';
-import { ProceduralTextureLibrary, SurfaceColorMode } from '../three/proceduralTextures';
-import { buildAnamorphicFlarePass, BuiltAnamorphicFlarePass } from '../three/anamorphicFlarePass';
+import {
+  computeTrailDepthDecayRange,
+  resolveOrbitColorHex,
+  TrailDepthDecayRange,
+} from '../data/orbitAppearance';
+import {
+  formatAlbedoValue,
+  getPlanetaryAlbedoDescriptor,
+  getSystemAlbedoCoverage,
+  resolveEffectiveMaterialSource,
+  SurfaceMaterialSource,
+} from '../data/planetaryAlbedoMaps';
+import {
+  createTimeScaleEaserState,
+  DEFAULT_TIME_SCALE_SMOOTH_TIME_SEC,
+  PAUSE_COAST_SMOOTH_TIME_SEC,
+  snapTimeScaleEaser,
+  stepTimeScaleEaser,
+} from '../data/timeScaleEasing';
+import { PlanetaryAlbedoTextureManager } from '../three/planetaryAlbedoTextures';
+import { ProceduralTextureLibrary } from '../three/proceduralTextures';
+import { OrreryDisplaySettings } from '../types/displaySettings';
+import {
+  CameraViewMode,
+  createCameraFlightState,
+  stepCameraFlightAndTracking,
+} from '../three/cameraController';
+import {
+  intersectPointerWithOrbitPlane,
+  pickCelestialTargetAtPointer,
+  pickOrbitPathAtPointer,
+} from '../three/pickingController';
+import {
+  computeDraggedPhaseOffsetDeg,
+  formatSignedPhaseDeg,
+  normalizePositiveDegrees,
+  phaseOffsetDegToDays,
+  worldPointToOrbitMeanAnomalyRad,
+} from '../data/orbitalPhasing';
+import { updateProjectedBodyLabel } from '../three/labelProjector';
+import {
+  buildStellarLensFlarePass,
+  BuiltStellarLensFlarePass,
+  MAX_FLARE_STARS,
+  StellarFlareEmitter,
+} from '../three/stellarLensFlarePass';
+import {
+  CameraAngleFlareResponse,
+  computeCameraAngleFlareResponse,
+  computeLuminosityClassOpticalProfile,
+  LuminosityClassOpticalProfile,
+} from '../data/stellarBloomOptics';
 import { buildGravityWellOverlay, BuiltGravityWellOverlay } from '../three/gravityWell';
 import {
   buildLagrangeContoursOverlay,
@@ -64,9 +164,186 @@ import {
   LagrangeContourPlanetSnapshot,
 } from '../three/lagrangeContours';
 import { buildHighSpeedStreakPass, BuiltHighSpeedStreakPass } from '../three/highSpeedStreakPass';
+import {
+  ActiveResonanceSnapshot,
+  buildOrbitalResonanceOverlay,
+  BuiltOrbitalResonanceOverlay,
+  ResonancePlanetCoord,
+} from '../three/orbitalResonanceOverlay';
+import {
+  buildResonanceMapOverlay,
+  BuiltResonanceMapOverlay,
+} from '../three/resonanceMapOverlay';
+import {
+  buildResonanceChainOverlay,
+  BuiltResonanceChainOverlay,
+} from '../three/resonanceChainOverlay';
+import {
+  buildSystemResonanceChains,
+  ResonanceChainFilterMode,
+} from '../data/resonanceChains';
+import {
+  ActiveProximitySnapshot,
+  buildCollisionProximityOverlay,
+  BuiltCollisionProximityOverlay,
+  ProximityBodyCoord,
+} from '../three/collisionProximityOverlay';
+import {
+  buildTidalForcesOverlayGroup,
+  BuiltTidalForcesOverlay,
+  MAX_TIDAL_MOONS,
+  TidalForcesLiveSnapshot,
+  TidalMoonCoordInput,
+} from '../three/tidalForcesOverlay';
+import {
+  pickDefaultTidalFocusPlanet,
+  TIDAL_FORCE_LEGEND_ITEMS,
+} from '../data/tidalForces';
+import {
+  buildSunEarthLagrangeOverlay,
+  BuiltSunEarthLagrangeOverlay,
+} from '../three/sunEarthLagrangeOverlay';
+import {
+  SUN_EARTH_LAGRANGE_POINTS,
+  SunEarthLagrangeId,
+} from '../data/sunEarthLagrange';
+import {
+  buildLagrangePathOverlay,
+  BuiltLagrangePathOverlay,
+} from '../three/lagrangePathOverlay';
+import {
+  buildHaloOrbitsOverlay,
+  BuiltHaloOrbitsOverlay,
+} from '../three/haloOrbitsOverlay';
+import {
+  computeHaloOrbitTelemetry,
+  formatHaloPeriodDays,
+  formatHaloSpeed,
+  HALO_POINT_IDS,
+  HaloFamilyBranch,
+  HaloPointFilterMode,
+} from '../data/haloOrbits';
+import {
+  buildLagrangeManeuverCsvFilename,
+  buildLagrangeManeuverTrajectoryCsv,
+  computeGhostManeuverTelemetry,
+  computeGhostPathArrivalTelemetry,
+  computeGravityAssistTelemetry,
+  computeLagrangeMarkerPulse,
+  computeLagrangePathTelemetry,
+  computeLagrangePointTooltipData,
+  computeVisualMassRatio,
+  formatBufferClearanceKm,
+  formatLagrangeDistanceKm,
+  formatManeuverDeltaV,
+  formatManeuverTofDays,
+  formatMassRatioScientific,
+  formatPrimaryDistanceAU,
+  formatPrimaryDistanceKm,
+  formatSimRealDurationSec,
+  formatSimTimeScaleRate,
+  formatThrustAzimuth,
+  GhostBufferCandidateBody,
+  GhostPathProximityAlert,
+  LAGRANGE_TARGET_IDS,
+  LagrangePathFilterMode,
+  LagrangeTargetId,
+  pickLagrangePathTargetPlanet,
+} from '../data/lagrangePath';
+import {
+  evaluateLagrangeThresholdEntries,
+  LagrangeThresholdEntityInput,
+  LagrangeThresholdEntryEvent,
+} from '../data/lagrangeNotifications';
+import {
+  computeSpectralStarGlowPalette,
+  computeStarGlowShaderParams,
+  StarGlowShaderParams,
+} from '../data/starGlow';
+import { resolveLightingRigTargets } from '../data/lightingEnvironment';
+import {
+  computeApsidalDeviationMetrics,
+  formatEccentricityAU,
+  pickHighlightEccentricPlanet,
+} from '../data/circularOrbitOverlay';
+import {
+  buildCircularOrbitOverlay,
+  BuiltCircularOrbitOverlay,
+} from '../three/circularOrbitOverlay';
 import { buildSunLensFlare, BuiltSunLensFlare } from '../three/sunLensFlare';
+import {
+  buildHostStarSpectralHalo,
+  BuiltHostStarSpectralHalo,
+  resolveSpectralClassification,
+  SPECTRAL_CLASS_ORDER,
+  SPECTRAL_CLASS_SPECS,
+} from '../three/spectralClassHalo';
+import {
+  buildZodiacConstellationsOverlay,
+  BuiltZodiacConstellationsOverlay,
+  CONSTELLATION_NAMED_STARS,
+  CONSTELLATION_SKY_RADIUS,
+  ZODIAC_CONSTELLATION_LABELS,
+} from '../three/zodiacConstellations';
+import {
+  buildCelestialSphereGridOverlay,
+  CELESTIAL_SPHERE_RADIUS,
+  CelestialSphereGridOverlay,
+} from '../three/celestialSphereGrid';
+import {
+  AllVelocityVectorsOverlay,
+  buildAllVelocityVectorsOverlay,
+  MAX_VELOCITY_FIELD_INSTANCES,
+  VelocityVectorEntry,
+} from '../three/allVelocityVectorsOverlay';
+import {
+  computeMoonRelativeSpeedNorm,
+  computeRelativeSpeedNorm,
+  computeSystemVelocityRangeAtEpoch,
+  formatVelocityKmS,
+  speedNormToVelocityColor,
+} from '../data/velocityVectors';
+import {
+  buildVrEnvironmentDome,
+  BuiltVrEnvironmentDome,
+} from '../three/vrEnvironmentDome';
+import {
+  getVrEnvironmentPreset,
+  shouldRenderVrEnvironmentDome,
+} from '../data/vrEnvironments';
+import { CELESTIAL_SPHERE_MARKERS } from '../data/celestialCoordinates';
+import {
+  computeMoonLocalRotationRad,
+  computeSiderealRotationRad,
+  getMoonSiderealRotationHours,
+} from '../three/rotationCycleOverlay';
+import {
+  DEFAULT_STAR_CLUSTER_OPTIONS,
+  formatLightYears,
+  StarClusterLayerOptions,
+  StarClusterNode,
+} from '../data/starClusterCatalog';
+import {
+  buildStarClusterLayer,
+  BuiltStarClusterLayer,
+} from '../three/starClusterLayer';
+import {
+  evaluateLightTravelDelay,
+  formatLightTimeCompact,
+  LightDelayScaleMode,
+  LightDelayTelemetry,
+} from '../data/lightTravelDelay';
+import {
+  buildLightDelayOverlay,
+  BuiltLightDelayOverlay,
+  PlanetLightDelayUpdateInput,
+} from '../three/lightDelayOverlay';
+import {
+  buildPlanetInteriorCutaway,
+  BuiltPlanetInteriorCutaway,
+} from '../three/planetInteriorCutaway';
 
-export type CameraViewMode = 'system-follow' | 'top-down' | 'isometric';
+export type { CameraViewMode };
 
 export interface LiveBodyTelemetry {
   trueAnomalyDeg: number;
@@ -74,6 +351,8 @@ export interface LiveBodyTelemetry {
   velocityKmS: number;
   transitPhaseNorm?: number | null;
   activeEclipse?: ActiveEclipseTelemetry | null;
+  apparentMotion?: ApparentMotionTelemetry | null;
+  lightDelay?: LightDelayTelemetry | null;
 }
 
 export interface OrreryViewportProps {
@@ -85,39 +364,50 @@ export interface OrreryViewportProps {
   isPlaying: boolean;
   timeScaleDaysPerSec: number;
   simDaysRef: React.MutableRefObject<number>;
-  showOrbits: boolean;
-  showTrails: boolean;
-  showLabels: boolean;
-  showHabitableZone: boolean;
-  showOrreryDial: boolean;
-  showEclipticGrid: boolean;
-  showGravityWell: boolean;
-  showLagrangePoints: boolean;
-  showLagrangeContours: boolean;
-  showLagrangeLabels: boolean;
-  showHillSphere: boolean;
-  showHillSphereLabels: boolean;
-  showHeliopause: boolean;
-  showHeliopauseLabels: boolean;
-  parallaxView: boolean;
-  showParallaxLabels: boolean;
-  sunIntensity: number;
-  ambientLightEnabled: boolean;
-  dynamicLighting: boolean;
-  showVelocityVectors: boolean;
-  surfaceColorMode: SurfaceColorMode;
+  displaySettings: OrreryDisplaySettings;
+  zenMode?: boolean;
+  discoveryMode?: boolean;
+  discoveryMatchIds?: Record<string, HabitabilityTier>;
+  discoveryEsiMap?: Record<string, number>;
+  starClusterNodes?: StarClusterNode[];
+  starClusterVisibleIds?: Set<string> | null;
+  selectedClusterStarId?: string | null;
+  starClusterOptions?: StarClusterLayerOptions;
+  aimClusterStarSignal?: number;
+  onSelectClusterStar?: (starId: string | null) => void;
+  onJumpToSystem?: (systemId: string) => void;
   cameraViewMode: CameraViewMode;
+  orbitSnap?: boolean;
+  focusedParallaxStarId?: string | null;
   cameraViewSignal: number;
   overviewSignal: number;
   focusSignal?: number;
+  onEclipseDilationChange?: (dilatedDaysPerSec: number | null) => void;
+  fastTravelSignal?: number;
   resetTrailsSignal: number;
   captureScreenshotRef?: React.MutableRefObject<((filename?: string) => boolean) | null>;
+  toggleVrSessionRef?: React.MutableRefObject<(() => Promise<void>) | null>;
+  toggleArSessionRef?: React.MutableRefObject<(() => Promise<void>) | null>;
   onTelemetryUpdate: (
     simDays: number,
     telemetry: Record<string, LiveBodyTelemetry>,
     activeEclipses: ActiveEclipseTelemetry[]
   ) => void;
   onParallaxUpdate?: (telemetry: ParallaxLiveTelemetry) => void;
+  onWebXrStatusChange?: (status: WebXrStatusSnapshot) => void;
+  onFastTravelComplete?: () => void;
+  highlightedInteriorLayerId?: string | null;
+  onLagrangeThresholdEntries?: (entries: LagrangeThresholdEntryEvent[]) => void;
+  onOpenLagrangePotentialSurface?: (pointId: LagrangeTargetId) => void;
+  onSetSurfaceMaterialSource?: (source: SurfaceMaterialSource) => void;
+  onSetBodyMaterialOverride?: (bodyId: string, source: SurfaceMaterialSource | null) => void;
+  onClearBodyMaterialOverrides?: () => void;
+  onEffectiveTimeScaleChange?: (effectiveSpeed: number, isTransitioning: boolean) => void;
+  resonanceChainFilterMode?: ResonanceChainFilterMode;
+  selectedResonanceChainLinkId?: string | null;
+  hoveredResonanceChainLinkId?: string | null;
+  onSelectResonanceChainLink?: (linkId: string | null) => void;
+  onHoverResonanceChainLink?: (linkId: string | null) => void;
 }
 
 // Pre-allocated scratch math helpers (Zero GC inside render loop)
@@ -131,8 +421,89 @@ const _projVec = new THREE.Vector3();
 const _projAxisX = new THREE.Vector3();
 const _projAxisZ = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
+const _quatA = new THREE.Quaternion();
+const _trailDepthRange: TrailDepthDecayRange = { near: 15, far: 180 };
 const _velDir = { x: 0, y: 0, z: 0 };
 const _velTip = new THREE.Vector3();
+const _xrCamWorldPos = new THREE.Vector3();
+const _xrRayOrigin = new THREE.Vector3();
+const _xrRayDir = new THREE.Vector3();
+const _xrMat4 = new THREE.Matrix4();
+const _arHitPos = new THREE.Vector3();
+const _arAnchorVec = new THREE.Vector3();
+const _ambientTargetColor = new THREE.Color();
+const _hemiSkyTargetColor = new THREE.Color();
+const _hemiGroundTargetColor = new THREE.Color();
+const _dirTargetColor = new THREE.Color();
+const _dirTargetPos = new THREE.Vector3();
+const _orbitDragPlaneHit = new THREE.Vector3();
+const _starGlowParamsScratch: StarGlowShaderParams = {
+  photosphereRadianceBoost: 1.28,
+  photosphereLimbGlow: 0.58,
+  chromosphereIntensity: 1.18,
+  innerCoronaOpacity: 0.62,
+  innerCoronaScaleMult: 4.4,
+  outerHaloOpacity: 0.42,
+  outerHaloScaleMult: 7.8,
+  prominenceOpacity: 0.66,
+  bloomStrength: 0.44,
+  lensFlareMultiplier: 1.0,
+  anamorphicMultiplier: 1.0,
+  clusterGlowGain: 1.0,
+  starfieldBrightness: 1.0,
+};
+const _flareResponseScratch: CameraAngleFlareResponse = {
+  bloomStrength: 0.44,
+  bloomRadius: 0.56,
+  bloomThreshold: 0.89,
+  flareBrightness: 0,
+  flareScale: 0.65,
+  diffractionWeight: 1,
+  anamorphicWeight: 1,
+  ghostWeight: 0,
+  chromaticDispersion: 0.84,
+  eclipticFactor: 0.8,
+  edgeFade: 1,
+};
+const _clusterFlareResponseScratch: CameraAngleFlareResponse = {
+  bloomStrength: 0,
+  bloomRadius: 0.56,
+  bloomThreshold: 0.89,
+  flareBrightness: 0,
+  flareScale: 0.5,
+  diffractionWeight: 1,
+  anamorphicWeight: 1,
+  ghostWeight: 0,
+  chromaticDispersion: 0.84,
+  eclipticFactor: 0.8,
+  edgeFade: 1,
+};
+const _clusterStarProj = new THREE.Vector3();
+const _clusterStarDir = new THREE.Vector3();
+const _flareEmittersScratch: StellarFlareEmitter[] = Array.from(
+  { length: MAX_FLARE_STARS },
+  () => ({
+    uvX: 0.5,
+    uvY: 0.5,
+    brightness: 0,
+    flareScale: 0.6,
+    diffractionWeight: 1,
+    anamorphicWeight: 1,
+    ghostWeight: 0,
+    chromaticDispersion: 0.85,
+    angleRoll: 0,
+    alignment: 0,
+    eclipticFactor: 0.8,
+    isPrimary: 0,
+    coreHex: '#fff5d6',
+    flareHex: '#fbbf24',
+  })
+);
+const _clusterSlotScoresScratch = new Float32Array(MAX_FLARE_STARS);
+const _clusterOpticsCache = new Map<
+  string,
+  { optics: LuminosityClassOpticalProfile; coreHex: string; flareHex: string }
+>();
 
 export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   system,
@@ -143,50 +514,293 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   isPlaying,
   timeScaleDaysPerSec,
   simDaysRef,
-  showOrbits,
-  showTrails,
-  showLabels,
-  showHabitableZone,
-  showOrreryDial,
-  showEclipticGrid,
-  showGravityWell,
-  showLagrangePoints,
-  showLagrangeContours,
-  showLagrangeLabels,
-  showHillSphere,
-  showHillSphereLabels,
-  showHeliopause,
-  showHeliopauseLabels,
-  parallaxView,
-  showParallaxLabels,
-  sunIntensity,
-  ambientLightEnabled,
-  dynamicLighting,
-  showVelocityVectors,
-  surfaceColorMode,
+  displaySettings,
+  zenMode = false,
+  discoveryMode = false,
+  discoveryMatchIds,
+  discoveryEsiMap,
+  starClusterNodes = [],
+  starClusterVisibleIds = null,
+  selectedClusterStarId = null,
+  starClusterOptions = DEFAULT_STAR_CLUSTER_OPTIONS,
+  aimClusterStarSignal = 0,
+  onSelectClusterStar,
+  onJumpToSystem,
   cameraViewMode,
+  orbitSnap = false,
+  focusedParallaxStarId = null,
   cameraViewSignal,
   overviewSignal,
   focusSignal = 0,
+  onEclipseDilationChange,
+  fastTravelSignal = 0,
   resetTrailsSignal,
   captureScreenshotRef,
+  toggleVrSessionRef,
+  toggleArSessionRef,
   onTelemetryUpdate,
   onParallaxUpdate,
+  onWebXrStatusChange,
+  onFastTravelComplete,
+  onLagrangeThresholdEntries,
+  onOpenLagrangePotentialSurface,
+  onSetSurfaceMaterialSource,
+  onSetBodyMaterialOverride,
+  onClearBodyMaterialOverrides,
+  onEffectiveTimeScaleChange,
+  resonanceChainFilterMode = 'all',
+  selectedResonanceChainLinkId = null,
+  hoveredResonanceChainLinkId = null,
+  onSelectResonanceChainLink,
+  onHoverResonanceChainLink,
+  highlightedInteriorLayerId = null,
 }) => {
+  const {
+    showCircularOrbits,
+    showTrails,
+    showSunEarthLagrange,
+    showLagrangePath,
+    showHaloOrbits,
+    showHillSphere,
+    showStabilityHeatmap,
+    showHeliopause,
+    showVelocityVectors,
+    showAllVelocityVectors,
+    showTidalForces,
+    showResonances,
+    showResonanceMap,
+    showResonanceChains,
+    showCollisionProximity,
+    showSpectralClasses,
+    showConstellations,
+    showCelestialSphere,
+    starClusterView,
+    lightTravelDelay,
+    lightDelayScale,
+    surfaceColorMode,
+    surfaceMaterialSource,
+    bodyMaterialOverrides,
+    showPlanetInterior,
+    vrEnvironment,
+    vrEnvironmentDesktopPreview,
+  } = displaySettings;
   const mountRef = useRef<HTMLDivElement | null>(null);
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const lightDelayBadgeRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const moonLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const parallaxLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lagrangeLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const sunEarthLagrangeLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const heliopauseLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const zodiacLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const constellationStarLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const skyOrientationFacingRef = useRef<HTMLSpanElement | null>(null);
+  const celestialMarkerRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const starClusterLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const resonanceLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const resonanceSepRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const resonanceMapLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const resonanceChainLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const proximityLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const proximityDistRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const proximityHillRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const proximityDotRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const spectralClassBadgeRef = useRef<HTMLButtonElement | null>(null);
+  const rotationBadgeRef = useRef<HTMLDivElement | null>(null);
+  const rotationTextRef = useRef<HTMLSpanElement | null>(null);
   const hillSphereLabelRef = useRef<HTMLDivElement | null>(null);
   const hillRadiusTextRef = useRef<HTMLSpanElement | null>(null);
+  const hillStabilityBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorRef = useRef<HTMLDivElement | null>(null);
+  const hillReticleRef = useRef<HTMLDivElement | null>(null);
+  const hillCursorSwatchRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorNameRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorSubtitleRef = useRef<HTMLDivElement | null>(null);
+  const hillCursorRocheVolRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorRocheRadRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorSoiRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorSoiSubRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorHillRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorHillSubRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorLimitRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorMassRatioRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorStabilityRowRef = useRef<HTMLDivElement | null>(null);
+  const hillCursorStabilityPctRef = useRef<HTMLSpanElement | null>(null);
+  const hillCursorStabilityFillRef = useRef<HTMLDivElement | null>(null);
+  const hoverCursorStateRef = useRef<{
+    bodyId: string;
+    moonId?: string;
+    relX: number;
+    relY: number;
+    source: 'canvas' | 'label';
+  } | null>(null);
+  const lagrangeTooltipRef = useRef<HTMLDivElement | null>(null);
+  const lagrangeTooltipPointIdRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipRoleRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipPairRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipStabilityRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipStabilityDetailRef = useRef<HTMLDivElement | null>(null);
+  const lagrangeTooltipPrimaryLabelRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipPrimaryAURef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipPrimaryKmRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipSecondaryRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipJacobiRef = useRef<HTMLSpanElement | null>(null);
+  const lagrangeTooltipHintRef = useRef<HTMLDivElement | null>(null);
+  const hoveredLagrangeRef = useRef<{
+    pointId: LagrangeTargetId;
+    overlaySource: 'path' | 'sun-earth' | 'lagrange';
+    relX: number;
+    relY: number;
+    source: 'canvas' | 'label';
+  } | null>(null);
+  const lagrangeTooltipHoveredRef = useRef<boolean>(false);
+  const lagrangeTooltipHideTimerRef = useRef<number | null>(null);
+  const lagrangeCsvResetTimerRef = useRef<number | null>(null);
+  const [lagrangeCsvExported, setLagrangeCsvExported] = useState(false);
+  const lagrangeExportContextRef = useRef<{
+    system: StarSystemData;
+    planet: CelestialBodyData;
+    targetId: LagrangeTargetId;
+    muVis: number;
+    departureRadiusNorm: number;
+    instantaneousSeparationAU: number;
+    currentOrbitalVelocityKmS?: number;
+    timeScaleDaysPerSec: number;
+    isPlaying: boolean;
+    gravityAssistEnabled?: boolean;
+  } | null>(null);
+
+  const cancelLagrangeTooltipHide = () => {
+    if (lagrangeTooltipHideTimerRef.current !== null) {
+      window.clearTimeout(lagrangeTooltipHideTimerRef.current);
+      lagrangeTooltipHideTimerRef.current = null;
+    }
+  };
+
+  const scheduleLagrangeTooltipHide = (source: 'canvas' | 'label') => {
+    if (lagrangeTooltipHoveredRef.current) return;
+    if (lagrangeTooltipHideTimerRef.current !== null) return;
+    lagrangeTooltipHideTimerRef.current = window.setTimeout(() => {
+      lagrangeTooltipHideTimerRef.current = null;
+      if (lagrangeTooltipHoveredRef.current) return;
+      if (hoveredLagrangeRef.current?.source === source) {
+        hoveredLagrangeRef.current = null;
+        setLagrangeCsvExported(false);
+      }
+    }, 280);
+  };
+
+  const handleExportLagrangeTrajectoryCsv = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const ctx = lagrangeExportContextRef.current;
+    if (!ctx) return;
+
+    const csvText = buildLagrangeManeuverTrajectoryCsv({
+      system: ctx.system,
+      planet: ctx.planet,
+      targetId: ctx.targetId,
+      muVis: ctx.muVis,
+      departureRadiusNorm: ctx.departureRadiusNorm,
+      instantaneousSeparationAU: ctx.instantaneousSeparationAU,
+      currentOrbitalVelocityKmS: ctx.currentOrbitalVelocityKmS,
+      timeScaleDaysPerSec: ctx.timeScaleDaysPerSec,
+      isPlaying: ctx.isPlaying,
+      gravityAssistEnabled: ctx.gravityAssistEnabled,
+    });
+    const filename = buildLagrangeManeuverCsvFilename(
+      ctx.system.id,
+      ctx.planet.id,
+      ctx.targetId
+    );
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    setLagrangeCsvExported(true);
+    if (lagrangeCsvResetTimerRef.current !== null) {
+      window.clearTimeout(lagrangeCsvResetTimerRef.current);
+    }
+    lagrangeCsvResetTimerRef.current = window.setTimeout(() => {
+      lagrangeCsvResetTimerRef.current = null;
+      setLagrangeCsvExported(false);
+    }, 1600);
+  };
+  const ghostTooltipRef = useRef<HTMLDivElement | null>(null);
+  const ghostTooltipRouteRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipProfileRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipSimRateRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipArrivalMainRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipArrivalEtaRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipProgressFillRef = useRef<HTMLDivElement | null>(null);
+  const ghostTooltipProgressPctRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipMissionTofRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipMissionRemRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipVelocityRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipDeltaVRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipThrustRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipAssistRowRef = useRef<HTMLDivElement | null>(null);
+  const ghostTooltipAssistTextRef = useRef<HTMLSpanElement | null>(null);
+  const ghostTooltipProxRowRef = useRef<HTMLDivElement | null>(null);
+  const ghostTooltipProxTextRef = useRef<HTMLSpanElement | null>(null);
+  const hoveredGhostPathRef = useRef<{
+    relX: number;
+    relY: number;
+    source: 'canvas' | 'hud';
+  } | null>(null);
   const velocityLabelRef = useRef<HTMLDivElement | null>(null);
   const velocityTextRef = useRef<HTMLSpanElement | null>(null);
+  const allVelLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const allVelTextRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const tidalStarLabelRef = useRef<HTMLDivElement | null>(null);
+  const tidalStarTextRef = useRef<HTMLSpanElement | null>(null);
+  const tidalMoonLabelRef = useRef<HTMLDivElement | null>(null);
+  const tidalMoonTextRef = useRef<HTMLSpanElement | null>(null);
+  const ghostThrustLabelRef = useRef<HTMLDivElement | null>(null);
+  const ghostThrustTextRef = useRef<HTMLSpanElement | null>(null);
+  const ghostFlybyLabelRef = useRef<HTMLDivElement | null>(null);
+  const ghostFlybyTextRef = useRef<HTMLSpanElement | null>(null);
+  const ghostProxLabelRefs = useRef<Array<HTMLDivElement | null>>([null, null, null, null]);
+  const ghostProxTextRefs = useRef<Array<HTMLSpanElement | null>>([null, null, null, null]);
   const labelPointerHandledRef = useRef<boolean>(false);
   const captureHandlerRef = useRef(captureScreenshotRef);
   captureHandlerRef.current = captureScreenshotRef;
+  const vrToggleHandlerRef = useRef(toggleVrSessionRef);
+  vrToggleHandlerRef.current = toggleVrSessionRef;
+  const arToggleHandlerRef = useRef(toggleArSessionRef);
+  arToggleHandlerRef.current = toggleArSessionRef;
   const [contextLost, setContextLost] = useState(false);
+  const [activeResonances, setActiveResonances] = useState<ActiveResonanceSnapshot[]>([]);
+  const [activeProximities, setActiveProximities] = useState<ActiveProximitySnapshot[]>([]);
+  const [ghostBufferAlerts, setGhostBufferAlerts] = useState<GhostPathProximityAlert[]>([]);
+  const [tidalTelemetry, setTidalTelemetry] = useState<TidalForcesLiveSnapshot | null>(null);
+  const [selectedSunEarthLPoint, setSelectedSunEarthLPoint] = useState<SunEarthLagrangeId | null>(null);
+  const selectedSunEarthLPointRef = useRef<SunEarthLagrangeId | null>(null);
+  selectedSunEarthLPointRef.current = selectedSunEarthLPoint;
+  const [lagrangePathFilter, setLagrangePathFilter] = useState<LagrangePathFilterMode>('all');
+  const lagrangePathFilterRef = useRef<LagrangePathFilterMode>('all');
+  lagrangePathFilterRef.current = lagrangePathFilter;
+  const [selectedLagrangeTarget, setSelectedLagrangeTarget] = useState<LagrangeTargetId | null>('L2');
+  const selectedLagrangeTargetRef = useRef<LagrangeTargetId | null>('L2');
+  selectedLagrangeTargetRef.current = selectedLagrangeTarget;
+  const [gravityAssistEnabled, setGravityAssistEnabled] = useState<boolean>(false);
+  const gravityAssistEnabledRef = useRef<boolean>(false);
+  gravityAssistEnabledRef.current = gravityAssistEnabled;
+  const [haloPointFilter, setHaloPointFilter] = useState<HaloPointFilterMode>('all');
+  const haloPointFilterRef = useRef<HaloPointFilterMode>('all');
+  haloPointFilterRef.current = haloPointFilter;
+  const [haloFamilyBranch, setHaloFamilyBranch] = useState<HaloFamilyBranch>('both');
+  const haloFamilyBranchRef = useRef<HaloFamilyBranch>('both');
+  haloFamilyBranchRef.current = haloFamilyBranch;
+  const [haloPlanetOverrideId, setHaloPlanetOverrideId] = useState<string | null>(null);
+  const haloPlanetOverrideIdRef = useRef<string | null>(null);
+  haloPlanetOverrideIdRef.current = haloPlanetOverrideId;
+  const haloLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Latest props mirrored in refs so WebGL scene never tears down on UI state changes
   const propsRef = useRef({
@@ -197,30 +811,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onSelectMoon,
     isPlaying,
     timeScaleDaysPerSec,
-    showOrbits,
-    showTrails,
-    showLabels,
-    showHabitableZone,
-    showOrreryDial,
-    showEclipticGrid,
-    showGravityWell,
-    showLagrangePoints,
-    showLagrangeContours,
-    showLagrangeLabels,
-    showHillSphere,
-    showHillSphereLabels,
-    showHeliopause,
-    showHeliopauseLabels,
-    parallaxView,
-    showParallaxLabels,
-    sunIntensity,
-    ambientLightEnabled,
-    dynamicLighting,
-    showVelocityVectors,
-    surfaceColorMode,
+    displaySettings,
+    zenMode,
+    discoveryMode,
+    discoveryMatchIds,
+    discoveryEsiMap,
+    starClusterVisibleIds,
+    selectedClusterStarId,
+    starClusterOptions,
     cameraViewMode,
+    orbitSnap,
+    focusedParallaxStarId,
+    onEclipseDilationChange,
     onTelemetryUpdate,
     onParallaxUpdate,
+    onWebXrStatusChange,
+    onFastTravelComplete,
+    onLagrangeThresholdEntries,
+    onEffectiveTimeScaleChange,
+    resonanceChainFilterMode,
+    selectedResonanceChainLinkId,
+    hoveredResonanceChainLinkId,
+    highlightedInteriorLayerId,
   });
   propsRef.current = {
     system,
@@ -230,50 +842,69 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onSelectMoon,
     isPlaying,
     timeScaleDaysPerSec,
-    showOrbits,
-    showTrails,
-    showLabels,
-    showHabitableZone,
-    showOrreryDial,
-    showEclipticGrid,
-    showGravityWell,
-    showLagrangePoints,
-    showLagrangeContours,
-    showLagrangeLabels,
-    showHillSphere,
-    showHillSphereLabels,
-    showHeliopause,
-    showHeliopauseLabels,
-    parallaxView,
-    showParallaxLabels,
-    sunIntensity,
-    ambientLightEnabled,
-    dynamicLighting,
-    showVelocityVectors,
-    surfaceColorMode,
+    displaySettings,
+    zenMode,
+    discoveryMode,
+    discoveryMatchIds,
+    discoveryEsiMap,
+    starClusterVisibleIds,
+    selectedClusterStarId,
+    starClusterOptions,
     cameraViewMode,
+    orbitSnap,
+    focusedParallaxStarId,
+    onEclipseDilationChange,
     onTelemetryUpdate,
     onParallaxUpdate,
+    onWebXrStatusChange,
+    onFastTravelComplete,
+    onLagrangeThresholdEntries,
+    onEffectiveTimeScaleChange,
+    resonanceChainFilterMode,
+    selectedResonanceChainLinkId,
+    hoveredResonanceChainLinkId,
+    highlightedInteriorLayerId,
   };
 
   // Trigger flags read by the animation loop
   const systemChangeRef = useRef<StarSystemData | null>(null);
   const resetTrailsPendingRef = useRef<boolean>(false);
-  const cameraFlightRef = useRef({
-    pendingInit: false,
-    active: false,
-    progress: 0,
-    duration: 1.2,
-    arcHeight: 0,
-    startPos: new THREE.Vector3(),
-    startTarget: new THREE.Vector3(),
+  const cameraFlightRef = useRef(createCameraFlightState());
+  const orbitPhaseOffsetsRef = useRef<Record<string, number>>({});
+  const [orbitPhaseHud, setOrbitPhaseHud] = useState<{
+    draggingBodyId: string | null;
+    draggingBodyName: string;
+    draggingOffsetDeg: number;
+    draggingLongitudeDeg: number;
+    shiftedBodies: Array<{ id: string; name: string; offsetDeg: number }>;
+  }>({
+    draggingBodyId: null,
+    draggingBodyName: '',
+    draggingOffsetDeg: 0,
+    draggingLongitudeDeg: 0,
+    shiftedBodies: [],
   });
+
+  const handleResetOrbitPhases = () => {
+    for (const p of system.planets) {
+      delete orbitPhaseOffsetsRef.current[p.id];
+    }
+    resetTrailsPendingRef.current = true;
+    setOrbitPhaseHud({
+      draggingBodyId: null,
+      draggingBodyName: '',
+      draggingOffsetDeg: 0,
+      draggingLongitudeDeg: 0,
+      shiftedBodies: [],
+    });
+  };
 
   const prevSystemIdRef = useRef<string>(system.id);
   const prevFocusedIdRef = useRef<string | null>(focusedBodyId);
   const prevFocusedMoonIdRef = useRef<string | null>(focusedMoonId);
   const prevOverviewSignalRef = useRef<number>(overviewSignal);
   const prevFocusSignalRef = useRef<number>(focusSignal);
+  const prevFastTravelSignalRef = useRef<number>(fastTravelSignal);
   const prevCameraViewModeRef = useRef<CameraViewMode>(cameraViewMode);
   const prevCameraViewSignalRef = useRef<number>(cameraViewSignal);
   const prevResetTrailsSignalRef = useRef<number>(resetTrailsSignal);
@@ -281,31 +912,57 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const prevShowHillSphereRef = useRef<boolean>(showHillSphere);
   const prevShowHeliopauseRef = useRef<boolean>(showHeliopause);
   const prevShowVelocityVectorsRef = useRef<boolean>(showVelocityVectors);
+  const prevShowTidalForcesRef = useRef<boolean>(showTidalForces);
+  const prevShowPlanetInteriorRef = useRef<boolean>(showPlanetInterior);
+  const prevAimClusterSignalRef = useRef<number>(aimClusterStarSignal);
+  const prevStarClusterViewRef = useRef<boolean>(starClusterView);
 
   useEffect(() => {
     if (prevSystemIdRef.current !== system.id) {
       prevSystemIdRef.current = system.id;
       systemChangeRef.current = system;
+      cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
+      const shiftedBodies = system.planets
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          offsetDeg: orbitPhaseOffsetsRef.current[p.id] ?? 0,
+        }))
+        .filter((item) => Math.abs(item.offsetDeg) >= 0.05);
+      setOrbitPhaseHud({
+        draggingBodyId: null,
+        draggingBodyName: '',
+        draggingOffsetDeg: 0,
+        draggingLongitudeDeg: 0,
+        shiftedBodies,
+      });
+      setHaloPlanetOverrideId(null);
     }
   }, [system]);
 
   useEffect(() => {
+    const isFastTravelTrigger = prevFastTravelSignalRef.current !== fastTravelSignal;
     if (
       prevFocusedIdRef.current !== focusedBodyId ||
       prevFocusedMoonIdRef.current !== focusedMoonId ||
-      prevFocusSignalRef.current !== focusSignal
+      prevFocusSignalRef.current !== focusSignal ||
+      isFastTravelTrigger
     ) {
       prevFocusedIdRef.current = focusedBodyId;
       prevFocusedMoonIdRef.current = focusedMoonId;
       prevFocusSignalRef.current = focusSignal;
+      prevFastTravelSignalRef.current = fastTravelSignal;
+      cameraFlightRef.current.useCustomGoal = false;
+      cameraFlightRef.current.isFastTravel = isFastTravelTrigger;
       cameraFlightRef.current.pendingInit = true;
     }
-  }, [focusedBodyId, focusedMoonId, focusSignal]);
+  }, [focusedBodyId, focusedMoonId, focusSignal, fastTravelSignal]);
 
   useEffect(() => {
     if (prevOverviewSignalRef.current !== overviewSignal) {
       prevOverviewSignalRef.current = overviewSignal;
+      cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
     }
   }, [overviewSignal]);
@@ -317,16 +974,89 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     ) {
       prevCameraViewModeRef.current = cameraViewMode;
       prevCameraViewSignalRef.current = cameraViewSignal;
+      cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
     }
   }, [cameraViewMode, cameraViewSignal]);
+
+  const prevOrbitSnapRef = useRef<boolean>(orbitSnap);
+  useEffect(() => {
+    if (prevOrbitSnapRef.current !== orbitSnap) {
+      prevOrbitSnapRef.current = orbitSnap;
+      if (orbitSnap) {
+        cameraFlightRef.current.useCustomGoal = false;
+        cameraFlightRef.current.pendingInit = true;
+      }
+    }
+  }, [orbitSnap]);
+
+  const prevFocusedParallaxStarIdRef = useRef<string | null>(focusedParallaxStarId);
+  useEffect(() => {
+    if (prevFocusedParallaxStarIdRef.current !== focusedParallaxStarId) {
+      prevFocusedParallaxStarIdRef.current = focusedParallaxStarId;
+      cameraFlightRef.current.useCustomGoal = false;
+      cameraFlightRef.current.pendingInit = true;
+    }
+  }, [focusedParallaxStarId]);
+
+  useEffect(() => {
+    if (prevAimClusterSignalRef.current !== aimClusterStarSignal) {
+      prevAimClusterSignalRef.current = aimClusterStarSignal;
+      if (selectedClusterStarId) {
+        const targetNode = starClusterNodes.find(
+          (n) => n.star.id === selectedClusterStarId && !n.isCurrentOrigin
+        );
+        if (targetNode) {
+          // Place camera opposite the target star bearing so we look across the active system toward that neighbor star
+          const standoff = Math.max(system.orreryOuterRadius * 1.12, 46);
+          const camX = -targetNode.dirX * standoff;
+          const camY = THREE.MathUtils.clamp(-targetNode.dirY * standoff * 0.72 + standoff * 0.24, -standoff * 0.65, standoff * 0.78);
+          const camZ = -targetNode.dirZ * standoff;
+          cameraFlightRef.current.customGoalTarget.set(
+            targetNode.dirX * 14,
+            targetNode.dirY * 14,
+            targetNode.dirZ * 14
+          );
+          cameraFlightRef.current.customGoalPos.set(camX, camY, camZ);
+          cameraFlightRef.current.useCustomGoal = true;
+          cameraFlightRef.current.pendingInit = true;
+        }
+      }
+    }
+  }, [aimClusterStarSignal, selectedClusterStarId, starClusterNodes, system.orreryOuterRadius]);
+
+  useEffect(() => {
+    if (!prevStarClusterViewRef.current && starClusterView && !focusedBodyId) {
+      // Gently pull back slightly to overview when enabling Star Cluster View for an expansive view
+      const [dx, dy, dz] = system.defaultCameraPos;
+      cameraFlightRef.current.customGoalTarget.set(0, 0, 0);
+      cameraFlightRef.current.customGoalPos.set(dx * 1.18, dy * 1.2, dz * 1.18);
+      cameraFlightRef.current.useCustomGoal = true;
+      cameraFlightRef.current.pendingInit = true;
+    }
+    prevStarClusterViewRef.current = starClusterView;
+  }, [starClusterView, focusedBodyId, system.defaultCameraPos]);
 
   useEffect(() => {
     if (prevResetTrailsSignalRef.current !== resetTrailsSignal) {
       prevResetTrailsSignalRef.current = resetTrailsSignal;
       resetTrailsPendingRef.current = true;
+      orbitPhaseOffsetsRef.current = {};
+      setOrbitPhaseHud({
+        draggingBodyId: null,
+        draggingBodyName: '',
+        draggingOffsetDeg: 0,
+        draggingLongitudeDeg: 0,
+        shiftedBodies: [],
+      });
     }
   }, [resetTrailsSignal]);
+
+  useEffect(() => {
+    if (!showSunEarthLagrange || system.id !== 'solar') {
+      setSelectedSunEarthLPoint(null);
+    }
+  }, [showSunEarthLagrange, system.id]);
 
   useEffect(() => {
     if (!prevShowTrailsRef.current && showTrails) {
@@ -363,8 +1093,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   }, [showVelocityVectors, focusedBodyId, system.star.id]);
 
   useEffect(() => {
+    if (prevShowTidalForcesRef.current !== showTidalForces) {
+      prevShowTidalForcesRef.current = showTidalForces;
+      if (focusedBodyId && focusedBodyId !== system.star.id) {
+        cameraFlightRef.current.pendingInit = true;
+      }
+    }
+  }, [showTidalForces, focusedBodyId, system.star.id]);
+
+  useEffect(() => {
+    if (prevShowPlanetInteriorRef.current !== showPlanetInterior) {
+      prevShowPlanetInteriorRef.current = showPlanetInterior;
+      if (focusedBodyId && focusedBodyId !== system.star.id) {
+        cameraFlightRef.current.pendingInit = true;
+      }
+    }
+  }, [showPlanetInterior, focusedBodyId, system.star.id]);
+
+  useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+    let disposed = false;
 
     // 1. Software WebGL probe
     const isSoftwareGl = (() => {
@@ -378,18 +1127,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     })();
 
-    // 2. Renderer setup
+    // 2. Renderer setup (alpha enabled for transparent WebXR immersive-ar passthrough)
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
+      alpha: true,
       powerPreference: 'high-performance',
     });
+    renderer.setClearColor(0x05070d, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl && propsRef.current.dynamicLighting;
+    renderer.shadowMap.enabled = !isSoftwareGl && propsRef.current.displaySettings.dynamicLighting;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -405,10 +1158,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    // 3. Scene, Environment, Fog & Camera
+    // 3. Scene, Environment, Fog, WebXR Camera Rig & Camera
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x05070d);
-    scene.fog = new THREE.FogExp2(0x05070d, 0.0012);
+    const defaultSpaceBgColor = new THREE.Color(0x05070d);
+    const defaultSpaceFog = new THREE.FogExp2(0x05070d, 0.0012);
+    scene.background = defaultSpaceBgColor;
+    scene.fog = defaultSpaceFog;
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -417,6 +1172,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     roomEnv.dispose();
     pmremGenerator.dispose();
 
+    const xrRig = new THREE.Group();
+    xrRig.name = 'webxr-camera-rig';
+    scene.add(xrRig);
+
     const camera = new THREE.PerspectiveCamera(
       46,
       container.clientWidth / Math.max(1, container.clientHeight),
@@ -424,6 +1183,47 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       900
     );
     camera.position.set(...propsRef.current.system.defaultCameraPos);
+    xrRig.add(camera);
+
+    // WebXR tracked controllers + laser pointer rays (visible only while presenting in VR)
+    const xrRaycaster = new THREE.Raycaster();
+    xrRaycaster.layers.set(1);
+    const xrController0 = renderer.xr.getController(0);
+    const xrController1 = renderer.xr.getController(1);
+    const xrRay0 = buildVrControllerPointerRay(18);
+    const xrRay1 = buildVrControllerPointerRay(18);
+    xrController0.add(xrRay0.root);
+    xrController1.add(xrRay1.root);
+    xrRig.add(xrController0);
+    xrRig.add(xrController1);
+
+    // Spatial AR hit-test surface reticle (attached to xrRig so local space = real-world meters)
+    const arReticle: BuiltArPlacementReticle = buildArPlacementReticle();
+    xrRig.add(arReticle.root);
+
+    const savedDesktopCamPos = new THREE.Vector3();
+    const savedDesktopCamQuat = new THREE.Quaternion();
+    const savedDesktopTarget = new THREE.Vector3();
+    let activeXrSession: XRSession | null = null;
+    let activeXrMode: XrSessionMode = 'none';
+    let activeXrRefSpaceType: 'local-floor' | 'local' = 'local-floor';
+    let currentXrFrame: XRFrame | null = null;
+    let arHitTestSource: XRHitTestSource | null = null;
+    let arHitTestRequested = false;
+    let lastArScalePreset = propsRef.current.displaySettings.arScalePreset;
+    let xrManualOffset = false;
+    let webXrStatus: WebXrStatusSnapshot = { ...DEFAULT_WEBXR_STATUS };
+
+    const emitWebXrStatus = (patch: Partial<WebXrStatusSnapshot>) => {
+      webXrStatus = { ...webXrStatus, ...patch };
+      propsRef.current.onWebXrStatusChange?.(webXrStatus);
+    };
+
+    void probeAllWebXrCapabilities().then(({ vrSupport, arSupport, platform }) => {
+      if (!disposed) {
+        emitWebXrStatus({ support: vrSupport, arSupport, platform });
+      }
+    });
 
     // 3b. HDR Bloom Post-Processing Pipeline (bypassed on software WebGL or if half-float FBO unsupported)
     const initW = Math.max(1, container.clientWidth);
@@ -436,12 +1236,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         )
       : Boolean(glCtx.getExtension('EXT_color_buffer_half_float'));
 
-    const initialStarProfile = getStarColorFromTemperature(propsRef.current.system.starTempK);
+    const initialStarGlowPalette = computeSpectralStarGlowPalette(
+      propsRef.current.system.star.spectralOrClass,
+      propsRef.current.system.starTempK
+    );
 
     let composer: EffectComposer | null = null;
     let renderPass: RenderPass | null = null;
     let bloomPass: UnrealBloomPass | null = null;
-    let anamorphicFlare: BuiltAnamorphicFlarePass | null = null;
+    let stellarFlarePass: BuiltStellarLensFlarePass | null = null;
     let highSpeedStreaks: BuiltHighSpeedStreakPass | null = null;
     let outputPass: OutputPass | null = null;
 
@@ -453,14 +1256,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       renderPass = new RenderPass(scene, camera);
       composer.addPass(renderPass);
 
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.44, 0.56, 0.92);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.44, 0.56, 0.89);
       composer.addPass(bloomPass);
 
-      anamorphicFlare = buildAnamorphicFlarePass(
-        initialStarProfile.coreHex,
-        initialStarProfile.coronaHex
-      );
-      composer.addPass(anamorphicFlare.pass);
+      stellarFlarePass = buildStellarLensFlarePass();
+      composer.addPass(stellarFlarePass.pass);
 
       highSpeedStreaks = buildHighSpeedStreakPass();
       composer.addPass(highSpeedStreaks.pass);
@@ -480,20 +1280,52 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     controls.target.set(0, 0, 0);
 
     const cancelTransitionOnUserDrag = () => {
+      const wasFastTravel = cameraFlightRef.current.isFastTravel;
       cameraFlightRef.current.pendingInit = false;
       cameraFlightRef.current.active = false;
+      cameraFlightRef.current.isFastTravel = false;
+      cameraFlightRef.current.useCustomGoal = false;
       controls.enableDamping = !isSoftwareGl;
+      if (wasFastTravel) {
+        propsRef.current.onFastTravelComplete?.();
+      }
     };
     controls.addEventListener('start', cancelTransitionOnUserDrag);
 
     // 5. Studio + Astrophysical Lighting Rig
-    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 0.65);
+    const initialLighting = resolveLightingRigTargets(
+      propsRef.current.displaySettings.lightingEnvironment,
+      propsRef.current.displaySettings.ambientLightEnabled,
+      propsRef.current.displaySettings.sunIntensity,
+      3.6
+    );
+    renderer.toneMappingExposure = initialLighting.toneMappingExposure;
+    scene.environmentIntensity = initialLighting.environmentIntensity;
+
+    const ambientLight = new THREE.AmbientLight(
+      initialLighting.ambientColorHex,
+      initialLighting.ambientIntensity
+    );
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(
+      initialLighting.hemiSkyColorHex,
+      initialLighting.hemiGroundColorHex,
+      initialLighting.hemiIntensity
+    );
     scene.add(hemiLight);
 
-    const keyDirLight = new THREE.DirectionalLight(0xfff1d6, 0.85);
-    keyDirLight.position.set(22, 42, 24);
+    const keyDirLight = new THREE.DirectionalLight(
+      initialLighting.directionalColorHex,
+      initialLighting.directionalIntensity
+    );
+    keyDirLight.position.set(
+      initialLighting.directionalPosition[0],
+      initialLighting.directionalPosition[1],
+      initialLighting.directionalPosition[2]
+    );
     if (!isSoftwareGl) {
-      keyDirLight.castShadow = propsRef.current.dynamicLighting;
+      keyDirLight.castShadow = propsRef.current.displaySettings.dynamicLighting;
       keyDirLight.shadow.mapSize.width = 1024;
       keyDirLight.shadow.mapSize.height = 1024;
       const d = 45;
@@ -508,10 +1340,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
     scene.add(keyDirLight);
 
-    const starPointLight = new THREE.PointLight(0xffedd5, 3.6, 0, 0);
+    const starPointLight = new THREE.PointLight(
+      0xffedd5,
+      initialLighting.starPointIntensity,
+      0,
+      0
+    );
     starPointLight.position.set(0, 0, 0);
     if (!isSoftwareGl) {
-      starPointLight.castShadow = propsRef.current.dynamicLighting;
+      starPointLight.castShadow = propsRef.current.displaySettings.dynamicLighting;
       starPointLight.shadow.mapSize.width = 1024;
       starPointLight.shadow.mapSize.height = 1024;
       starPointLight.shadow.camera.near = 2;
@@ -520,25 +1357,101 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
     scene.add(starPointLight);
 
-    // 6. Persistent Starfield & Texture Library
-    const textures = new ProceduralTextureLibrary(renderer.capabilities.getMaxAnisotropy());
+    // 6. Persistent Starfield, Procedural Texture Library & Real-World Planetary Albedo Manager
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const textures = new ProceduralTextureLibrary(maxAniso);
+    const albedoManager = new PlanetaryAlbedoTextureManager(maxAniso);
     const starfield = buildStarfield(2600);
     scene.add(starfield);
+    const vrEnvironmentDome: BuiltVrEnvironmentDome = buildVrEnvironmentDome(maxAniso);
+    scene.add(vrEnvironmentDome.root);
+    const _vrEnvFogColor = new THREE.Color();
+    const _defaultSpaceFogColor = new THREE.Color(0x05070d);
 
     const parallaxOverlay: BuiltParallaxOverlay = buildParallaxOverlayGroup(textures);
     scene.add(parallaxOverlay.root);
+    let zodiacOverlay: BuiltZodiacConstellationsOverlay | null = null;
+    let lastSkyOrientationText = '';
+    let celestialSphereOverlay: CelestialSphereGridOverlay | null = null;
+    let starClusterLayer: BuiltStarClusterLayer | null = null;
+    let smoothedClusterOpacity = 0;
     const lagrangeOverlay: BuiltLagrangeOverlay = buildLagrangeOverlayGroup(textures);
     scene.add(lagrangeOverlay.root);
-    const hillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup();
+    const sunEarthLagrangeOverlay: BuiltSunEarthLagrangeOverlay = buildSunEarthLagrangeOverlay();
+    scene.add(sunEarthLagrangeOverlay.root);
+    const lagrangePathOverlay: BuiltLagrangePathOverlay = buildLagrangePathOverlay(
+      textures.getGlowTexture()
+    );
+    scene.add(lagrangePathOverlay.root);
+    const haloOrbitsOverlay: BuiltHaloOrbitsOverlay = buildHaloOrbitsOverlay(
+      textures.getGlowTexture()
+    );
+    scene.add(haloOrbitsOverlay.root);
+    const hillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup('focused');
     scene.add(hillSphereOverlay.root);
+    const hoverHillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup('hover');
+    scene.add(hoverHillSphereOverlay.root);
     const velocityVectorOverlay: BuiltVelocityVectorOverlay = buildVelocityVectorOverlayGroup();
     scene.add(velocityVectorOverlay.root);
+    const allVelocityVectorsOverlay: AllVelocityVectorsOverlay = buildAllVelocityVectorsOverlay();
+    scene.add(allVelocityVectorsOverlay.root);
+    const allVelEntriesScratch: VelocityVectorEntry[] = Array.from(
+      { length: MAX_VELOCITY_FIELD_INSTANCES },
+      () => ({
+        id: '',
+        posX: 0,
+        posY: 0,
+        posZ: 0,
+        dirX: 0,
+        dirY: 0,
+        dirZ: 1,
+        bodyRadius: 1,
+        speedNorm: 0.5,
+        isMoon: false,
+      })
+    );
+    const allVelPlanetMetaScratch: Array<{
+      id: string;
+      entryIdx: number;
+      velocityKmS: number;
+      colorHex: string;
+    }> = [];
+    const _moonTangentLocal = new THREE.Vector3();
+    const tidalForcesOverlay: BuiltTidalForcesOverlay = buildTidalForcesOverlayGroup();
+    scene.add(tidalForcesOverlay.root);
+    const tidalMoonCoordsScratch: TidalMoonCoordInput[] = [];
+    for (let m = 0; m < MAX_TIDAL_MOONS; m++) {
+      tidalMoonCoordsScratch.push({
+        spec: {
+          id: '',
+          name: '',
+          radiusScene: 0.1,
+          orbitRadiusScene: 1,
+          orbitalPeriodDays: 1,
+          color: '#cbd5e1',
+          inclinationDeg: 0,
+        },
+        worldX: 0,
+        worldY: 0,
+        worldZ: 0,
+      });
+    }
     const sunLensFlare: BuiltSunLensFlare = buildSunLensFlare(
-      initialStarProfile.coreHex,
-      initialStarProfile.coronaHex
+      initialStarGlowPalette.coreHex,
+      initialStarGlowPalette.flareHex
     );
     scene.add(sunLensFlare.mesh);
-    let prevDynamicLighting = propsRef.current.dynamicLighting;
+    const reducedMotionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const timeScaleEaser = createTimeScaleEaserState(
+      propsRef.current.isPlaying ? propsRef.current.timeScaleDaysPerSec : 0
+    );
+    let lastReportedEasedSpeed = timeScaleEaser.currentSpeed;
+    let lastReportedTransitioning = false;
+    let lastTimeScaleEmitMs = 0;
+    let prevDynamicLighting = propsRef.current.displaySettings.dynamicLighting;
     let lastParallaxKey = '';
     const parallaxStarTelemetry: ParallaxStarTelemetry[] = PARALLAX_BENCHMARK_STARS.map((s) => ({
       id: s.id,
@@ -555,21 +1468,46 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     scene.add(systemRoot);
 
     let builtStar: BuiltStar | null = null;
+    let hostStarSpectralHalo: BuiltHostStarSpectralHalo | null = null;
     let baseStarIntensity = 3.8;
+    let activeHostStarOptics: LuminosityClassOpticalProfile = computeLuminosityClassOpticalProfile(
+      propsRef.current.system.star.spectralOrClass,
+      propsRef.current.system.starLuminositySolar
+    );
     let minSystemPeriodDays = 88;
     let builtPlanets: BuiltPlanet[] = [];
+    let overviewStabilityDiscs: BuiltHillStabilityHeatmapDisc[] = [];
     let builtBelt: BuiltAsteroidBelt | null = null;
     let builtHeliosphere: BuiltHeliosphereBoundary | null = null;
     let dialGroup: THREE.Group | null = null;
     let hzMesh: THREE.Mesh | null = null;
+    let hzDiscoveryGroup: THREE.Group | null = null;
     let eclipticGridGroup: THREE.Group | null = null;
+    let circularOrbitOverlay: BuiltCircularOrbitOverlay | null = null;
     let gravityWellOverlay: BuiltGravityWellOverlay | null = null;
     let gravityPosScratch: Array<{ id: string; x: number; y: number; z: number }> = [];
     let lagrangeContoursOverlay: BuiltLagrangeContoursOverlay | null = null;
     let lagrangeContourScratch: LagrangeContourPlanetSnapshot[] = [];
+    let orbitalResonanceOverlay: BuiltOrbitalResonanceOverlay | null = null;
+    let resonanceMapOverlay: BuiltResonanceMapOverlay | null = null;
+    let resonanceChainOverlay: BuiltResonanceChainOverlay | null = null;
+    let resonancePosScratch: ResonancePlanetCoord[] = [];
+    let collisionProximityOverlay: BuiltCollisionProximityOverlay | null = null;
+    let proximityCoordsScratch: ProximityBodyCoord[] = [];
+    const ghostProxCandidatesScratch: GhostBufferCandidateBody[] = [];
+    const lagrangeThresholdEntitiesScratch: LagrangeThresholdEntityInput[] = [];
+    const _proxPhysScratch = { x: 0, y: 0, z: 0 };
+    let lightDelayOverlay: BuiltLightDelayOverlay | null = null;
+    let lightDelayInputsScratch: PlanetLightDelayUpdateInput[] = [];
+    let lightDelayBlend = propsRef.current.displaySettings.lightTravelDelay ? 1 : 0;
+    let lastLightDelayEnabled = propsRef.current.displaySettings.lightTravelDelay;
+    let lastLightDelayScale: LightDelayScaleMode = propsRef.current.displaySettings.lightDelayScale;
+    let lastResonanceUiSync = 0;
     let rayTargets: THREE.Object3D[] = [];
     const prevPlanetPos = new Map<string, THREE.Vector3>();
     const prevMoonPos = new Map<string, THREE.Vector3>();
+    const planetInteriors = new Map<string, BuiltPlanetInteriorCutaway>();
+    let lastInteriorTargetId: string | null = null;
     const liveTelemetry: Record<string, LiveBodyTelemetry> = {};
 
     function disposeObjectTree(obj: THREE.Object3D) {
@@ -593,6 +1531,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     function loadSystemScene(sys: StarSystemData) {
       // Clear previous system objects cleanly
+      planetInteriors.forEach((interior) => interior.dispose());
+      planetInteriors.clear();
+      lastInteriorTargetId = null;
       while (systemRoot.children.length > 0) {
         const child = systemRoot.children[0];
         systemRoot.remove(child);
@@ -600,18 +1541,44 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       prevPlanetPos.clear();
       prevMoonPos.clear();
+      // Reset lazily-built analytical overlays so they construct on demand when toggled on
+      hostStarSpectralHalo = null;
+      eclipticGridGroup = null;
+      circularOrbitOverlay = null;
+      gravityWellOverlay = null;
+      lagrangeContoursOverlay = null;
+      orbitalResonanceOverlay = null;
+      resonanceMapOverlay = null;
+      resonanceChainOverlay = null;
+      collisionProximityOverlay = null;
+      lightDelayOverlay = null;
+      builtHeliosphere = null;
+      overviewStabilityDiscs = [];
       Object.keys(liveTelemetry).forEach((key) => {
         delete liveTelemetry[key];
       });
       rayTargets = [];
 
-      // Adjust point light hue & base intensity from star effective temperature
+      // Adjust point light hue & base intensity from star effective temperature,
+      // and optical glow colors from the star's spectral class
       const starColorProfile = getStarColorFromTemperature(sys.starTempK);
+      const starGlowPalette = computeSpectralStarGlowPalette(
+        sys.star.spectralOrClass,
+        sys.starTempK
+      );
       starPointLight.color.set(starColorProfile.pointLightHex);
       baseStarIntensity = starColorProfile.baseLightIntensity;
-      starPointLight.intensity = baseStarIntensity * propsRef.current.sunIntensity;
-      sunLensFlare.setStarColors(starColorProfile.coreHex, starColorProfile.coronaHex);
-      anamorphicFlare?.setStarColors(starColorProfile.coreHex, starColorProfile.coronaHex);
+      starPointLight.intensity = resolveLightingRigTargets(
+        propsRef.current.displaySettings.lightingEnvironment,
+        propsRef.current.displaySettings.ambientLightEnabled,
+        propsRef.current.displaySettings.sunIntensity,
+        baseStarIntensity
+      ).starPointIntensity;
+      sunLensFlare.setStarColors(starGlowPalette.coreHex, starGlowPalette.flareHex);
+      activeHostStarOptics = computeLuminosityClassOpticalProfile(
+        sys.star.spectralOrClass,
+        sys.starLuminositySolar
+      );
       minSystemPeriodDays = sys.planets.reduce(
         (minP, p) => (p.orbitalPeriodDays > 0 ? Math.min(minP, p.orbitalPeriodDays) : minP),
         88
@@ -626,21 +1593,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const dialAssets = buildOrreryDialGroup(sys, textures);
       dialGroup = dialAssets.dialGroup;
       hzMesh = dialAssets.hzMesh;
+      hzDiscoveryGroup = dialAssets.hzDiscoveryGroup;
       systemRoot.add(dialGroup);
       systemRoot.add(hzMesh);
+      systemRoot.add(hzDiscoveryGroup);
 
-      // Build Translucent Radial Ecliptic Reference Grid Plane
-      eclipticGridGroup = buildEclipticGridGroup(sys);
-      systemRoot.add(eclipticGridGroup);
-
-      // Build Spacetime Curvature / Gravity Well Distortion Overlay
-      gravityWellOverlay = buildGravityWellOverlay(sys);
-      systemRoot.add(gravityWellOverlay.root);
+      // Pre-allocate zero-GC scratch arrays for lazy analytical overlays
       gravityPosScratch = sys.planets.map((p) => ({ id: p.id, x: 0, y: 0, z: 0 }));
-
-      // Build Dynamic L1-L5 Lagrange Stability Contour Plot Overlay
-      lagrangeContoursOverlay = buildLagrangeContoursOverlay(sys);
-      systemRoot.add(lagrangeContoursOverlay.root);
       lagrangeContourScratch = sys.planets.map((p) => ({
         id: p.id,
         x: 0,
@@ -649,10 +1608,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         tanX: 0,
         tanZ: 1,
       }));
-
-      // Build Heliopause & Termination Shock Spherical Boundary
-      builtHeliosphere = buildHeliosphereBoundaryGroup(sys);
-      systemRoot.add(builtHeliosphere.root);
+      resonancePosScratch = sys.planets.map(() => ({ x: 0, y: 0, z: 0 }));
+      proximityCoordsScratch = sys.planets.map(() => ({
+        sceneX: 0,
+        sceneY: 0,
+        sceneZ: 0,
+        physX: 0,
+        physY: 0,
+        physZ: 0,
+      }));
+      lightDelayInputsScratch = sys.planets.map(() => ({
+        simDays: 0,
+        retardedDays: 0,
+        trueX: 0,
+        trueY: 0,
+        trueZ: 0,
+        apparentX: 0,
+        apparentY: 0,
+        apparentZ: 0,
+      }));
+      setActiveResonances([]);
+      setActiveProximities([]);
 
       // Build Asteroid Belt if present
       builtBelt = sys.hasAsteroidBelt
@@ -667,19 +1643,50 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Build Planets & Orbits
+      const initSettings = propsRef.current.displaySettings;
       builtPlanets = sys.planets.map((pData, idx) => {
         const built = buildPlanetGroup(pData, textures, idx, isSoftwareGl);
-        applyPlanetSurfaceColorMode(built, propsRef.current.surfaceColorMode);
+        const effPlanetSrc = resolveEffectiveMaterialSource(
+          pData.id,
+          initSettings.surfaceMaterialSource,
+          initSettings.bodyMaterialOverrides
+        );
+        applyPlanetSurfaceMaterial(
+          built,
+          initSettings.surfaceColorMode,
+          effPlanetSrc,
+          albedoManager
+        );
+        for (let mIdx = 0; mIdx < built.moons.length; mIdx++) {
+          const bm = built.moons[mIdx];
+          const effMoonSrc = resolveEffectiveMaterialSource(
+            bm.spec.id,
+            initSettings.surfaceMaterialSource,
+            initSettings.bodyMaterialOverrides
+          );
+          applyMoonSurfaceMaterial(bm, effMoonSrc, albedoManager);
+        }
         // Populate orbital curve geometry
         const pts = buildOrbitCurvePoints(pData, 160);
         const posAttr = built.orbitLine.geometry.getAttribute('position') as THREE.BufferAttribute;
         posAttr.array.set(pts);
         posAttr.needsUpdate = true;
 
-        // Initial Keplerian position
+        // Initial Keplerian position & sidereal axial spin
         const kState = computeKeplerianState(pData, simDaysRef.current, sys.starMassSolar);
         built.root.position.set(kState.x, kState.y, kState.z);
         built.ringShadowPosUniform?.value.set(kState.x, kState.y, kState.z);
+        const initSpinRad = computeSiderealRotationRad(
+          simDaysRef.current,
+          pData.rotationPeriodHours
+        );
+        built.surfaceMesh.rotation.y = initSpinRad;
+        if (built.cloudMesh) {
+          built.cloudMesh.rotation.y = computeSiderealRotationRad(
+            simDaysRef.current,
+            pData.rotationPeriodHours / 1.04
+          );
+        }
         built.armatureGroup.visible = false;
         prevPlanetPos.set(pData.id, new THREE.Vector3(kState.x, kState.y, kState.z));
         resetOrbitalTrail(built.trail, kState.x, kState.y, kState.z);
@@ -688,6 +1695,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           trueAnomalyDeg: THREE.MathUtils.radToDeg(kState.trueAnomalyRad),
           distanceAU: kState.distanceAU,
           velocityKmS: kState.velocityKmS,
+          apparentMotion: evaluateApparentRetrograde(sys, pData, simDaysRef.current),
         };
 
         systemRoot.add(built.orbitLine);
@@ -698,6 +1706,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           for (let m = 0; m < built.moons.length; m++) {
             const bm = built.moons[m];
             bm.pivot.rotation.y = (simDaysRef.current / bm.spec.orbitalPeriodDays) * Math.PI * 2;
+            bm.mesh.rotation.y = computeMoonLocalRotationRad(simDaysRef.current, bm.spec);
             built.root.updateMatrixWorld(true);
             bm.mesh.getWorldPosition(_vec3A);
             prevMoonPos.set(bm.spec.id, new THREE.Vector3(_vec3A.x, _vec3A.y, _vec3A.z));
@@ -717,123 +1726,192 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     loadSystemScene(propsRef.current.system);
 
-    // 7. Pointer Picking & Hover Raycasting (Layer 1 + Screen-Space Proximity Fallback)
+    // 7. Pointer Picking, Hover Raycasting & Interactive Orbit-Path Longitudinal Dragging
     const raycaster = new THREE.Raycaster();
     raycaster.layers.set(1);
-    const pointerNdc = new THREE.Vector2();
+    const orbitRaycaster = new THREE.Raycaster();
     let pointerDownActive = false;
     let pointerDownX = 0;
     let pointerDownY = 0;
     let lastHoverCheck = 0;
+    let hoveredOrbitBodyId: string | null = null;
 
-    const updatePointerNdc = (e: PointerEvent) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      return rect;
+    const orbitDrag = {
+      active: false,
+      bodyId: '',
+      pointerId: -1,
+      basePhaseOffsetDeg: 0,
+      dragStartMeanAnomalyRad: 0,
+      hasMoved: false,
+      lastHudSyncMs: 0,
     };
 
-    const pickCelestialObjectAtPointer = (
-      e: PointerEvent
-    ): { bodyId: string; moonId?: string } | null => {
-      const rect = updatePointerNdc(e);
-      const curFocus = propsRef.current.focusedBodyId;
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(rayTargets, false);
-
-      if (hits.length > 0) {
-        // When zoomed in near a planet (or already focused on it), prioritize direct moon hits
-        const moonHit = hits.find((h) => {
-          const mId = h.object.userData.moonId as string | undefined;
-          const bId = h.object.userData.bodyId as string | undefined;
-          if (!mId || !bId) return false;
-          return curFocus === bId || h.distance < 22;
-        });
-        if (moonHit) {
-          return {
-            bodyId: moonHit.object.userData.bodyId as string,
-            moonId: moonHit.object.userData.moonId as string,
-          };
-        }
-
-        const planetOrStarHit = hits.find((h) => !h.object.userData.moonId && h.object.userData.bodyId);
-        if (planetOrStarHit) {
-          return { bodyId: planetOrStarHit.object.userData.bodyId as string };
-        }
-
-        const firstBodyId = hits[0].object.userData.bodyId as string | undefined;
-        if (firstBodyId) {
-          return { bodyId: firstBodyId };
+    const syncOrbitPhaseHud = (
+      draggingBody: BuiltPlanet | null,
+      draggingOffsetDeg: number,
+      draggingLongitudeDeg: number
+    ) => {
+      const curSys = propsRef.current.system;
+      const shiftedBodies: Array<{ id: string; name: string; offsetDeg: number }> = [];
+      for (let i = 0; i < curSys.planets.length; i++) {
+        const p = curSys.planets[i];
+        const off = orbitPhaseOffsetsRef.current[p.id] ?? 0;
+        if (Math.abs(off) >= 0.05) {
+          shiftedBodies.push({ id: p.id, name: p.name, offsetDeg: off });
         }
       }
+      setOrbitPhaseHud({
+        draggingBodyId: draggingBody ? draggingBody.data.id : null,
+        draggingBodyName: draggingBody ? draggingBody.data.name : '',
+        draggingOffsetDeg,
+        draggingLongitudeDeg,
+        shiftedBodies,
+      });
+    };
 
-      // Screen-space proximity fallback so orbiting planets & moons remain effortless to click
-      const clickX = e.clientX - rect.left;
-      const clickY = e.clientY - rect.top;
-
-      // Check focused planet's moons first in screen-space so clicking small moons is accurate
-      if (curFocus) {
-        const curBp = builtPlanets.find((bp) => bp.data.id === curFocus);
-        if (curBp && curBp.moons.length > 0) {
-          curBp.root.updateMatrixWorld(true);
-          let bestMoonId: string | null = null;
-          let bestMoonDistPx = Infinity;
-          for (let m = 0; m < curBp.moons.length; m++) {
-            const bm = curBp.moons[m];
-            bm.mesh.getWorldPosition(_vec3C);
-            _projVec.copy(_vec3C).project(camera);
-            if (_projVec.z < -1 || _projVec.z > 1) continue;
-            const sx = ((_projVec.x + 1) / 2) * rect.width;
-            const sy = ((-_projVec.y + 1) / 2) * rect.height;
-            const dPx = Math.hypot(clickX - sx, clickY - sy);
-            const camDist = Math.max(0.5, camera.position.distanceTo(_vec3C));
-            const pxPerUnit =
-              rect.height / (2 * camDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)));
-            const hitR = Math.max(18, bm.spec.radiusScene * pxPerUnit * 2.1 + 8);
-            if (dPx <= hitR && dPx < bestMoonDistPx) {
-              bestMoonDistPx = dPx;
-              bestMoonId = bm.spec.id;
-            }
-          }
-          if (bestMoonId) {
-            return { bodyId: curBp.data.id, moonId: bestMoonId };
-          }
+    const finishOrbitDrag = (e: PointerEvent | null, allowFocusClick: boolean) => {
+      if (!orbitDrag.active) return;
+      const draggedId = orbitDrag.bodyId;
+      const moved = orbitDrag.hasMoved;
+      const capturedPointerId = orbitDrag.pointerId;
+      orbitDrag.active = false;
+      orbitDrag.bodyId = '';
+      orbitDrag.pointerId = -1;
+      orbitDrag.hasMoved = false;
+      controls.enabled = true;
+      if (e && capturedPointerId >= 0) {
+        try {
+          renderer.domElement.releasePointerCapture(capturedPointerId);
+        } catch {
+          // Ignore if capture was already released
         }
       }
+      renderer.domElement.style.cursor = hoveredOrbitBodyId ? 'ew-resize' : 'grab';
+      syncOrbitPhaseHud(null, 0, 0);
 
-      let bestId: string | null = null;
-      let bestDistPx = Infinity;
+      if (allowFocusClick && !moved && draggedId) {
+        propsRef.current.onSelectBody(draggedId);
+      }
+    };
 
-      const testCandidate = (id: string, wx: number, wy: number, wz: number, visRadius: number) => {
-        _projVec.set(wx, wy, wz);
-        _projVec.project(camera);
-        if (_projVec.z < -1 || _projVec.z > 1) return;
+    const pickCelestialObjectAtPointer = (e: PointerEvent) =>
+      pickCelestialTargetAtPointer({
+        event: e,
+        domElement: renderer.domElement,
+        camera,
+        raycaster,
+        rayTargets,
+        builtPlanets,
+        builtStar,
+        focusedBodyId: propsRef.current.focusedBodyId,
+      });
 
-        const sx = ((_projVec.x + 1) / 2) * rect.width;
-        const sy = ((-_projVec.y + 1) / 2) * rect.height;
-        const dPx = Math.hypot(clickX - sx, clickY - sy);
+    const _lagrangePickVec = new THREE.Vector3();
+    const pickLagrangeMarkerAtPointer = (
+      relX: number,
+      relY: number,
+      cw: number,
+      ch: number
+    ): { pointId: LagrangeTargetId; overlaySource: 'path' | 'sun-earth' | 'lagrange' } | null => {
+      if (cw <= 0 || ch <= 0) return null;
+      let bestDist = 22;
+      let bestHit: {
+        pointId: LagrangeTargetId;
+        overlaySource: 'path' | 'sun-earth' | 'lagrange';
+      } | null = null;
 
-        const camDist = Math.max(0.5, camera.position.distanceTo(_vec3C.set(wx, wy, wz)));
-        const pxPerUnit =
-          rect.height / (2 * camDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)));
-        const hitRadiusPx = Math.max(24, visRadius * pxPerUnit * 1.65 + 10);
-
-        if (dPx <= hitRadiusPx && dPx < bestDistPx) {
-          bestDistPx = dPx;
-          bestId = id;
+      const testCandidate = (
+        id: LagrangeTargetId,
+        pos: THREE.Vector3,
+        overlaySource: 'path' | 'sun-earth' | 'lagrange'
+      ) => {
+        _lagrangePickVec.copy(pos).project(camera);
+        if (_lagrangePickVec.z < -1 || _lagrangePickVec.z > 1) return;
+        const sx = ((_lagrangePickVec.x + 1) / 2) * cw;
+        const sy = ((-_lagrangePickVec.y + 1) / 2) * ch;
+        const d = Math.hypot(sx - relX, sy - relY);
+        if (d < bestDist) {
+          bestDist = d;
+          bestHit = { pointId: id, overlaySource };
         }
       };
 
-      for (let i = 0; i < builtPlanets.length; i++) {
-        const bp = builtPlanets[i];
-        const p = bp.root.position;
-        testCandidate(bp.data.id, p.x, p.y, p.z, bp.data.visualRadius);
+      if (lagrangePathOverlay.root.visible) {
+        for (let i = 0; i < lagrangePathOverlay.markerSnapshots.length; i++) {
+          const snap = lagrangePathOverlay.markerSnapshots[i];
+          if (snap.visible) {
+            testCandidate(snap.id, snap.position, 'path');
+          }
+        }
       }
-      if (builtStar) {
-        testCandidate(builtStar.data.id, 0, 0, 0, builtStar.data.visualRadius);
+      if (sunEarthLagrangeOverlay.root.visible) {
+        for (let i = 0; i < sunEarthLagrangeOverlay.markers.length; i++) {
+          const m = sunEarthLagrangeOverlay.markers[i];
+          testCandidate(m.meta.id, m.position, 'sun-earth');
+        }
+      }
+      if (lagrangeOverlay.root.visible) {
+        for (let i = 0; i < lagrangeOverlay.points.length; i++) {
+          const pt = lagrangeOverlay.points[i];
+          testCandidate(pt.meta.id, pt.position, 'lagrange');
+        }
       }
 
-      return bestId ? { bodyId: bestId } : null;
+      return bestHit;
+    };
+
+    const _ghostSegA = new THREE.Vector3();
+    const _ghostSegB = new THREE.Vector3();
+    const pickGhostPathAtPointer = (
+      relX: number,
+      relY: number,
+      cw: number,
+      ch: number
+    ): boolean => {
+      if (cw <= 0 || ch <= 0) return false;
+      if (!lagrangePathOverlay.root.visible || !lagrangePathOverlay.ghostSnapshot.active) {
+        return false;
+      }
+      const n = lagrangePathOverlay.ghostSnapshot.sampleCount;
+      if (n < 2) return false;
+      const pts = lagrangePathOverlay.ghostSnapshot.worldPoints;
+      const maxDistSq = 15 * 15;
+
+      let prevValid = false;
+      let prevX = 0;
+      let prevY = 0;
+      for (let i = 0; i < n; i++) {
+        _ghostSegB.copy(pts[i]).project(camera);
+        const curValid = _ghostSegB.z >= -1 && _ghostSegB.z <= 1;
+        const curX = ((_ghostSegB.x + 1) / 2) * cw;
+        const curY = ((-_ghostSegB.y + 1) / 2) * ch;
+
+        if (curValid && prevValid) {
+          const dx = curX - prevX;
+          const dy = curY - prevY;
+          const lenSq = dx * dx + dy * dy;
+          let t = 0;
+          if (lenSq > 1e-4) {
+            t = Math.max(0, Math.min(1, ((relX - prevX) * dx + (relY - prevY) * dy) / lenSq));
+          }
+          const px = prevX + dx * t;
+          const py = prevY + dy * t;
+          const distSq = (relX - px) * (relX - px) + (relY - py) * (relY - py);
+          if (distSq <= maxDistSq) {
+            return true;
+          }
+        } else if (curValid) {
+          const distSq = (relX - curX) * (relX - curX) + (relY - curY) * (relY - curY);
+          if (distSq <= maxDistSq) {
+            return true;
+          }
+        }
+        _ghostSegA.copy(_ghostSegB);
+        prevValid = curValid;
+        prevX = curX;
+        prevY = curY;
+      }
+      return false;
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -841,13 +1919,105 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       pointerDownActive = true;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
+
+      const downRect = renderer.domElement.getBoundingClientRect();
+      const downLagrangeHit = pickLagrangeMarkerAtPointer(
+        e.clientX - downRect.left,
+        e.clientY - downRect.top,
+        downRect.width,
+        downRect.height
+      );
+      if (downLagrangeHit) {
+        return;
+      }
+
+      // Only initiate orbit-path drag if the user did not press directly on a star, planet, or moon
+      const bodyHit = pickCelestialObjectAtPointer(e);
+      if (!bodyHit) {
+        const orbitHit = pickOrbitPathAtPointer({
+          event: e,
+          domElement: renderer.domElement,
+          camera,
+          raycaster: orbitRaycaster,
+          builtPlanets,
+          maxScreenDistPx: 13,
+        });
+        if (orbitHit) {
+          const targetPlanet = builtPlanets.find((bp) => bp.data.id === orbitHit.bodyId) ?? null;
+          if (targetPlanet) {
+            orbitDrag.active = true;
+            orbitDrag.bodyId = orbitHit.bodyId;
+            orbitDrag.pointerId = e.pointerId;
+            orbitDrag.basePhaseOffsetDeg = orbitPhaseOffsetsRef.current[orbitHit.bodyId] ?? 0;
+            orbitDrag.dragStartMeanAnomalyRad = orbitHit.meanAnomalyRad;
+            orbitDrag.hasMoved = false;
+            orbitDrag.lastHudSyncMs = performance.now();
+            hoveredOrbitBodyId = orbitHit.bodyId;
+            controls.enabled = false;
+            cameraFlightRef.current.active = false;
+            cameraFlightRef.current.pendingInit = false;
+            try {
+              renderer.domElement.setPointerCapture(e.pointerId);
+            } catch {
+              // Non-fatal if pointer capture unsupported
+            }
+            renderer.domElement.style.cursor = 'grabbing';
+            const basePhaseDays = phaseOffsetDegToDays(
+              targetPlanet.data.orbitalPeriodDays,
+              orbitDrag.basePhaseOffsetDeg
+            );
+            const curState = computeKeplerianState(
+              targetPlanet.data,
+              simDaysRef.current + basePhaseDays,
+              propsRef.current.system.starMassSolar
+            );
+            const lonDeg = normalizePositiveDegrees(
+              THREE.MathUtils.radToDeg(curState.trueAnomalyRad) +
+                targetPlanet.data.argPeriapsisDeg +
+                targetPlanet.data.longitudeAscendingNodeDeg
+            );
+            syncOrbitPhaseHud(targetPlanet, orbitDrag.basePhaseOffsetDeg, lonDeg);
+          }
+        }
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (!pointerDownActive || e.button !== 0) return;
+      if (e.button !== 0) return;
+      if (orbitDrag.active) {
+        pointerDownActive = false;
+        finishOrbitDrag(e, true);
+        return;
+      }
+      if (!pointerDownActive) return;
       pointerDownActive = false;
       const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
       if (dist > 12) return; // Was an orbit drag, not a click
+
+      const upRect = renderer.domElement.getBoundingClientRect();
+      const lagrangeHit = pickLagrangeMarkerAtPointer(
+        e.clientX - upRect.left,
+        e.clientY - upRect.top,
+        upRect.width,
+        upRect.height
+      );
+      if (lagrangeHit) {
+        if (
+          lagrangeHit.overlaySource === 'path' ||
+          propsRef.current.displaySettings.showLagrangePath
+        ) {
+          setSelectedLagrangeTarget((prev) =>
+            prev === lagrangeHit.pointId ? null : lagrangeHit.pointId
+          );
+          return;
+        }
+        if (lagrangeHit.overlaySource === 'sun-earth') {
+          setSelectedSunEarthLPoint((prev) =>
+            prev === lagrangeHit.pointId ? null : lagrangeHit.pointId
+          );
+          return;
+        }
+      }
 
       const hit = pickCelestialObjectAtPointer(e);
       if (hit) {
@@ -859,22 +2029,209 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      const now = performance.now();
-      if (now - lastHoverCheck < 50) return;
-      lastHoverCheck = now;
+    const onPointerCancel = (e: PointerEvent) => {
+      pointerDownActive = false;
+      if (orbitDrag.active) {
+        finishOrbitDrag(e, false);
+      }
+    };
 
-      const hit = pickCelestialObjectAtPointer(e);
-      renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+    let lastHoverHit: { bodyId: string; moonId?: string } | null = null;
+    let lastLagrangeHoverHit: {
+      pointId: LagrangeTargetId;
+      overlaySource: 'path' | 'sun-earth' | 'lagrange';
+    } | null = null;
+    let lastGhostPathHovered = false;
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (orbitDrag.active) {
+        const dragPlanet = builtPlanets.find((bp) => bp.data.id === orbitDrag.bodyId) ?? null;
+        if (!dragPlanet) {
+          finishOrbitDrag(e, false);
+          return;
+        }
+        const moveDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+        if (moveDist > 4) {
+          orbitDrag.hasMoved = true;
+        }
+        const hitPlane = intersectPointerWithOrbitPlane({
+          event: e,
+          domElement: renderer.domElement,
+          camera,
+          raycaster: orbitRaycaster,
+          body: dragPlanet.data,
+          outPoint: _orbitDragPlaneHit,
+        });
+        if (hitPlane && orbitDrag.hasMoved) {
+          const curMeanAnomalyRad = worldPointToOrbitMeanAnomalyRad(
+            dragPlanet.data,
+            _orbitDragPlaneHit.x,
+            _orbitDragPlaneHit.y,
+            _orbitDragPlaneHit.z
+          );
+          const nextOffsetDeg = computeDraggedPhaseOffsetDeg({
+            basePhaseOffsetDeg: orbitDrag.basePhaseOffsetDeg,
+            dragStartMeanAnomalyRad: orbitDrag.dragStartMeanAnomalyRad,
+            dragCurrentMeanAnomalyRad: curMeanAnomalyRad,
+          });
+          if (nextOffsetDeg === 0) {
+            delete orbitPhaseOffsetsRef.current[dragPlanet.data.id];
+          } else {
+            orbitPhaseOffsetsRef.current[dragPlanet.data.id] = nextOffsetDeg;
+          }
+
+          const phaseDays = phaseOffsetDegToDays(dragPlanet.data.orbitalPeriodDays, nextOffsetDeg);
+          const kState = computeKeplerianState(
+            dragPlanet.data,
+            simDaysRef.current + phaseDays,
+            propsRef.current.system.starMassSolar
+          );
+          dragPlanet.root.position.set(kState.x, kState.y, kState.z);
+          resetOrbitalTrail(dragPlanet.trail, kState.x, kState.y, kState.z);
+
+          const now = performance.now();
+          if (now - orbitDrag.lastHudSyncMs >= 45) {
+            orbitDrag.lastHudSyncMs = now;
+            const lonDeg = normalizePositiveDegrees(
+              THREE.MathUtils.radToDeg(kState.trueAnomalyRad) +
+                dragPlanet.data.argPeriapsisDeg +
+                dragPlanet.data.longitudeAscendingNodeDeg
+            );
+            syncOrbitPhaseHud(dragPlanet, nextOffsetDeg, lonDeg);
+          }
+        }
+        renderer.domElement.style.cursor = 'grabbing';
+        return;
+      }
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      const relX = e.clientX - rect.left;
+      const relY = e.clientY - rect.top;
+
+      const now = performance.now();
+      if (now - lastHoverCheck >= 32) {
+        lastHoverCheck = now;
+        lastLagrangeHoverHit = pickLagrangeMarkerAtPointer(relX, relY, rect.width, rect.height);
+        if (!lastLagrangeHoverHit) {
+          lastGhostPathHovered = pickGhostPathAtPointer(relX, relY, rect.width, rect.height);
+          if (!lastGhostPathHovered) {
+            lastHoverHit = pickCelestialObjectAtPointer(e);
+            if (!lastHoverHit) {
+              const orbitHit = pickOrbitPathAtPointer({
+                event: e,
+                domElement: renderer.domElement,
+                camera,
+                raycaster: orbitRaycaster,
+                builtPlanets,
+                maxScreenDistPx: 12,
+              });
+              hoveredOrbitBodyId = orbitHit ? orbitHit.bodyId : null;
+            } else {
+              hoveredOrbitBodyId = null;
+            }
+          } else {
+            lastHoverHit = null;
+            hoveredOrbitBodyId = null;
+          }
+        } else {
+          lastGhostPathHovered = false;
+          lastHoverHit = null;
+          hoveredOrbitBodyId = null;
+        }
+      }
+
+      if (lastLagrangeHoverHit) {
+        cancelLagrangeTooltipHide();
+        if (hoveredLagrangeRef.current?.pointId !== lastLagrangeHoverHit.pointId) {
+          setLagrangeCsvExported(false);
+        }
+        renderer.domElement.style.cursor = 'pointer';
+        hoveredLagrangeRef.current = {
+          pointId: lastLagrangeHoverHit.pointId,
+          overlaySource: lastLagrangeHoverHit.overlaySource,
+          relX,
+          relY,
+          source: 'canvas',
+        };
+        if (hoveredGhostPathRef.current?.source === 'canvas') {
+          hoveredGhostPathRef.current = null;
+        }
+        if (hoverCursorStateRef.current?.source === 'canvas') {
+          hoverCursorStateRef.current = null;
+        }
+      } else if (lastGhostPathHovered) {
+        renderer.domElement.style.cursor = 'crosshair';
+        hoveredGhostPathRef.current = {
+          relX,
+          relY,
+          source: 'canvas',
+        };
+        if (hoveredLagrangeRef.current?.source === 'canvas') {
+          scheduleLagrangeTooltipHide('canvas');
+        }
+        if (hoverCursorStateRef.current?.source === 'canvas') {
+          hoverCursorStateRef.current = null;
+        }
+      } else {
+        if (hoveredLagrangeRef.current?.source === 'canvas') {
+          scheduleLagrangeTooltipHide('canvas');
+        }
+        if (hoveredGhostPathRef.current?.source === 'canvas') {
+          hoveredGhostPathRef.current = null;
+        }
+        if (lastHoverHit && propsRef.current.displaySettings.showHillSphere) {
+          renderer.domElement.style.cursor = 'crosshair';
+          hoverCursorStateRef.current = {
+            bodyId: lastHoverHit.bodyId,
+            moonId: lastHoverHit.moonId,
+            relX,
+            relY,
+            source: 'canvas',
+          };
+        } else if (lastHoverHit) {
+          renderer.domElement.style.cursor = 'pointer';
+          hoverCursorStateRef.current = null;
+        } else if (hoveredOrbitBodyId) {
+          renderer.domElement.style.cursor = 'ew-resize';
+          if (hoverCursorStateRef.current?.source === 'canvas') {
+            hoverCursorStateRef.current = null;
+          }
+        } else {
+          renderer.domElement.style.cursor = 'grab';
+          if (hoverCursorStateRef.current?.source === 'canvas') {
+            hoverCursorStateRef.current = null;
+          }
+        }
+      }
+    };
+
+    const onPointerLeave = () => {
+      if (!orbitDrag.active) {
+        hoveredOrbitBodyId = null;
+        lastLagrangeHoverHit = null;
+        lastGhostPathHovered = false;
+        renderer.domElement.style.cursor = 'grab';
+      }
+      if (hoverCursorStateRef.current?.source === 'canvas') {
+        hoverCursorStateRef.current = null;
+      }
+      if (hoveredLagrangeRef.current?.source === 'canvas') {
+        scheduleLagrangeTooltipHide('canvas');
+      }
+      if (hoveredGhostPathRef.current?.source === 'canvas') {
+        hoveredGhostPathRef.current = null;
+      }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     // 8. Resize Handling
     const onResize = () => {
-      if (!container) return;
+      if (!container || renderer.xr.isPresenting) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
@@ -893,10 +2250,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     // 9. Animation & Keplerian Simulation Loop
     const clock = new THREE.Clock();
     let frameId = 0;
-    let disposed = false;
     let lastTelemetryPush = 0;
     let lastEclipseSignature = '';
     let smoothedApparentBrightness = 0.65;
+    let smoothedBloomStrength = 0.44;
+    let smoothedBloomRadius = 0.56;
+    let smoothedBloomThreshold = 0.89;
     let smoothedStreakIntensity = 0;
     let smoothedStressIntensity = 0;
 
@@ -928,38 +2287,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       visualRadius: number,
       visible: boolean,
       width: number,
-      height: number
+      height: number,
+      opacityScale = 1
     ) {
-      const el = labelRefs.current[bodyId];
-      if (!el) return;
-      if (!visible) {
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-        return;
-      }
-
-      _projVec.set(worldX, worldY + visualRadius * 1.35 + 0.35, worldZ);
-      _projVec.project(camera);
-
-      // Behind camera check
-      if (_projVec.z > 1 || _projVec.z < -1) {
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-        return;
-      }
-
-      const sx = ((_projVec.x + 1) / 2) * width;
-      const sy = ((-_projVec.y + 1) / 2) * height;
-
-      if (sx < -60 || sx > width + 60 || sy < 40 || sy > height - 40) {
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-        return;
-      }
-
-      el.style.opacity = '1';
-      el.style.pointerEvents = 'auto';
-      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      updateProjectedBodyLabel({
+        el: labelRefs.current[bodyId],
+        camera,
+        worldX,
+        worldY,
+        worldZ,
+        yOffset: visualRadius * 1.35 + 0.35,
+        visible,
+        width,
+        height,
+        opacity: opacityScale,
+      });
     }
 
     function updateProjectedParallaxLabel(
@@ -1028,6 +2370,44 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       el.style.opacity = '1';
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+
+    function updateProjectedSunEarthLagrangeLabel(
+      pointId: string,
+      worldX: number,
+      worldY: number,
+      worldZ: number,
+      visible: boolean,
+      width: number,
+      height: number
+    ) {
+      const el = sunEarthLagrangeLabelRefs.current[pointId];
+      if (!el) return;
+      if (!visible) {
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+        return;
+      }
+
+      _projVec.set(worldX, worldY, worldZ);
+      _projVec.project(camera);
+      if (_projVec.z > 1 || _projVec.z < -1) {
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+        return;
+      }
+
+      const sx = ((_projVec.x + 1) / 2) * width;
+      const sy = ((-_projVec.y + 1) / 2) * height;
+      if (sx < 24 || sx > width - 24 || sy < 48 || sy > height - 68) {
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+        return;
+      }
+
+      el.style.opacity = '1';
+      el.style.pointerEvents = 'auto';
+      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy + 14).toFixed(1)}px, 0) translate(-50%, 0%)`;
     }
 
     function updateProjectedHeliosphereLabel(
@@ -1104,15 +2484,43 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     }
 
+    let prevZenModeState = propsRef.current.zenMode;
+    let zenLabelFadeRemainingSec = 0;
+    let lastReportedEclipseDilation: number | null = null;
+
     function tick() {
       if (disposed) return;
 
       // Handle star system swap if triggered
       if (systemChangeRef.current) {
-        loadSystemScene(systemChangeRef.current);
+        const nextSys = systemChangeRef.current;
+        loadSystemScene(nextSys);
         systemChangeRef.current = null;
         lastParallaxKey = '';
+        if (renderer.xr.isPresenting) {
+          if (activeXrMode === 'ar') {
+            const arPose = computeArTabletopRigPose(
+              nextSys.orreryOuterRadius,
+              propsRef.current.displaySettings.arScalePreset,
+              activeXrRefSpaceType
+            );
+            xrRig.scale.setScalar(arPose.invScale);
+            xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
+            xrRig.rotation.set(0, 0, 0);
+            lastArScalePreset = propsRef.current.displaySettings.arScalePreset;
+          } else {
+            xrRig.position.set(...nextSys.defaultCameraPos);
+            xrRig.rotation.set(
+              0,
+              computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }),
+              0
+            );
+          }
+          xrManualOffset = false;
+        }
       }
+
+      const isXrPresenting = renderer.xr.isPresenting;
 
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
@@ -1122,45 +2530,227 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         focusedMoonId: curMoonFocus,
         isPlaying: playing,
         timeScaleDaysPerSec: speed,
+        displaySettings: curDisplay,
+        zenMode: curZenMode,
+        discoveryMode: curDiscoveryMode,
+        discoveryMatchIds: curDiscoveryMatchIds,
+        starClusterVisibleIds: curClusterVisibleIds,
+        selectedClusterStarId: curSelectedClusterStarId,
+        starClusterOptions: curClusterOptions,
+        cameraViewMode: viewMode,
+        orbitSnap: curOrbitSnap,
+        focusedParallaxStarId: curFocusedParallaxStarId,
+        onEclipseDilationChange: pushEclipseDilation,
+        onTelemetryUpdate: pushTelemetry,
+        onParallaxUpdate: pushParallax,
+      } = propsRef.current;
+
+      const {
         showOrbits: orbitsVis,
+        showCircularOrbits: circularOrbitsVis,
         showTrails: trailsVis,
-        showLabels: labelsVis,
+        fadeOrbit: curFadeOrbit,
+        depthFadeTrails: curDepthFadeTrails,
+        orbitColors: curOrbitColors,
         showHabitableZone: hzVis,
         showOrreryDial: dialVis,
         showEclipticGrid: eclipticGridVis,
         showGravityWell: gravityWellVis,
         showLagrangePoints: curShowLagrange,
+        showSunEarthLagrange: curShowSunEarthLagrange,
         showLagrangeContours: lagrangeContoursVis,
-        showLagrangeLabels: curShowLagrangeLabels,
+        showLagrangePath: curShowLagrangePath,
+        showHaloOrbits: curShowHaloOrbits,
+        showL4L5Labels: curShowL4L5Labels,
         showHillSphere: curShowHillSphere,
-        showHillSphereLabels: curShowHillSphereLabels,
+        showStabilityHeatmap: curShowStabilityHeatmap,
         showHeliopause: curShowHeliopause,
-        showHeliopauseLabels: curShowHeliopauseLabels,
         parallaxView: curParallaxView,
-        showParallaxLabels: curParallaxLabels,
         sunIntensity: curSunIntensity,
+        starGlowIntensity: curStarGlowIntensity,
+        showBloomLensFlares: curBloomLensFlares,
+        lightingEnvironment: curLightingEnvironment,
         ambientLightEnabled: curAmbientEnabled,
         dynamicLighting: curDynamicLighting,
         showVelocityVectors: curShowVelocityVectors,
+        showAllVelocityVectors: curShowAllVelocityVectors,
+        showTidalForces: curShowTidalForces,
+        showRings: ringsVis,
+        showConstellations: constellationsVis,
+        showCelestialSphere: celestialSphereVis,
+        showResonances: resonancesVis,
+        showResonanceMap: resonanceMapVis,
+        showResonanceChains: resonanceChainsVis,
+        showCollisionProximity: collisionProximityVis,
+        showSpectralClasses: spectralClassesVis,
+        showRotation: rotationVis,
+        starClusterView: curStarClusterView,
+        lightTravelDelay: curLightTravelDelay,
+        lightDelayScale: curLightDelayScale,
         surfaceColorMode: curSurfaceColorMode,
-        cameraViewMode: viewMode,
-        onTelemetryUpdate: pushTelemetry,
-        onParallaxUpdate: pushParallax,
-      } = propsRef.current;
-
-      const prevSimDays = simDaysRef.current;
-      if (playing) {
-        simDaysRef.current += dt * speed;
+        surfaceMaterialSource: curSurfaceMaterialSource,
+        bodyMaterialOverrides: curBodyMaterialOverrides,
+        showPlanetInterior: curShowPlanetInterior,
+        vrEnvironment: curVrEnvironment,
+        vrEnvironmentDesktopPreview: curVrEnvironmentDesktopPreview,
+      } = curDisplay;
+      const curHighlightedInteriorLayerId =
+        propsRef.current.highlightedInteriorLayerId ?? null;
+      if (curZenMode && !prevZenModeState) {
+        zenLabelFadeRemainingSec = 0.25;
+      } else if (!curZenMode) {
+        zenLabelFadeRemainingSec = 0;
+      } else if (zenLabelFadeRemainingSec > 0) {
+        zenLabelFadeRemainingSec = Math.max(0, zenLabelFadeRemainingSec - dt);
       }
-      const simDays = simDaysRef.current;
-      const shouldResetTrails = resetTrailsPendingRef.current;
+      prevZenModeState = curZenMode;
+
+      const hudLabelsAllowed = !curZenMode || zenLabelFadeRemainingSec > 0;
+      const labelsVis = curDisplay.showLabels && hudLabelsAllowed;
+      const curShowLagrangeLabels = hudLabelsAllowed;
+      const curShowHillSphereLabels = labelsVis;
+      const curShowHeliopauseLabels = labelsVis;
+      const curParallaxLabels = hudLabelsAllowed;
+      const curShowConstellationLabels = hudLabelsAllowed;
+      const curShowResonanceLabels = hudLabelsAllowed;
+      const curShowSpectralLabels = hudLabelsAllowed;
+      const curShowRotationLabels = hudLabelsAllowed;
+      const curShowStarClusterLabels = hudLabelsAllowed;
+
+      let shouldResetTrails = resetTrailsPendingRef.current;
       resetTrailsPendingRef.current = false;
 
-      // Global scene lighting & dynamic ray-traced shadow controls
-      starPointLight.intensity = baseStarIntensity * 1.18 * curSunIntensity;
-      hemiLight.intensity = curAmbientEnabled ? 0.26 : 0.03;
-      keyDirLight.intensity = curAmbientEnabled ? 0.1 : 0;
-      scene.environmentIntensity = curAmbientEnabled ? 0.14 : 0.02;
+      // Smooth perceptual critically-damped easing for simulation time-scale adjustments
+      const prefersReducedMotion = Boolean(reducedMotionQuery?.matches);
+      const desiredTimeScale = playing ? speed : 0;
+      if (shouldResetTrails && !playing) {
+        snapTimeScaleEaser(timeScaleEaser, 0);
+      }
+      const effectiveSpeed = stepTimeScaleEaser(timeScaleEaser, desiredTimeScale, dt, {
+        smoothTimeSec: playing
+          ? DEFAULT_TIME_SCALE_SMOOTH_TIME_SEC
+          : PAUSE_COAST_SMOOTH_TIME_SEC,
+        reducedMotion: prefersReducedMotion,
+      });
+      const isTimeScaleTransitioning = !timeScaleEaser.isSettled;
+      const emitTimeScale = propsRef.current.onEffectiveTimeScaleChange;
+      if (emitTimeScale) {
+        const nowEmitMs = performance.now();
+        const stateChanged = isTimeScaleTransitioning !== lastReportedTransitioning;
+        const speedDelta = Math.abs(effectiveSpeed - lastReportedEasedSpeed);
+        const relThreshold = Math.max(0.005, Math.abs(lastReportedEasedSpeed) * 0.015);
+        if (
+          stateChanged ||
+          (isTimeScaleTransitioning &&
+            nowEmitMs - lastTimeScaleEmitMs >= 40 &&
+            speedDelta >= relThreshold)
+        ) {
+          lastReportedEasedSpeed = effectiveSpeed;
+          lastReportedTransitioning = isTimeScaleTransitioning;
+          lastTimeScaleEmitMs = nowEmitMs;
+          emitTimeScale(effectiveSpeed, isTimeScaleTransitioning);
+        }
+      }
+
+      const prevSimDays = simDaysRef.current;
+      let stepSpeed = effectiveSpeed;
+      let activeEclipseDilation: number | null = null;
+      if (playing && curFocus && Math.abs(effectiveSpeed) > 0.14) {
+        const focusPlanetData = curSys.planets.find(
+          (p) => p.id === curFocus && p.moons && p.moons.length > 0
+        );
+        if (focusPlanetData) {
+          const activeNow = evaluatePlanetEclipsesAtEpoch(
+            curSys,
+            focusPlanetData,
+            prevSimDays
+          ).filter((ae) => ae.status === 'active');
+          if (activeNow.length > 0) {
+            const sign = effectiveSpeed >= 0 ? 1 : -1;
+            const slowCap = Math.min(Math.abs(effectiveSpeed), 0.12);
+            stepSpeed = sign * slowCap;
+            activeEclipseDilation = stepSpeed;
+          }
+        }
+      }
+      if (pushEclipseDilation && activeEclipseDilation !== lastReportedEclipseDilation) {
+        const changed =
+          (activeEclipseDilation === null) !== (lastReportedEclipseDilation === null) ||
+          (activeEclipseDilation !== null &&
+            lastReportedEclipseDilation !== null &&
+            Math.abs(activeEclipseDilation - lastReportedEclipseDilation) > 0.005);
+        if (changed) {
+          lastReportedEclipseDilation = activeEclipseDilation;
+          pushEclipseDilation(activeEclipseDilation);
+        }
+      }
+      if (Math.abs(stepSpeed) > 1e-6) {
+        simDaysRef.current += dt * stepSpeed;
+      }
+      const simDays = simDaysRef.current;
+
+      // Global scene lighting environment preset & dynamic ray-traced shadow controls
+      const lightTargets = resolveLightingRigTargets(
+        curLightingEnvironment,
+        curAmbientEnabled,
+        curSunIntensity,
+        baseStarIntensity
+      );
+      const lightLerp = 1 - Math.exp(-7.5 * dt);
+
+      _ambientTargetColor.set(lightTargets.ambientColorHex);
+      ambientLight.color.lerp(_ambientTargetColor, lightLerp);
+      ambientLight.intensity = THREE.MathUtils.damp(
+        ambientLight.intensity,
+        lightTargets.ambientIntensity,
+        7.5,
+        dt
+      );
+
+      _hemiSkyTargetColor.set(lightTargets.hemiSkyColorHex);
+      _hemiGroundTargetColor.set(lightTargets.hemiGroundColorHex);
+      hemiLight.color.lerp(_hemiSkyTargetColor, lightLerp);
+      hemiLight.groundColor.lerp(_hemiGroundTargetColor, lightLerp);
+      hemiLight.intensity = THREE.MathUtils.damp(
+        hemiLight.intensity,
+        lightTargets.hemiIntensity,
+        7.5,
+        dt
+      );
+
+      _dirTargetColor.set(lightTargets.directionalColorHex);
+      keyDirLight.color.lerp(_dirTargetColor, lightLerp);
+      keyDirLight.intensity = THREE.MathUtils.damp(
+        keyDirLight.intensity,
+        lightTargets.directionalIntensity,
+        7.5,
+        dt
+      );
+      _dirTargetPos.set(
+        lightTargets.directionalPosition[0],
+        lightTargets.directionalPosition[1],
+        lightTargets.directionalPosition[2]
+      );
+      keyDirLight.position.lerp(_dirTargetPos, lightLerp);
+
+      starPointLight.intensity = THREE.MathUtils.damp(
+        starPointLight.intensity,
+        lightTargets.starPointIntensity,
+        7.5,
+        dt
+      );
+      scene.environmentIntensity = THREE.MathUtils.damp(
+        scene.environmentIntensity,
+        lightTargets.environmentIntensity,
+        7.5,
+        dt
+      );
+      renderer.toneMappingExposure = THREE.MathUtils.damp(
+        renderer.toneMappingExposure,
+        lightTargets.toneMappingExposure,
+        7.5,
+        dt
+      );
 
       if (curDynamicLighting !== prevDynamicLighting) {
         prevDynamicLighting = curDynamicLighting;
@@ -1171,37 +2761,160 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         keyDirLight.castShadow = shadowsOn;
       }
 
-      // Visibility toggles
+      // Visibility toggles & lazy on-demand construction of heavy analytical overlays
       if (dialGroup) dialGroup.visible = dialVis;
-      if (hzMesh) hzMesh.visible = hzVis;
+      if (hzMesh) {
+        hzMesh.visible = hzVis || curDiscoveryMode;
+        const hzMat = hzMesh.material as THREE.MeshBasicMaterial;
+        hzMat.opacity = curDiscoveryMode ? 0.96 : 0.85;
+      }
+      if (hzDiscoveryGroup) {
+        hzDiscoveryGroup.visible = curDiscoveryMode;
+        if (curDiscoveryMode) {
+          const edgeMat = hzDiscoveryGroup.userData.edgeMat as THREE.MeshBasicMaterial | undefined;
+          if (edgeMat) {
+            edgeMat.opacity = 0.5 + 0.16 * Math.sin(elapsed * 1.9);
+          }
+        }
+      }
+      if (eclipticGridVis && !eclipticGridGroup) {
+        eclipticGridGroup = buildEclipticGridGroup(curSys);
+        systemRoot.add(eclipticGridGroup);
+      }
       if (eclipticGridGroup) eclipticGridGroup.visible = eclipticGridVis;
+
+      if (circularOrbitsVis && !circularOrbitOverlay) {
+        circularOrbitOverlay = buildCircularOrbitOverlay(curSys);
+        systemRoot.add(circularOrbitOverlay.root);
+      }
+      if (circularOrbitOverlay) {
+        circularOrbitOverlay.root.visible = circularOrbitsVis;
+        if (circularOrbitsVis) {
+          circularOrbitOverlay.updateFocus(curFocus);
+        }
+      }
+
+      if (gravityWellVis && !gravityWellOverlay) {
+        gravityWellOverlay = buildGravityWellOverlay(curSys);
+        systemRoot.add(gravityWellOverlay.root);
+      }
       if (gravityWellOverlay) gravityWellOverlay.root.visible = gravityWellVis;
+
+      if (lagrangeContoursVis && !lagrangeContoursOverlay) {
+        lagrangeContoursOverlay = buildLagrangeContoursOverlay(curSys);
+        systemRoot.add(lagrangeContoursOverlay.root);
+      }
       if (lagrangeContoursOverlay) lagrangeContoursOverlay.root.visible = lagrangeContoursVis;
+
+      if (resonancesVis && !orbitalResonanceOverlay) {
+        orbitalResonanceOverlay = buildOrbitalResonanceOverlay(curSys);
+        systemRoot.add(orbitalResonanceOverlay.root);
+      }
+      if (orbitalResonanceOverlay) orbitalResonanceOverlay.root.visible = resonancesVis;
+
+      if (resonanceMapVis && !resonanceMapOverlay) {
+        resonanceMapOverlay = buildResonanceMapOverlay(curSys);
+        systemRoot.add(resonanceMapOverlay.root);
+      }
+      if (resonanceMapOverlay) resonanceMapOverlay.root.visible = resonanceMapVis;
+
+      if (resonanceChainsVis && !resonanceChainOverlay) {
+        resonanceChainOverlay = buildResonanceChainOverlay(curSys);
+        systemRoot.add(resonanceChainOverlay.root);
+      }
+      if (resonanceChainOverlay) resonanceChainOverlay.root.visible = resonanceChainsVis;
+
+      if (collisionProximityVis && !collisionProximityOverlay) {
+        collisionProximityOverlay = buildCollisionProximityOverlay(curSys);
+        systemRoot.add(collisionProximityOverlay.root);
+      }
+      if (collisionProximityOverlay) {
+        collisionProximityOverlay.root.visible = collisionProximityVis;
+      }
+
+      if (curShowHeliopause && !builtHeliosphere) {
+        builtHeliosphere = buildHeliosphereBoundaryGroup(curSys);
+        systemRoot.add(builtHeliosphere.root);
+      }
       if (builtHeliosphere) builtHeliosphere.root.visible = curShowHeliopause;
 
-      // Update Star shader, corona & spin
+      // Smoothly damp light-travel delay transition so planets glide along their orbits
+      const targetLightBlend = curLightTravelDelay ? 1 : 0;
+      lightDelayBlend = THREE.MathUtils.damp(lightDelayBlend, targetLightBlend, 6.5, dt);
+      if (Math.abs(lightDelayBlend - targetLightBlend) < 0.0005) {
+        lightDelayBlend = targetLightBlend;
+      }
+      const lightDelayModeChanged =
+        curLightTravelDelay !== lastLightDelayEnabled ||
+        curLightDelayScale !== lastLightDelayScale;
+      lastLightDelayEnabled = curLightTravelDelay;
+      lastLightDelayScale = curLightDelayScale;
+      const isLightDelayTransitioning = Math.abs(lightDelayBlend - targetLightBlend) > 0.005;
+      if (lightDelayModeChanged || isLightDelayTransitioning) {
+        shouldResetTrails = true;
+      }
+      const lightDelayActive = lightDelayBlend > 0.0005;
+      if (lightDelayActive && !lightDelayOverlay) {
+        lightDelayOverlay = buildLightDelayOverlay(curSys);
+        systemRoot.add(lightDelayOverlay.root);
+      }
+      if (lightDelayOverlay && !lightDelayActive) {
+        lightDelayOverlay.root.visible = false;
+      }
+
+      // Update Star shader, spectral-class glow layers, corona halos & spin
+      const activeGlowPalette =
+        builtStar?.glowPalette ??
+        computeSpectralStarGlowPalette(curSys.star.spectralOrClass, curSys.starTempK);
+      const glowParams = computeStarGlowShaderParams(
+        curStarGlowIntensity,
+        curSunIntensity,
+        activeGlowPalette,
+        smoothedStressIntensity,
+        _starGlowParamsScratch
+      );
+
       if (builtStar) {
         builtStar.photosphereMaterial.uniforms.uTime.value = elapsed;
-        builtStar.photosphereMaterial.uniforms.uRadiance.value = THREE.MathUtils.clamp(
-          0.84 + 0.44 * curSunIntensity,
-          0.35,
-          2.1
+        builtStar.photosphereMaterial.uniforms.uRadiance.value = glowParams.photosphereRadianceBoost;
+        builtStar.photosphereMaterial.uniforms.uLimbGlow.value = glowParams.photosphereLimbGlow;
+        builtStar.chromosphereMaterial.uniforms.uIntensity.value = glowParams.chromosphereIntensity;
+        builtStar.chromosphere.visible = glowParams.chromosphereIntensity > 0.005;
+
+        const starSpinRad = computeSiderealRotationRad(
+          simDays,
+          builtStar.data.rotationPeriodHours
         );
-        builtStar.photosphere.rotation.y = elapsed * 0.04;
-        builtStar.prominenceGroup.rotation.y = elapsed * 0.04;
+        builtStar.photosphere.rotation.y = starSpinRad;
+        builtStar.prominenceGroup.rotation.y = starSpinRad;
+        builtStar.prominenceMaterial.opacity = glowParams.prominenceOpacity;
         builtStar.focusRing.visible = curFocus === builtStar.data.id;
+
         const coronaMat = builtStar.coronaSprite.material as THREE.SpriteMaterial;
-        coronaMat.opacity = THREE.MathUtils.clamp(0.16 + 0.52 * curSunIntensity, 0.08, 0.98);
-        const coronaScale =
-          builtStar.data.visualRadius * (3.9 + 0.95 * Math.min(curSunIntensity, 1.8));
+        coronaMat.opacity = glowParams.innerCoronaOpacity;
+        builtStar.coronaSprite.visible = glowParams.innerCoronaOpacity > 0.004;
+        const coronaScale = builtStar.data.visualRadius * glowParams.innerCoronaScaleMult;
         builtStar.coronaSprite.scale.set(coronaScale, coronaScale, 1);
+
+        const outerHaloMat = builtStar.outerHaloSprite.material as THREE.SpriteMaterial;
+        outerHaloMat.opacity = glowParams.outerHaloOpacity;
+        builtStar.outerHaloSprite.visible = glowParams.outerHaloOpacity > 0.004;
+        const outerHaloScale = builtStar.data.visualRadius * glowParams.outerHaloScaleMult;
+        builtStar.outerHaloSprite.scale.set(outerHaloScale, outerHaloScale, 1);
       }
-      if (bloomPass) {
-        bloomPass.strength = THREE.MathUtils.clamp(
-          0.16 + 0.28 * curSunIntensity + 0.22 * smoothedStressIntensity,
-          0.08,
-          0.92
-        );
+
+      const starfieldMat = starfield.material as THREE.MeshBasicMaterial;
+      starfieldMat.color.setScalar(glowParams.starfieldBrightness);
+
+      if (spectralClassesVis && !hostStarSpectralHalo) {
+        hostStarSpectralHalo = buildHostStarSpectralHalo(curSys);
+        systemRoot.add(hostStarSpectralHalo.root);
+      }
+      if (hostStarSpectralHalo) {
+        hostStarSpectralHalo.root.visible = spectralClassesVis;
+        if (spectralClassesVis) {
+          hostStarSpectralHalo.update(camera, elapsed);
+        }
       }
 
       // Observer sightline unit vector in XZ plane (defaults to +Z when top-down)
@@ -1212,37 +2925,207 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const sightZ = viewHoriz > 1.5 ? viewZ / viewHoriz : 1;
       const starVisR = builtStar?.data.visualRadius ?? 4.0;
 
+      // Adaptive camera-space depth range for trail & orbital path depth opacity decay (zero allocations)
+      const camDistToTarget = camera.position.distanceTo(controls.target);
+      let systemOuterOrbitR = 45;
+      let focusBodyVisR = 0;
+      for (let k = 0; k < builtPlanets.length; k++) {
+        const bpCheck = builtPlanets[k];
+        if (bpCheck.data.orbitRadiusScene > systemOuterOrbitR) {
+          systemOuterOrbitR = bpCheck.data.orbitRadiusScene;
+        }
+        if (curFocus === bpCheck.data.id) {
+          focusBodyVisR = bpCheck.data.visualRadius;
+        }
+      }
+      computeTrailDepthDecayRange(
+        camDistToTarget,
+        systemOuterOrbitR,
+        focusBodyVisR,
+        _trailDepthRange
+      );
+
       // Update Planets, Axial Spin, Moons, Persistent Trails, Transit/Occultation & Focus Reticles
       let focusedPlanet: BuiltPlanet | null = null;
       const frameEclipses: ActiveEclipseTelemetry[] = [];
-      const absSpeedForEclipses = Math.max(0.001, Math.abs(speed));
+      const absSpeedForEclipses = Math.max(0.001, Math.abs(effectiveSpeed));
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
-        applyPlanetSurfaceColorMode(bp, curSurfaceColorMode);
-        bp.orbitLine.visible = orbitsVis;
+        const effPlanetSrc = resolveEffectiveMaterialSource(
+          bp.data.id,
+          curSurfaceMaterialSource,
+          curBodyMaterialOverrides
+        );
+        applyPlanetSurfaceMaterial(
+          bp,
+          curSurfaceColorMode,
+          effPlanetSrc,
+          albedoManager
+        );
+        for (let mIdx = 0; mIdx < bp.moons.length; mIdx++) {
+          const bm = bp.moons[mIdx];
+          const effMoonSrc = resolveEffectiveMaterialSource(
+            bm.spec.id,
+            curSurfaceMaterialSource,
+            curBodyMaterialOverrides
+          );
+          applyMoonSurfaceMaterial(bm, effMoonSrc, albedoManager);
+        }
+        bp.orbitLine.visible = orbitsVis || circularOrbitsVis;
         bp.trail.line.visible = trailsVis;
+
+        // Discovery Mode: emphasize matching habitable candidates & dim non-candidates
+        const discoveryTier = curDiscoveryMode ? curDiscoveryMatchIds?.[bp.data.id] : undefined;
+        const customOrbitHex = resolveOrbitColorHex(bp.data, curOrbitColors);
+        const orbitUniforms = bp.orbitMaterial.uniforms;
+        let targetTrailOpacity = bp.baseTrailOpacity;
+        let activeOrbitHex = customOrbitHex;
+        if (curDiscoveryMode) {
+          if (discoveryTier) {
+            const tierHex =
+              discoveryTier === 'earth-like'
+                ? 0x34d399
+                : discoveryTier === 'hz-exomoon'
+                  ? 0x38bdf8
+                  : 0xfbbf24;
+            const tierHexStr =
+              discoveryTier === 'earth-like'
+                ? '#34d399'
+                : discoveryTier === 'hz-exomoon'
+                  ? '#38bdf8'
+                  : '#fbbf24';
+            const innerHex =
+              discoveryTier === 'earth-like'
+                ? 0x6ee7b7
+                : discoveryTier === 'hz-exomoon'
+                  ? 0x7dd3fc
+                  : 0xfde68a;
+            activeOrbitHex = tierHexStr;
+            orbitUniforms.uOpacity.value = 0.92;
+            targetTrailOpacity = bp.baseTrailOpacity;
+
+            bp.discoveryBeaconGroup.visible = true;
+            const pulse = 1 + 0.045 * Math.sin(elapsed * 2.2 + i * 0.9);
+            bp.discoveryBeaconGroup.scale.set(pulse, 1, pulse);
+            bp.discoveryBeaconOuter.rotation.y = elapsed * 0.35;
+            bp.discoveryBeaconInner.rotation.y = -elapsed * 0.55;
+            const outerMat = bp.discoveryBeaconOuter.material as THREE.MeshBasicMaterial;
+            const innerMat = bp.discoveryBeaconInner.material as THREE.MeshBasicMaterial;
+            outerMat.color.setHex(tierHex);
+            outerMat.opacity = 0.72 + 0.16 * Math.sin(elapsed * 2.2 + i * 0.9);
+            innerMat.color.setHex(innerHex);
+            innerMat.opacity = 0.58;
+          } else {
+            bp.discoveryBeaconGroup.visible = false;
+            orbitUniforms.uOpacity.value = curFocus === bp.data.id ? 0.42 : 0.11;
+            targetTrailOpacity = curFocus === bp.data.id ? 0.55 : 0.14;
+          }
+        } else {
+          bp.discoveryBeaconGroup.visible = false;
+          orbitUniforms.uOpacity.value = bp.baseOrbitOpacity;
+          targetTrailOpacity = bp.baseTrailOpacity;
+        }
+        const isOrbitInteractiveHighlight =
+          hoveredOrbitBodyId === bp.data.id ||
+          (orbitDrag.active && orbitDrag.bodyId === bp.data.id);
+        if (isOrbitInteractiveHighlight) {
+          orbitUniforms.uOpacity.value = 0.96;
+        }
+        if (bp.appliedOrbitColorHex !== activeOrbitHex) {
+          bp.appliedOrbitColorHex = activeOrbitHex;
+          orbitUniforms.uColor.value.set(activeOrbitHex);
+        }
+        orbitUniforms.uDepthDecayEnabled.value = curDepthFadeTrails ? 1.0 : 0.0;
+        orbitUniforms.uDepthNear.value = _trailDepthRange.near;
+        orbitUniforms.uDepthFar.value = _trailDepthRange.far;
+        syncOrbitalTrailAppearance(bp.trail, activeOrbitHex, curFadeOrbit);
+        syncOrbitalTrailDepthUniforms(
+          bp.trail,
+          curDepthFadeTrails,
+          _trailDepthRange.near,
+          _trailDepthRange.far,
+          targetTrailOpacity
+        );
+
+        if (bp.ringMesh) {
+          bp.ringMesh.visible = ringsVis;
+        }
+        if (bp.ringShadowEnabledUniform) {
+          bp.ringShadowEnabledUniform.value = ringsVis ? 1.0 : 0.0;
+        }
         bp.armatureGroup.visible = false;
 
+        const planetPhaseOffsetDeg = orbitPhaseOffsetsRef.current[bp.data.id] ?? 0;
+        const planetPhaseDays = phaseOffsetDegToDays(
+          bp.data.orbitalPeriodDays,
+          planetPhaseOffsetDeg
+        );
+        const phasedSimDays = simDays + planetPhaseDays;
+
+        let kState: KeplerianState;
+        let effectiveSimDays = phasedSimDays;
+        let planetLightDelay: LightDelayTelemetry | null = null;
+        if (lightDelayActive) {
+          const lightEval = evaluateLightTravelDelay(
+            bp.data,
+            phasedSimDays,
+            curSys.starMassSolar,
+            curLightDelayScale,
+            lightDelayBlend
+          );
+          kState = lightEval.apparentState;
+          effectiveSimDays = lightEval.telemetry.retardedSimDays;
+          planetLightDelay = lightEval.telemetry;
+
+          if (i < lightDelayInputsScratch.length) {
+            const inp = lightDelayInputsScratch[i];
+            inp.simDays = phasedSimDays;
+            inp.retardedDays = lightEval.telemetry.retardedSimDays;
+            inp.trueX = lightEval.trueState.x;
+            inp.trueY = lightEval.trueState.y;
+            inp.trueZ = lightEval.trueState.z;
+            inp.apparentX = lightEval.apparentState.x;
+            inp.apparentY = lightEval.apparentState.y;
+            inp.apparentZ = lightEval.apparentState.z;
+          }
+
+          const badgeEl = lightDelayBadgeRefs.current[bp.data.id];
+          if (badgeEl) {
+            badgeEl.textContent = `−${formatLightTimeCompact(lightEval.telemetry.lightTimeSec)}`;
+          }
+        } else {
+          kState = computeKeplerianState(bp.data, phasedSimDays, curSys.starMassSolar);
+        }
+
         // Subdivide trail samples when simulation moves quickly across an orbit
+        const isBeingDragged = orbitDrag.active && orbitDrag.bodyId === bp.data.id;
         const deltaDays = simDays - prevSimDays;
-        if (trailsVis && !shouldResetTrails && playing && Math.abs(deltaDays) > 0) {
+        if (trailsVis && !shouldResetTrails && !isBeingDragged && playing && Math.abs(deltaDays) > 0) {
           const maxStepDays = Math.max(0.05, bp.data.orbitalPeriodDays / 90);
           const subSteps = Math.min(8, Math.max(1, Math.ceil(Math.abs(deltaDays) / maxStepDays)));
           if (subSteps > 1) {
+            const delayOffsetDays = phasedSimDays - effectiveSimDays;
             for (let s = 1; s < subSteps; s++) {
-              const subDay = prevSimDays + (deltaDays * s) / subSteps;
+              const subDay =
+                prevSimDays + planetPhaseDays + (deltaDays * s) / subSteps - delayOffsetDays;
               const subState = computeKeplerianState(bp.data, subDay, curSys.starMassSolar);
               appendOrbitalTrailPoint(bp.trail, subState.x, subState.y, subState.z);
             }
           }
         }
 
-        const kState: KeplerianState = computeKeplerianState(
-          bp.data,
-          simDays,
-          curSys.starMassSolar
-        );
         bp.root.position.set(kState.x, kState.y, kState.z);
+        bp.orbitMaterial.uniforms.uPlanetPhase.value = kState.eccentricAnomalyRad / (Math.PI * 2);
+        bp.orbitMaterial.uniforms.uFadeOrbit.value = curFadeOrbit ? 1.0 : 0.0;
+        const activeFlowDir =
+          Math.abs(effectiveSpeed) > 1e-4
+            ? effectiveSpeed < 0
+              ? -1.0
+              : 1.0
+            : speed < 0
+              ? -1.0
+              : 1.0;
+        bp.orbitMaterial.uniforms.uDirection.value = activeFlowDir;
         bp.ringShadowPosUniform?.value.set(kState.x, kState.y, kState.z);
         if (bp.ringDynamicLightingUniform) {
           bp.ringDynamicLightingUniform.value = curDynamicLighting ? 1.0 : 0.0;
@@ -1304,21 +3187,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           bp.alignmentGroup.visible = false;
         }
 
-        if (shouldResetTrails) {
+        if (shouldResetTrails || isBeingDragged) {
           resetOrbitalTrail(bp.trail, kState.x, kState.y, kState.z);
         } else if (trailsVis && playing) {
           appendOrbitalTrailPoint(bp.trail, kState.x, kState.y, kState.z);
         }
 
-        // Axial spin (scaled smoothly so planets visibly turn without dizzying strobe)
-        const spinDir = bp.data.rotationPeriodHours < 0 ? -1 : 1;
-        const spinRate = 0.25 + (24 / Math.max(8, Math.abs(bp.data.rotationPeriodHours))) * 0.35;
-        bp.surfaceMesh.rotation.y = (elapsed * spinRate * spinDir) % (Math.PI * 2);
+        // Actual sidereal axial spin physics (evaluated at effective retarded epoch when Light Delay is active)
+        const spinRad = computeSiderealRotationRad(effectiveSimDays, bp.data.rotationPeriodHours);
+        bp.surfaceMesh.rotation.y = spinRad;
         if (bp.cloudMesh) {
-          bp.cloudMesh.rotation.y = bp.surfaceMesh.rotation.y * 1.15;
+          bp.cloudMesh.rotation.y = computeSiderealRotationRad(
+            effectiveSimDays,
+            bp.data.rotationPeriodHours / 1.04
+          );
         }
+        bp.rotationOverlay.update(kState.x, kState.y, kState.z, spinRad, rotationVis);
 
-        // Moons, world-space moon trails, moon/planet eclipse shadow uniforms & live eclipse detector
+        // Moons, sidereal moon spin, world-space moon trails & eclipse detector
         const moonOccSlots = bp.planetShadowUniforms.uMoonOccluders.value;
         for (let slot = 0; slot < moonOccSlots.length; slot++) {
           moonOccSlots[slot].set(0, 0, 0, 0);
@@ -1328,9 +3214,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           for (let m = 0; m < bp.moons.length; m++) {
             const bm = bp.moons[m];
             const moonPeriod = bm.spec.orbitalPeriodDays;
-            const moonAngle = (simDays / moonPeriod) * Math.PI * 2;
+            const moonAngle = (effectiveSimDays / moonPeriod) * Math.PI * 2;
             bm.pivot.rotation.y = moonAngle;
+            bm.mesh.rotation.y = computeMoonLocalRotationRad(effectiveSimDays, bm.spec);
             bm.trail.line.visible = trailsVis;
+            syncOrbitalTrailAppearance(bm.trail, bm.spec.color, curFadeOrbit);
+            syncOrbitalTrailDepthUniforms(
+              bm.trail,
+              curDepthFadeTrails,
+              _trailDepthRange.near,
+              _trailDepthRange.far
+            );
             bm.shadowUniforms.uDynamicLighting.value = curDynamicLighting ? 1.0 : 0.0;
             bm.shadowUniforms.uStarRadius.value = starVisR;
           }
@@ -1338,11 +3232,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           for (let m = 0; m < bp.moons.length; m++) {
             const bm = bp.moons[m];
             bm.mesh.getWorldPosition(_vec3A);
+            if (rotationVis) {
+              bm.pivot.getWorldQuaternion(_quatA).invert();
+              bm.rotationOverlay.update(_vec3A.x, _vec3A.y, _vec3A.z, _quatA, true);
+            } else {
+              bm.rotationOverlay.update(0, 0, 0, _quatA, false);
+            }
             if (curDynamicLighting && m < moonOccSlots.length) {
               moonOccSlots[m].set(_vec3A.x, _vec3A.y, _vec3A.z, bm.spec.radiusScene);
             }
-            if (trailsVis && (playing || shouldResetTrails)) {
-              if (shouldResetTrails) {
+            if (trailsVis && (playing || shouldResetTrails || isBeingDragged)) {
+              if (shouldResetTrails || isBeingDragged) {
                 resetOrbitalTrail(bm.trail, _vec3A.x, _vec3A.y, _vec3A.z);
               } else {
                 appendOrbitalTrailPoint(bm.trail, _vec3A.x, _vec3A.y, _vec3A.z);
@@ -1365,7 +3265,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 _vec3A.x,
                 _vec3A.y,
                 _vec3A.z,
-                simDays
+                simDays,
+                { planet: bp.data, moon: bm.spec, starMassSolar: curSys.starMassSolar }
               );
               if (detected) {
                 frameEclipses.push(detected);
@@ -1378,7 +3279,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
 
         const isFocused = curFocus === bp.data.id;
-        bp.focusRing.visible = isFocused && !curMoonFocus;
+        bp.focusRing.visible = (isFocused && !curMoonFocus) || isBeingDragged;
         if (isFocused) {
           focusedPlanet = bp;
         }
@@ -1389,7 +3290,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
 
-        // Store live telemetry
+        // Store live telemetry + instantaneous apparent retrograde state
+        const apparentMotion = evaluateApparentRetrograde(curSys, bp.data, effectiveSimDays);
         const tEntry = liveTelemetry[bp.data.id];
         if (tEntry) {
           tEntry.trueAnomalyDeg = THREE.MathUtils.radToDeg(kState.trueAnomalyRad);
@@ -1397,6 +3299,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           tEntry.velocityKmS = kState.velocityKmS;
           tEntry.transitPhaseNorm = transitPhaseNorm;
           tEntry.activeEclipse = planetActiveEclipse;
+          tEntry.apparentMotion = apparentMotion;
+          tEntry.lightDelay = planetLightDelay;
         } else {
           liveTelemetry[bp.data.id] = {
             trueAnomalyDeg: THREE.MathUtils.radToDeg(kState.trueAnomalyRad),
@@ -1404,6 +3308,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             velocityKmS: kState.velocityKmS,
             transitPhaseNorm,
             activeEclipse: planetActiveEclipse,
+            apparentMotion,
+            lightDelay: planetLightDelay,
           };
         }
 
@@ -1417,13 +3323,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           snap.x = kState.x;
           snap.y = kState.y;
           snap.z = kState.z;
-          if (computeKeplerianVelocityDir(bp.data, simDays, _velDir)) {
+          if (computeKeplerianVelocityDir(bp.data, effectiveSimDays, _velDir)) {
             snap.tanX = _velDir.x;
             snap.tanZ = _velDir.z;
           } else {
             snap.tanX = -kState.z;
             snap.tanZ = kState.x;
           }
+        }
+        if ((resonancesVis || resonanceMapVis) && i < resonancePosScratch.length) {
+          resonancePosScratch[i].x = kState.x;
+          resonancePosScratch[i].y = kState.y;
+          resonancePosScratch[i].z = kState.z;
+        }
+        if (collisionProximityVis && i < proximityCoordsScratch.length) {
+          const pCoord = proximityCoordsScratch[i];
+          pCoord.sceneX = kState.x;
+          pCoord.sceneY = kState.y;
+          pCoord.sceneZ = kState.z;
+          evalPhysicalKeplerianPosAU(bp.data, effectiveSimDays, _proxPhysScratch);
+          pCoord.physX = _proxPhysScratch.x;
+          pCoord.physY = _proxPhysScratch.y;
+          pCoord.physZ = _proxPhysScratch.z;
         }
       }
 
@@ -1433,12 +3354,41 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (lagrangeContoursVis && lagrangeContoursOverlay) {
         lagrangeContoursOverlay.update(lagrangeContourScratch, curFocus, elapsed);
       }
+      if (resonancesVis && orbitalResonanceOverlay) {
+        orbitalResonanceOverlay.update(resonancePosScratch, curFocus, elapsed);
+      }
+      if (resonanceMapVis && resonanceMapOverlay) {
+        resonanceMapOverlay.update(resonancePosScratch, curFocus, elapsed);
+      }
+      if (resonanceChainsVis && resonanceChainOverlay) {
+        resonanceChainOverlay.update(resonancePosScratch, {
+          filterMode: propsRef.current.resonanceChainFilterMode,
+          selectedLinkId: propsRef.current.selectedResonanceChainLinkId,
+          hoveredLinkId: propsRef.current.hoveredResonanceChainLinkId,
+          focusedBodyId: curFocus,
+          elapsedSec: elapsed,
+        });
+      }
+      if (collisionProximityVis && collisionProximityOverlay) {
+        collisionProximityOverlay.update(proximityCoordsScratch, curFocus, elapsed);
+      }
+      if (lightDelayActive && lightDelayOverlay) {
+        lightDelayOverlay.update(
+          lightDelayInputsScratch,
+          curSys.starMassSolar,
+          curFocus,
+          camera.quaternion,
+          elapsed,
+          lightDelayBlend
+        );
+      }
 
       // Update Instanced Asteroid Belt
       if (builtBelt) {
-        const beltStep = playing ? dt * Math.max(0.15, Math.min(speed, 120)) * 0.12 : 0;
+        const clampedBeltSpeed = Math.max(-120, Math.min(120, effectiveSpeed));
+        const beltStep = Math.abs(clampedBeltSpeed) > 1e-5 ? dt * clampedBeltSpeed * 0.48 : 0;
         for (let i = 0; i < builtBelt.count; i++) {
-          builtBelt.angles[i] += builtBelt.speeds[i] * (beltStep > 0 ? beltStep * 4 : 0);
+          builtBelt.angles[i] += builtBelt.speeds[i] * beltStep;
           const ang = builtBelt.angles[i];
           const r = builtBelt.radii[i];
           _dummy.position.set(Math.cos(ang) * r, builtBelt.heights[i], Math.sin(ang) * r);
@@ -1469,178 +3419,230 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         focusedPlanet.root.updateMatrixWorld(true);
       }
 
-      // Helper to compute live destination target & camera framing position
-      const computeGoalPose = () => {
-        if (focusedPlanet && focusedMoon && !curShowHillSphere) {
-          focusedMoon.mesh.getWorldPosition(_goalTarget);
-          const mDist = Math.max(focusedMoon.spec.radiusScene * 9.5, 2.15);
-          if (viewMode === 'top-down') {
-            _goalPos.set(_goalTarget.x, _goalTarget.y + mDist * 1.45, _goalTarget.z + 0.01);
-          } else if (viewMode === 'isometric') {
-            _goalPos.set(
-              _goalTarget.x + mDist * 0.82,
-              _goalTarget.y + mDist * 0.68,
-              _goalTarget.z + mDist * 0.82
-            );
-          } else {
-            _vec3A.copy(_goalTarget).normalize();
-            if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
-            _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
-            _goalPos
-              .copy(_goalTarget)
-              .addScaledVector(_vec3A, mDist * 0.62)
-              .addScaledVector(_vec3B, mDist * 0.72);
-            _goalPos.y += mDist * 0.34;
-          }
-        } else if (focusedPlanet) {
-          const curPos = focusedPlanet.root.position;
-          _goalTarget.copy(curPos);
+      // Eased Quintic Lerp Flight & Moving-Planet Tracking (delegated to cameraController)
 
-          const ringFactor = focusedPlanet.data.rings
-            ? focusedPlanet.data.rings.outerScale * 1.15
-            : 1.0;
-          const baseDist = Math.max(focusedPlanet.data.visualRadius * 3.8 * ringFactor, 3.1);
-          const rCur = Math.hypot(curPos.x, curPos.y, curPos.z);
-          const hillR =
-            curShowHillSphere && rCur > 0.2
-              ? computeVisualHillRadius(
-                  focusedPlanet.data,
-                  curSys.starMassSolar,
-                  rCur,
-                  starVisR
-                )
-              : 0;
-          const velDistMin = curShowVelocityVectors
-            ? focusedPlanet.data.visualRadius * 3.2 + 5.8
-            : 0;
-          const dist = Math.max(baseDist, hillR * 2.85, velDistMin);
-
-          if (viewMode === 'top-down') {
-            _goalPos.set(curPos.x, curPos.y + dist * 1.45, curPos.z + 0.01);
-          } else if (viewMode === 'isometric') {
-            _goalPos.set(
-              curPos.x + dist * 0.82,
-              curPos.y + dist * 0.72,
-              curPos.z + dist * 0.82
-            );
-          } else {
-            _vec3A.copy(curPos).normalize();
-            if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
-            // Tangent offset for dramatic terminator/crescent illumination from host star
-            _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
-
-            _goalPos
-              .copy(curPos)
-              .addScaledVector(_vec3A, dist * 0.65)
-              .addScaledVector(_vec3B, dist * 0.72);
-            _goalPos.y += dist * 0.36;
-          }
-        } else if (curFocus && builtStar && curFocus === builtStar.data.id) {
-          _goalTarget.set(0, 0, 0);
-          const starDist = builtStar.data.visualRadius * 4.6;
-          if (viewMode === 'top-down') {
-            _goalPos.set(0, starDist * 1.35, 0.01);
-          } else if (viewMode === 'isometric') {
-            _goalPos.set(starDist * 0.74, starDist * 0.64, starDist * 0.74);
-          } else {
-            _goalPos.set(0, starDist * 0.42, starDist);
-          }
-        } else {
-          _goalTarget.set(0, 0, 0);
-          const hpR = curSys.heliosphere.heliopauseScene;
-          if (viewMode === 'top-down') {
-            const topY = curShowHeliopause
-              ? Math.max(curSys.orreryOuterRadius * 1.85, hpR * 2.95)
-              : curSys.orreryOuterRadius * 1.85;
-            _goalPos.set(0, topY, 0.01);
-          } else if (viewMode === 'isometric') {
-            const isoDist = curShowHeliopause
-              ? Math.max(curSys.orreryOuterRadius * 0.98, hpR * 1.68)
-              : curSys.orreryOuterRadius * 0.98;
-            _goalPos.set(isoDist, isoDist * 0.82, isoDist);
-          } else {
-            const [dx, dy, dz] = curSys.defaultCameraPos;
-            if (curShowHeliopause) {
-              const baseLen = Math.max(1, Math.hypot(dx, dy, dz));
-              const scale = Math.max(1.25, (hpR * 2.85) / baseLen);
-              _goalPos.set(dx * scale, dy * scale, dz * scale);
-            } else {
-              _goalPos.set(dx, dy, dz);
-            }
-          }
-        }
-      };
-
-      // Eased Quintic Lerp Flight & Moving-Planet Tracking
-      const flight = cameraFlightRef.current;
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-      if (flight.pendingInit) {
-        flight.pendingInit = false;
-        computeGoalPose();
-        flight.startPos.copy(camera.position);
-        flight.startTarget.copy(controls.target);
-        const travelDist = flight.startPos.distanceTo(_goalPos);
-        const targetShift = flight.startTarget.distanceTo(_goalTarget);
-
-        if (travelDist < 0.05 && targetShift < 0.05) {
-          flight.active = false;
-        } else {
-          flight.active = true;
-          flight.progress = 0;
-          flight.duration = prefersReducedMotion
-            ? 0.25
-            : THREE.MathUtils.clamp(0.85 + travelDist * 0.011, 0.95, 1.75);
-          // Gentle elevation arc when flying across distant targets so camera glides clear of the star
-          flight.arcHeight =
-            prefersReducedMotion || targetShift < 4 ? 0 : Math.min(travelDist * 0.14, 14);
+      let focusedHillRadiusScene = 0;
+      if (focusedPlanet && curShowHillSphere) {
+        const curPos = focusedPlanet.root.position;
+        const rCur = Math.hypot(curPos.x, curPos.y, curPos.z);
+        if (rCur > 0.2) {
+          focusedHillRadiusScene = computeVisualHillRadius(
+            focusedPlanet.data,
+            curSys.starMassSolar,
+            rCur,
+            starVisR
+          );
         }
       }
 
-      if (flight.active) {
-        computeGoalPose();
-        flight.progress = Math.min(1, flight.progress + dt / flight.duration);
-        const t = flight.progress;
-        // C2-continuous quintic smootherstep easing
-        const eased = t * t * t * (t * (t * 6 - 15) + 10);
+      if (isXrPresenting) {
+        const xrCam = renderer.xr.getCamera();
+        if (activeXrMode === 'ar') {
+          // Live AR tabletop/studio/room scale adjustment
+          if (curDisplay.arScalePreset !== lastArScalePreset) {
+            lastArScalePreset = curDisplay.arScalePreset;
+            const targetDiam = getArScalePreset(curDisplay.arScalePreset).diameterMeters;
+            const nextInvScale = computeArRigInverseScale(
+              curSys.orreryOuterRadius,
+              targetDiam
+            );
+            const prevInvScale = Math.max(1e-3, xrRig.scale.x);
+            const ratio = nextInvScale / prevInvScale;
+            xrRig.scale.setScalar(nextInvScale);
+            xrRig.position.multiplyScalar(ratio);
+          }
 
-        controls.target.lerpVectors(flight.startTarget, _goalTarget, eased);
-        camera.position.lerpVectors(flight.startPos, _goalPos, eased);
-        if (flight.arcHeight > 0) {
-          camera.position.y += Math.sin(Math.PI * eased) * flight.arcHeight;
-        }
+          // Real-world surface hit-test reticle (Google Android XR, Meta Quest Passthrough)
+          if (curDisplay.arHitTestPlacement && activeXrSession && currentXrFrame) {
+            if (!arHitTestRequested) {
+              arHitTestRequested = true;
+              const sessionForHit = activeXrSession;
+              if (typeof sessionForHit.requestHitTestSource === 'function') {
+                void sessionForHit
+                  .requestReferenceSpace('viewer')
+                  .then((viewerSpace) =>
+                    sessionForHit.requestHitTestSource?.({ space: viewerSpace })
+                  )
+                  .then((source) => {
+                    if (disposed || activeXrSession !== sessionForHit) {
+                      source?.cancel();
+                      return;
+                    }
+                    arHitTestSource = source ?? null;
+                    if (arHitTestSource) {
+                      emitWebXrStatus({ arHitTestActive: true });
+                    }
+                  })
+                  .catch(() => {
+                    // Runtime (e.g. Apple visionOS transient-pointer) does not expose viewer hit-test
+                  });
+              }
+            }
 
-        // Suspend OrbitControls inertia during scripted flight so it never fights the lerp
-        controls.enableDamping = false;
-        controls.update();
+            const refSpace = renderer.xr.getReferenceSpace();
+            if (arHitTestSource && refSpace) {
+              const hitResults = currentXrFrame.getHitTestResults(arHitTestSource);
+              if (hitResults.length > 0) {
+                const hitPose = hitResults[0].getPose(refSpace);
+                if (hitPose) {
+                  arReticle.root.matrix.fromArray(hitPose.transform.matrix);
+                  arReticle.root.visible = true;
+                } else {
+                  arReticle.root.visible = false;
+                }
+              } else {
+                arReticle.root.visible = false;
+              }
+            } else {
+              arReticle.root.visible = false;
+            }
+          } else {
+            arReticle.root.visible = false;
+          }
 
-        if (t >= 1) {
-          flight.active = false;
-          controls.enableDamping = !isSoftwareGl;
+          // Optional thumbstick adjustment in AR (Meta Quest / Google XR controllers)
+          applyXrThumbstickLocomotion(
+            renderer.xr.getSession(),
+            xrRig,
+            xrCam,
+            dt * 0.45
+          );
+        } else {
+          // In immersive VR, headset 6DoF controls the local camera while xrRig moves smoothly
+          // via controller thumbsticks or rides along with the focused planet's orbital motion.
+          arReticle.root.visible = false;
+          const userFlew = applyXrThumbstickLocomotion(
+            renderer.xr.getSession(),
+            xrRig,
+            xrCam,
+            dt
+          );
+          if (userFlew) {
+            xrManualOffset = true;
+          } else if (focusedPlanet && !xrManualOffset) {
+            const prevP = prevPlanetPos.get(focusedPlanet.data.id);
+            if (prevP) {
+              xrRig.position.x += focusedPlanet.root.position.x - prevP.x;
+              xrRig.position.y += focusedPlanet.root.position.y - prevP.y;
+              xrRig.position.z += focusedPlanet.root.position.z - prevP.z;
+            }
+          }
         }
       } else {
-        if (focusedMoon && focusedPlanet && !curShowHillSphere) {
-          focusedMoon.mesh.getWorldPosition(_vec3B);
-          const prevM = prevMoonPos.get(focusedMoon.spec.id);
-          if (prevM) {
-            _vec3A.copy(_vec3B).sub(prevM);
-            controls.target.add(_vec3A);
-            camera.position.add(_vec3A);
-          }
-        } else if (focusedPlanet) {
-          const curPos = focusedPlanet.root.position;
-          const prev = prevPlanetPos.get(focusedPlanet.data.id);
-          if (prev) {
-            // Track orbiting planet smoothly by applying its orbital displacement delta
-            _vec3A.copy(curPos).sub(prev);
-            controls.target.add(_vec3A);
-            camera.position.add(_vec3A);
+        let focusedParallaxStarPos: THREE.Vector3 | null = null;
+        if (curParallaxView && curFocusedParallaxStarId) {
+          const bm = parallaxOverlay.benchmarks.find(
+            (b) => b.spec.id === curFocusedParallaxStarId
+          );
+          if (bm) {
+            focusedParallaxStarPos = bm.apparentMarker.position;
           }
         }
-        controls.enableDamping = !isSoftwareGl;
-        controls.update();
+        stepCameraFlightAndTracking({
+          flight: cameraFlightRef.current,
+          goalInput: {
+            system: curSys,
+            viewMode,
+            focusedBodyId: curFocus,
+            focusedPlanet,
+            focusedMoon,
+            builtStar,
+            showHillSphere: curShowHillSphere,
+            showHeliopause: curShowHeliopause,
+            showVelocityVectors: curShowVelocityVectors,
+            showTidalForces: curShowTidalForces,
+            showRings: ringsVis,
+            showPlanetInterior: curShowPlanetInterior,
+            orbitSnap: curOrbitSnap,
+            focusedParallaxStarPos,
+            hillRadiusScene: focusedHillRadiusScene,
+          },
+          camera,
+          controls,
+          dt,
+          isSoftwareGl,
+          prefersReducedMotion: Boolean(prefersReducedMotion),
+          prevPlanetPos,
+          prevMoonPos,
+          goalTargetScratch: _goalTarget,
+          goalPosScratch: _goalPos,
+          onFastTravelComplete: () => {
+            propsRef.current.onFastTravelComplete?.();
+          },
+        });
+      }
+
+      // Planetary Interior Cutaway reveal: when visiting a selected planet, smoothly slide open
+      // its 90° cutaway octant facing the visitor camera to reveal its concentric internal layers.
+      const activeInteriorPlanetId =
+        curShowPlanetInterior && focusedPlanet && !focusedMoon
+          ? focusedPlanet.data.id
+          : null;
+      const interiorFocusChanged = activeInteriorPlanetId !== lastInteriorTargetId;
+      if (interiorFocusChanged) {
+        lastInteriorTargetId = activeInteriorPlanetId;
+      }
+
+      for (let i = 0; i < builtPlanets.length; i++) {
+        const bp = builtPlanets[i];
+        const wantsCutaway = activeInteriorPlanetId === bp.data.id;
+        let interior = planetInteriors.get(bp.data.id);
+
+        if (wantsCutaway && !interior) {
+          interior = buildPlanetInteriorCutaway(
+            bp.data,
+            bp.surfaceMesh.material as THREE.MeshStandardMaterial,
+            isSoftwareGl
+          );
+          bp.root.add(interior.root);
+          planetInteriors.set(bp.data.id, interior);
+        }
+
+        if (interior) {
+          if (wantsCutaway) {
+            const surfMat = bp.surfaceMesh.material as THREE.MeshStandardMaterial;
+            interior.syncExteriorTexture(
+              surfMat.map,
+              surfMat.bumpMap,
+              surfMat.roughnessMap,
+              surfMat.bumpScale,
+              surfMat.roughness,
+              surfMat.metalness
+            );
+            // Aim open octant directly toward the approaching visitor camera during flight
+            // (and once on initial open), then hold steady so the user can freely orbit 360°
+            if (cameraFlightRef.current.active) {
+              interior.aimTowardDirection(
+                _goalPos.x - bp.root.position.x,
+                _goalPos.z - bp.root.position.z
+              );
+            } else if (interiorFocusChanged) {
+              interior.aimTowardDirection(
+                camera.position.x - bp.root.position.x,
+                camera.position.z - bp.root.position.z
+              );
+            }
+          }
+
+          // Open smoothly as the camera arrives (starting at 30% of flight progress)
+          const flight = cameraFlightRef.current;
+          const openTarget =
+            wantsCutaway && (!flight.active || flight.progress >= 0.3) ? 1 : 0;
+          const prog = interior.update(
+            dt,
+            elapsed,
+            openTarget,
+            wantsCutaway ? curHighlightedInteriorLayerId : null
+          );
+          const cutawayShowing = prog > 0.015;
+          bp.surfaceMesh.visible = !cutawayShowing;
+          if (bp.cloudMesh) bp.cloudMesh.visible = !cutawayShowing;
+          if (bp.atmosphereMesh) bp.atmosphereMesh.visible = !cutawayShowing;
+        } else {
+          bp.surfaceMesh.visible = true;
+          if (bp.cloudMesh) bp.cloudMesh.visible = true;
+          if (bp.atmosphereMesh) bp.atmosphereMesh.visible = true;
+        }
       }
 
       // Sync previous planet & moon positions after camera delta
@@ -1715,6 +3717,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
           bm.apparentMarker.position.copy(bm.apparentPos);
           bm.apparentHalo.position.copy(bm.apparentPos);
+          bm.spectralClassRing.visible = spectralClassesVis;
+          if (spectralClassesVis) {
+            bm.spectralClassRing.position.copy(bm.apparentPos);
+            bm.spectralClassRing.quaternion.copy(camera.quaternion);
+          }
 
           const dispAttr = bm.displacementLine.geometry.getAttribute(
             'position'
@@ -1766,12 +3773,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // Update L1-L5 Lagrange Points Overlay (for focused planet or system reference planet)
       const lagrangePlanet = curShowLagrange ? getObserverPlanet(curSys, curFocus) : null;
       lagrangeOverlay.root.visible = curShowLagrange && lagrangePlanet !== null;
+      let lagrangeSepAU = lagrangePlanet?.semiMajorAxisAU ?? 1;
+      let lagrangeVelocityKmS: number | undefined = undefined;
+      let lagrangeMuVis = 0.014;
+      let lagrangeDepNorm = 0.032;
+      const hoveredLagrangePointId = hoveredLagrangeRef.current?.pointId ?? null;
 
       if (curShowLagrange && lagrangePlanet) {
-        const lState = computeKeplerianState(lagrangePlanet, simDays, curSys.starMassSolar);
+        const lagrangePhaseDays = phaseOffsetDegToDays(
+          lagrangePlanet.orbitalPeriodDays,
+          orbitPhaseOffsetsRef.current[lagrangePlanet.id] ?? 0
+        );
+        const lState = computeKeplerianState(
+          lagrangePlanet,
+          simDays + lagrangePhaseDays,
+          curSys.starMassSolar
+        );
+        lagrangeSepAU = lState.distanceAU;
+        lagrangeVelocityKmS = lState.velocityKmS;
         const lAhead = computeKeplerianState(
           lagrangePlanet,
-          simDays + Math.max(0.01, lagrangePlanet.orbitalPeriodDays) * 0.001,
+          simDays + lagrangePhaseDays + Math.max(0.01, lagrangePlanet.orbitalPeriodDays) * 0.001,
           curSys.starMassSolar
         );
 
@@ -1790,6 +3812,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             rScene,
             starVisR
           );
+          lagrangeMuVis = computeVisualMassRatio(mu, hillOffset / rScene);
+          lagrangeDepNorm = Math.max(0.018, (lagrangePlanet.visualRadius / rScene) * 1.45);
 
           const pL1 = lagrangeOverlay.points[0];
           const pL2 = lagrangeOverlay.points[1];
@@ -1823,8 +3847,48 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
           for (let k = 0; k < lagrangeOverlay.points.length; k++) {
             const pt = lagrangeOverlay.points[k];
+            const isHovered = hoveredLagrangePointId === pt.meta.id;
+            const hoverBoost = isHovered ? 1.28 : 1.0;
             pt.group.position.copy(pt.position);
             pt.group.lookAt(camera.position);
+            if (curShowLagrangePath) {
+              const pulse = computeLagrangeMarkerPulse(
+                elapsed,
+                k,
+                pt.meta.stable ? 'stable' : 'saddle',
+                Boolean(prefersReducedMotion)
+              );
+              pt.core.scale.setScalar(pulse.coreScale * hoverBoost);
+              pt.ring.scale.setScalar(pulse.reticleScale * hoverBoost);
+              (pt.ring.material as THREE.MeshBasicMaterial).opacity = isHovered
+                ? 1.0
+                : pulse.reticleOpacity;
+              const haloS = 3.2 * pulse.haloScale * (isHovered ? 1.38 : 1.0);
+              pt.halo.scale.set(haloS, haloS, 1);
+              (pt.halo.material as THREE.SpriteMaterial).opacity = isHovered
+                ? 0.92
+                : (pt.meta.stable ? 0.42 : 0.34) + pulse.haloOpacity * 0.72;
+            } else {
+              pt.core.scale.setScalar(hoverBoost);
+              pt.ring.scale.setScalar(hoverBoost);
+              (pt.ring.material as THREE.MeshBasicMaterial).opacity = isHovered ? 1.0 : 0.9;
+              const haloS = 3.2 * (isHovered ? 1.35 : 1.0);
+              pt.halo.scale.set(haloS, haloS, 1);
+              (pt.halo.material as THREE.SpriteMaterial).opacity = isHovered
+                ? 0.9
+                : pt.meta.stable
+                  ? 0.58
+                  : 0.45;
+            }
+            if (pt.labelSprite) {
+              pt.labelSprite.visible = curShowL4L5Labels;
+              if (curShowL4L5Labels) {
+                pt.labelSprite.position.copy(pt.position);
+                const dCam = Math.max(2, camera.position.distanceTo(pt.position));
+                const hWorld = dCam * 0.044;
+                pt.labelSprite.scale.set(hWorld * (512 / 144), hWorld, 1);
+              }
+            }
           }
 
           // Update collinear axis (L3 -> Star -> L1 -> Planet -> L2)
@@ -1854,9 +3918,286 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      // Update Focused Planet Hill Sphere Boundary
+      // Update Sun–Earth L1–L5 Subtle Marker Icons Overlay (Solar System)
+      let sunEarthLagrangeActive = false;
+      let sunEarthPlanetData: CelestialBodyData | null = null;
+      let sunEarthSepAU = 1.0;
+      let sunEarthVelocityKmS: number | undefined = undefined;
+      if (curShowSunEarthLagrange && curSys.id === 'solar') {
+        let earthBuilt: BuiltPlanet | null = null;
+        for (let i = 0; i < builtPlanets.length; i++) {
+          if (builtPlanets[i].data.id === 'earth') {
+            earthBuilt = builtPlanets[i];
+            break;
+          }
+        }
+        if (earthBuilt) {
+          sunEarthPlanetData = earthBuilt.data;
+          const earthPhaseDays = phaseOffsetDegToDays(
+            earthBuilt.data.orbitalPeriodDays,
+            orbitPhaseOffsetsRef.current['earth'] ?? 0
+          );
+          const earthEffectiveDays =
+            curLightTravelDelay && liveTelemetry['earth']?.lightDelay
+              ? liveTelemetry['earth'].lightDelay.retardedSimDays
+              : simDays + earthPhaseDays;
+          const earthCurState = computeKeplerianState(
+            earthBuilt.data,
+            earthEffectiveDays,
+            curSys.starMassSolar
+          );
+          sunEarthSepAU = earthCurState.distanceAU;
+          sunEarthVelocityKmS = earthCurState.velocityKmS;
+          const earthAhead = computeKeplerianState(
+            earthBuilt.data,
+            earthEffectiveDays + 0.365,
+            curSys.starMassSolar
+          );
+          const lunaOrbitR = earthBuilt.data.moons?.[0]?.orbitRadiusScene ?? 2.35;
+          sunEarthLagrangeActive = sunEarthLagrangeOverlay.update(
+            earthBuilt.root.position,
+            earthAhead,
+            earthBuilt.data.visualRadius,
+            lunaOrbitR,
+            camera.position,
+            selectedSunEarthLPointRef.current,
+            elapsed,
+            curShowLagrangePath,
+            Boolean(prefersReducedMotion),
+            hoveredLagrangePointId
+          );
+          sunEarthLagrangeOverlay.root.visible = sunEarthLagrangeActive;
+        } else {
+          sunEarthLagrangeOverlay.root.visible = false;
+        }
+      } else {
+        sunEarthLagrangeOverlay.root.visible = false;
+      }
+
+      // Update Lagrange Point Path Mission Trajectory & Stability Regions Overlay
+      const lagrangePathPlanet = curShowLagrangePath
+        ? pickLagrangePathTargetPlanet(curSys, curFocus)
+        : null;
+      let lagrangePathSepAU = lagrangePathPlanet?.semiMajorAxisAU ?? 1;
+      let lagrangePathVelocityKmS: number | undefined = undefined;
+      let lagrangePathMuVis = 0.014;
+      let lagrangePathMuPhys = 3e-6;
+      let lagrangePathRScene = 0;
+      let lagrangePathDepNorm = 0.032;
+      lagrangePathOverlay.root.visible = curShowLagrangePath && lagrangePathPlanet !== null;
+      if (curShowLagrangePath && lagrangePathPlanet) {
+        const lpPhaseDays = phaseOffsetDegToDays(
+          lagrangePathPlanet.orbitalPeriodDays,
+          orbitPhaseOffsetsRef.current[lagrangePathPlanet.id] ?? 0
+        );
+        const lpEffectiveDays =
+          curLightTravelDelay && liveTelemetry[lagrangePathPlanet.id]?.lightDelay
+            ? liveTelemetry[lagrangePathPlanet.id].lightDelay!.retardedSimDays
+            : simDays + lpPhaseDays;
+        const lpState = computeKeplerianState(
+          lagrangePathPlanet,
+          lpEffectiveDays,
+          curSys.starMassSolar
+        );
+        lagrangePathSepAU = lpState.distanceAU;
+        lagrangePathVelocityKmS = lpState.velocityKmS;
+        const lpAhead = computeKeplerianState(
+          lagrangePathPlanet,
+          lpEffectiveDays + Math.max(0.01, lagrangePathPlanet.orbitalPeriodDays) * 0.001,
+          curSys.starMassSolar
+        );
+        const rSceneLP = Math.hypot(lpState.x, lpState.y, lpState.z);
+        if (rSceneLP > 0.25) {
+          const starMassEarthLP = Math.max(1, curSys.starMassSolar * 332946.0487);
+          const muPhysLP = lagrangePathPlanet.massEarth / (starMassEarthLP + lagrangePathPlanet.massEarth);
+          lagrangePathMuPhys = muPhysLP;
+          lagrangePathRScene = rSceneLP;
+          const hillOffsetLP = computeVisualHillRadius(
+            lagrangePathPlanet,
+            curSys.starMassSolar,
+            rSceneLP,
+            starVisR
+          );
+          lagrangePathMuVis = computeVisualMassRatio(muPhysLP, hillOffsetLP / rSceneLP);
+          lagrangePathDepNorm = Math.max(0.018, (lagrangePathPlanet.visualRadius / rSceneLP) * 1.45);
+          const activeGhostTargetNow = selectedLagrangeTargetRef.current;
+          const assistTelemetryNow =
+            activeGhostTargetNow && gravityAssistEnabledRef.current
+              ? computeGravityAssistTelemetry(curSys, lagrangePathPlanet, activeGhostTargetNow)
+              : null;
+          const departureBurnDvKmS = assistTelemetryNow
+            ? assistTelemetryNow.assistedDepartureDeltaVKmS
+            : activeGhostTargetNow
+              ? computeGhostManeuverTelemetry(curSys, lagrangePathPlanet, activeGhostTargetNow)
+                  .departureDeltaVKmS
+              : undefined;
+
+          // Collect live world-space positions for all candidate bodies (star, planets, moons)
+          // to power the automated Ghost Path Collision Proximity buffer zone scanner
+          let candCount = 0;
+          const pushCandidate = (
+            id: string,
+            name: string,
+            kind: 'star' | 'planet' | 'moon',
+            colorHex: string,
+            visualRadius: number,
+            x: number,
+            y: number,
+            z: number,
+            parentPlanetId?: string
+          ) => {
+            if (candCount < ghostProxCandidatesScratch.length) {
+              const slot = ghostProxCandidatesScratch[candCount];
+              slot.id = id;
+              slot.name = name;
+              slot.kind = kind;
+              slot.parentPlanetId = parentPlanetId;
+              slot.colorHex = colorHex;
+              slot.visualRadius = visualRadius;
+              slot.scenePos.x = x;
+              slot.scenePos.y = y;
+              slot.scenePos.z = z;
+            } else {
+              ghostProxCandidatesScratch.push({
+                id,
+                name,
+                kind,
+                parentPlanetId,
+                colorHex,
+                visualRadius,
+                scenePos: { x, y, z },
+              });
+            }
+            candCount += 1;
+          };
+
+          // Always collect live world positions while Lagrange Point Path is active so both
+          // the Ghost Path Collision Proximity scanner and Lagrange Stability Threshold alerts
+          // track moons and planets with zero GC allocations.
+          pushCandidate(
+            curSys.star.id,
+            curSys.star.name,
+            'star',
+            curSys.star.swatchColor,
+            starVisR,
+            0,
+            0,
+            0
+          );
+          for (let pi = 0; pi < builtPlanets.length; pi++) {
+            const bp = builtPlanets[pi];
+            pushCandidate(
+              bp.data.id,
+              bp.data.name,
+              'planet',
+              bp.data.swatchColor,
+              bp.data.visualRadius,
+              bp.root.position.x,
+              bp.root.position.y,
+              bp.root.position.z
+            );
+            for (let mi = 0; mi < bp.moons.length; mi++) {
+              const bm = bp.moons[mi];
+              bm.mesh.getWorldPosition(_vec3A);
+              pushCandidate(
+                `${bp.data.id}:${bm.spec.id}`,
+                bm.spec.name,
+                'moon',
+                bm.spec.color,
+                bm.spec.radiusScene,
+                _vec3A.x,
+                _vec3A.y,
+                _vec3A.z,
+                bp.data.id
+              );
+            }
+          }
+          ghostProxCandidatesScratch.length = candCount;
+
+          lagrangePathOverlay.update({
+            configKey: `${curSys.id}:${lagrangePathPlanet.id}`,
+            muPhys: muPhysLP,
+            visualHillRatio: hillOffsetLP / rSceneLP,
+            planetPos: lpState,
+            planetAheadPos: lpAhead,
+            filterMode: lagrangePathFilterRef.current,
+            elapsedSec: elapsed,
+            reducedMotion: Boolean(prefersReducedMotion),
+            selectedTargetId: activeGhostTargetNow,
+            hoveredMarkerId: hoveredLagrangePointId,
+            hoveredGhostPath: hoveredGhostPathRef.current !== null,
+            planetVisualRadiusNorm: lagrangePathPlanet.visualRadius / rSceneLP,
+            departureDeltaVKmS: departureBurnDvKmS,
+            gravityAssistEnabled: Boolean(assistTelemetryNow),
+            gravityAssistTelemetry: assistTelemetryNow,
+            proximityCandidates: activeGhostTargetNow ? ghostProxCandidatesScratch : [],
+            excludeBodyId: lagrangePathPlanet.id,
+            separationAU: lagrangePathSepAU,
+          });
+        } else {
+          lagrangePathOverlay.root.visible = false;
+        }
+      }
+
+      // Update standalone 3D Halo Orbits visualization layer for any selected star system & planet
+      const haloOverrideId = haloPlanetOverrideIdRef.current;
+      const haloOverridePlanet = haloOverrideId
+        ? curSys.planets.find((p) => p.id === haloOverrideId)
+        : undefined;
+      const haloTargetPlanet = curShowHaloOrbits
+        ? haloOverridePlanet ?? pickLagrangePathTargetPlanet(curSys, curFocus)
+        : null;
+      haloOrbitsOverlay.root.visible = curShowHaloOrbits && haloTargetPlanet !== null;
+      if (curShowHaloOrbits && haloTargetPlanet) {
+        const hpPhaseDays = phaseOffsetDegToDays(
+          haloTargetPlanet.orbitalPeriodDays,
+          orbitPhaseOffsetsRef.current[haloTargetPlanet.id] ?? 0
+        );
+        const hpEffectiveDays =
+          curLightTravelDelay && liveTelemetry[haloTargetPlanet.id]?.lightDelay
+            ? liveTelemetry[haloTargetPlanet.id].lightDelay!.retardedSimDays
+            : simDays + hpPhaseDays;
+        const hpState = computeKeplerianState(
+          haloTargetPlanet,
+          hpEffectiveDays,
+          curSys.starMassSolar
+        );
+        const hpAhead = computeKeplerianState(
+          haloTargetPlanet,
+          hpEffectiveDays + Math.max(0.01, haloTargetPlanet.orbitalPeriodDays) * 0.001,
+          curSys.starMassSolar
+        );
+        const rSceneHP = Math.hypot(hpState.x, hpState.y, hpState.z);
+        if (rSceneHP > 0.25) {
+          const starMassEarthHP = Math.max(1, curSys.starMassSolar * 332946.0487);
+          const muPhysHP = haloTargetPlanet.massEarth / (starMassEarthHP + haloTargetPlanet.massEarth);
+          const hillOffsetHP = computeVisualHillRadius(
+            haloTargetPlanet,
+            curSys.starMassSolar,
+            rSceneHP,
+            starVisR
+          );
+          haloOrbitsOverlay.update({
+            configKey: `${curSys.id}:${haloTargetPlanet.id}`,
+            muPhys: muPhysHP,
+            visualHillRatio: hillOffsetHP / rSceneHP,
+            planetPos: hpState,
+            planetAheadPos: hpAhead,
+            pointFilter: haloPointFilterRef.current,
+            familyBranch: haloFamilyBranchRef.current,
+            elapsedSec: elapsed,
+            reducedMotion: Boolean(prefersReducedMotion),
+          });
+        } else {
+          haloOrbitsOverlay.root.visible = false;
+        }
+      }
+
+      // Update Focused Planet Hill Sphere Boundary, Stability Heatmap & Interactive Hover Measurement Overlay
+      const heatmapActive = curShowHillSphere && curShowStabilityHeatmap;
       let activeHillRadiusScene = 0;
       let activeHillRadiusAU = 0;
+      let activeHillStabilityPct = 0;
       if (curShowHillSphere && focusedPlanet) {
         const fpPos = focusedPlanet.root.position;
         const rScene = Math.hypot(fpPos.x, fpPos.y, fpPos.z);
@@ -1867,15 +4208,36 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             rScene,
             starVisR
           );
+          const fpTele = liveTelemetry[focusedPlanet.data.id];
+          const distAU = fpTele ? fpTele.distanceAU : focusedPlanet.data.semiMajorAxisAU;
+          const focusedHillMetrics = computePlanetHillMetrics(curSys, focusedPlanet.data, distAU);
+          activeHillRadiusAU = focusedHillMetrics.hillRadiusAU;
+          activeHillStabilityPct = focusedHillMetrics.stabilityIntegrityPct;
+
           hillSphereOverlay.root.visible = true;
           hillSphereOverlay.root.position.copy(fpPos);
           hillSphereOverlay.root.scale.setScalar(activeHillRadiusScene);
-
-          const fpTele = liveTelemetry[focusedPlanet.data.id];
-          const distAU = fpTele ? fpTele.distanceAU : focusedPlanet.data.semiMajorAxisAU;
-          const starMassEarth = Math.max(1, curSys.starMassSolar * 332946);
-          const mu = focusedPlanet.data.massEarth / (starMassEarth + focusedPlanet.data.massEarth);
-          activeHillRadiusAU = distAU * Math.cbrt(mu / 3);
+          hillSphereOverlay.updateRatios(
+            focusedHillMetrics.soiToHillRatio,
+            focusedHillMetrics.rocheToHillRatio,
+            0,
+            0,
+            0
+          );
+          const invR = 1 / rScene;
+          hillSphereOverlay.updateHeatmap({
+            enabled: heatmapActive,
+            timeSec: elapsed,
+            bodyRadiusNorm: focusedPlanet.data.visualRadius / Math.max(0.1, activeHillRadiusScene),
+            rocheLimitToHillRatio: focusedHillMetrics.rocheLimitToHillRatio,
+            rocheToHillRatio: focusedHillMetrics.rocheToHillRatio,
+            soiToHillRatio: focusedHillMetrics.soiToHillRatio,
+            stabilityIntegrityPct: focusedHillMetrics.stabilityIntegrityPct,
+            starDirX: -fpPos.x * invR,
+            starDirY: -fpPos.y * invR,
+            starDirZ: -fpPos.z * invR,
+            reducedMotion: Boolean(prefersReducedMotion),
+          });
         } else {
           hillSphereOverlay.root.visible = false;
         }
@@ -1883,34 +4245,282 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         hillSphereOverlay.root.visible = false;
       }
 
+      const hoverState = curShowHillSphere ? hoverCursorStateRef.current : null;
+      let hoveredMetrics: HillMeasurementMetrics | null = null;
+      let hoveredPlanetIdForOverviewSkip: string | null = null;
+      if (hoverState) {
+        if (hoverState.moonId) {
+          const hBp = builtPlanets.find((bp) => bp.data.id === hoverState.bodyId);
+          const hBm = hBp?.moons.find((m) => m.spec.id === hoverState.moonId);
+          if (hBp && hBm) {
+            hBp.root.updateMatrixWorld(true);
+            hBm.mesh.getWorldPosition(_vec3B);
+            hoveredMetrics = computeMoonHillMetrics(hBp.data, hBm.spec);
+            const moonVisScale = Math.max(
+              hBm.spec.radiusScene * 2.3,
+              hBm.spec.orbitRadiusScene * 0.24
+            );
+            hoverHillSphereOverlay.root.visible = true;
+            hoverHillSphereOverlay.root.position.copy(_vec3B);
+            hoverHillSphereOverlay.root.scale.setScalar(moonVisScale);
+            hoverHillSphereOverlay.updateRatios(
+              hoveredMetrics.soiToHillRatio,
+              hoveredMetrics.rocheToHillRatio,
+              hBp.root.position.x,
+              hBp.root.position.y,
+              hBp.root.position.z
+            );
+            _vec3C.copy(hBp.root.position).sub(_vec3B);
+            const pLen = Math.max(1e-4, _vec3C.length());
+            hoverHillSphereOverlay.updateHeatmap({
+              enabled: heatmapActive,
+              timeSec: elapsed,
+              bodyRadiusNorm: hBm.spec.radiusScene / Math.max(0.05, moonVisScale),
+              rocheLimitToHillRatio: hoveredMetrics.rocheLimitToHillRatio,
+              rocheToHillRatio: hoveredMetrics.rocheToHillRatio,
+              soiToHillRatio: hoveredMetrics.soiToHillRatio,
+              stabilityIntegrityPct: hoveredMetrics.stabilityIntegrityPct,
+              starDirX: _vec3C.x / pLen,
+              starDirY: _vec3C.y / pLen,
+              starDirZ: _vec3C.z / pLen,
+              reducedMotion: Boolean(prefersReducedMotion),
+            });
+          } else {
+            hoverHillSphereOverlay.root.visible = false;
+          }
+        } else if (builtStar && hoverState.bodyId === builtStar.data.id) {
+          hoveredMetrics = computeStarHillMetrics(curSys);
+          let domBp = builtPlanets[0];
+          let domScore = -1;
+          for (let i = 0; i < builtPlanets.length; i++) {
+            const p = builtPlanets[i];
+            const sc = p.data.massEarth / Math.max(0.01, p.data.semiMajorAxisAU);
+            if (sc > domScore) {
+              domScore = sc;
+              domBp = p;
+            }
+          }
+          const refPos = domBp ? domBp.root.position : _vec3B.set(5, 0, 0);
+          const starOverlayScale = Math.max(
+            starVisR * 2.1,
+            (curSys.planets[0]?.orbitRadiusScene ?? 4) * 0.52
+          );
+          hoverHillSphereOverlay.root.visible = true;
+          hoverHillSphereOverlay.root.position.set(0, 0, 0);
+          hoverHillSphereOverlay.root.scale.setScalar(starOverlayScale);
+          hoverHillSphereOverlay.updateRatios(
+            hoveredMetrics.soiToHillRatio,
+            hoveredMetrics.rocheToHillRatio,
+            refPos.x,
+            refPos.y,
+            refPos.z
+          );
+          const refLen = Math.max(1e-4, refPos.length());
+          hoverHillSphereOverlay.updateHeatmap({
+            enabled: heatmapActive,
+            timeSec: elapsed,
+            bodyRadiusNorm: starVisR / Math.max(0.1, starOverlayScale),
+            rocheLimitToHillRatio: hoveredMetrics.rocheLimitToHillRatio,
+            rocheToHillRatio: hoveredMetrics.rocheToHillRatio,
+            soiToHillRatio: hoveredMetrics.soiToHillRatio,
+            stabilityIntegrityPct: hoveredMetrics.stabilityIntegrityPct,
+            starDirX: refPos.x / refLen,
+            starDirY: refPos.y / refLen,
+            starDirZ: refPos.z / refLen,
+            reducedMotion: Boolean(prefersReducedMotion),
+          });
+        } else {
+          const hBp = builtPlanets.find((bp) => bp.data.id === hoverState.bodyId);
+          if (hBp) {
+            hoveredPlanetIdForOverviewSkip = hBp.data.id;
+            const hpPos = hBp.root.position;
+            const hrScene = Math.hypot(hpPos.x, hpPos.y, hpPos.z);
+            const hpTele = liveTelemetry[hBp.data.id];
+            const hDistAU = hpTele ? hpTele.distanceAU : hBp.data.semiMajorAxisAU;
+            hoveredMetrics = computePlanetHillMetrics(curSys, hBp.data, hDistAU);
+            const hoverVisR =
+              hrScene > 0.2
+                ? computeVisualHillRadius(hBp.data, curSys.starMassSolar, hrScene, starVisR)
+                : hBp.data.visualRadius * 2.2;
+            if (focusedPlanet === hBp) {
+              hillSphereOverlay.root.visible = false;
+            }
+            hoverHillSphereOverlay.root.visible = true;
+            hoverHillSphereOverlay.root.position.copy(hpPos);
+            hoverHillSphereOverlay.root.scale.setScalar(hoverVisR);
+            hoverHillSphereOverlay.updateRatios(
+              hoveredMetrics.soiToHillRatio,
+              hoveredMetrics.rocheToHillRatio,
+              0,
+              0,
+              0
+            );
+            const invHr = hrScene > 1e-4 ? 1 / hrScene : 0;
+            hoverHillSphereOverlay.updateHeatmap({
+              enabled: heatmapActive,
+              timeSec: elapsed,
+              bodyRadiusNorm: hBp.data.visualRadius / Math.max(0.1, hoverVisR),
+              rocheLimitToHillRatio: hoveredMetrics.rocheLimitToHillRatio,
+              rocheToHillRatio: hoveredMetrics.rocheToHillRatio,
+              soiToHillRatio: hoveredMetrics.soiToHillRatio,
+              stabilityIntegrityPct: hoveredMetrics.stabilityIntegrityPct,
+              starDirX: invHr > 0 ? -hpPos.x * invHr : 0,
+              starDirY: invHr > 0 ? -hpPos.y * invHr : 0,
+              starDirZ: invHr > 0 ? -hpPos.z * invHr : 1,
+              reducedMotion: Boolean(prefersReducedMotion),
+            });
+          } else {
+            hoverHillSphereOverlay.root.visible = false;
+          }
+        }
+      } else {
+        hoverHillSphereOverlay.root.visible = false;
+      }
+
+      // Overview Stability Heatmap discs across all planets (lazily built on first enable)
+      if (heatmapActive && !focusedPlanet && overviewStabilityDiscs.length === 0 && builtPlanets.length > 0) {
+        overviewStabilityDiscs = builtPlanets.map(() => {
+          const disc = buildHillStabilityHeatmapDisc();
+          systemRoot.add(disc.mesh);
+          return disc;
+        });
+      }
+      for (let i = 0; i < overviewStabilityDiscs.length; i++) {
+        const disc = overviewStabilityDiscs[i];
+        const bp = builtPlanets[i];
+        const showOverviewDisc =
+          heatmapActive &&
+          !focusedPlanet &&
+          Boolean(bp) &&
+          bp.data.id !== hoveredPlanetIdForOverviewSkip;
+        if (!showOverviewDisc) {
+          disc.mesh.visible = false;
+          continue;
+        }
+        const pPos = bp.root.position;
+        const rScene = Math.hypot(pPos.x, pPos.y, pPos.z);
+        if (rScene <= 0.2) {
+          disc.mesh.visible = false;
+          continue;
+        }
+        const hillR = computeVisualHillRadius(bp.data, curSys.starMassSolar, rScene, starVisR);
+        const pTele = liveTelemetry[bp.data.id];
+        const distAU = pTele ? pTele.distanceAU : bp.data.semiMajorAxisAU;
+        const pMetrics = computePlanetHillMetrics(curSys, bp.data, distAU);
+        const invR = 1 / rScene;
+        disc.mesh.position.copy(pPos);
+        disc.mesh.scale.setScalar(hillR);
+        disc.update({
+          enabled: true,
+          timeSec: elapsed,
+          bodyRadiusNorm: bp.data.visualRadius / Math.max(0.1, hillR),
+          rocheLimitToHillRatio: pMetrics.rocheLimitToHillRatio,
+          rocheToHillRatio: pMetrics.rocheToHillRatio,
+          soiToHillRatio: pMetrics.soiToHillRatio,
+          stabilityIntegrityPct: pMetrics.stabilityIntegrityPct,
+          starDirX: -pPos.x * invR,
+          starDirY: -pPos.y * invR,
+          starDirZ: -pPos.z * invR,
+          reducedMotion: Boolean(prefersReducedMotion),
+          intensity: 0.82,
+        });
+      }
+
+      // Lazily construct and anchor Zodiac Constellations celestial sphere on active viewer position
+      const activeViewCamera: THREE.Camera = isXrPresenting ? renderer.xr.getCamera() : camera;
+      activeViewCamera.updateMatrixWorld();
+      activeViewCamera.getWorldPosition(_xrCamWorldPos);
+
+      const isArPassthrough = isXrPresenting && activeXrMode === 'ar';
+      const showVrEnvNow =
+        !isArPassthrough &&
+        shouldRenderVrEnvironmentDome(
+          curVrEnvironment,
+          isXrPresenting && activeXrMode === 'vr',
+          curVrEnvironmentDesktopPreview
+        );
+      vrEnvironmentDome.update(dt, curVrEnvironment, showVrEnvNow, _xrCamWorldPos);
+      const vrEnvOpacity = vrEnvironmentDome.getCurrentOpacity();
+      if (!isArPassthrough && scene.fog instanceof THREE.FogExp2) {
+        if (vrEnvOpacity > 0.01 && curVrEnvironment !== 'deep-space') {
+          _vrEnvFogColor.set(getVrEnvironmentPreset(curVrEnvironment).fogColorHex);
+          scene.fog.color.copy(_defaultSpaceFogColor).lerp(_vrEnvFogColor, vrEnvOpacity);
+        } else {
+          scene.fog.color.copy(_defaultSpaceFogColor);
+        }
+      }
+
+      if (constellationsVis && !zodiacOverlay) {
+        zodiacOverlay = buildZodiacConstellationsOverlay();
+        scene.add(zodiacOverlay.root);
+      }
+      if (zodiacOverlay) {
+        zodiacOverlay.root.visible = constellationsVis;
+        if (constellationsVis) {
+          zodiacOverlay.root.position.copy(_xrCamWorldPos);
+        }
+      }
+
+      if (celestialSphereVis && !celestialSphereOverlay) {
+        celestialSphereOverlay = buildCelestialSphereGridOverlay();
+        scene.add(celestialSphereOverlay.root);
+      }
+      if (celestialSphereOverlay) {
+        celestialSphereOverlay.root.visible = celestialSphereVis;
+        if (celestialSphereVis) {
+          celestialSphereOverlay.root.position.copy(_xrCamWorldPos);
+        }
+      }
+
+      // Lazily construct & smoothly fade Star Cluster View navigational background layer
+      if (curStarClusterView && !starClusterLayer) {
+        starClusterLayer = buildStarClusterLayer(curSys.id);
+        scene.add(starClusterLayer.root);
+      }
+      smoothedClusterOpacity = THREE.MathUtils.damp(
+        smoothedClusterOpacity,
+        curStarClusterView ? 1 : 0,
+        7.5,
+        Math.max(0.001, dt)
+      );
+      controls.maxDistance = curStarClusterView ? 350 : 270;
+      if (starClusterLayer) {
+        starClusterLayer.setOriginSystem(curSys.id);
+        starClusterLayer.update({
+          elapsed,
+          camera,
+          selectedStarId: curSelectedClusterStarId,
+          visibleStarIds: curClusterVisibleIds,
+          showNetworkLines: curClusterOptions.showNetworkLines,
+          showDropStems: curClusterOptions.showDropStems,
+          showDistanceRings: curClusterOptions.showDistanceRings,
+          opacity: smoothedClusterOpacity,
+          starGlowIntensity: glowParams.clusterGlowGain,
+        });
+      }
+
       // Update Camera-Angle & Scale Responsive Sun Lens Flare
-      camera.updateMatrixWorld();
       const cw = container?.clientWidth ?? window.innerWidth;
       const ch = Math.max(1, container?.clientHeight ?? window.innerHeight);
-      _projVec.set(0, 0, 0).project(camera);
+      _projVec.set(0, 0, 0).project(activeViewCamera);
       const sunInFront = _projVec.z >= -1 && _projVec.z <= 1;
-      _vec3A.set(0, 0, 0).sub(camera.position);
+      _vec3A.set(0, 0, 0).sub(_xrCamWorldPos);
       const camDistToSun = _vec3A.length();
 
       let alignment = 0;
-      let eclipticFactor = 0.6;
       let angleRoll = 0;
-      let scaleFactor = 0.5;
       let occlusionFactor = 1.0;
 
       if (camDistToSun > 0.001 && sunInFront) {
         _vec3A.divideScalar(camDistToSun);
-        camera.getWorldDirection(_vec3B);
+        activeViewCamera.getWorldDirection(_vec3B);
         alignment = THREE.MathUtils.clamp(_vec3B.dot(_vec3A), 0, 1);
-        eclipticFactor = THREE.MathUtils.clamp(1.0 - 0.52 * Math.abs(_vec3A.y), 0.42, 1.0);
-        angleRoll = Math.atan2(camera.position.x, camera.position.z) * 0.65 + _vec3A.y * 0.85;
-        const angularScale = Math.atan2(starVisR, Math.max(0.5, camDistToSun));
-        scaleFactor = THREE.MathUtils.clamp(Math.pow(angularScale / 0.32, 0.42), 0.32, 1.05);
+        angleRoll = Math.atan2(_xrCamWorldPos.x, _xrCamWorldPos.z) * 0.65 + _vec3A.y * 0.85;
 
         // Analytic ray-sphere solar eclipse occlusion by planets between camera and Sun
         for (let i = 0; i < builtPlanets.length; i++) {
           const bp = builtPlanets[i];
-          _vec3C.copy(bp.root.position).sub(camera.position);
+          _vec3C.copy(bp.root.position).sub(_xrCamWorldPos);
           const projT = _vec3C.dot(_vec3A);
           if (projT > 0.05 && projT < camDistToSun - starVisR * 0.4) {
             const perpDist = Math.sqrt(Math.max(0, _vec3C.lengthSq() - projT * projT));
@@ -1926,7 +4536,58 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      const starFocusDim = curFocus && builtStar && curFocus === builtStar.data.id ? 0.45 : 1.0;
+      const starFocusDim = curFocus && builtStar && curFocus === builtStar.data.id ? 0.48 : 1.0;
+      const hostAngularRadius =
+        camDistToSun > 0.001 ? Math.atan2(starVisR, Math.max(0.5, camDistToSun)) : 0.05;
+      const hostFlareResp = computeCameraAngleFlareResponse(
+        {
+          alignment,
+          ndcX: _projVec.x,
+          ndcY: _projVec.y,
+          inFront: sunInFront,
+          angularRadiusRad: hostAngularRadius,
+          elevationAbs: Math.abs(_vec3A.y),
+          occlusionFactor,
+          opticalProfile: activeHostStarOptics,
+          starGlowIntensity: curStarGlowIntensity,
+          sunIntensity: curSunIntensity,
+          stressIntensity: smoothedStressIntensity,
+          starFocusDim,
+          enabled: curBloomLensFlares,
+        },
+        _flareResponseScratch
+      );
+
+      // Smoothly modulate post-processing UnrealBloomPass based on luminosity class & camera angle
+      const safeDt = Math.max(0.001, dt);
+      smoothedBloomStrength = THREE.MathUtils.damp(
+        smoothedBloomStrength,
+        hostFlareResp.bloomStrength,
+        9.5,
+        safeDt
+      );
+      smoothedBloomRadius = THREE.MathUtils.damp(
+        smoothedBloomRadius,
+        hostFlareResp.bloomRadius,
+        8.5,
+        safeDt
+      );
+      smoothedBloomThreshold = THREE.MathUtils.damp(
+        smoothedBloomThreshold,
+        hostFlareResp.bloomThreshold,
+        8.5,
+        safeDt
+      );
+      if (bloomPass) {
+        bloomPass.enabled = curBloomLensFlares || smoothedStressIntensity > 0.01;
+        bloomPass.strength = smoothedBloomStrength;
+        bloomPass.radius = smoothedBloomRadius;
+        bloomPass.threshold = smoothedBloomThreshold;
+      }
+
+      const useGpuStellarFlarePass = Boolean(composer && stellarFlarePass && !isXrPresenting);
+
+      // Software-WebGL / WebXR scene-space lens flare fallback (yields when GPU post pass is active)
       sunLensFlare.update({
         sunNdcX: _projVec.x,
         sunNdcY: _projVec.y,
@@ -1934,71 +4595,195 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         aspect: cw / ch,
         alignment,
         angleRoll,
-        scaleFactor,
-        eclipticFactor,
+        scaleFactor: hostFlareResp.flareScale,
+        eclipticFactor: hostFlareResp.eclipticFactor,
         occlusionFactor,
-        sunIntensity: curSunIntensity,
+        sunIntensity: curBloomLensFlares ? hostFlareResp.flareBrightness : 0,
         starFocusDim,
-        hasPostAnamorphic: Boolean(anamorphicFlare),
+        hasPostStellarFlare: useGpuStellarFlarePass,
+        diffractionGain: hostFlareResp.diffractionWeight,
+        ghostGain: activeHostStarOptics.ghostRingGain,
       });
 
-      if (anamorphicFlare) {
-        const starUvX = (_projVec.x + 1) * 0.5;
-        const starUvY = (_projVec.y + 1) * 0.5;
-        const maxEdge = Math.max(Math.abs(_projVec.x), Math.abs(_projVec.y));
-        const edgeFade = sunInFront ? 1 - THREE.MathUtils.smoothstep(maxEdge, 0.85, 1.28) : 0;
-        const lumFactor = THREE.MathUtils.clamp(
-          Math.pow(Math.max(0.0005, curSys.starLuminositySolar), 0.16),
-          0.48,
-          1.35
-        );
-        const alignBoost = 0.36 + 0.64 * Math.pow(alignment, 1.35);
-        const apparentAngFactor = THREE.MathUtils.clamp(
-          Math.pow(scaleFactor, 0.85) * 1.15,
-          0.28,
-          1.45
-        );
-        const targetBrightness =
-          sunInFront && curSunIntensity > 0.01
-            ? edgeFade *
-              occlusionFactor *
-              lumFactor *
-              apparentAngFactor *
-              alignBoost *
-              THREE.MathUtils.clamp(Math.pow(curSunIntensity, 0.9), 0, 2.2) *
-              (curFocus && builtStar && curFocus === builtStar.data.id ? 0.52 : 1.0)
-            : 0;
+      if (stellarFlarePass) {
         smoothedApparentBrightness = THREE.MathUtils.damp(
           smoothedApparentBrightness,
-          targetBrightness,
-          10,
-          Math.max(0.001, dt)
+          hostFlareResp.flareBrightness,
+          10.5,
+          safeDt
         );
 
+        let emitterCount = 0;
+        if (curBloomLensFlares) {
+          // Slot 0: Active host star with full luminosity-class optics & eclipse occlusion
+          if (sunInFront && smoothedApparentBrightness > 0.003) {
+            const primary = _flareEmittersScratch[0];
+            primary.uvX = (_projVec.x + 1) * 0.5;
+            primary.uvY = (_projVec.y + 1) * 0.5;
+            primary.brightness = smoothedApparentBrightness;
+            primary.flareScale = hostFlareResp.flareScale;
+            primary.diffractionWeight = hostFlareResp.diffractionWeight;
+            primary.anamorphicWeight = hostFlareResp.anamorphicWeight;
+            primary.ghostWeight = hostFlareResp.ghostWeight;
+            primary.chromaticDispersion = hostFlareResp.chromaticDispersion;
+            primary.angleRoll = angleRoll;
+            primary.alignment = alignment;
+            primary.eclipticFactor = hostFlareResp.eclipticFactor;
+            primary.isPrimary = 1.0;
+            primary.coreHex = activeGlowPalette.coreHex;
+            primary.flareHex = activeGlowPalette.flareHex;
+            emitterCount = 1;
+          }
+
+          // Slots 1..7: Brightest visible catalog stars (Giants, Subgiants, luminous Main Sequence)
+          // in Star Cluster View, each driven by its own Yerkes luminosity class & camera angle
+          if (starClusterLayer && smoothedClusterOpacity > 0.03) {
+            const clusterNodes = starClusterLayer.getNodes();
+            const firstSecondary = emitterCount;
+            let secondaryCount = 0;
+            const maxSecondaries = MAX_FLARE_STARS - firstSecondary;
+            activeViewCamera.getWorldDirection(_vec3B);
+
+            for (let nIdx = 0; nIdx < clusterNodes.length; nIdx++) {
+              const node = clusterNodes[nIdx];
+              if (node.isCurrentOrigin) continue;
+              if (curClusterVisibleIds && !curClusterVisibleIds.has(node.star.id)) continue;
+
+              _clusterStarProj.set(node.sceneX, node.sceneY, node.sceneZ).project(activeViewCamera);
+              if (
+                _clusterStarProj.z < -1 ||
+                _clusterStarProj.z > 1 ||
+                Math.abs(_clusterStarProj.x) > 1.18 ||
+                Math.abs(_clusterStarProj.y) > 1.18
+              ) {
+                continue;
+              }
+
+              _clusterStarDir
+                .set(node.sceneX, node.sceneY, node.sceneZ)
+                .sub(_xrCamWorldPos);
+              const distToStar = _clusterStarDir.length();
+              if (distToStar < 0.1) continue;
+              _clusterStarDir.divideScalar(distToStar);
+
+              const starAlign = THREE.MathUtils.clamp(_vec3B.dot(_clusterStarDir), 0, 1);
+              if (starAlign < 0.25) continue;
+
+              let cached = _clusterOpticsCache.get(node.star.id);
+              if (!cached) {
+                const pal = computeSpectralStarGlowPalette(node.star.spectralType, node.star.tempK);
+                cached = {
+                  optics: computeLuminosityClassOpticalProfile(
+                    node.star.spectralType,
+                    node.star.luminositySolar
+                  ),
+                  coreHex: pal.coreHex,
+                  flareHex: pal.flareHex,
+                };
+                _clusterOpticsCache.set(node.star.id, cached);
+              }
+
+              const isSelectedCluster = curSelectedClusterStarId === node.star.id;
+              const starAngRad = Math.atan2(
+                Math.max(0.85, node.sceneRadius * 2.2),
+                Math.max(6, distToStar)
+              );
+              const cResp = computeCameraAngleFlareResponse(
+                {
+                  alignment: starAlign,
+                  ndcX: _clusterStarProj.x,
+                  ndcY: _clusterStarProj.y,
+                  inFront: true,
+                  angularRadiusRad: starAngRad,
+                  elevationAbs: Math.abs(_clusterStarDir.y),
+                  occlusionFactor: 1.0,
+                  opticalProfile: cached.optics,
+                  starGlowIntensity: curStarGlowIntensity,
+                  sunIntensity: Math.max(0.75, curSunIntensity),
+                  starFocusDim: isSelectedCluster ? 1.0 : 0.72,
+                  enabled: true,
+                },
+                _clusterFlareResponseScratch
+              );
+
+              const clusterBrightness =
+                cResp.flareBrightness *
+                smoothedClusterOpacity *
+                (isSelectedCluster ? 0.76 : 0.44);
+              if (clusterBrightness < 0.04) continue;
+
+              const score = clusterBrightness * (isSelectedCluster ? 1.8 : 1.0);
+              let insertSlot = -1;
+              if (secondaryCount < maxSecondaries) {
+                insertSlot = firstSecondary + secondaryCount;
+                secondaryCount++;
+              } else {
+                let minIdx = firstSecondary;
+                let minScore = _clusterSlotScoresScratch[firstSecondary];
+                for (let k = firstSecondary + 1; k < firstSecondary + maxSecondaries; k++) {
+                  if (_clusterSlotScoresScratch[k] < minScore) {
+                    minScore = _clusterSlotScoresScratch[k];
+                    minIdx = k;
+                  }
+                }
+                if (score > minScore) {
+                  insertSlot = minIdx;
+                }
+              }
+
+              if (insertSlot >= 0) {
+                _clusterSlotScoresScratch[insertSlot] = score;
+                const slot = _flareEmittersScratch[insertSlot];
+                slot.uvX = (_clusterStarProj.x + 1) * 0.5;
+                slot.uvY = (_clusterStarProj.y + 1) * 0.5;
+                slot.brightness = clusterBrightness;
+                slot.flareScale = THREE.MathUtils.clamp(cResp.flareScale * 0.72, 0.24, 1.25);
+                slot.diffractionWeight = cResp.diffractionWeight * 0.92;
+                slot.anamorphicWeight = cResp.anamorphicWeight * 0.65;
+                slot.ghostWeight = cResp.ghostWeight * 0.55;
+                slot.chromaticDispersion = cResp.chromaticDispersion;
+                slot.angleRoll =
+                  angleRoll * 0.7 +
+                  Math.atan2(_clusterStarDir.x, _clusterStarDir.z) * 0.45;
+                slot.alignment = starAlign;
+                slot.eclipticFactor = cResp.eclipticFactor;
+                slot.isPrimary = 0.0;
+                slot.coreHex = cached.coreHex;
+                slot.flareHex = cached.flareHex;
+              }
+            }
+
+            emitterCount = firstSecondary + secondaryCount;
+          }
+        }
+
         const pxRatio = renderer.getPixelRatio();
-        const starColorProf = getStarColorFromTemperature(curSys.starTempK);
-        anamorphicFlare.update({
-          starUvX,
-          starUvY,
-          starInFront: sunInFront,
+        stellarFlarePass.update({
+          enabled: curBloomLensFlares,
           aspect: cw / ch,
           texelWidth: 1 / Math.max(1, cw * pxRatio),
           texelHeight: 1 / Math.max(1, ch * pxRatio),
-          apparentBrightness: smoothedApparentBrightness,
-          flareScale: THREE.MathUtils.clamp(scaleFactor * 1.05, 0.35, 1.35),
-          eclipticFactor,
-          coreHex: starColorProf.coreHex,
-          coronaHex: starColorProf.coronaHex,
           timeSec: elapsed,
+          hdrConvolutionGain:
+            curBloomLensFlares && emitterCount > 0
+              ? THREE.MathUtils.clamp(
+                  smoothedApparentBrightness * activeHostStarOptics.anamorphicStreakGain,
+                  0,
+                  2.0
+                )
+              : 0,
+          hdrStreakThreshold: smoothedBloomThreshold,
+          emitters: _flareEmittersScratch,
+          emitterCount,
         });
       }
 
       if (highSpeedStreaks) {
-        const absSpeed = Math.abs(speed);
+        const absSpeed = Math.abs(effectiveSpeed);
         const revPerSec = absSpeed / Math.max(0.2, minSystemPeriodDays);
         const sysSpeedNorm = THREE.MathUtils.smoothstep(revPerSec, 0.35, 3.2);
         const absSpeedNorm = THREE.MathUtils.smoothstep(absSpeed, 35, 320);
-        const targetStreak = playing ? Math.max(sysSpeedNorm, absSpeedNorm * 0.85) : 0;
+        const targetStreak = absSpeed > 1e-3 ? Math.max(sysSpeedNorm, absSpeedNorm * 0.85) : 0;
         smoothedStreakIntensity = THREE.MathUtils.damp(
           smoothedStreakIntensity,
           targetStreak,
@@ -2008,7 +4793,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
         // Temporal color-shifting stress bloom triggers specifically when playback speed exceeds 500x (500 d/s)
         const targetStress =
-          playing && absSpeed > 500
+          absSpeed > 500
             ? THREE.MathUtils.clamp(0.28 + 0.72 * THREE.MathUtils.smoothstep(absSpeed, 500, 700), 0, 1)
             : 0;
         smoothedStressIntensity = THREE.MathUtils.damp(
@@ -2037,7 +4822,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           axisZy: (_projAxisZ.y - _vec3D.y) * 0.5,
           streakIntensity: smoothedStreakIntensity,
           stressIntensity: smoothedStressIntensity,
-          directionSign: speed < 0 ? -1.0 : 1.0,
+          directionSign: effectiveSpeed < 0 ? -1.0 : 1.0,
           timeSec: elapsed,
         });
       }
@@ -2091,13 +4876,154 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         });
       }
 
-      if (composer) {
+      // Update All-Body Orbital Velocity Field Overlay (all planets + moons at current epoch)
+      allVelPlanetMetaScratch.length = 0;
+      if (curShowAllVelocityVectors && builtPlanets.length > 0) {
+        let minSysSpeed = Infinity;
+        let maxSysSpeed = -Infinity;
+        for (let i = 0; i < builtPlanets.length; i++) {
+          const tele = liveTelemetry[builtPlanets[i].data.id];
+          const v = tele ? tele.velocityKmS : 0;
+          if (v > 0) {
+            if (v < minSysSpeed) minSysSpeed = v;
+            if (v > maxSysSpeed) maxSysSpeed = v;
+          }
+        }
+        if (!Number.isFinite(minSysSpeed)) {
+          minSysSpeed = 0;
+          maxSysSpeed = 1;
+        }
+
+        let entryCount = 0;
+        for (let i = 0; i < builtPlanets.length; i++) {
+          if (entryCount >= MAX_VELOCITY_FIELD_INSTANCES) break;
+          const bp = builtPlanets[i];
+          const tele = liveTelemetry[bp.data.id];
+          const vKmS = tele ? tele.velocityKmS : 0;
+
+          // Avoid overlapping double arrows on the focused planet when focused Velocity Vectors is also active
+          const skipFocusedDuplicate = velocityVectorActive && focusedPlanet === bp;
+          if (!skipFocusedDuplicate && vKmS > 0.001) {
+            const pPhaseDeg = orbitPhaseOffsetsRef.current[bp.data.id] ?? 0;
+            const pPhaseDays = phaseOffsetDegToDays(bp.data.orbitalPeriodDays, pPhaseDeg);
+            const hasDir = computeKeplerianVelocityDir(bp.data, simDays + pPhaseDays, _velDir);
+            if (hasDir) {
+              const speedNorm = computeRelativeSpeedNorm(vKmS, minSysSpeed, maxSysSpeed);
+              const slot = allVelEntriesScratch[entryCount];
+              slot.id = bp.data.id;
+              slot.posX = bp.root.position.x;
+              slot.posY = bp.root.position.y;
+              slot.posZ = bp.root.position.z;
+              slot.dirX = _velDir.x;
+              slot.dirY = _velDir.y;
+              slot.dirZ = _velDir.z;
+              slot.bodyRadius = bp.data.visualRadius;
+              slot.speedNorm = speedNorm;
+              slot.isMoon = false;
+
+              allVelPlanetMetaScratch.push({
+                id: bp.data.id,
+                entryIdx: entryCount,
+                velocityKmS: vKmS,
+                colorHex: speedNormToVelocityColor(speedNorm).hex,
+              });
+              entryCount++;
+            }
+          }
+
+          // Include all moons orbiting this planet
+          if (bp.moons.length > 0 && entryCount < MAX_VELOCITY_FIELD_INSTANCES) {
+            for (let m = 0; m < bp.moons.length; m++) {
+              if (entryCount >= MAX_VELOCITY_FIELD_INSTANCES) break;
+              const bm = bp.moons[m];
+              bm.mesh.getWorldPosition(_vec3A);
+              bm.pivot.getWorldQuaternion(_quatA);
+              const dirSign = bm.spec.orbitalPeriodDays < 0 ? 1 : -1;
+              _moonTangentLocal.set(0, 0, dirSign).applyQuaternion(_quatA).normalize();
+
+              const moonSpeedNorm = computeMoonRelativeSpeedNorm(
+                bm.spec.orbitRadiusScene,
+                bm.spec.orbitalPeriodDays
+              );
+              const mSlot = allVelEntriesScratch[entryCount];
+              mSlot.id = bm.spec.id;
+              mSlot.posX = _vec3A.x;
+              mSlot.posY = _vec3A.y;
+              mSlot.posZ = _vec3A.z;
+              mSlot.dirX = _moonTangentLocal.x;
+              mSlot.dirY = _moonTangentLocal.y;
+              mSlot.dirZ = _moonTangentLocal.z;
+              mSlot.bodyRadius = bm.spec.radiusScene;
+              mSlot.speedNorm = moonSpeedNorm;
+              mSlot.isMoon = true;
+              entryCount++;
+            }
+          }
+        }
+
+        allVelocityVectorsOverlay.update(true, allVelEntriesScratch, entryCount);
+      } else {
+        allVelocityVectorsOverlay.update(false, allVelEntriesScratch, 0);
+      }
+
+      // Update Real-Time 3D Tidal Force Vector Overlay (Primary Star + Nearby Moons)
+      if (curShowTidalForces && focusedPlanet) {
+        const fpPos = focusedPlanet.root.position;
+        const fpTele = liveTelemetry[focusedPlanet.data.id];
+        const fpDistAU = fpTele ? fpTele.distanceAU : focusedPlanet.data.semiMajorAxisAU;
+        let moonCoordCount = 0;
+        if (focusedPlanet.moons.length > 0) {
+          focusedPlanet.root.updateMatrixWorld(true);
+          const limit = Math.min(focusedPlanet.moons.length, MAX_TIDAL_MOONS);
+          for (let m = 0; m < limit; m++) {
+            const bm = focusedPlanet.moons[m];
+            bm.mesh.getWorldPosition(_vec3A);
+            const slot = tidalMoonCoordsScratch[moonCoordCount];
+            slot.spec = bm.spec;
+            slot.worldX = _vec3A.x;
+            slot.worldY = _vec3A.y;
+            slot.worldZ = _vec3A.z;
+            moonCoordCount++;
+          }
+        }
+        tidalForcesOverlay.update({
+          visible: true,
+          planet: focusedPlanet.data,
+          starName: curSys.star.name,
+          starMassSolar: curSys.starMassSolar,
+          planetX: fpPos.x,
+          planetY: fpPos.y,
+          planetZ: fpPos.z,
+          distanceAU: fpDistAU,
+          moons: tidalMoonCoordsScratch,
+          moonCount: moonCoordCount,
+          elapsedSec: elapsed,
+        });
+      } else {
+        tidalForcesOverlay.update({
+          visible: false,
+          planet: null,
+          starName: curSys.star.name,
+          starMassSolar: curSys.starMassSolar,
+          planetX: 0,
+          planetY: 0,
+          planetZ: 0,
+          distanceAU: 1,
+          moons: tidalMoonCoordsScratch,
+          moonCount: 0,
+          elapsedSec: elapsed,
+        });
+      }
+
+      // Bypass 2D screen-space EffectComposer in WebXR so stereo multiview renders natively
+      if (composer && !isXrPresenting) {
         composer.render();
       } else {
         renderer.render(scene, camera);
       }
 
       // Update projected 3D DOM labels directly via style.transform (zero React re-renders!)
+      if (!isXrPresenting) {
       if (builtStar) {
         updateProjectedLabel(
           builtStar.data.id,
@@ -2107,13 +5033,51 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           builtStar.data.visualRadius,
           labelsVis,
           cw,
-          ch
+          ch,
+          curDiscoveryMode && curFocus !== builtStar.data.id ? 0.72 : 1
         );
+        const specEl = spectralClassBadgeRef.current;
+        if (specEl) {
+          if (spectralClassesVis && curShowSpectralLabels) {
+            _projVec.set(0, -builtStar.data.visualRadius * 1.45, 0).project(camera);
+            if (_projVec.z <= 1 && _projVec.z >= -1) {
+              const sx = ((_projVec.x + 1) / 2) * cw;
+              const sy = ((-_projVec.y + 1) / 2) * ch + (labelsVis ? 10 : 4);
+              if (sx >= 60 && sx <= cw - 60 && sy >= 56 && sy <= ch - 72) {
+                specEl.style.opacity = '1';
+                specEl.style.pointerEvents = 'auto';
+                specEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+              } else {
+                specEl.style.opacity = '0';
+                specEl.style.pointerEvents = 'none';
+              }
+            } else {
+              specEl.style.opacity = '0';
+              specEl.style.pointerEvents = 'none';
+            }
+          } else {
+            specEl.style.opacity = '0';
+            specEl.style.pointerEvents = 'none';
+          }
+        }
       }
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
         const p = bp.root.position;
-        updateProjectedLabel(bp.data.id, p.x, p.y, p.z, bp.data.visualRadius, labelsVis, cw, ch);
+        const isDiscoveryMatch = Boolean(curDiscoveryMatchIds?.[bp.data.id]);
+        const labelOpacity =
+          curDiscoveryMode && !isDiscoveryMatch && curFocus !== bp.data.id ? 0.28 : 1;
+        updateProjectedLabel(
+          bp.data.id,
+          p.x,
+          p.y,
+          p.z,
+          bp.data.visualRadius,
+          labelsVis,
+          cw,
+          ch,
+          labelOpacity
+        );
         if (bp.moons.length > 0) {
           const showMoonsForPlanet = labelsVis && curFocus === bp.data.id;
           if (showMoonsForPlanet) {
@@ -2149,6 +5113,85 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
       }
+
+      // Projected 3D Sidereal Rotation & Day/Night Callout on focused body when Show Rotation is active
+      const rotEl = rotationBadgeRef.current;
+      if (rotEl) {
+        let rotVisible = false;
+        if (rotationVis && curShowRotationLabels) {
+          if (focusedPlanet && curMoonFocus) {
+            const fm = focusedPlanet.moons.find((m) => m.spec.id === curMoonFocus);
+            if (fm) {
+              focusedPlanet.root.updateMatrixWorld(true);
+              fm.mesh.getWorldPosition(_vec3C);
+              _projVec.set(_vec3C.x, _vec3C.y - fm.spec.radiusScene * 1.45, _vec3C.z).project(camera);
+              if (_projVec.z >= -1 && _projVec.z <= 1) {
+                const rsx = ((_projVec.x + 1) / 2) * cw;
+                const rsy = ((-_projVec.y + 1) / 2) * ch + 10;
+                if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+                  const sidH = getMoonSiderealRotationHours(fm.spec);
+                  const isSync =
+                    Math.abs(Math.abs(sidH) - Math.abs(fm.spec.orbitalPeriodDays * 24)) < 1.0;
+                  const dirLabel = sidH < 0 ? 'Retrograde' : 'Prograde';
+                  if (rotationTextRef.current) {
+                    rotationTextRef.current.textContent = isSync
+                      ? `${fm.spec.name} · Tidally Locked ${Math.abs(sidH).toFixed(1)} h (${Math.abs(fm.spec.orbitalPeriodDays).toFixed(2)} d)`
+                      : `${fm.spec.name} · Sidereal ${sidH.toFixed(1)} h · ${dirLabel}`;
+                  }
+                  rotEl.style.opacity = '1';
+                  rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                  rotVisible = true;
+                }
+              }
+            }
+          } else if (focusedPlanet) {
+            const fp = focusedPlanet.root.position;
+            const fpR = focusedPlanet.data.visualRadius;
+            _projVec.set(fp.x, fp.y - fpR * 1.45, fp.z).project(camera);
+            if (_projVec.z >= -1 && _projVec.z <= 1) {
+              const rsx = ((_projVec.x + 1) / 2) * cw;
+              const rsy = ((-_projVec.y + 1) / 2) * ch + 10;
+              if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+                const rotH = focusedPlanet.data.rotationPeriodHours;
+                const dirLabel = rotH < 0 ? 'Retrograde' : 'Prograde';
+                const absH = Math.abs(rotH);
+                const periodStr =
+                  absH >= 120
+                    ? `${(rotH / 24).toFixed(1)} d (${rotH.toFixed(0)} h)`
+                    : `${rotH.toFixed(2)} h`;
+                const isSyncPlanet =
+                  Math.abs(absH - Math.abs(focusedPlanet.data.orbitalPeriodDays * 24)) < 1.0;
+                if (rotationTextRef.current) {
+                  rotationTextRef.current.textContent = isSyncPlanet
+                    ? `Sidereal ${periodStr} · 1:1 Tidally Locked · Tilt ${focusedPlanet.data.axialTiltDeg.toFixed(1)}°`
+                    : `Sidereal ${periodStr} · ${dirLabel} · Tilt ${focusedPlanet.data.axialTiltDeg.toFixed(1)}°`;
+                }
+                rotEl.style.opacity = '1';
+                rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                rotVisible = true;
+              }
+            }
+          } else if (builtStar && curFocus === builtStar.data.id && !spectralClassesVis) {
+            _projVec.set(0, -builtStar.data.visualRadius * 1.45, 0).project(camera);
+            if (_projVec.z >= -1 && _projVec.z <= 1) {
+              const rsx = ((_projVec.x + 1) / 2) * cw;
+              const rsy = ((-_projVec.y + 1) / 2) * ch + (labelsVis ? 10 : 4);
+              if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+                const starH = builtStar.data.rotationPeriodHours;
+                if (rotationTextRef.current) {
+                  rotationTextRef.current.textContent = `Sidereal ${(starH / 24).toFixed(2)} d (${starH.toFixed(1)} h) · Tilt ${builtStar.data.axialTiltDeg.toFixed(2)}°`;
+                }
+                rotEl.style.opacity = '1';
+                rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                rotVisible = true;
+              }
+            }
+          }
+        }
+        if (!rotVisible) {
+          rotEl.style.opacity = '0';
+        }
+      }
       for (let b = 0; b < parallaxOverlay.benchmarks.length; b++) {
         const bm = parallaxOverlay.benchmarks[b];
         updateProjectedParallaxLabel(
@@ -2163,12 +5206,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       for (let k = 0; k < lagrangeOverlay.points.length; k++) {
         const lp = lagrangeOverlay.points[k];
+        const isTrojanBillboard = lp.meta.id === 'L4' || lp.meta.id === 'L5';
         updateProjectedLagrangeLabel(
           lp.meta.id,
           lp.position.x,
           lp.position.y,
           lp.position.z,
-          curShowLagrange && curShowLagrangeLabels && lagrangePlanet !== null,
+          !isTrojanBillboard && curShowLagrange && curShowLagrangeLabels && lagrangePlanet !== null,
+          cw,
+          ch
+        );
+      }
+      for (let k = 0; k < sunEarthLagrangeOverlay.markers.length; k++) {
+        const m = sunEarthLagrangeOverlay.markers[k];
+        updateProjectedSunEarthLagrangeLabel(
+          m.meta.id,
+          m.position.x,
+          m.position.y,
+          m.position.z,
+          sunEarthLagrangeActive && hudLabelsAllowed,
           cw,
           ch
         );
@@ -2232,6 +5288,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       ? `${au.toFixed(4)} AU`
                       : `${Math.round(au * 149597870).toLocaleString('en-US')} km`;
               }
+              if (hillStabilityBadgeRef.current) {
+                if (heatmapActive) {
+                  hillStabilityBadgeRef.current.style.display = 'inline';
+                  hillStabilityBadgeRef.current.textContent = `· ${Math.round(activeHillStabilityPct)}% Stable`;
+                } else {
+                  hillStabilityBadgeRef.current.style.display = 'none';
+                }
+              }
             } else {
               hillEl.style.opacity = '0';
             }
@@ -2240,6 +5304,380 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         } else {
           hillEl.style.opacity = '0';
+        }
+      }
+
+      // Interactive Hill/Roche/SOI Measurement Cursor DOM Sync
+      const cursorEl = hillCursorRef.current;
+      const reticleEl = hillReticleRef.current;
+      if (cursorEl && reticleEl) {
+        if (hoveredMetrics && hoverState) {
+          reticleEl.style.opacity = '1';
+          reticleEl.style.transform = `translate3d(${hoverState.relX.toFixed(1)}px, ${hoverState.relY.toFixed(1)}px, 0) translate(-50%, -50%)`;
+
+          const flipX = hoverState.relX + 292 > cw;
+          const flipY = hoverState.relY + 195 > ch;
+          const tx = flipX ? Math.max(10, hoverState.relX - 282) : hoverState.relX + 18;
+          const ty = flipY
+            ? Math.max(58, hoverState.relY - 182)
+            : Math.max(58, hoverState.relY + 16);
+
+          cursorEl.style.opacity = '1';
+          cursorEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+
+          if (hillCursorSwatchRef.current) {
+            hillCursorSwatchRef.current.style.backgroundColor = hoveredMetrics.accentColor;
+          }
+          if (hillCursorNameRef.current) {
+            hillCursorNameRef.current.textContent = hoveredMetrics.bodyName;
+          }
+          if (hillCursorSubtitleRef.current) {
+            hillCursorSubtitleRef.current.textContent = hoveredMetrics.subtitle;
+          }
+          if (hillCursorRocheVolRef.current) {
+            hillCursorRocheVolRef.current.textContent = `${formatRocheCapacityVolume(
+              hoveredMetrics.rocheVolumeKm3
+            )} (${formatBodyVolumeMultiple(hoveredMetrics.rocheCapacityInBodyVolumes)})`;
+          }
+          if (hillCursorRocheRadRef.current) {
+            hillCursorRocheRadRef.current.textContent = `R_L ${formatHillDistance(
+              hoveredMetrics.rocheLobeKm,
+              hoveredMetrics.rocheLobeAU
+            )}`;
+          }
+          if (hillCursorSoiRef.current) {
+            hillCursorSoiRef.current.textContent = formatHillDistance(
+              hoveredMetrics.soiRadiusKm,
+              hoveredMetrics.soiRadiusAU
+            );
+          }
+          if (hillCursorSoiSubRef.current) {
+            hillCursorSoiSubRef.current.textContent = formatHillSubDistance(
+              hoveredMetrics.soiRadiusKm,
+              hoveredMetrics.soiRadiusAU
+            );
+          }
+          if (hillCursorHillRef.current) {
+            hillCursorHillRef.current.textContent = formatHillDistance(
+              hoveredMetrics.hillRadiusKm,
+              hoveredMetrics.hillRadiusAU
+            );
+          }
+          if (hillCursorHillSubRef.current) {
+            hillCursorHillSubRef.current.textContent = formatHillSubDistance(
+              hoveredMetrics.hillRadiusKm,
+              hoveredMetrics.hillRadiusAU
+            );
+          }
+          if (hillCursorLimitRef.current) {
+            const rlKm = hoveredMetrics.fluidRocheLimitKm;
+            hillCursorLimitRef.current.textContent =
+              rlKm >= 1_000_000
+                ? `${(rlKm / 1_000_000).toFixed(2)}M km`
+                : `${Math.round(rlKm).toLocaleString('en-US')} km`;
+          }
+          if (hillCursorMassRatioRef.current) {
+            const qVal = hoveredMetrics.massRatio;
+            hillCursorMassRatioRef.current.textContent =
+              qVal < 0.001 || qVal >= 1000 ? qVal.toExponential(2) : qVal.toFixed(4);
+          }
+          if (hillCursorStabilityRowRef.current) {
+            hillCursorStabilityRowRef.current.style.display = heatmapActive ? 'block' : 'none';
+            if (heatmapActive) {
+              const pct = Math.round(hoveredMetrics.stabilityIntegrityPct);
+              if (hillCursorStabilityPctRef.current) {
+                hillCursorStabilityPctRef.current.textContent = `${pct}% Bound`;
+                hillCursorStabilityPctRef.current.className =
+                  pct >= 55
+                    ? 'font-mono-tabular font-semibold text-sky-300'
+                    : pct >= 30
+                      ? 'font-mono-tabular font-semibold text-amber-300'
+                      : 'font-mono-tabular font-semibold text-rose-400';
+              }
+              if (hillCursorStabilityFillRef.current) {
+                hillCursorStabilityFillRef.current.style.width = `${pct}%`;
+              }
+            }
+          }
+        } else {
+          cursorEl.style.opacity = '0';
+          reticleEl.style.opacity = '0';
+        }
+      }
+
+      // Interactive Lagrange Point Hover Tooltip DOM Sync
+      const lpTooltipEl = lagrangeTooltipRef.current;
+      if (lpTooltipEl) {
+        const hoveredLp = hoveredLagrangeRef.current;
+        const anyLagrangeVisible =
+          lagrangePathOverlay.root.visible ||
+          sunEarthLagrangeOverlay.root.visible ||
+          lagrangeOverlay.root.visible;
+
+        let tooltipPlanet: CelestialBodyData | null = null;
+        let tooltipSepAU = 1;
+        let tooltipVelocityKmS: number | undefined = undefined;
+        let tooltipMuVis = 0.014;
+        let tooltipDepNorm = 0.032;
+        if (hoveredLp && anyLagrangeVisible) {
+          if (hoveredLp.overlaySource === 'path' && lagrangePathPlanet) {
+            tooltipPlanet = lagrangePathPlanet;
+            tooltipSepAU = lagrangePathSepAU;
+            tooltipVelocityKmS = lagrangePathVelocityKmS;
+            tooltipMuVis = lagrangePathMuVis;
+            tooltipDepNorm = lagrangePathDepNorm;
+          } else if (hoveredLp.overlaySource === 'sun-earth' && sunEarthPlanetData) {
+            tooltipPlanet = sunEarthPlanetData;
+            tooltipSepAU = sunEarthSepAU;
+            tooltipVelocityKmS = sunEarthVelocityKmS;
+          } else if (lagrangePlanet) {
+            tooltipPlanet = lagrangePlanet;
+            tooltipSepAU = lagrangeSepAU;
+            tooltipVelocityKmS = lagrangeVelocityKmS;
+            tooltipMuVis = lagrangeMuVis;
+            tooltipDepNorm = lagrangeDepNorm;
+          } else if (lagrangePathPlanet) {
+            tooltipPlanet = lagrangePathPlanet;
+            tooltipSepAU = lagrangePathSepAU;
+            tooltipVelocityKmS = lagrangePathVelocityKmS;
+            tooltipMuVis = lagrangePathMuVis;
+            tooltipDepNorm = lagrangePathDepNorm;
+          } else if (sunEarthPlanetData) {
+            tooltipPlanet = sunEarthPlanetData;
+            tooltipSepAU = sunEarthSepAU;
+            tooltipVelocityKmS = sunEarthVelocityKmS;
+          }
+        }
+
+        if (hoveredLp && tooltipPlanet) {
+          const info = computeLagrangePointTooltipData(
+            curSys,
+            tooltipPlanet,
+            hoveredLp.pointId,
+            tooltipSepAU
+          );
+          lagrangeExportContextRef.current = {
+            system: curSys,
+            planet: tooltipPlanet,
+            targetId: info.pointId,
+            muVis: tooltipMuVis,
+            departureRadiusNorm: tooltipDepNorm,
+            instantaneousSeparationAU: tooltipSepAU,
+            currentOrbitalVelocityKmS: tooltipVelocityKmS,
+            timeScaleDaysPerSec: propsRef.current.timeScaleDaysPerSec,
+            isPlaying: propsRef.current.isPlaying,
+            gravityAssistEnabled:
+              gravityAssistEnabledRef.current &&
+              selectedLagrangeTargetRef.current === info.pointId,
+          };
+
+          lpTooltipEl.style.opacity = '1';
+          lpTooltipEl.style.pointerEvents = 'auto';
+
+          if (!lagrangeTooltipHoveredRef.current) {
+            const flipX = hoveredLp.relX + 272 > cw;
+            const flipY = hoveredLp.relY + 218 > ch;
+            const tx = flipX ? Math.max(10, hoveredLp.relX - 262) : hoveredLp.relX + 10;
+            const ty = flipY
+              ? Math.max(58, hoveredLp.relY - 208)
+              : Math.max(58, hoveredLp.relY + 8);
+            lpTooltipEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+          }
+
+          lpTooltipEl.style.borderColor =
+            info.stabilityType === 'Stable'
+              ? 'rgba(52, 211, 153, 0.58)'
+              : info.pointId === 'L3'
+                ? 'rgba(251, 113, 133, 0.58)'
+                : 'rgba(251, 191, 36, 0.58)';
+
+          if (lagrangeTooltipPointIdRef.current) {
+            lagrangeTooltipPointIdRef.current.textContent = info.pointId;
+            lagrangeTooltipPointIdRef.current.style.color = info.accentHex;
+          }
+          if (lagrangeTooltipRoleRef.current) {
+            lagrangeTooltipRoleRef.current.textContent = info.pointRole;
+          }
+          if (lagrangeTooltipPairRef.current) {
+            lagrangeTooltipPairRef.current.textContent = `${info.primaryName} – ${info.secondaryName}`;
+          }
+          if (lagrangeTooltipStabilityRef.current) {
+            const isStable = info.stabilityType === 'Stable';
+            lagrangeTooltipStabilityRef.current.textContent = isStable
+              ? '● Stable'
+              : '◆ Unstable';
+            lagrangeTooltipStabilityRef.current.style.color = info.accentHex;
+          }
+          if (lagrangeTooltipStabilityDetailRef.current) {
+            lagrangeTooltipStabilityDetailRef.current.textContent = info.stabilityDetail;
+          }
+          if (lagrangeTooltipPrimaryLabelRef.current) {
+            lagrangeTooltipPrimaryLabelRef.current.textContent = `Dist. from ${info.primaryName}`;
+          }
+          if (lagrangeTooltipPrimaryAURef.current) {
+            lagrangeTooltipPrimaryAURef.current.textContent = formatPrimaryDistanceAU(
+              info.distanceFromPrimaryAU
+            );
+          }
+          if (lagrangeTooltipPrimaryKmRef.current) {
+            lagrangeTooltipPrimaryKmRef.current.textContent = formatPrimaryDistanceKm(
+              info.distanceFromPrimaryKm
+            );
+          }
+          if (lagrangeTooltipSecondaryRef.current) {
+            lagrangeTooltipSecondaryRef.current.textContent = `${info.secondaryName}: ${formatPrimaryDistanceKm(
+              info.distanceFromSecondaryKm
+            )}`;
+          }
+          if (lagrangeTooltipJacobiRef.current) {
+            lagrangeTooltipJacobiRef.current.textContent = `Cⱼ ${info.jacobiConstant.toFixed(4)}`;
+          }
+          if (lagrangeTooltipHintRef.current) {
+            if (curShowLagrangePath) {
+              const isGhostTarget = selectedLagrangeTargetRef.current === info.pointId;
+              lagrangeTooltipHintRef.current.style.display = 'block';
+              lagrangeTooltipHintRef.current.textContent = isGhostTarget
+                ? 'Active ghost maneuver target · click to hide'
+                : 'Click marker to plot ghost maneuver';
+            } else if (hoveredLp.overlaySource === 'sun-earth') {
+              lagrangeTooltipHintRef.current.style.display = 'block';
+              lagrangeTooltipHintRef.current.textContent = 'Click marker to inspect mission zone';
+            } else {
+              lagrangeTooltipHintRef.current.style.display = 'none';
+            }
+          }
+        } else {
+          lagrangeExportContextRef.current = null;
+          lpTooltipEl.style.opacity = '0';
+          lpTooltipEl.style.pointerEvents = 'none';
+        }
+      }
+
+      // Interactive Ghost Spacecraft Path Hover Tooltip (Time-to-Arrival Indicator)
+      const gpTooltipEl = ghostTooltipRef.current;
+      if (gpTooltipEl) {
+        const hoveredGp = hoveredGhostPathRef.current;
+        const activeGhostTarget = selectedLagrangeTargetRef.current;
+        if (
+          hoveredGp &&
+          curShowLagrangePath &&
+          lagrangePathOverlay.root.visible &&
+          lagrangePathPlanet &&
+          activeGhostTarget
+        ) {
+          const gaActiveNow = gravityAssistEnabledRef.current;
+          const arrival = computeGhostPathArrivalTelemetry({
+            system: curSys,
+            planet: lagrangePathPlanet,
+            targetId: activeGhostTarget,
+            currentOrbitalVelocityKmS: lagrangePathVelocityKmS,
+            timeScaleDaysPerSec: propsRef.current.timeScaleDaysPerSec,
+            isPlaying: propsRef.current.isPlaying,
+            progress01: lagrangePathOverlay.ghostSnapshot.progress01,
+            gravityAssistEnabled: gaActiveNow,
+          });
+
+          const flipX = hoveredGp.relX + 292 > cw;
+          const flipY = hoveredGp.relY + 218 > ch;
+          const tx = flipX ? Math.max(10, hoveredGp.relX - 280) : hoveredGp.relX + 16;
+          const ty = flipY
+            ? Math.max(58, hoveredGp.relY - 204)
+            : Math.max(58, hoveredGp.relY + 16);
+
+          gpTooltipEl.style.opacity = '1';
+          gpTooltipEl.style.borderColor = gaActiveNow
+            ? 'rgba(52, 211, 153, 0.68)'
+            : 'rgba(56, 189, 248, 0.6)';
+          gpTooltipEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+
+          if (ghostTooltipRouteRef.current) {
+            ghostTooltipRouteRef.current.textContent = `${arrival.secondaryName} → ${arrival.targetId}`;
+          }
+          if (ghostTooltipProfileRef.current) {
+            ghostTooltipProfileRef.current.textContent = arrival.maneuverLabel;
+          }
+          const rateLabel = formatSimTimeScaleRate(arrival.timeScaleDaysPerSec);
+          if (ghostTooltipSimRateRef.current) {
+            ghostTooltipSimRateRef.current.textContent = arrival.isPlaying
+              ? `@ ${rateLabel}`
+              : `Paused · ${rateLabel}`;
+          }
+          if (ghostTooltipArrivalMainRef.current) {
+            ghostTooltipArrivalMainRef.current.textContent = arrival.isPlaying
+              ? formatSimRealDurationSec(arrival.simRealSecondsTotal)
+              : `Paused (${formatSimRealDurationSec(arrival.simRealSecondsTotal)})`;
+          }
+          if (ghostTooltipArrivalEtaRef.current) {
+            ghostTooltipArrivalEtaRef.current.textContent = arrival.isPlaying
+              ? `ETA ${formatSimRealDurationSec(arrival.simRealSecondsRemaining)}`
+              : `Rem. ${formatSimRealDurationSec(arrival.simRealSecondsRemaining)}`;
+          }
+          const pct = Math.round(arrival.progress01 * 100);
+          if (ghostTooltipProgressFillRef.current) {
+            ghostTooltipProgressFillRef.current.style.width = `${pct}%`;
+          }
+          if (ghostTooltipProgressPctRef.current) {
+            ghostTooltipProgressPctRef.current.textContent = `${pct}%`;
+          }
+          if (ghostTooltipMissionTofRef.current) {
+            ghostTooltipMissionTofRef.current.textContent = formatManeuverTofDays(
+              arrival.missionTofDays
+            );
+          }
+          if (ghostTooltipMissionRemRef.current) {
+            ghostTooltipMissionRemRef.current.textContent = `Rem. ${formatManeuverTofDays(
+              arrival.remainingMissionDays
+            )}`;
+          }
+          if (ghostTooltipVelocityRef.current) {
+            ghostTooltipVelocityRef.current.textContent = `v_orb ${arrival.orbitalVelocityKmS.toFixed(2)} km/s`;
+          }
+          if (ghostTooltipDeltaVRef.current) {
+            ghostTooltipDeltaVRef.current.textContent = `Δv ${formatManeuverDeltaV(
+              arrival.totalDeltaVKmS
+            )}`;
+          }
+          if (ghostTooltipThrustRef.current) {
+            const tv = lagrangePathOverlay.thrustVectorSnapshot;
+            if (tv.active) {
+              ghostTooltipThrustRef.current.textContent = `Δv₀ ${formatManeuverDeltaV(
+                tv.departureDeltaVKmS
+              )} · ${tv.orientationLabel} (${formatThrustAzimuth(tv.azimuthDeg)})`;
+            } else {
+              ghostTooltipThrustRef.current.textContent = '—';
+            }
+          }
+          if (ghostTooltipAssistRowRef.current && ghostTooltipAssistTextRef.current) {
+            const gaSnap = lagrangePathOverlay.gravityAssistSnapshot;
+            if (gaSnap.active) {
+              ghostTooltipAssistRowRef.current.style.display = 'flex';
+              ghostTooltipAssistTextRef.current.textContent = `${gaSnap.assistRole} · −${formatManeuverDeltaV(
+                gaSnap.deltaVSavedKmS
+              )} (−${Math.round(gaSnap.deltaVSavedPct)}%)`;
+            } else {
+              ghostTooltipAssistRowRef.current.style.display = 'none';
+            }
+          }
+          if (ghostTooltipProxRowRef.current && ghostTooltipProxTextRef.current) {
+            const proxSnap = lagrangePathOverlay.proximitySnapshot;
+            if (proxSnap.active && proxSnap.alertCount > 0) {
+              const topAlert = proxSnap.alerts[0];
+              const extra = proxSnap.alertCount > 1 ? ` +${proxSnap.alertCount - 1}` : '';
+              ghostTooltipProxRowRef.current.style.display = 'flex';
+              ghostTooltipProxTextRef.current.textContent = `${topAlert.severityGlyph} ${topAlert.bodyName} · ${formatBufferClearanceKm(
+                topAlert.clearanceKm
+              )}${extra}`;
+              ghostTooltipProxTextRef.current.style.color = topAlert.accentHex;
+            } else if (proxSnap.active) {
+              ghostTooltipProxRowRef.current.style.display = 'flex';
+              ghostTooltipProxTextRef.current.textContent = '● Buffer Clear';
+              ghostTooltipProxTextRef.current.style.color = '#6ee7b7';
+            } else {
+              ghostTooltipProxRowRef.current.style.display = 'none';
+            }
+          }
+        } else {
+          gpTooltipEl.style.opacity = '0';
         }
       }
 
@@ -2268,6 +5706,576 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           velEl.style.opacity = '0';
         }
       }
+
+      // Project compact speed readouts at each planet's arrow tip when All Velocity Vectors is active
+      if (builtPlanets.length > 0) {
+        const showAllVelLabels = curShowAllVelocityVectors && labelsVis;
+        if (!showAllVelLabels) {
+          for (let i = 0; i < builtPlanets.length; i++) {
+            const el = allVelLabelRefs.current[builtPlanets[i].data.id];
+            if (el) el.style.opacity = '0';
+          }
+        } else {
+          // Hide focused planet's duplicate tag if detailed Velocity Vectors label is already visible
+          if (velocityVectorActive && focusedPlanet) {
+            const fEl = allVelLabelRefs.current[focusedPlanet.data.id];
+            if (fEl) fEl.style.opacity = '0';
+          }
+          for (let i = 0; i < allVelPlanetMetaScratch.length; i++) {
+            const meta = allVelPlanetMetaScratch[i];
+            const el = allVelLabelRefs.current[meta.id];
+            if (!el) continue;
+            const txtEl = allVelTextRefs.current[meta.id];
+            if (txtEl) {
+              txtEl.textContent = formatVelocityKmS(meta.velocityKmS);
+              txtEl.style.color = meta.colorHex;
+            }
+            const tip = allVelocityVectorsOverlay.tipPositions[meta.entryIdx];
+            _projVec.set(tip.x, tip.y + 0.25, tip.z).project(camera);
+            if (_projVec.z <= 1 && _projVec.z >= -1) {
+              const sx = ((_projVec.x + 1) / 2) * cw;
+              const sy = ((-_projVec.y + 1) / 2) * ch;
+              if (sx >= 28 && sx <= cw - 28 && sy >= 48 && sy <= ch - 60) {
+                el.style.opacity = '1';
+                el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              } else {
+                el.style.opacity = '0';
+              }
+            } else {
+              el.style.opacity = '0';
+            }
+          }
+        }
+      }
+
+      const tidalSnap = tidalForcesOverlay.snapshot;
+      const tidalStarEl = tidalStarLabelRef.current;
+      if (tidalStarEl) {
+        if (tidalSnap.active && labelsVis) {
+          if (tidalStarTextRef.current) {
+            tidalStarTextRef.current.textContent = `Star Tide · ${tidalSnap.formattedStarAccel}`;
+          }
+          _projVec.set(tidalSnap.starTipX, tidalSnap.starTipY + 0.25, tidalSnap.starTipZ);
+          _projVec.project(camera);
+          if (_projVec.z <= 1 && _projVec.z >= -1) {
+            const sx = ((_projVec.x + 1) / 2) * cw;
+            const sy = ((-_projVec.y + 1) / 2) * ch;
+            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+              tidalStarEl.style.opacity = '1';
+              tidalStarEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            } else {
+              tidalStarEl.style.opacity = '0';
+            }
+          } else {
+            tidalStarEl.style.opacity = '0';
+          }
+        } else {
+          tidalStarEl.style.opacity = '0';
+        }
+      }
+
+      const tidalMoonEl = tidalMoonLabelRef.current;
+      if (tidalMoonEl) {
+        if (tidalSnap.active && tidalSnap.hasDominantMoonTip && labelsVis) {
+          if (tidalMoonTextRef.current) {
+            tidalMoonTextRef.current.textContent = `${tidalSnap.dominantMoonName} Tide · ${tidalSnap.formattedDominantMoonAccel}`;
+          }
+          _projVec.set(tidalSnap.moonTipX, tidalSnap.moonTipY + 0.25, tidalSnap.moonTipZ);
+          _projVec.project(camera);
+          if (_projVec.z <= 1 && _projVec.z >= -1) {
+            const sx = ((_projVec.x + 1) / 2) * cw;
+            const sy = ((-_projVec.y + 1) / 2) * ch;
+            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+              tidalMoonEl.style.opacity = '1';
+              tidalMoonEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            } else {
+              tidalMoonEl.style.opacity = '0';
+            }
+          } else {
+            tidalMoonEl.style.opacity = '0';
+          }
+        } else {
+          tidalMoonEl.style.opacity = '0';
+        }
+      }
+
+      const ghostThrustSnap = lagrangePathOverlay.thrustVectorSnapshot;
+      const ghostThrustEl = ghostThrustLabelRef.current;
+      if (ghostThrustEl) {
+        if (
+          curShowLagrangePath &&
+          lagrangePathOverlay.root.visible &&
+          ghostThrustSnap.active &&
+          labelsVis
+        ) {
+          if (ghostThrustTextRef.current) {
+            ghostThrustTextRef.current.textContent = `Δv₀ ${formatManeuverDeltaV(
+              ghostThrustSnap.departureDeltaVKmS
+            )} · ${ghostThrustSnap.orientationLabel} ${formatThrustAzimuth(
+              ghostThrustSnap.azimuthDeg
+            )}`;
+          }
+          _projVec.copy(ghostThrustSnap.tipWorld);
+          _projVec.y += 0.28;
+          _projVec.project(camera);
+          if (_projVec.z <= 1 && _projVec.z >= -1) {
+            const sx = ((_projVec.x + 1) / 2) * cw;
+            const sy = ((-_projVec.y + 1) / 2) * ch;
+            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+              ghostThrustEl.style.opacity = '1';
+              ghostThrustEl.style.borderColor = ghostThrustSnap.accentHex;
+              ghostThrustEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            } else {
+              ghostThrustEl.style.opacity = '0';
+            }
+          } else {
+            ghostThrustEl.style.opacity = '0';
+          }
+        } else {
+          ghostThrustEl.style.opacity = '0';
+        }
+      }
+
+      const ghostAssistSnap = lagrangePathOverlay.gravityAssistSnapshot;
+      const ghostFlybyEl = ghostFlybyLabelRef.current;
+      if (ghostFlybyEl) {
+        if (
+          curShowLagrangePath &&
+          lagrangePathOverlay.root.visible &&
+          ghostAssistSnap.active &&
+          labelsVis
+        ) {
+          if (ghostFlybyTextRef.current) {
+            ghostFlybyTextRef.current.textContent = `${ghostAssistSnap.assistRole} · −${Math.round(
+              ghostAssistSnap.deltaVSavedPct
+            )}% Δv (${ghostAssistSnap.deflectionAngleDeg.toFixed(0)}°)`;
+          }
+          _projVec.copy(ghostAssistSnap.flybyWorld);
+          _projVec.y += 0.34;
+          _projVec.project(camera);
+          if (_projVec.z <= 1 && _projVec.z >= -1) {
+            const sx = ((_projVec.x + 1) / 2) * cw;
+            const sy = ((-_projVec.y + 1) / 2) * ch;
+            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+              ghostFlybyEl.style.opacity = '1';
+              ghostFlybyEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            } else {
+              ghostFlybyEl.style.opacity = '0';
+            }
+          } else {
+            ghostFlybyEl.style.opacity = '0';
+          }
+        } else {
+          ghostFlybyEl.style.opacity = '0';
+        }
+      }
+
+      // Projected floating 3D callouts over bodies currently inside the ghost path's buffer zone
+      const ghostProxSnap = lagrangePathOverlay.proximitySnapshot;
+      const ghostProxSlots = ghostProxLabelRefs.current;
+      const ghostProxTexts = ghostProxTextRefs.current;
+      const showGhostProxLabels =
+        curShowLagrangePath &&
+        lagrangePathOverlay.root.visible &&
+        ghostProxSnap.active &&
+        labelsVis;
+      for (let i = 0; i < ghostProxSlots.length; i++) {
+        const el = ghostProxSlots[i];
+        if (!el) continue;
+        if (!showGhostProxLabels || i >= ghostProxSnap.alerts.length) {
+          el.style.opacity = '0';
+          continue;
+        }
+        const alert = ghostProxSnap.alerts[i];
+        const txtEl = ghostProxTexts[i];
+        if (txtEl) {
+          txtEl.textContent = `${alert.severityGlyph} ${alert.bodyName} · ${formatBufferClearanceKm(
+            alert.clearanceKm
+          )}`;
+          txtEl.style.color = alert.accentHex;
+        }
+        _projVec.set(
+          alert.bodyPos.x,
+          alert.bodyPos.y + Math.max(0.45, alert.visualRadius * 1.95),
+          alert.bodyPos.z
+        );
+        _projVec.project(camera);
+        if (_projVec.z <= 1 && _projVec.z >= -1) {
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+            el.style.opacity = '1';
+            el.style.borderColor = alert.accentHex;
+            el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          } else {
+            el.style.opacity = '0';
+          }
+        } else {
+          el.style.opacity = '0';
+        }
+      }
+
+      // Projected 3D labels over active L1 / L2 / L3 Halo Orbit centers
+      const showHaloLabelsNow = curShowHaloOrbits && haloOrbitsOverlay.root.visible && labelsVis;
+      for (let hi = 0; hi < haloOrbitsOverlay.anchorSnapshots.length; hi++) {
+        const snap = haloOrbitsOverlay.anchorSnapshots[hi];
+        const hEl = haloLabelRefs.current[snap.pointId];
+        if (!hEl) continue;
+        if (!showHaloLabelsNow || !snap.visible) {
+          hEl.style.opacity = '0';
+          continue;
+        }
+        _projVec.copy(snap.position).project(camera);
+        if (_projVec.z <= 1 && _projVec.z >= -1) {
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx >= 28 && sx <= cw - 28 && sy >= 44 && sy <= ch - 48) {
+            hEl.style.opacity = '1';
+            hEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy - 14).toFixed(1)}px, 0) translate(-50%, -100%)`;
+          } else {
+            hEl.style.opacity = '0';
+          }
+        } else {
+          hEl.style.opacity = '0';
+        }
+      }
+
+      const showZodiacLabelsNow = constellationsVis && curShowConstellationLabels;
+      if (zodiacOverlay) {
+        let best1Dist = Infinity;
+        let best2Dist = Infinity;
+        let best3Dist = Infinity;
+        let best1Name = '';
+        let best2Name = '';
+        let best3Name = '';
+
+        for (let z = 0; z < zodiacOverlay.labels.length; z++) {
+          const zLbl = zodiacOverlay.labels[z];
+          const zEl = zodiacLabelRefs.current[zLbl.id];
+          if (!constellationsVis) {
+            if (zEl) zEl.style.opacity = '0';
+            continue;
+          }
+          _projVec
+            .set(
+              camera.position.x + zLbl.dir.x * CONSTELLATION_SKY_RADIUS,
+              camera.position.y + zLbl.dir.y * CONSTELLATION_SKY_RADIUS,
+              camera.position.z + zLbl.dir.z * CONSTELLATION_SKY_RADIUS
+            )
+            .project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            if (zEl) zEl.style.opacity = '0';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 36 || sx > cw - 36 || sy < 52 || sy > ch - 68) {
+            if (zEl) zEl.style.opacity = '0';
+            continue;
+          }
+          const ndcDist = Math.hypot(_projVec.x, _projVec.y);
+          if (ndcDist < best1Dist) {
+            best3Dist = best2Dist;
+            best3Name = best2Name;
+            best2Dist = best1Dist;
+            best2Name = best1Name;
+            best1Dist = ndcDist;
+            best1Name = zLbl.name;
+          } else if (ndcDist < best2Dist) {
+            best3Dist = best2Dist;
+            best3Name = best2Name;
+            best2Dist = ndcDist;
+            best2Name = zLbl.name;
+          } else if (ndcDist < best3Dist) {
+            best3Dist = ndcDist;
+            best3Name = zLbl.name;
+          }
+
+          if (zEl) {
+            if (!showZodiacLabelsNow) {
+              zEl.style.opacity = '0';
+            } else {
+              const edgeFade =
+                ndcDist > 0.78 ? Math.max(0.32, 1 - (ndcDist - 0.78) * 1.8) : 1;
+              zEl.style.opacity = edgeFade.toFixed(2);
+              zEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            }
+          }
+        }
+
+        const facingEl = skyOrientationFacingRef.current;
+        if (!constellationsVis) {
+          lastSkyOrientationText = '';
+        } else if (facingEl) {
+          let nextOrientation = 'Pan sky to orient';
+          if (best1Name) {
+            nextOrientation = best2Name
+              ? best3Name
+                ? `${best1Name} · ${best2Name} · ${best3Name}`
+                : `${best1Name} · ${best2Name}`
+              : best1Name;
+          }
+          if (nextOrientation !== lastSkyOrientationText) {
+            lastSkyOrientationText = nextOrientation;
+            facingEl.textContent = nextOrientation;
+          }
+        }
+
+        for (let s = 0; s < zodiacOverlay.starLabels.length; s++) {
+          const sLbl = zodiacOverlay.starLabels[s];
+          const sEl = constellationStarLabelRefs.current[sLbl.id];
+          if (!sEl) continue;
+          if (!showZodiacLabelsNow) {
+            sEl.style.opacity = '0';
+            continue;
+          }
+          _projVec
+            .set(
+              camera.position.x + sLbl.dir.x * CONSTELLATION_SKY_RADIUS,
+              camera.position.y + sLbl.dir.y * CONSTELLATION_SKY_RADIUS,
+              camera.position.z + sLbl.dir.z * CONSTELLATION_SKY_RADIUS
+            )
+            .project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            sEl.style.opacity = '0';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 32 || sx > cw - 48 || sy < 48 || sy > ch - 64) {
+            sEl.style.opacity = '0';
+            continue;
+          }
+          const starNdcDist = Math.hypot(_projVec.x, _projVec.y);
+          const starFade =
+            starNdcDist > 0.72 ? Math.max(0.28, 1 - (starNdcDist - 0.72) * 1.9) : 0.96;
+          sEl.style.opacity = starFade.toFixed(2);
+          sEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(8px, -50%)`;
+        }
+      }
+
+      const showCelestialMarkersNow = celestialSphereVis && hudLabelsAllowed;
+      if (celestialSphereOverlay) {
+        for (let m = 0; m < celestialSphereOverlay.markers.length; m++) {
+          const marker = celestialSphereOverlay.markers[m];
+          const mEl = celestialMarkerRefs.current[marker.id];
+          if (!mEl) continue;
+          if (!showCelestialMarkersNow) {
+            mEl.style.opacity = '0';
+            continue;
+          }
+          _projVec
+            .set(
+              camera.position.x + marker.dir.x * CELESTIAL_SPHERE_RADIUS,
+              camera.position.y + marker.dir.y * CELESTIAL_SPHERE_RADIUS,
+              camera.position.z + marker.dir.z * CELESTIAL_SPHERE_RADIUS
+            )
+            .project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            mEl.style.opacity = '0';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 28 || sx > cw - 28 || sy < 48 || sy > ch - 64) {
+            mEl.style.opacity = '0';
+            continue;
+          }
+          mEl.style.opacity = '1';
+          mEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        }
+      }
+
+      // Project interactive 3D Star Cluster navigational star labels (zero React re-renders)
+      if (starClusterLayer) {
+        const showClusterLabelsNow =
+          curStarClusterView && curShowStarClusterLabels && smoothedClusterOpacity > 0.08;
+        const clusterNodesList = starClusterLayer.getNodes();
+        for (let c = 0; c < clusterNodesList.length; c++) {
+          const node = clusterNodesList[c];
+          const cEl = starClusterLabelRefs.current[node.star.id];
+          if (!cEl) continue;
+
+          const isSelected = curSelectedClusterStarId === node.star.id;
+          const isFilteredMatch =
+            curClusterVisibleIds === null || curClusterVisibleIds.has(node.star.id);
+          // Show labels for selected star, simulatable systems, and the closest/filtered neighbors
+          const allowLabel =
+            showClusterLabelsNow &&
+            !node.isCurrentOrigin &&
+            (isSelected ||
+              (isFilteredMatch &&
+                (Boolean(node.star.linkedSystemId) ||
+                  node.distanceFromOriginLy <= 26 ||
+                  (curClusterVisibleIds !== null && curClusterVisibleIds.size <= 18))));
+
+          if (!allowLabel) {
+            cEl.style.opacity = '0';
+            cEl.style.pointerEvents = 'none';
+            continue;
+          }
+
+          _projVec.set(node.sceneX, node.sceneY + 2.8, node.sceneZ).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            cEl.style.opacity = '0';
+            cEl.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 42 || sx > cw - 42 || sy < 56 || sy > ch - 76) {
+            cEl.style.opacity = '0';
+            cEl.style.pointerEvents = 'none';
+            continue;
+          }
+
+          const op = (isSelected ? 1 : node.star.linkedSystemId ? 0.94 : 0.78) * smoothedClusterOpacity;
+          cEl.style.opacity = op.toFixed(2);
+          cEl.style.pointerEvents = 'auto';
+          cEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+      }
+
+      // Update projected Orbital Resonance midpoint indicators (zero React re-renders!)
+      if (orbitalResonanceOverlay) {
+        const showResNow = resonancesVis && curShowResonanceLabels;
+        for (let r = 0; r < orbitalResonanceOverlay.pairs.length; r++) {
+          const snap = orbitalResonanceOverlay.pairs[r];
+          const rEl = resonanceLabelRefs.current[snap.id];
+          if (!rEl) continue;
+          if (!showResNow || snap.intensity <= 0.14) {
+            rEl.style.opacity = '0';
+            continue;
+          }
+          _projVec.set(snap.midX, snap.midY + 0.7, snap.midZ).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            rEl.style.opacity = '0';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 44 || sx > cw - 44 || sy < 52 || sy > ch - 68) {
+            rEl.style.opacity = '0';
+            continue;
+          }
+          const sepEl = resonanceSepRefs.current[snap.id];
+          if (sepEl) {
+            sepEl.textContent = `Δ${snap.separationDeg.toFixed(1)}°`;
+          }
+          rEl.style.opacity = String(THREE.MathUtils.clamp(snap.intensity * 1.15, 0, 1));
+          rEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+      }
+
+      // Update projected Orbital Resonance Map arc-apex ratio badges (zero React re-renders!)
+      if (resonanceMapOverlay) {
+        const showMapNow = resonanceMapVis && curShowResonanceLabels;
+        for (let r = 0; r < resonanceMapOverlay.pairs.length; r++) {
+          const snap = resonanceMapOverlay.pairs[r];
+          const mEl = resonanceMapLabelRefs.current[snap.id];
+          if (!mEl) continue;
+          if (!showMapNow || snap.emphasis <= 0.05) {
+            mEl.style.opacity = '0';
+            mEl.style.pointerEvents = 'none';
+            continue;
+          }
+          _projVec.set(snap.apexX, snap.apexY + 0.55, snap.apexZ).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            mEl.style.opacity = '0';
+            mEl.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 44 || sx > cw - 44 || sy < 56 || sy > ch - 72) {
+            mEl.style.opacity = '0';
+            mEl.style.pointerEvents = 'none';
+            continue;
+          }
+          mEl.style.opacity = String(THREE.MathUtils.clamp(snap.emphasis * 0.96, 0.2, 0.98));
+          mEl.style.pointerEvents = 'auto';
+          mEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+      }
+
+      // Update projected Orbital Resonance Chains clickable dashed-link ratio badges (zero React re-renders!)
+      if (resonanceChainOverlay) {
+        const showChainBadgesNow = resonanceChainsVis && curShowResonanceLabels;
+        for (let c = 0; c < resonanceChainOverlay.links.length; c++) {
+          const snap = resonanceChainOverlay.links[c];
+          const cEl = resonanceChainLabelRefs.current[snap.id];
+          if (!cEl) continue;
+          if (!showChainBadgesNow || !snap.visible || snap.emphasis <= 0.1) {
+            cEl.style.opacity = '0';
+            cEl.style.pointerEvents = 'none';
+            continue;
+          }
+          _projVec.set(snap.midX, snap.midY + 0.55, snap.midZ).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            cEl.style.opacity = '0';
+            cEl.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 44 || sx > cw - 44 || sy < 56 || sy > ch - 72) {
+            cEl.style.opacity = '0';
+            cEl.style.pointerEvents = 'none';
+            continue;
+          }
+          cEl.style.opacity = String(THREE.MathUtils.clamp(snap.emphasis * 0.98, 0.22, 1.0));
+          cEl.style.pointerEvents = 'auto';
+          cEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+      }
+
+      // Update projected Collision Proximity distance readout markers (zero React re-renders!)
+      if (collisionProximityOverlay) {
+        const showProxNow = collisionProximityVis && curShowResonanceLabels;
+        for (let p = 0; p < collisionProximityOverlay.pairs.length; p++) {
+          const snap = collisionProximityOverlay.pairs[p];
+          const pEl = proximityLabelRefs.current[snap.id];
+          if (!pEl) continue;
+          if (!showProxNow || !snap.active || snap.opacity <= 0.08) {
+            pEl.style.opacity = '0';
+            pEl.style.pointerEvents = 'none';
+            continue;
+          }
+          _projVec.set(snap.midX, snap.midY + 0.55, snap.midZ).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            pEl.style.opacity = '0';
+            pEl.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 44 || sx > cw - 44 || sy < 56 || sy > ch - 72) {
+            pEl.style.opacity = '0';
+            pEl.style.pointerEvents = 'none';
+            continue;
+          }
+          pEl.style.borderColor = snap.cssHex;
+          const dotEl = proximityDotRefs.current[snap.id];
+          if (dotEl) dotEl.style.backgroundColor = snap.cssHex;
+          const distEl = proximityDistRefs.current[snap.id];
+          if (distEl) {
+            distEl.textContent = snap.formattedDistance;
+            distEl.style.color = snap.cssHex;
+          }
+          const hillEl = proximityHillRefs.current[snap.id];
+          if (hillEl) {
+            hillEl.textContent =
+              snap.hillRatio < 100
+                ? `${snap.hillRatio.toFixed(1)} R_H`
+                : `${Math.round(snap.hillRatio)} R_H`;
+          }
+          pEl.style.opacity = String(THREE.MathUtils.clamp(snap.opacity, 0.25, 0.98));
+          pEl.style.pointerEvents = 'auto';
+          pEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+      }
+
+      } // end if (!isXrPresenting) DOM label projection
 
       // Sort detected active eclipses (focused planet first, then central alignment)
       if (frameEclipses.length > 1) {
@@ -2302,19 +6310,610 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             stars: parallaxStarTelemetry.map((s) => ({ ...s })),
           });
         }
+        if (nowMs - lastResonanceUiSync >= 140) {
+          lastResonanceUiSync = nowMs;
+          if (resonancesVis && orbitalResonanceOverlay) {
+            const activeList = orbitalResonanceOverlay.pairs
+              .filter((p) => p.intensity > 0.14)
+              .sort((a, b) => a.separationDeg - b.separationDeg)
+              .map((p) => ({ ...p }));
+            setActiveResonances((prev) =>
+              prev.length === 0 && activeList.length === 0 ? prev : activeList
+            );
+          } else {
+            setActiveResonances((prev) => (prev.length === 0 ? prev : []));
+          }
+          if (collisionProximityVis && collisionProximityOverlay) {
+            const proxList = collisionProximityOverlay.pairs
+              .filter((p) => p.active)
+              .sort((a, b) => a.hillRatio - b.hillRatio)
+              .map((p) => ({ ...p }));
+            setActiveProximities((prev) =>
+              prev.length === 0 && proxList.length === 0 ? prev : proxList
+            );
+          } else {
+            setActiveProximities((prev) => (prev.length === 0 ? prev : []));
+          }
+          if (curShowTidalForces && tidalForcesOverlay.snapshot.active) {
+            setTidalTelemetry({ ...tidalForcesOverlay.snapshot });
+          } else {
+            setTidalTelemetry((prev) => (prev === null ? prev : null));
+          }
+          if (
+            curShowLagrangePath &&
+            lagrangePathOverlay.root.visible &&
+            lagrangePathOverlay.proximitySnapshot.active
+          ) {
+            const nextAlerts = lagrangePathOverlay.proximitySnapshot.alerts.slice(0, 4);
+            setGhostBufferAlerts((prev) =>
+              prev.length === 0 && nextAlerts.length === 0 ? prev : nextAlerts
+            );
+          } else {
+            setGhostBufferAlerts((prev) => (prev.length === 0 ? prev : []));
+          }
+
+          if (
+            curShowLagrangePath &&
+            lagrangePathOverlay.root.visible &&
+            lagrangePathPlanet &&
+            lagrangePathRScene > 0.25 &&
+            propsRef.current.onLagrangeThresholdEntries
+          ) {
+            let entCount = 0;
+            const pushEntity = (
+              id: string,
+              name: string,
+              kind: 'spacecraft' | 'moon' | 'planet',
+              colorHex: string,
+              visualRadius: number,
+              x: number,
+              y: number,
+              z: number,
+              parentPlanetId?: string,
+              targetPointId?: LagrangeTargetId | null,
+              progress01?: number
+            ) => {
+              if (entCount < lagrangeThresholdEntitiesScratch.length) {
+                const slot = lagrangeThresholdEntitiesScratch[entCount];
+                slot.id = id;
+                slot.name = name;
+                slot.kind = kind;
+                slot.colorHex = colorHex;
+                slot.visualRadius = visualRadius;
+                slot.parentPlanetId = parentPlanetId;
+                slot.targetPointId = targetPointId;
+                slot.progress01 = progress01;
+                slot.scenePos.x = x;
+                slot.scenePos.y = y;
+                slot.scenePos.z = z;
+              } else {
+                lagrangeThresholdEntitiesScratch.push({
+                  id,
+                  name,
+                  kind,
+                  colorHex,
+                  visualRadius,
+                  parentPlanetId,
+                  targetPointId,
+                  progress01,
+                  scenePos: { x, y, z },
+                });
+              }
+              entCount += 1;
+            };
+
+            if (
+              lagrangePathOverlay.ghostSnapshot.active &&
+              lagrangePathOverlay.ghostSnapshot.targetId
+            ) {
+              const cp = lagrangePathOverlay.ghostSnapshot.craftWorldPos;
+              pushEntity(
+                'ghost-spacecraft',
+                'Ghost Spacecraft',
+                'spacecraft',
+                '#38bdf8',
+                Math.max(0.08, lagrangePathRScene * 0.01),
+                cp.x,
+                cp.y,
+                cp.z,
+                undefined,
+                lagrangePathOverlay.ghostSnapshot.targetId,
+                lagrangePathOverlay.ghostSnapshot.progress01
+              );
+            }
+
+            for (let ci = 0; ci < ghostProxCandidatesScratch.length; ci++) {
+              const cand = ghostProxCandidatesScratch[ci];
+              if (cand.kind === 'star' || cand.id === lagrangePathPlanet.id) continue;
+              pushEntity(
+                cand.id,
+                cand.name,
+                cand.kind,
+                cand.colorHex,
+                cand.visualRadius,
+                cand.scenePos.x,
+                cand.scenePos.y,
+                cand.scenePos.z,
+                cand.parentPlanetId
+              );
+            }
+            lagrangeThresholdEntitiesScratch.length = entCount;
+
+            const thresholdEntries = evaluateLagrangeThresholdEntries({
+              systemId: curSys.id,
+              primaryName: curSys.star.name,
+              secondaryBodyId: lagrangePathPlanet.id,
+              secondaryName: lagrangePathPlanet.name,
+              muPhys: lagrangePathMuPhys,
+              muVis: lagrangePathMuVis,
+              rScene: lagrangePathRScene,
+              separationAU: lagrangePathSepAU,
+              markers: lagrangePathOverlay.markerSnapshots,
+              entities: lagrangeThresholdEntitiesScratch,
+            });
+            propsRef.current.onLagrangeThresholdEntries(thresholdEntries);
+          }
+        }
       }
 
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
+      // When presenting in WebXR, renderer.setAnimationLoop drives tick() at headset refresh rate
+      if (!isXrPresenting) {
+        if (isSoftwareGl) {
+          afterDraw(tick);
+        } else {
+          frameId = requestAnimationFrame(tick);
+        }
       }
+    }
+
+    // WebXR Controller & Gaze-Pinch Interaction
+    // VR: trigger = focus & fly to body, grip = system overview
+    // AR: trigger/pinch on body = inspect telemetry, trigger/pinch on hit-test surface = anchor orrery, grip = re-center tabletop
+    const onXrControllerSelect = (controller: THREE.Group) => {
+      if (!renderer.xr.isPresenting) return;
+      controller.updateMatrixWorld(true);
+      _xrMat4.identity().extractRotation(controller.matrixWorld);
+      _xrRayOrigin.setFromMatrixPosition(controller.matrixWorld);
+      _xrRayDir.set(0, 0, -1).applyMatrix4(_xrMat4).normalize();
+      xrRaycaster.ray.origin.copy(_xrRayOrigin);
+      xrRaycaster.ray.direction.copy(_xrRayDir);
+
+      const hits = xrRaycaster.intersectObjects(rayTargets, false);
+      if (hits.length > 0) {
+        const bodyId = hits[0].object.userData?.bodyId as string | undefined;
+        if (!bodyId) return;
+
+        propsRef.current.onSelectBody(bodyId);
+        // In AR passthrough keep the holographic system anchored in physical space
+        if (activeXrMode === 'ar') {
+          return;
+        }
+
+        const targetPlanet = builtPlanets.find((bp) => bp.data.id === bodyId);
+        if (targetPlanet) {
+          const offsetDist = Math.max(4.5, targetPlanet.data.visualRadius * 4.8);
+          const px = targetPlanet.root.position.x;
+          const py = targetPlanet.root.position.y;
+          const pz = targetPlanet.root.position.z;
+          const radialLen = Math.hypot(px, pz) || 1;
+          xrRig.position.set(
+            px + (px / radialLen) * offsetDist,
+            py + offsetDist * 0.28,
+            pz + (pz / radialLen) * offsetDist
+          );
+          xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: px, z: pz }), 0);
+          xrManualOffset = false;
+        } else if (builtStar && bodyId === builtStar.data.id) {
+          const starDist = Math.max(12, builtStar.data.visualRadius * 5.2);
+          xrRig.position.set(0, starDist * 0.35, starDist);
+          xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }), 0);
+          xrManualOffset = false;
+        }
+        return;
+      }
+
+      // In AR passthrough, selecting while surface reticle is visible anchors the star system onto the detected plane
+      if (activeXrMode === 'ar' && arReticle.root.visible) {
+        _arHitPos.setFromMatrixPosition(arReticle.root.matrix);
+        const invScale = Math.max(1e-3, xrRig.scale.x);
+        // Lift the host star 0.22m above the detected tabletop/floor surface so planets and rings clear cleanly
+        _arAnchorVec
+          .set(_arHitPos.x, _arHitPos.y + 0.22, _arHitPos.z)
+          .multiplyScalar(invScale)
+          .applyQuaternion(xrRig.quaternion)
+          .negate();
+        xrRig.position.copy(_arAnchorVec);
+        emitWebXrStatus({ arSurfacePlaced: true });
+      }
+    };
+
+    const onXrControllerSqueeze = () => {
+      if (!renderer.xr.isPresenting) return;
+      propsRef.current.onSelectBody(null);
+      if (activeXrMode === 'ar') {
+        const arPose = computeArTabletopRigPose(
+          propsRef.current.system.orreryOuterRadius,
+          propsRef.current.displaySettings.arScalePreset,
+          activeXrRefSpaceType
+        );
+        xrRig.scale.setScalar(arPose.invScale);
+        xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
+        xrRig.rotation.set(0, 0, 0);
+        emitWebXrStatus({ arSurfacePlaced: false });
+        xrManualOffset = false;
+        return;
+      }
+      const defPos = propsRef.current.system.defaultCameraPos;
+      xrRig.position.set(defPos[0], defPos[1], defPos[2]);
+      xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }), 0);
+      xrManualOffset = false;
+    };
+
+    const onSelect0 = () => onXrControllerSelect(xrController0);
+    const onSelect1 = () => onXrControllerSelect(xrController1);
+    xrController0.addEventListener('selectstart', onSelect0);
+    xrController1.addEventListener('selectstart', onSelect1);
+    xrController0.addEventListener('squeezestart', onXrControllerSqueeze);
+    xrController1.addEventListener('squeezestart', onXrControllerSqueeze);
+
+    const restoreOpaqueSpaceBackdrop = () => {
+      scene.background = defaultSpaceBgColor;
+      scene.fog = defaultSpaceFog;
+      renderer.setClearColor(0x05070d, 1);
+      starfield.visible = true;
+    };
+
+    const applyTransparentArBackdrop = () => {
+      scene.background = null;
+      scene.fog = null;
+      renderer.setClearColor(0x000000, 0);
+      starfield.visible = false;
+      vrEnvironmentDome.root.visible = false;
+    };
+
+    const handleXrSessionEnd = () => {
+      if (arHitTestSource) {
+        try {
+          arHitTestSource.cancel();
+        } catch {
+          // Ignore cancel errors on already-ended sessions
+        }
+        arHitTestSource = null;
+      }
+      arHitTestRequested = false;
+      currentXrFrame = null;
+
+      if (activeXrSession) {
+        activeXrSession.removeEventListener('end', handleXrSessionEnd);
+        activeXrSession = null;
+      }
+      activeXrMode = 'none';
+      renderer.setAnimationLoop(null);
+      xrRay0.root.visible = false;
+      xrRay1.root.visible = false;
+      arReticle.root.visible = false;
+      xrManualOffset = false;
+
+      if (!disposed) {
+        restoreOpaqueSpaceBackdrop();
+        xrRig.scale.set(1, 1, 1);
+        xrRig.position.set(0, 0, 0);
+        xrRig.rotation.set(0, 0, 0);
+        camera.position.copy(savedDesktopCamPos);
+        camera.quaternion.copy(savedDesktopCamQuat);
+        controls.target.copy(savedDesktopTarget);
+        controls.enabled = true;
+        controls.update();
+        onResize();
+        emitWebXrStatus({
+          activeMode: 'none',
+          isPresenting: false,
+          isTransitioning: false,
+          arHitTestActive: false,
+          arSurfacePlaced: false,
+          errorMessage: null,
+        });
+
+        if (isSoftwareGl) {
+          renderer.render(scene, camera);
+          afterDraw(tick);
+        } else {
+          frameId = requestAnimationFrame(tick);
+        }
+      }
+    };
+
+    const bindXrSessionWithFallback = async (
+      session: XRSession
+    ): Promise<'local-floor' | 'local'> => {
+      try {
+        renderer.xr.setReferenceSpaceType('local-floor');
+        await renderer.xr.setSession(session);
+        return 'local-floor';
+      } catch {
+        renderer.xr.setReferenceSpaceType('local');
+        await renderer.xr.setSession(session);
+        return 'local';
+      }
+    };
+
+    const toggleVrSession = async (): Promise<void> => {
+      if (disposed || webXrStatus.isTransitioning) return;
+
+      // Exit active XR session (if currently in VR, stop here; if in AR, end AR first then enter VR)
+      if (activeXrSession) {
+        const wasVr = activeXrMode === 'vr';
+        emitWebXrStatus({ isTransitioning: true, errorMessage: null });
+        try {
+          await activeXrSession.end();
+        } catch (err) {
+          emitWebXrStatus({
+            isTransitioning: false,
+            errorMessage: err instanceof Error ? err.message : 'Unable to exit WebXR session.',
+          });
+          return;
+        }
+        if (wasVr) return;
+      }
+
+      // Verify WebXR VR availability before requesting session
+      const support = await probeWebXrSupport();
+      if (disposed) return;
+      if (support !== 'supported') {
+        emitWebXrStatus({
+          support,
+          activeMode: 'none',
+          isPresenting: false,
+          isTransitioning: false,
+          errorMessage: getVrUnavailableReason(support),
+        });
+        return;
+      }
+
+      const xr = getNavigatorXr();
+      if (!xr || typeof xr.requestSession !== 'function') {
+        emitWebXrStatus({
+          support: 'unsupported',
+          activeMode: 'none',
+          isPresenting: false,
+          isTransitioning: false,
+          errorMessage: getVrUnavailableReason('unsupported'),
+        });
+        return;
+      }
+
+      emitWebXrStatus({ support: 'supported', isTransitioning: true, errorMessage: null });
+      try {
+        let session: XRSession;
+        try {
+          session = await xr.requestSession('immersive-vr', {
+            optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'],
+          });
+        } catch {
+          session = await xr.requestSession('immersive-vr');
+        }
+
+        if (disposed) {
+          await session.end();
+          return;
+        }
+
+        // Snapshot desktop camera and position XR camera rig at level horizon overlooking target
+        savedDesktopCamPos.copy(camera.position);
+        savedDesktopCamQuat.copy(camera.quaternion);
+        savedDesktopTarget.copy(controls.target);
+
+        cameraFlightRef.current.pendingInit = false;
+        cameraFlightRef.current.active = false;
+        cameraFlightRef.current.isFastTravel = false;
+        cameraFlightRef.current.useCustomGoal = false;
+        controls.enabled = false;
+
+        restoreOpaqueSpaceBackdrop();
+        xrRig.scale.set(1, 1, 1);
+        xrRig.position.copy(savedDesktopCamPos);
+        xrRig.rotation.set(
+          0,
+          computeVrRigYawRadians(savedDesktopCamPos, savedDesktopTarget),
+          0
+        );
+        camera.position.set(0, 0, 0);
+        camera.quaternion.identity();
+        xrManualOffset = false;
+
+        // Halt desktop loop before handing frame scheduling to WebXR
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+
+        activeXrSession = session;
+        activeXrMode = 'vr';
+        session.addEventListener('end', handleXrSessionEnd);
+        activeXrRefSpaceType = await bindXrSessionWithFallback(session);
+
+        xrRay0.root.visible = true;
+        xrRay1.root.visible = true;
+        arReticle.root.visible = false;
+        emitWebXrStatus({
+          support: 'supported',
+          activeMode: 'vr',
+          isPresenting: true,
+          isTransitioning: false,
+          arHitTestActive: false,
+          arSurfacePlaced: false,
+          errorMessage: null,
+        });
+
+        renderer.setAnimationLoop((_time, xrFrame) => {
+          currentXrFrame = xrFrame ?? null;
+          tick();
+          currentXrFrame = null;
+        });
+      } catch (err) {
+        activeXrMode = 'none';
+        controls.enabled = true;
+        emitWebXrStatus({
+          activeMode: 'none',
+          isPresenting: false,
+          isTransitioning: false,
+          errorMessage:
+            err instanceof Error
+              ? `Could not start VR session: ${err.message}`
+              : 'Could not start immersive WebXR session.',
+        });
+      }
+    };
+
+    const toggleArSession = async (): Promise<void> => {
+      if (disposed || webXrStatus.isTransitioning) return;
+
+      // Exit active XR session (if currently in AR, stop here; if in VR, end VR first then enter AR)
+      if (activeXrSession) {
+        const wasAr = activeXrMode === 'ar';
+        emitWebXrStatus({ isTransitioning: true, errorMessage: null });
+        try {
+          await activeXrSession.end();
+        } catch (err) {
+          emitWebXrStatus({
+            isTransitioning: false,
+            errorMessage: err instanceof Error ? err.message : 'Unable to exit WebXR AR session.',
+          });
+          return;
+        }
+        if (wasAr) return;
+      }
+
+      // Probe AR passthrough availability and platform
+      const { vrSupport, arSupport, platform } = await probeAllWebXrCapabilities();
+      if (disposed) return;
+      if (arSupport !== 'supported') {
+        emitWebXrStatus({
+          support: vrSupport,
+          arSupport,
+          platform,
+          activeMode: 'none',
+          isPresenting: false,
+          isTransitioning: false,
+          errorMessage: getArUnavailableReason(arSupport, platform),
+        });
+        return;
+      }
+
+      const xr = getNavigatorXr();
+      if (!xr || typeof xr.requestSession !== 'function') {
+        emitWebXrStatus({
+          arSupport: 'unsupported',
+          platform,
+          activeMode: 'none',
+          isPresenting: false,
+          isTransitioning: false,
+          errorMessage: getArUnavailableReason('unsupported', platform),
+        });
+        return;
+      }
+
+      emitWebXrStatus({
+        arSupport: 'supported',
+        platform,
+        isTransitioning: true,
+        errorMessage: null,
+      });
+
+      try {
+        const session = await requestCrossPlatformArSession(xr);
+
+        if (disposed) {
+          await session.end();
+          return;
+        }
+
+        savedDesktopCamPos.copy(camera.position);
+        savedDesktopCamQuat.copy(camera.quaternion);
+        savedDesktopTarget.copy(controls.target);
+
+        cameraFlightRef.current.pendingInit = false;
+        cameraFlightRef.current.active = false;
+        cameraFlightRef.current.isFastTravel = false;
+        cameraFlightRef.current.useCustomGoal = false;
+        controls.enabled = false;
+
+        // Halt desktop loop before handing frame scheduling to WebXR AR
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+
+        activeXrSession = session;
+        activeXrMode = 'ar';
+        arHitTestSource = null;
+        arHitTestRequested = false;
+        session.addEventListener('end', handleXrSessionEnd);
+
+        // Bind XR session with graceful local-floor -> local fallback (Apple visionOS compatibility)
+        activeXrRefSpaceType = await bindXrSessionWithFallback(session);
+
+        // Transparent passthrough backdrop & tabletop inverse rig scaling
+        applyTransparentArBackdrop();
+        const arPose = computeArTabletopRigPose(
+          propsRef.current.system.orreryOuterRadius,
+          propsRef.current.displaySettings.arScalePreset,
+          activeXrRefSpaceType
+        );
+        lastArScalePreset = propsRef.current.displaySettings.arScalePreset;
+        xrRig.scale.setScalar(arPose.invScale);
+        xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
+        xrRig.rotation.set(0, 0, 0);
+        camera.position.set(0, 0, 0);
+        camera.quaternion.identity();
+        xrManualOffset = false;
+
+        xrRay0.root.visible = true;
+        xrRay1.root.visible = true;
+        arReticle.root.visible = false;
+
+        emitWebXrStatus({
+          arSupport: 'supported',
+          platform,
+          activeMode: 'ar',
+          isPresenting: true,
+          isTransitioning: false,
+          arHitTestActive: false,
+          arSurfacePlaced: false,
+          errorMessage: null,
+        });
+
+        renderer.setAnimationLoop((_time, xrFrame) => {
+          currentXrFrame = xrFrame ?? null;
+          tick();
+          currentXrFrame = null;
+        });
+      } catch (err) {
+        activeXrMode = 'none';
+        restoreOpaqueSpaceBackdrop();
+        xrRig.scale.set(1, 1, 1);
+        controls.enabled = true;
+        emitWebXrStatus({
+          activeMode: 'none',
+          isPresenting: false,
+          isTransitioning: false,
+          arHitTestActive: false,
+          arSurfacePlaced: false,
+          errorMessage:
+            err instanceof Error
+              ? `Could not start AR passthrough: ${err.message}`
+              : 'Could not start immersive WebXR AR session.',
+        });
+      }
+    };
+
+    if (vrToggleHandlerRef.current) {
+      vrToggleHandlerRef.current.current = toggleVrSession;
+    }
+    if (arToggleHandlerRef.current) {
+      arToggleHandlerRef.current.current = toggleArSession;
     }
 
     if (captureHandlerRef.current) {
       captureHandlerRef.current.current = (filename?: string): boolean => {
         if (disposed) return false;
-        if (composer) {
+        if (composer && !renderer.xr.isPresenting) {
           composer.render();
         } else {
           renderer.render(scene, camera);
@@ -2339,9 +6938,41 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     return () => {
       disposed = true;
+      cancelLagrangeTooltipHide();
+      if (lagrangeCsvResetTimerRef.current !== null) {
+        window.clearTimeout(lagrangeCsvResetTimerRef.current);
+        lagrangeCsvResetTimerRef.current = null;
+      }
       if (captureHandlerRef.current) {
         captureHandlerRef.current.current = null;
       }
+      if (vrToggleHandlerRef.current) {
+        vrToggleHandlerRef.current.current = null;
+      }
+      if (arToggleHandlerRef.current) {
+        arToggleHandlerRef.current.current = null;
+      }
+      if (arHitTestSource) {
+        try {
+          arHitTestSource.cancel();
+        } catch {
+          // Ignore cancel error during unmount
+        }
+        arHitTestSource = null;
+      }
+      if (activeXrSession) {
+        activeXrSession.removeEventListener('end', handleXrSessionEnd);
+        void activeXrSession.end().catch(() => {});
+        activeXrSession = null;
+      }
+      renderer.setAnimationLoop(null);
+      xrController0.removeEventListener('selectstart', onSelect0);
+      xrController1.removeEventListener('selectstart', onSelect1);
+      xrController0.removeEventListener('squeezestart', onXrControllerSqueeze);
+      xrController1.removeEventListener('squeezestart', onXrControllerSqueeze);
+      xrRay0.dispose();
+      xrRay1.dispose();
+      arReticle.dispose();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
@@ -2350,17 +6981,32 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       controls.dispose();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       renderPass?.dispose();
       bloomPass?.dispose();
-      anamorphicFlare?.dispose();
+      stellarFlarePass?.dispose();
       highSpeedStreaks?.dispose();
       outputPass?.dispose();
       composer?.dispose();
+      starClusterLayer?.dispose();
+      vrEnvironmentDome.dispose();
+      zodiacOverlay?.dispose();
+      celestialSphereOverlay?.dispose();
+      allVelocityVectorsOverlay.dispose();
+      for (const m of sunEarthLagrangeOverlay.markers) {
+        (m.sprite.material as THREE.SpriteMaterial).map?.dispose();
+      }
+      lagrangePathOverlay.dispose();
+      haloOrbitsOverlay.dispose();
+      planetInteriors.forEach((interior) => interior.dispose());
+      planetInteriors.clear();
       disposeObjectTree(scene);
       envTarget.dispose();
+      albedoManager.dispose();
       textures.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -2370,6 +7016,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   }, [simDaysRef]);
 
   const allBodies: CelestialBodyData[] = [system.star, ...system.planets];
+  const systemResonances = useMemo(() => detectSystemResonances(system).slice(0, 8), [system]);
+  const systemResonanceChainAnalysis = useMemo(
+    () => buildSystemResonanceChains(system, 2.2),
+    [system]
+  );
+  const proximityPairs = useMemo(() => buildCollisionProximityPairs(system), [system]);
+  const hostSpectralInfo = useMemo(
+    () => resolveSpectralClassification(system.star.spectralOrClass, system.starTempK),
+    [system]
+  );
   const focusedPlanetMoons =
     system.planets.find((p) => p.id === focusedBodyId)?.moons?.map((m) => ({
       parentBodyId: focusedBodyId!,
@@ -2379,12 +7035,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#05070d]">
       {/* Isolated WebGL Mount Container */}
-      <div ref={mountRef} className="w-full h-full" />
+      <div ref={mountRef} className="w-full h-full touch-none" />
 
       {/* Projected 3D Celestial Labels Layer */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
+      <div
+        aria-hidden={zenMode}
+        className={`pointer-events-none absolute inset-0 overflow-hidden z-10 zen-hud-layer ${
+          zenMode ? 'zen-hud-hidden' : 'zen-hud-visible'
+        }`}
+      >
         {allBodies.map((body) => {
           const isFocused = focusedBodyId === body.id;
+          const matchTier = discoveryMode ? discoveryMatchIds?.[body.id] : undefined;
+          const esiVal = discoveryEsiMap?.[body.id];
+          const labelStyleClass = isFocused
+            ? 'bg-[#0b1220]/95 text-cyan-300 border border-cyan-400/60'
+            : matchTier === 'earth-like'
+              ? 'bg-[#071513]/92 text-emerald-100 border border-emerald-400/70'
+              : matchTier === 'hz-exomoon'
+                ? 'bg-[#07131d]/92 text-sky-100 border border-sky-400/65'
+                : matchTier === 'hz-edge'
+                  ? 'bg-[#171207]/92 text-amber-100 border border-amber-400/65'
+                  : 'bg-[#070b14]/80 text-slate-200 border border-slate-700/60 hover:border-cyan-400/50 hover:text-white';
           return (
             <button
               key={body.id}
@@ -2392,6 +7064,31 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 labelRefs.current[body.id] = el;
               }}
               type="button"
+              onPointerEnter={(e) => {
+                if (!propsRef.current.displaySettings.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: body.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!propsRef.current.displaySettings.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: body.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerLeave={() => {
+                if (hoverCursorStateRef.current?.source === 'label') {
+                  hoverCursorStateRef.current = null;
+                }
+              }}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 if (e.button === 0) {
@@ -2407,19 +7104,39 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 onSelectBody(body.id);
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium tracking-wide whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
-                isFocused
-                  ? 'bg-[#0b1220]/95 text-cyan-300 border border-cyan-400/60'
-                  : 'bg-[#070b14]/80 text-slate-200 border border-slate-700/60 hover:border-cyan-400/50 hover:text-white'
-              }`}
+              className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium tracking-wide whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${labelStyleClass}`}
             >
               <span
                 className="w-2 h-2 rounded-full shrink-0"
                 style={{ backgroundColor: body.swatchColor }}
               />
               <span>{body.name}</span>
-              {body.inHabitableZone && (
-                <span className="text-[10px] font-mono-tabular text-emerald-400 ml-0.5">HZ</span>
+              {matchTier && typeof esiVal === 'number' ? (
+                <span
+                  className={`text-[10px] font-mono-tabular ml-0.5 ${
+                    matchTier === 'earth-like'
+                      ? 'text-emerald-300'
+                      : matchTier === 'hz-exomoon'
+                        ? 'text-sky-300'
+                        : 'text-amber-300'
+                  }`}
+                >
+                  ESI {esiVal.toFixed(2)}
+                </span>
+              ) : (
+                body.inHabitableZone && (
+                  <span className="text-[10px] font-mono-tabular text-emerald-400 ml-0.5">HZ</span>
+                )
+              )}
+              {lightTravelDelay && body.kind !== 'star' && (
+                <span
+                  ref={(el) => {
+                    lightDelayBadgeRefs.current[body.id] = el;
+                  }}
+                  className="text-[10px] font-mono-tabular text-amber-300 ml-0.5"
+                >
+                  −{formatLightTimeCompact(body.semiMajorAxisAU * 499.00478)}
+                </span>
               )}
             </button>
           );
@@ -2434,6 +7151,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 moonLabelRefs.current[moon.id] = el;
               }}
               type="button"
+              onPointerEnter={(e) => {
+                if (!propsRef.current.displaySettings.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: parentBodyId,
+                  moonId: moon.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!propsRef.current.displaySettings.showHillSphere || !mountRef.current) return;
+                const rect = mountRef.current.getBoundingClientRect();
+                hoverCursorStateRef.current = {
+                  bodyId: parentBodyId,
+                  moonId: moon.id,
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerLeave={() => {
+                if (hoverCursorStateRef.current?.source === 'label') {
+                  hoverCursorStateRef.current = null;
+                }
+              }}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 if (e.button === 0 && onSelectMoon) {
@@ -2464,25 +7208,40 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           );
         })}
 
-        {PARALLAX_BENCHMARK_STARS.map((star) => (
-          <div
-            key={star.id}
-            ref={(el) => {
-              parallaxLabelRefs.current[star.id] = el;
-            }}
-            style={{ opacity: 0, left: 0, top: 0 }}
-            className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-cyan-500/35 text-[10px] whitespace-nowrap"
-          >
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: star.color }}
-            />
-            <span className="font-medium text-slate-100">{star.name}</span>
-            <span className="font-mono-tabular text-cyan-300">
-              {star.distancePc.toFixed(star.distancePc < 10 ? 2 : 1)} pc
-            </span>
-          </div>
-        ))}
+        {PARALLAX_BENCHMARK_STARS.map((star) => {
+          const starSpecInfo = resolveSpectralClassification(star.spectral);
+          return (
+            <div
+              key={star.id}
+              ref={(el) => {
+                parallaxLabelRefs.current[star.id] = el;
+              }}
+              style={{ opacity: 0, left: 0, top: 0 }}
+              className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-cyan-500/35 text-[10px] whitespace-nowrap"
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{
+                  backgroundColor: showSpectralClasses
+                    ? starSpecInfo.spec.colorHex
+                    : star.color,
+                }}
+              />
+              <span className="font-medium text-slate-100">{star.name}</span>
+              {showSpectralClasses && (
+                <span
+                  className="font-mono-tabular font-semibold"
+                  style={{ color: starSpecInfo.spec.accentHex }}
+                >
+                  {starSpecInfo.mkCode}
+                </span>
+              )}
+              <span className="font-mono-tabular text-cyan-300">
+                {star.distancePc.toFixed(star.distancePc < 10 ? 2 : 1)} pc
+              </span>
+            </div>
+          );
+        })}
 
         {LAGRANGE_POINT_META.map((pt) => (
           <div
@@ -2508,6 +7267,97 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             </span>
           </div>
         ))}
+
+        {SUN_EARTH_LAGRANGE_POINTS.map((pt) => {
+          const isSelected = selectedSunEarthLPoint === pt.id;
+          const isStable = pt.stability === 'stable';
+          return (
+            <button
+              key={`se-${pt.id}`}
+              ref={(el) => {
+                sunEarthLagrangeLabelRefs.current[pt.id] = el;
+              }}
+              type="button"
+              onPointerEnter={(e) => {
+                cancelLagrangeTooltipHide();
+                const rect = mountRef.current?.getBoundingClientRect();
+                if (!rect) return;
+                if (hoveredLagrangeRef.current?.pointId !== pt.id) {
+                  setLagrangeCsvExported(false);
+                }
+                hoveredLagrangeRef.current = {
+                  pointId: pt.id,
+                  overlaySource: 'sun-earth',
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerMove={(e) => {
+                cancelLagrangeTooltipHide();
+                const rect = mountRef.current?.getBoundingClientRect();
+                if (!rect) return;
+                hoveredLagrangeRef.current = {
+                  pointId: pt.id,
+                  overlaySource: 'sun-earth',
+                  relX: e.clientX - rect.left,
+                  relY: e.clientY - rect.top,
+                  source: 'label',
+                };
+              }}
+              onPointerLeave={() => {
+                if (hoveredLagrangeRef.current?.source === 'label') {
+                  scheduleLagrangeTooltipHide('label');
+                }
+              }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (e.button === 0) {
+                  labelPointerHandledRef.current = true;
+                  setSelectedSunEarthLPoint((prev) => (prev === pt.id ? null : pt.id));
+                }
+              }}
+              onClick={() => {
+                if (labelPointerHandledRef.current) {
+                  labelPointerHandledRef.current = false;
+                  return;
+                }
+                setSelectedSunEarthLPoint((prev) => (prev === pt.id ? null : pt.id));
+              }}
+              aria-label={`${pt.name} (${pt.stability === 'stable' ? 'Stable' : 'Unstable'})`}
+              style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+              className={`absolute flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-[10px] font-mono-tabular whitespace-nowrap border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400 ${
+                isSelected
+                  ? isStable
+                    ? 'border-teal-300 text-teal-100 shadow-[0_0_10px_rgba(94,234,212,0.28)]'
+                    : 'border-amber-300 text-amber-100 shadow-[0_0_10px_rgba(252,211,77,0.28)]'
+                  : isStable
+                    ? 'border-teal-400/40 text-teal-200/90 hover:border-teal-300/75'
+                    : 'border-amber-400/35 text-amber-200/90 hover:border-amber-300/75'
+              }`}
+            >
+              <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 shrink-0" aria-hidden="true">
+                {isStable ? (
+                  <>
+                    <circle cx="6" cy="6" r="4.2" fill="none" stroke={pt.cssHex} strokeWidth="1.2" />
+                    <circle cx="6" cy="6" r="1.4" fill={pt.cssHex} />
+                  </>
+                ) : (
+                  <>
+                    <polygon
+                      points="6,1.4 10.6,6 6,10.6 1.4,6"
+                      fill="none"
+                      stroke={pt.cssHex}
+                      strokeWidth="1.2"
+                    />
+                    <circle cx="6" cy="6" r="1.3" fill={pt.cssHex} />
+                  </>
+                )}
+              </svg>
+              <span className="font-semibold tracking-tight">{pt.id}</span>
+            </button>
+          );
+        })}
 
         <div
           ref={(el) => {
@@ -2541,6 +7391,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
           <span className="font-semibold">Hill Sphere</span>
           <span ref={hillRadiusTextRef} className="text-indigo-300" />
+          <span ref={hillStabilityBadgeRef} style={{ display: 'none' }} className="text-sky-300" />
         </div>
 
         <div
@@ -2551,7 +7402,2116 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
           <span ref={velocityTextRef} className="font-semibold" />
         </div>
+
+        {system.planets.map((planet) => (
+          <div
+            key={`all-vel-${planet.id}`}
+            ref={(el) => {
+              allVelLabelRefs.current[planet.id] = el;
+            }}
+            style={{
+              opacity: 0,
+              left: 0,
+              top: 0,
+              textShadow: '0 1px 4px rgba(2, 4, 9, 0.96)',
+            }}
+            className="pointer-events-none absolute px-1.5 py-0.5 rounded bg-[#070b14]/82 border border-slate-700/75 text-[10px] font-mono-tabular whitespace-nowrap"
+          >
+            <span
+              ref={(el) => {
+                allVelTextRefs.current[planet.id] = el;
+              }}
+              className="font-semibold text-teal-300"
+            />
+          </div>
+        ))}
+
+        <div
+          ref={tidalStarLabelRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-amber-200"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+          <span ref={tidalStarTextRef} className="font-semibold" />
+        </div>
+
+        <div
+          ref={tidalMoonLabelRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-sky-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-sky-200"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+          <span ref={tidalMoonTextRef} className="font-semibold" />
+        </div>
+
+        <div
+          ref={ghostThrustLabelRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/70 text-[10px] font-mono-tabular whitespace-nowrap text-amber-100 shadow-lg"
+        >
+          <span className="text-orange-400 font-bold" aria-hidden="true">↗</span>
+          <span ref={ghostThrustTextRef} className="font-semibold" />
+        </div>
+
+        <div
+          ref={ghostFlybyLabelRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-emerald-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 shadow-lg"
+        >
+          <span className="text-teal-300 font-bold" aria-hidden="true">↺</span>
+          <span ref={ghostFlybyTextRef} className="font-semibold" />
+        </div>
+
+        {[0, 1, 2, 3].map((slotIdx) => (
+          <div
+            key={`ghost-prox-lbl-${slotIdx}`}
+            ref={(el) => {
+              ghostProxLabelRefs.current[slotIdx] = el;
+            }}
+            style={{ opacity: 0, left: 0, top: 0 }}
+            className="pointer-events-none absolute flex items-center gap-1 px-2 py-0.5 rounded bg-[#070b14]/95 border border-amber-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-slate-100 shadow-lg"
+          >
+            <span
+              ref={(el) => {
+                ghostProxTextRefs.current[slotIdx] = el;
+              }}
+              className="font-semibold"
+            />
+          </div>
+        ))}
+
+        {ZODIAC_CONSTELLATION_LABELS.map((c) => {
+          const isEcliptic = c.region === 'ecliptic';
+          return (
+            <div
+              key={c.id}
+              ref={(el) => {
+                zodiacLabelRefs.current[c.id] = el;
+              }}
+              style={{ opacity: 0, left: 0, top: 0 }}
+              className={`pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/82 border text-[10px] whitespace-nowrap ${
+                isEcliptic
+                  ? 'border-sky-400/40 text-sky-200'
+                  : 'border-indigo-400/40 text-indigo-200'
+              }`}
+            >
+              <span
+                className={`font-semibold ${
+                  isEcliptic ? 'text-sky-300' : 'font-mono-tabular text-[9px] text-indigo-300'
+                }`}
+              >
+                {c.symbol}
+              </span>
+              <span className="font-medium tracking-wide">{c.name}</span>
+              <span className="font-mono-tabular text-[9px] text-slate-400">
+                {c.eclipticLonRange}
+              </span>
+            </div>
+          );
+        })}
+
+        {CONSTELLATION_NAMED_STARS.map((star) => {
+          const hueClass =
+            star.hue === 'warm'
+              ? 'text-amber-200/90'
+              : star.hue === 'cool'
+                ? 'text-sky-200/90'
+                : 'text-slate-200/85';
+          return (
+            <div
+              key={star.id}
+              ref={(el) => {
+                constellationStarLabelRefs.current[star.id] = el;
+              }}
+              style={{
+                opacity: 0,
+                left: 0,
+                top: 0,
+                textShadow: '0 1px 4px rgba(2, 4, 9, 0.95)',
+              }}
+              className={`pointer-events-none absolute flex items-center gap-1 text-[10px] font-medium tracking-wide whitespace-nowrap ${hueClass}`}
+            >
+              <span>{star.name}</span>
+              <span className="font-mono-tabular text-[9px] text-slate-400/80">
+                {star.mag.toFixed(1)}m
+              </span>
+            </div>
+          );
+        })}
+
+        {CELESTIAL_SPHERE_MARKERS.map((marker) => {
+          const isGalactic = marker.kind === 'galactic';
+          const isPole = marker.kind === 'pole';
+          const isEquinox = marker.kind === 'equinox';
+          const isDec = marker.kind === 'dec';
+
+          if (isGalactic) {
+            return (
+              <div
+                key={marker.id}
+                ref={(el) => {
+                  celestialMarkerRefs.current[marker.id] = el;
+                }}
+                style={{ opacity: 0, left: 0, top: 0 }}
+                className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-amber-400/50 text-[10px] whitespace-nowrap text-amber-200 shadow-md"
+              >
+                <span className="font-semibold tracking-wide">{marker.label}</span>
+                {marker.sublabel && (
+                  <span className="font-mono-tabular text-[9px] text-amber-300/80">
+                    {marker.sublabel}
+                  </span>
+                )}
+              </div>
+            );
+          }
+
+          if (isEquinox || isPole) {
+            return (
+              <div
+                key={marker.id}
+                ref={(el) => {
+                  celestialMarkerRefs.current[marker.id] = el;
+                }}
+                style={{ opacity: 0, left: 0, top: 0 }}
+                className={`pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 text-[10px] whitespace-nowrap shadow-md ${
+                  isEquinox
+                    ? 'border border-teal-400/55 text-teal-200'
+                    : 'border border-sky-400/50 text-sky-200'
+                }`}
+              >
+                <span className="font-mono-tabular font-semibold">{marker.label}</span>
+                {marker.sublabel && (
+                  <span className="text-[9px] text-slate-300/85">{marker.sublabel}</span>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <div
+              key={marker.id}
+              ref={(el) => {
+                celestialMarkerRefs.current[marker.id] = el;
+              }}
+              style={{
+                opacity: 0,
+                left: 0,
+                top: 0,
+                textShadow: '0 1px 4px rgba(2, 4, 9, 0.96)',
+              }}
+              className={`pointer-events-none absolute font-mono-tabular whitespace-nowrap ${
+                isDec
+                  ? 'text-[9px] text-sky-300/75'
+                  : 'px-1.5 py-0.5 rounded bg-[#070b14]/70 border border-sky-400/30 text-[10px] font-medium text-sky-200/95'
+              }`}
+            >
+              {marker.label}
+            </div>
+          );
+        })}
+
+        {starClusterView &&
+          starClusterNodes.map((node) => {
+            if (node.isCurrentOrigin) return null;
+            const isSelected = selectedClusterStarId === node.star.id;
+            const isSimulated = Boolean(node.star.linkedSystemId);
+            return (
+              <button
+                key={node.star.id}
+                ref={(el) => {
+                  starClusterLabelRefs.current[node.star.id] = el;
+                }}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button === 0) {
+                    labelPointerHandledRef.current = true;
+                    onSelectClusterStar?.(node.star.id);
+                  }
+                }}
+                onClick={() => {
+                  if (labelPointerHandledRef.current) {
+                    labelPointerHandledRef.current = false;
+                    return;
+                  }
+                  onSelectClusterStar?.(node.star.id);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (node.star.linkedSystemId) {
+                    onJumpToSystem?.(node.star.linkedSystemId);
+                  }
+                }}
+                title={
+                  isSimulated
+                    ? `${node.star.name} (${formatLightYears(node.distanceFromOriginLy)}) — click to lock bearing, double-click to enter system`
+                    : `${node.star.name} · ${node.star.spectralType} (${formatLightYears(node.distanceFromOriginLy)}) — click to lock bearing`
+                }
+                style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400 ${
+                  isSelected
+                    ? 'bg-[#091224]/95 border border-sky-400/75 text-sky-100'
+                    : isSimulated
+                      ? 'bg-[#071513]/88 border border-emerald-400/55 text-emerald-100 hover:border-emerald-300'
+                      : 'bg-[#070b14]/78 border border-indigo-400/35 text-slate-200 hover:border-indigo-300/70 hover:text-white'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: node.colorHex }}
+                />
+                <span className="font-medium">{node.star.name}</span>
+                <span className="font-mono-tabular text-[9px] text-sky-300">
+                  {formatLightYears(node.distanceFromOriginLy)}
+                </span>
+                {isSimulated && (
+                  <span className="font-mono-tabular text-[9px] text-emerald-300">Sim</span>
+                )}
+              </button>
+            );
+          })}
+
+        {systemResonances.map((res) => {
+          const isFirstOrder = res.p - res.q === 1;
+          return (
+            <div
+              key={res.id}
+              ref={(el) => {
+                resonanceLabelRefs.current[res.id] = el;
+              }}
+              style={{ opacity: 0, left: 0, top: 0 }}
+              className={`pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 text-[10px] whitespace-nowrap border ${
+                isFirstOrder
+                  ? 'border-amber-400/65 text-amber-200'
+                  : 'border-sky-400/60 text-sky-200'
+              }`}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: res.innerBody.swatchColor }}
+              />
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: res.outerBody.swatchColor }}
+              />
+              <span className="font-mono-tabular font-semibold">{res.ratioLabel}</span>
+              <span className="text-slate-300">
+                {shortResonanceBodyName(res.innerBody.name)} ·{' '}
+                {shortResonanceBodyName(res.outerBody.name)}
+              </span>
+              <span
+                ref={(el) => {
+                  resonanceSepRefs.current[res.id] = el;
+                }}
+                className="font-mono-tabular text-[9px] text-amber-300"
+              />
+            </div>
+          );
+        })}
+
+        {systemResonances.slice(0, 8).map((res) => {
+          const style = getResonanceHarmonicStyle(res.p, res.q, res.deviationPct);
+          return (
+            <button
+              key={`map-${res.id}`}
+              ref={(el) => {
+                resonanceMapLabelRefs.current[res.id] = el;
+              }}
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (e.button === 0) {
+                  labelPointerHandledRef.current = true;
+                  onSelectBody(res.innerBody.id);
+                }
+              }}
+              onClick={() => {
+                if (labelPointerHandledRef.current) {
+                  labelPointerHandledRef.current = false;
+                  return;
+                }
+                onSelectBody(res.innerBody.id);
+              }}
+              style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+              title={`${res.ratioLabel} ${style.stabilityLabel} (${res.innerBody.name} / ${res.outerBody.name}, Δ${res.deviationPct.toFixed(2)}%) — click to focus ${res.innerBody.name}`}
+              className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 text-[10px] whitespace-nowrap border cursor-pointer hover:brightness-115 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${style.badgeBorderClass}`}
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: style.cssHex }}
+              />
+              <span className={`font-mono-tabular font-bold ${style.badgeTextClass}`}>
+                {res.ratioLabel}
+              </span>
+              <span className="text-slate-300">
+                {shortResonanceBodyName(res.innerBody.name)}–
+                {shortResonanceBodyName(res.outerBody.name)}
+              </span>
+            </button>
+          );
+        })}
+
+        {showResonanceChains &&
+          systemResonanceChainAnalysis.allLinks.map((link) => {
+            const isSelected = selectedResonanceChainLinkId === link.id;
+            const isHovered = hoveredResonanceChainLinkId === link.id;
+            return (
+              <button
+                key={`chain-${link.id}`}
+                ref={(el) => {
+                  resonanceChainLabelRefs.current[link.id] = el;
+                }}
+                type="button"
+                onMouseEnter={() => onHoverResonanceChainLink?.(link.id)}
+                onMouseLeave={() => onHoverResonanceChainLink?.(null)}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button === 0) {
+                    labelPointerHandledRef.current = true;
+                    onSelectResonanceChainLink?.(isSelected ? null : link.id);
+                  }
+                }}
+                onClick={() => {
+                  if (labelPointerHandledRef.current) {
+                    labelPointerHandledRef.current = false;
+                    return;
+                  }
+                  onSelectResonanceChainLink?.(isSelected ? null : link.id);
+                }}
+                style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+                title={`${link.innerName} ↔ ${link.outerName} ${link.ratioLabel} (${link.style.stabilityLabel}, Δ${link.deviationPct.toFixed(2)}%) — click to inspect chain link`}
+                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/95 text-[10px] whitespace-nowrap border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                  isSelected
+                    ? 'border-white/80 ring-1 ring-emerald-400/70'
+                    : isHovered
+                      ? 'border-emerald-300/90 brightness-115'
+                      : link.style.badgeBorderClass
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-3 border-t-2 border-dashed shrink-0"
+                  style={{ borderColor: link.style.cssHex }}
+                />
+                <span className={`font-mono-tabular font-bold ${link.style.badgeTextClass}`}>
+                  {link.ratioLabel}
+                </span>
+                <span className="text-slate-200">
+                  {link.innerName}–{link.outerName}
+                </span>
+              </button>
+            );
+          })}
+
+        {proximityPairs.map((pair) => (
+          <button
+            key={pair.id}
+            ref={(el) => {
+              proximityLabelRefs.current[pair.id] = el;
+            }}
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (e.button === 0) {
+                labelPointerHandledRef.current = true;
+                onSelectBody(pair.isStarPair ? pair.bodyB.id : pair.bodyA.id);
+              }
+            }}
+            onClick={() => {
+              if (labelPointerHandledRef.current) {
+                labelPointerHandledRef.current = false;
+                return;
+              }
+              onSelectBody(pair.isStarPair ? pair.bodyB.id : pair.bodyA.id);
+            }}
+            style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+            title={`Close approach marker (${pair.bodyA.name} – ${pair.bodyB.name}) — click to inspect`}
+            className="absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-cyan-400/70 text-[10px] whitespace-nowrap cursor-pointer hover:brightness-115 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
+          >
+            <span
+              ref={(el) => {
+                proximityDotRefs.current[pair.id] = el;
+              }}
+              className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0"
+            />
+            <span
+              ref={(el) => {
+                proximityDistRefs.current[pair.id] = el;
+              }}
+              className="font-mono-tabular font-semibold text-cyan-200"
+            />
+            <span className="text-slate-400">
+              {shortProximityBodyName(pair.bodyA.name)}–{shortProximityBodyName(pair.bodyB.name)}
+            </span>
+            <span
+              ref={(el) => {
+                proximityHillRefs.current[pair.id] = el;
+              }}
+              className="font-mono-tabular text-[9px] text-slate-300"
+            />
+          </button>
+        ))}
+        <button
+          ref={spectralClassBadgeRef}
+          type="button"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.button === 0) {
+              labelPointerHandledRef.current = true;
+              onSelectBody(system.star.id);
+            }
+          }}
+          onClick={() => {
+            if (labelPointerHandledRef.current) {
+              labelPointerHandledRef.current = false;
+              return;
+            }
+            onSelectBody(system.star.id);
+          }}
+          style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+          title={`Spectral class ${hostSpectralInfo.mkCode} (${hostSpectralInfo.spec.typeTag} · ${hostSpectralInfo.spec.tempRange}) — click to focus ${system.star.name}`}
+          className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border text-[10px] whitespace-nowrap cursor-pointer hover:brightness-110 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-yellow-400 ${hostSpectralInfo.spec.badgeBorderClass}`}
+        >
+          <span
+            className="w-2 h-2 rounded-full shrink-0"
+            style={{ backgroundColor: hostSpectralInfo.spec.colorHex }}
+          />
+          <span
+            className={`font-mono-tabular font-semibold ${hostSpectralInfo.spec.badgeTextClass}`}
+          >
+            {hostSpectralInfo.mkCode}
+          </span>
+          <span className="text-slate-300">
+            {hostSpectralInfo.spec.typeTag} · {hostSpectralInfo.spec.classificationLabel}
+          </span>
+          <span className="font-mono-tabular text-slate-400">
+            {system.starTempK.toLocaleString('en-US')} K
+          </span>
+          <span className="hidden sm:inline-flex items-center gap-0.5 pl-1 ml-0.5 border-l border-slate-700/80 font-mono-tabular text-[9px]">
+            {SPECTRAL_CLASS_ORDER.map((cls) => {
+              const activeCls = cls === hostSpectralInfo.spec.key;
+              return (
+                <span
+                  key={cls}
+                  className={
+                    activeCls
+                      ? 'px-1 rounded font-bold text-slate-950'
+                      : 'text-slate-500 px-0.5'
+                  }
+                  style={
+                    activeCls
+                      ? { backgroundColor: SPECTRAL_CLASS_SPECS[cls].colorHex }
+                      : undefined
+                  }
+                >
+                  {cls}
+                </span>
+              );
+            })}
+          </span>
+        </button>
+        <div
+          ref={rotationBadgeRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border border-cyan-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-cyan-200"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+          <span ref={rotationTextRef} className="font-medium" />
+        </div>
+        {HALO_POINT_IDS.map((pid) => {
+          const borderClass =
+            pid === 'L1'
+              ? 'border-sky-400/65 text-sky-200'
+              : pid === 'L2'
+                ? 'border-amber-400/65 text-amber-200'
+                : 'border-rose-400/65 text-rose-200';
+          return (
+            <div
+              key={`halo-lbl-${pid}`}
+              ref={(el) => {
+                haloLabelRefs.current[pid] = el;
+              }}
+              style={{ opacity: 0, left: 0, top: 0 }}
+              className={`pointer-events-none absolute flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/94 border text-[10px] font-mono-tabular whitespace-nowrap ${borderClass}`}
+            >
+              <span className="font-semibold">{pid}</span>
+              <span className="text-slate-300">Halo</span>
+            </div>
+          );
+        })}
       </div>
+
+      {/* Interactive Hill Sphere / Roche Lobe / SOI Measurement Cursor HUD */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden z-30">
+        <div
+          ref={hillReticleRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute w-6 h-6"
+          aria-hidden="true"
+        >
+          <svg viewBox="0 0 24 24" className="w-full h-full">
+            <circle
+              cx="12"
+              cy="12"
+              r="7.5"
+              fill="none"
+              stroke="#22d3ee"
+              strokeWidth="1"
+              strokeOpacity="0.85"
+            />
+            <line x1="12" y1="1" x2="12" y2="5.5" stroke="#fbbf24" strokeWidth="1.1" />
+            <line x1="12" y1="18.5" x2="12" y2="23" stroke="#fbbf24" strokeWidth="1.1" />
+            <line x1="1" y1="12" x2="5.5" y2="12" stroke="#22d3ee" strokeWidth="1.1" />
+            <line x1="18.5" y1="12" x2="23" y2="12" stroke="#22d3ee" strokeWidth="1.1" />
+          </svg>
+        </div>
+
+        <div
+          ref={hillCursorRef}
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute w-[264px] rounded-lg border border-cyan-400/55 bg-[#070b14]/95 px-3 py-2 text-slate-100 shadow-2xl"
+        >
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/90">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                ref={hillCursorSwatchRef}
+                className="w-2 h-2 rounded-full shrink-0"
+              />
+              <span
+                ref={hillCursorNameRef}
+                className="font-display text-xs font-semibold text-white truncate"
+              />
+            </div>
+            <span className="font-mono-tabular text-[9px] uppercase tracking-wider text-cyan-300 shrink-0">
+              Gravity Probe
+            </span>
+          </div>
+          <div
+            ref={hillCursorSubtitleRef}
+            className="text-[10px] text-slate-400 truncate mt-1 mb-1.5"
+          />
+
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">Roche Lobe Cap.</span>
+              <div className="text-right min-w-0">
+                <span
+                  ref={hillCursorRocheVolRef}
+                  className="font-mono-tabular font-semibold text-amber-300 block"
+                />
+                <span
+                  ref={hillCursorRocheRadRef}
+                  className="font-mono-tabular text-[10px] text-amber-200/80 block"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">SOI Radius</span>
+              <div className="text-right">
+                <span
+                  ref={hillCursorSoiRef}
+                  className="font-mono-tabular font-semibold text-emerald-300"
+                />
+                <span
+                  ref={hillCursorSoiSubRef}
+                  className="font-mono-tabular text-[10px] text-slate-400 ml-1.5"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">Hill Sphere</span>
+              <div className="text-right">
+                <span
+                  ref={hillCursorHillRef}
+                  className="font-mono-tabular font-semibold text-cyan-300"
+                />
+                <span
+                  ref={hillCursorHillSubRef}
+                  className="font-mono-tabular text-[10px] text-slate-400 ml-1.5"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
+            <span>
+              Tidal Roche: <span ref={hillCursorLimitRef} className="text-slate-200" />
+            </span>
+            <span>
+              q: <span ref={hillCursorMassRatioRef} className="text-slate-200" />
+            </span>
+          </div>
+
+          <div
+            ref={hillCursorStabilityRowRef}
+            style={{ display: 'none' }}
+            className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1"
+          >
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-slate-400">Stability Integrity</span>
+              <span ref={hillCursorStabilityPctRef} className="font-mono-tabular text-sky-300" />
+            </div>
+            <div className="relative h-1.5 w-full rounded-full bg-slate-800/95 overflow-hidden">
+              <div
+                ref={hillCursorStabilityFillRef}
+                className="h-full rounded-full transition-[width] duration-100"
+                style={{
+                  width: '0%',
+                  background: 'linear-gradient(90deg, #ef4444 0%, #f59e0b 32%, #38bdf8 68%, #2563eb 100%)',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Lagrange Point Hover Tooltip (Stability Type, Primary Distance & CSV Export) */}
+        <div
+          ref={lagrangeTooltipRef}
+          role="tooltip"
+          onPointerEnter={() => {
+            lagrangeTooltipHoveredRef.current = true;
+            cancelLagrangeTooltipHide();
+          }}
+          onPointerLeave={() => {
+            lagrangeTooltipHoveredRef.current = false;
+            cancelLagrangeTooltipHide();
+            hoveredLagrangeRef.current = null;
+            setLagrangeCsvExported(false);
+          }}
+          style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+          className="absolute w-[252px] rounded-lg border border-emerald-400/55 bg-[#070b14]/96 px-3 py-2 text-slate-100 shadow-2xl transition-opacity duration-100"
+        >
+          <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-slate-800/90">
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <span
+                ref={lagrangeTooltipPointIdRef}
+                className="font-mono-tabular text-xs font-bold shrink-0"
+              />
+              <span
+                ref={lagrangeTooltipRoleRef}
+                className="font-display text-[11px] font-medium text-slate-200 truncate"
+              />
+            </div>
+            <span
+              ref={lagrangeTooltipPairRef}
+              className="font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap shrink-0"
+            />
+          </div>
+
+          <div className="mt-1.5 space-y-1.5 text-[11px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">Stability</span>
+              <span
+                ref={lagrangeTooltipStabilityRef}
+                className="font-mono-tabular font-semibold whitespace-nowrap"
+              />
+            </div>
+            <div
+              ref={lagrangeTooltipStabilityDetailRef}
+              className="text-[10px] text-slate-400 leading-snug"
+            />
+
+            <div className="pt-1 border-t border-slate-800/80 flex items-baseline justify-between gap-2">
+              <span
+                ref={lagrangeTooltipPrimaryLabelRef}
+                className="text-slate-400 truncate"
+              />
+              <div className="text-right shrink-0">
+                <span
+                  ref={lagrangeTooltipPrimaryAURef}
+                  className="font-mono-tabular font-semibold text-white block"
+                />
+                <span
+                  ref={lagrangeTooltipPrimaryKmRef}
+                  className="font-mono-tabular text-[10px] text-slate-400 block"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[10px] text-slate-400 font-mono-tabular">
+            <span ref={lagrangeTooltipSecondaryRef} className="truncate" />
+            <span ref={lagrangeTooltipJacobiRef} className="text-slate-300 shrink-0" />
+          </div>
+
+          <div
+            ref={lagrangeTooltipHintRef}
+            style={{ display: 'none' }}
+            className="mt-1 pt-1 border-t border-slate-800/70 text-[9px] font-mono-tabular text-sky-300/90"
+          />
+
+          <div className="mt-2 pt-1.5 border-t border-slate-800/80">
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={handleExportLagrangeTrajectoryCsv}
+              className={`w-full flex items-center justify-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
+                lagrangeCsvExported
+                  ? 'border-emerald-400/70 bg-emerald-950/85 text-emerald-200'
+                  : 'border-slate-700/90 bg-slate-900/95 text-slate-100 hover:border-sky-400/75 hover:bg-slate-800/95 hover:text-white'
+              }`}
+            >
+              {lagrangeCsvExported ? (
+                <svg
+                  viewBox="0 0 16 16"
+                  className="w-3.5 h-3.5 shrink-0 text-emerald-300"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                </svg>
+              ) : (
+                <svg
+                  viewBox="0 0 16 16"
+                  className="w-3.5 h-3.5 shrink-0 text-sky-300"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8 2.5v7.5" />
+                  <path d="m5 7.2 3 3 3-3" />
+                  <path d="M3 12.5h10" />
+                </svg>
+              )}
+              <span>{lagrangeCsvExported ? 'Exported CSV' : 'Export Trajectory CSV'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Interactive Ghost Spacecraft Path Hover Tooltip (Time-to-Arrival Indicator) */}
+        <div
+          ref={ghostTooltipRef}
+          role="tooltip"
+          style={{ opacity: 0, left: 0, top: 0 }}
+          className="pointer-events-none absolute w-[268px] rounded-lg border border-sky-400/60 bg-[#070b14]/96 px-3 py-2 text-slate-100 shadow-2xl transition-opacity duration-100"
+        >
+          <div className="flex items-baseline justify-between gap-2 pb-1.5 border-b border-slate-800/90">
+            <span
+              ref={ghostTooltipRouteRef}
+              className="font-mono-tabular text-xs font-bold text-white whitespace-nowrap shrink-0"
+            />
+            <span
+              ref={ghostTooltipProfileRef}
+              className="font-display text-[10px] text-sky-200 truncate"
+            />
+          </div>
+
+          <div className="mt-1.5 space-y-1.5 text-[11px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">Time to Arrival</span>
+              <span
+                ref={ghostTooltipSimRateRef}
+                className="font-mono-tabular text-[10px] text-sky-300 whitespace-nowrap"
+              />
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2">
+              <span
+                ref={ghostTooltipArrivalMainRef}
+                className="font-mono-tabular text-sm font-semibold text-emerald-300 whitespace-nowrap"
+              />
+              <span
+                ref={ghostTooltipArrivalEtaRef}
+                className="font-mono-tabular text-[10px] font-medium text-sky-200 whitespace-nowrap"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative h-1.5 flex-1 rounded-full bg-slate-800/95 overflow-hidden">
+                <div
+                  ref={ghostTooltipProgressFillRef}
+                  className="h-full rounded-full"
+                  style={{
+                    width: '0%',
+                    background: 'linear-gradient(90deg, #38bdf8 0%, #34d399 100%)',
+                  }}
+                />
+              </div>
+              <span
+                ref={ghostTooltipProgressPctRef}
+                className="font-mono-tabular text-[10px] text-slate-400 w-7 text-right shrink-0"
+              />
+            </div>
+
+            <div className="pt-1 border-t border-slate-800/80 flex items-baseline justify-between gap-2">
+              <span className="text-slate-400 shrink-0">Mission Transit</span>
+              <div className="text-right whitespace-nowrap">
+                <span
+                  ref={ghostTooltipMissionTofRef}
+                  className="font-mono-tabular font-semibold text-white"
+                />
+                <span className="text-slate-600 mx-1">·</span>
+                <span
+                  ref={ghostTooltipMissionRemRef}
+                  className="font-mono-tabular text-[10px] text-slate-400"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
+            <span ref={ghostTooltipVelocityRef} className="text-slate-300 whitespace-nowrap" />
+            <span ref={ghostTooltipDeltaVRef} className="text-amber-300 whitespace-nowrap" />
+          </div>
+
+          <div className="mt-1 pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
+            <span className="text-slate-400 shrink-0">Departure Burn</span>
+            <span ref={ghostTooltipThrustRef} className="text-orange-300 font-medium truncate" />
+          </div>
+
+          <div
+            ref={ghostTooltipAssistRowRef}
+            style={{ display: 'none' }}
+            className="mt-1 pt-1 border-t border-slate-800/70 items-center justify-between gap-2 text-[10px] font-mono-tabular"
+          >
+            <span className="text-slate-400 shrink-0">Gravity Assist</span>
+            <span ref={ghostTooltipAssistTextRef} className="text-emerald-300 font-medium truncate" />
+          </div>
+
+          <div
+            ref={ghostTooltipProxRowRef}
+            style={{ display: 'none' }}
+            className="mt-1 pt-1 border-t border-slate-800/70 items-center justify-between gap-2 text-[10px] font-mono-tabular"
+          >
+            <span className="text-slate-400 shrink-0">Collision Proximity</span>
+            <span ref={ghostTooltipProxTextRef} className="font-medium truncate" />
+          </div>
+        </div>
+      </div>
+
+      {/* Top-Center Analytical Indicator Stack: Orbital Phasing, Ideal Circular Orbit, Sun–Earth L1–L5, Tidal Forces, Collision Proximity, Resonance Map, Light-Travel Delay, Stability Heatmap & Active Resonances */}
+      {(orbitPhaseHud.draggingBodyId !== null ||
+        orbitPhaseHud.shiftedBodies.length > 0 ||
+        showCircularOrbits ||
+        showSunEarthLagrange ||
+        showLagrangePath ||
+        showHaloOrbits ||
+        showTidalForces ||
+        lightTravelDelay ||
+        showCollisionProximity ||
+        showResonanceMap ||
+        showConstellations ||
+        showCelestialSphere ||
+        showAllVelocityVectors ||
+        (vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview) ||
+        (showHillSphere && showStabilityHeatmap) ||
+        (showResonances && activeResonances.length > 0)) && (
+        <div className="pointer-events-none fixed top-[58px] left-1/2 -translate-x-1/2 z-20 max-w-[92vw]">
+          <div
+            aria-hidden={zenMode}
+            className={`flex flex-col items-center gap-1.5 zen-hud-layer ${
+              zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
+            }`}
+          >
+          {(orbitPhaseHud.draggingBodyId !== null || orbitPhaseHud.shiftedBodies.length > 0) && (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-label="Interactive orbital phasing readout"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-cyan-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+            >
+              <span className="font-display font-semibold text-cyan-200 whitespace-nowrap">
+                Orbital Phasing
+              </span>
+              {orbitPhaseHud.draggingBodyId ? (
+                <div className="flex items-center gap-2 font-mono-tabular">
+                  <span className="font-semibold text-white whitespace-nowrap">
+                    {orbitPhaseHud.draggingBodyName}
+                  </span>
+                  <span className="text-slate-300 whitespace-nowrap">
+                    Lon {orbitPhaseHud.draggingLongitudeDeg.toFixed(1)}°
+                  </span>
+                  <span className="text-cyan-300 font-semibold whitespace-nowrap">
+                    Δ {formatSignedPhaseDeg(orbitPhaseHud.draggingOffsetDeg)}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tabular">
+                  {orbitPhaseHud.shiftedBodies.slice(0, 3).map((item) => (
+                    <span
+                      key={item.id}
+                      className="text-slate-300 whitespace-nowrap"
+                    >
+                      <span className="text-white font-medium">{item.name}</span>{' '}
+                      <span className="text-cyan-300">
+                        {formatSignedPhaseDeg(item.offsetDeg)}
+                      </span>
+                    </span>
+                  ))}
+                  {orbitPhaseHud.shiftedBodies.length > 3 && (
+                    <span className="text-slate-400 whitespace-nowrap">
+                      +{orbitPhaseHud.shiftedBodies.length - 3} more
+                    </span>
+                  )}
+                </div>
+              )}
+              {orbitPhaseHud.shiftedBodies.length > 0 && !orbitPhaseHud.draggingBodyId && (
+                <>
+                  <span className="text-slate-600">|</span>
+                  <button
+                    type="button"
+                    onClick={handleResetOrbitPhases}
+                    className="px-1.5 py-0.5 rounded border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Reset Phases
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {showCircularOrbits && (() => {
+            const samplePlanet = pickHighlightEccentricPlanet(system, focusedBodyId);
+            const metrics = samplePlanet ? computeApsidalDeviationMetrics(samplePlanet) : null;
+            return (
+              <div
+                role="note"
+                aria-label="Ideal circular orbit versus Keplerian ellipse eccentricity comparison"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-amber-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              >
+                <span className="font-display font-semibold text-amber-200 whitespace-nowrap">
+                  Orbital Eccentricity
+                </span>
+                <div className="flex items-center gap-2 font-mono-tabular">
+                  <span className="inline-flex items-center gap-1 text-slate-300 whitespace-nowrap">
+                    <span className="w-3 border-t border-dashed border-sky-400 shrink-0" />
+                    <span>Ideal Circle (e=0)</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-slate-300 whitespace-nowrap">
+                    <span className="w-3 h-0.5 rounded-full bg-slate-200 shrink-0" />
+                    <span>Keplerian Ellipse</span>
+                  </span>
+                </div>
+                {metrics && (
+                  <>
+                    <span className="hidden md:inline text-slate-600">|</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tabular">
+                      <span className="font-semibold text-white whitespace-nowrap">
+                        {metrics.bodyName}
+                      </span>
+                      <span className="text-amber-300 whitespace-nowrap">
+                        e={metrics.eccentricity.toFixed(4)} (±{metrics.radialDeviationPct.toFixed(1)}%)
+                      </span>
+                      <span className="text-slate-500">·</span>
+                      <span className="text-amber-200/90 whitespace-nowrap">
+                        q {formatEccentricityAU(metrics.perihelionAU)}
+                      </span>
+                      <span className="text-slate-500">/</span>
+                      <span className="text-violet-300 whitespace-nowrap">
+                        Q {formatEccentricityAU(metrics.aphelionAU)}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
+          {showLagrangePath && (() => {
+            const targetPlanet = pickLagrangePathTargetPlanet(system, focusedBodyId);
+            const telemetry = targetPlanet
+              ? computeLagrangePathTelemetry(system, targetPlanet)
+              : null;
+            const maneuverTelemetry =
+              targetPlanet && selectedLagrangeTarget
+                ? computeGhostManeuverTelemetry(system, targetPlanet, selectedLagrangeTarget)
+                : null;
+            const gravityAssistTelemetry =
+              targetPlanet && selectedLagrangeTarget && gravityAssistEnabled
+                ? computeGravityAssistTelemetry(system, targetPlanet, selectedLagrangeTarget)
+                : null;
+            return (
+              <div
+                role="note"
+                aria-label="Lagrange Point Path mission trajectory planning overlay legend"
+                className="pointer-events-auto flex flex-col items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              >
+                <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
+                  <span className="font-display font-semibold text-emerald-200 whitespace-nowrap">
+                    Lagrange Point Path
+                  </span>
+                  {telemetry && (
+                    <span className="font-mono-tabular text-white whitespace-nowrap">
+                      {telemetry.primaryName} – {telemetry.secondaryName}
+                    </span>
+                  )}
+                  <span className="hidden sm:inline text-slate-600">|</span>
+                  <div
+                    role="group"
+                    aria-label="Lagrange trajectory layer filter"
+                    className="flex items-center gap-1 font-mono-tabular"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'All Regions' },
+                        { id: 'manifolds', label: 'L1/L2 Transfer' },
+                        { id: 'stable-zones', label: 'L4/L5 Stable' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = lagrangePathFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setLagrangePathFilter(opt.id)}
+                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'border-emerald-300/70 bg-emerald-500/20 text-emerald-100 font-semibold'
+                              : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-slate-500 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="hidden md:inline text-slate-600">|</span>
+                  <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 font-mono-tabular text-slate-300">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2.5 h-2 rounded-xs bg-emerald-400/35 border border-emerald-400 shrink-0" />
+                      <span>Stable Basin (L4/L5)</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-3 h-0.5 bg-sky-400 shrink-0" />
+                      <span>Wˢ Approach</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-3 h-0.5 bg-amber-400 shrink-0" />
+                      <span>3D Halo</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-3 border-t border-dashed border-rose-400 shrink-0" />
+                      <span>Wᵘ / Saddle</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-3 border-t border-dashed border-sky-200 shrink-0" />
+                      <span>Ghost Transfer</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2.5 h-2 rounded-xs bg-sky-400/20 border border-amber-400/80 shrink-0" />
+                      <span>Buffer Zone</span>
+                    </span>
+                  </div>
+                  {telemetry && (
+                    <>
+                      <span className="hidden lg:inline text-slate-600">|</span>
+                      <div className="hidden lg:flex items-center gap-2 font-mono-tabular text-slate-300 whitespace-nowrap">
+                        <span>
+                          μ={formatMassRatioScientific(telemetry.muPhys)}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span>
+                          L1/L2 {formatLagrangeDistanceKm(telemetry.l1DistanceKm)}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span>
+                          Cⱼ {telemetry.jacobiL1.toFixed(4)}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-amber-300">
+                          Δv ~{telemetry.l12StationKeepingMsYr.toFixed(1)} m/s·yr
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span
+                          className={
+                            telemetry.isL4L5Stable ? 'text-emerald-300' : 'text-rose-300'
+                          }
+                        >
+                          {telemetry.isL4L5Stable ? 'L4/L5 Stable' : 'L4/L5 Unstable'}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Ghost Spacecraft Maneuver Target Selector & Mission Telemetry */}
+                <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 pt-1 border-t border-slate-800/80 w-full font-mono-tabular">
+                  <span className="text-sky-200 font-semibold whitespace-nowrap">
+                    Ghost Maneuver
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Select destination Lagrange point for ghost spacecraft maneuver"
+                    className="flex items-center gap-1"
+                  >
+                    {LAGRANGE_TARGET_IDS.map((lId) => {
+                      const active = selectedLagrangeTarget === lId;
+                      return (
+                        <button
+                          key={lId}
+                          type="button"
+                          aria-pressed={active}
+                          title={
+                            active
+                              ? `Hide ghost spacecraft transfer to ${lId}`
+                              : `Plot ghost spacecraft transfer from ${targetPlanet?.name ?? 'body'} to ${lId}`
+                          }
+                          onClick={() =>
+                            setSelectedLagrangeTarget((prev) => (prev === lId ? null : lId))
+                          }
+                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'border-sky-300/80 bg-sky-400/20 text-sky-100 font-semibold'
+                              : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-sky-400/60 hover:text-white'
+                          }`}
+                        >
+                          {lId}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={gravityAssistEnabled}
+                    disabled={!selectedLagrangeTarget}
+                    title={
+                      selectedLagrangeTarget
+                        ? gravityAssistEnabled
+                          ? 'Switch back to direct Lagrange transfer'
+                          : 'Visualize a moon or planetary gravity-assist slingshot to reduce Δv'
+                        : 'Select a Lagrange target (L1–L5) to enable gravity assist'
+                    }
+                    onClick={() => setGravityAssistEnabled((prev) => !prev)}
+                    className={`px-2 py-0.5 rounded border text-[10px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                      !selectedLagrangeTarget
+                        ? 'border-slate-800 bg-[#0a0f1c] text-slate-600 cursor-not-allowed'
+                        : gravityAssistEnabled
+                          ? 'border-emerald-300/80 bg-emerald-500/20 text-emerald-100 font-semibold cursor-pointer'
+                          : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-emerald-400/60 hover:text-white cursor-pointer'
+                    }`}
+                  >
+                    Gravity Assist
+                  </button>
+                  {onOpenLagrangePotentialSurface && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenLagrangePotentialSurface(selectedLagrangeTarget ?? 'L2')
+                      }
+                      title="Open D3 stability potential well surface around the selected Lagrange point (Shift+U)"
+                      className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                    >
+                      Potential Surface
+                    </button>
+                  )}
+                  {maneuverTelemetry ? (
+                    <>
+                      <span className="hidden sm:inline text-slate-600">|</span>
+                      <div
+                        onPointerEnter={(e) => {
+                          const rect = mountRef.current?.getBoundingClientRect();
+                          if (!rect) return;
+                          hoveredGhostPathRef.current = {
+                            relX: e.clientX - rect.left,
+                            relY: e.clientY - rect.top,
+                            source: 'hud',
+                          };
+                        }}
+                        onPointerMove={(e) => {
+                          const rect = mountRef.current?.getBoundingClientRect();
+                          if (!rect) return;
+                          hoveredGhostPathRef.current = {
+                            relX: e.clientX - rect.left,
+                            relY: e.clientY - rect.top,
+                            source: 'hud',
+                          };
+                        }}
+                        onPointerLeave={() => {
+                          if (hoveredGhostPathRef.current?.source === 'hud') {
+                            hoveredGhostPathRef.current = null;
+                          }
+                        }}
+                        className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-slate-300 whitespace-nowrap cursor-help"
+                      >
+                        <span className="text-white font-semibold">
+                          {maneuverTelemetry.secondaryName} → {maneuverTelemetry.targetId}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        {gravityAssistTelemetry ? (
+                          <>
+                            <span className="text-emerald-200 font-medium">
+                              via {gravityAssistTelemetry.assistBody.name}
+                            </span>
+                            <span className="text-slate-600">·</span>
+                            <span>
+                              Δv{' '}
+                              <span className="text-emerald-300 font-semibold">
+                                {formatManeuverDeltaV(
+                                  gravityAssistTelemetry.assistedTotalDeltaVKmS
+                                )}
+                              </span>{' '}
+                              <span className="text-slate-500 line-through">
+                                {formatManeuverDeltaV(
+                                  gravityAssistTelemetry.directTotalDeltaVKmS
+                                )}
+                              </span>{' '}
+                              <span className="text-teal-300 font-semibold">
+                                (−{Math.round(gravityAssistTelemetry.deltaVSavedPct)}%)
+                              </span>
+                            </span>
+                            <span className="text-slate-600">·</span>
+                            <span>
+                              ToF{' '}
+                              <span className="text-sky-200 font-semibold">
+                                {formatManeuverTofDays(gravityAssistTelemetry.assistedTofDays)}
+                              </span>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-sky-200">
+                              {maneuverTelemetry.maneuverLabel}
+                            </span>
+                            <span className="text-slate-600">·</span>
+                            <span>
+                              Δv{' '}
+                              <span className="text-amber-300 font-semibold">
+                                {formatManeuverDeltaV(maneuverTelemetry.totalDeltaVKmS)}
+                              </span>
+                            </span>
+                            <span className="text-slate-600">·</span>
+                            <span>
+                              ToF{' '}
+                              <span className="text-emerald-300 font-semibold">
+                                {formatManeuverTofDays(maneuverTelemetry.tofDays)}
+                              </span>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <span className="text-slate-400 whitespace-nowrap">
+                      Select L1–L5 to plot spacecraft transfer
+                    </span>
+                  )}
+                </div>
+
+                {/* Automated Ghost-Path Collision Proximity Buffer Readout */}
+                {selectedLagrangeTarget && (
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 pt-1 border-t border-slate-800/70 w-full font-mono-tabular text-[10px]">
+                    <span className="text-slate-400 font-medium whitespace-nowrap">
+                      Collision Proximity
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    {ghostBufferAlerts.length === 0 ? (
+                      <span className="text-emerald-300 whitespace-nowrap">
+                        ● Buffer Zone Clear
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5">
+                        {ghostBufferAlerts.slice(0, 3).map((alert) => (
+                          <button
+                            key={alert.bodyId}
+                            type="button"
+                            onClick={() => {
+                              if (alert.bodyKind === 'moon' && alert.parentPlanetId) {
+                                const moonId = alert.bodyId.split(':')[1];
+                                onSelectBody(alert.parentPlanetId);
+                                if (moonId) onSelectMoon?.(alert.parentPlanetId, moonId);
+                              } else {
+                                onSelectBody(alert.bodyId);
+                              }
+                            }}
+                            title={`Focus ${alert.bodyName} (${alert.severityLabel} — ${formatBufferClearanceKm(alert.clearanceKm)} from ghost path)`}
+                            className="inline-flex items-center gap-1 whitespace-nowrap hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 rounded-xs"
+                            style={{ color: alert.accentHex }}
+                          >
+                            <span aria-hidden="true">{alert.severityGlyph}</span>
+                            <span className="font-semibold">{alert.bodyName}</span>
+                            <span className="text-slate-300">
+                              ({alert.severityLabel} · {formatBufferClearanceKm(alert.clearanceKm)})
+                            </span>
+                          </button>
+                        ))}
+                        {ghostBufferAlerts.length > 3 && (
+                          <span className="text-slate-400 whitespace-nowrap">
+                            +{ghostBufferAlerts.length - 3} more
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {showHaloOrbits && (() => {
+            const haloOverridePlanet = haloPlanetOverrideId
+              ? system.planets.find((p) => p.id === haloPlanetOverrideId)
+              : undefined;
+            const haloPlanet =
+              haloOverridePlanet ?? pickLagrangePathTargetPlanet(system, focusedBodyId);
+            const haloTele = haloPlanet ? computeHaloOrbitTelemetry(system, haloPlanet) : null;
+            const summaryPointId = haloPointFilter === 'all' ? 'L2' : haloPointFilter;
+            const summaryPt = haloTele ? haloTele.points[summaryPointId] : null;
+            return (
+              <div
+                role="note"
+                aria-label="3D Halo Orbit trajectory families legend and controls"
+                className="pointer-events-auto flex flex-col items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              >
+                <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
+                  <span className="font-display font-semibold text-amber-200 whitespace-nowrap">
+                    Halo Orbits
+                  </span>
+                  {haloPlanet && (
+                    <div className="flex items-center gap-1 font-mono-tabular">
+                      <span className="text-slate-400 whitespace-nowrap">
+                        {system.star.name} –
+                      </span>
+                      <select
+                        aria-label="Select planet for Halo Orbit trajectories"
+                        value={haloPlanet.id}
+                        onChange={(e) => setHaloPlanetOverrideId(e.target.value)}
+                        className="rounded border border-slate-700/90 bg-[#0d1424] px-1.5 py-0.5 text-[10px] font-medium text-white cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                      >
+                        {system.planets.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <span className="hidden sm:inline text-slate-600">|</span>
+                  <div
+                    role="group"
+                    aria-label="Filter Halo Orbits by Lagrange point"
+                    className="flex items-center gap-1 font-mono-tabular"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'All (L1–L3)' },
+                        { id: 'L1', label: 'L1' },
+                        { id: 'L2', label: 'L2' },
+                        { id: 'L3', label: 'L3' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = haloPointFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setHaloPointFilter(opt.id)}
+                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                            active
+                              ? 'border-amber-300/75 bg-amber-500/20 text-amber-100 font-semibold'
+                              : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-slate-500 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="hidden sm:inline text-slate-600">|</span>
+                  <div
+                    role="group"
+                    aria-label="Select Northern or Southern Halo Orbit family"
+                    className="flex items-center gap-1 font-mono-tabular"
+                  >
+                    {(
+                      [
+                        { id: 'both', label: 'N + S' },
+                        { id: 'northern', label: 'North (+Z)' },
+                        { id: 'southern', label: 'South (−Z)' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = haloFamilyBranch === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setHaloFamilyBranch(opt.id)}
+                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
+                            active
+                              ? 'border-sky-300/75 bg-sky-500/20 text-sky-100 font-semibold'
+                              : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-slate-500 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {onOpenLagrangePotentialSurface && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLagrangePotentialSurface(summaryPointId)}
+                      title={`Inspect D3 potential well surface around ${summaryPointId}`}
+                      className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                    >
+                      Potential Well
+                    </button>
+                  )}
+                </div>
+
+                {summaryPt && (
+                  <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 pt-1 border-t border-slate-800/80 w-full font-mono-tabular text-slate-300">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2.5 h-0.5 bg-sky-400 shrink-0" />
+                      <span>L1</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2.5 h-0.5 bg-amber-400 shrink-0" />
+                      <span>L2</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="w-2.5 h-0.5 bg-rose-400 shrink-0" />
+                      <span>L3</span>
+                    </span>
+                    <span className="text-slate-600">|</span>
+                    <span className="text-white font-semibold whitespace-nowrap">
+                      {summaryPointId} Nominal
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="whitespace-nowrap">
+                      Period {formatHaloPeriodDays(summaryPt.periodDays)}
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="whitespace-nowrap">
+                      Az {formatLagrangeDistanceKm(summaryPt.azAmplitudeKm)}
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="whitespace-nowrap text-sky-300">
+                      v ~{formatHaloSpeed(summaryPt.characteristicSpeedMs)}
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="whitespace-nowrap text-amber-300">
+                      Δv ~{summaryPt.stationKeepingMsYr.toFixed(1)} m/s·yr
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {(surfaceMaterialSource === 'albedo-map' ||
+            Object.keys(bodyMaterialOverrides).length > 0) && (() => {
+            const coverage = getSystemAlbedoCoverage(system);
+            const activeBodyId = focusedMoonId ?? focusedBodyId ?? 'earth';
+            const activeDesc =
+              getPlanetaryAlbedoDescriptor(activeBodyId) ??
+              (coverage.supportedBodyIds.length > 0
+                ? getPlanetaryAlbedoDescriptor(coverage.supportedBodyIds[0])
+                : null);
+            const overrideCount = Object.keys(bodyMaterialOverrides).length;
+            const activeEffSource = activeDesc
+              ? resolveEffectiveMaterialSource(
+                  activeDesc.bodyId,
+                  surfaceMaterialSource,
+                  bodyMaterialOverrides
+                )
+              : 'procedural';
+            const isFalseColorActive = surfaceColorMode === 'false-albedo';
+
+            return (
+              <div
+                role="note"
+                aria-label="Dynamic planetary surface material system status and controls"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              >
+                <span className="font-display font-semibold text-emerald-200 whitespace-nowrap">
+                  {surfaceMaterialSource === 'albedo-map'
+                    ? 'Real Planetary Albedo Maps'
+                    : 'Custom Surface Materials'}
+                </span>
+                <span className="text-slate-600">·</span>
+                {coverage.supportedCount > 0 ? (
+                  <span className="font-mono-tabular text-slate-300 whitespace-nowrap">
+                    {coverage.supportedPlanets} Planets + {coverage.supportedMoons} Moons Mapped
+                  </span>
+                ) : (
+                  <span className="text-slate-400 whitespace-nowrap">
+                    Exoplanet system — procedural synthesis active
+                  </span>
+                )}
+                {isFalseColorActive && (
+                  <>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-amber-300 whitespace-nowrap">
+                      False-color geological overlay active
+                    </span>
+                  </>
+                )}
+                {activeDesc && !isFalseColorActive && (
+                  <>
+                    <span className="hidden sm:inline text-slate-600">|</span>
+                    <span className="font-mono-tabular text-slate-200 whitespace-nowrap">
+                      {activeDesc.bodyName}:{' '}
+                      <span className="text-emerald-300">
+                        {activeEffSource === 'albedo-map'
+                          ? activeDesc.shortDatasetLabel
+                          : 'Procedural'}
+                      </span>
+                    </span>
+                    <span className="hidden md:inline text-slate-600">·</span>
+                    <span className="hidden md:inline font-mono-tabular text-slate-400 whitespace-nowrap">
+                      Ag {formatAlbedoValue(activeDesc.geometricAlbedo)} · AB{' '}
+                      {formatAlbedoValue(activeDesc.bondAlbedo)}
+                    </span>
+                    {onSetBodyMaterialOverride && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSetBodyMaterialOverride(
+                            activeDesc.bodyId,
+                            activeEffSource === 'albedo-map' ? 'procedural' : 'albedo-map'
+                          )
+                        }
+                        className="px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#0d1424] hover:border-emerald-400/60 hover:text-emerald-200 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                      >
+                        {activeEffSource === 'albedo-map'
+                          ? `Procedural ${activeDesc.bodyName}`
+                          : `Albedo ${activeDesc.bodyName}`}
+                      </button>
+                    )}
+                  </>
+                )}
+                {overrideCount > 0 && onClearBodyMaterialOverrides && (
+                  <button
+                    type="button"
+                    onClick={onClearBodyMaterialOverrides}
+                    className="px-1.5 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-medium text-amber-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                  >
+                    Reset {overrideCount} Override{overrideCount > 1 ? 's' : ''}
+                  </button>
+                )}
+                {surfaceMaterialSource === 'albedo-map' && onSetSurfaceMaterialSource && (
+                  <button
+                    type="button"
+                    onClick={() => onSetSurfaceMaterialSource('procedural')}
+                    className="px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#0d1424] hover:border-slate-500 text-[10px] text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                  >
+                    Switch All Procedural
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+          {showSunEarthLagrange && (() => {
+            const inspectedMeta =
+              SUN_EARTH_LAGRANGE_POINTS.find((p) => p.id === selectedSunEarthLPoint) ??
+              SUN_EARTH_LAGRANGE_POINTS[1]; // Default summary: L2 (JWST)
+            const isSolar = system.id === 'solar';
+            return (
+              <div
+                role="note"
+                aria-label="Sun–Earth L1–L5 Lagrange equilibrium overlay legend"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-teal-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              >
+                <span className="font-display font-semibold text-teal-200 whitespace-nowrap">
+                  Sun–Earth L1–L5
+                </span>
+                {isSolar ? (
+                  <>
+                    <div className="hidden sm:flex items-center gap-2 font-mono-tabular text-slate-300">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 shrink-0" aria-hidden="true">
+                          <polygon
+                            points="6,1.4 10.6,6 6,10.6 1.4,6"
+                            fill="none"
+                            stroke="#fcd34d"
+                            strokeWidth="1.2"
+                          />
+                          <circle cx="6" cy="6" r="1.3" fill="#fcd34d" />
+                        </svg>
+                        <span>Saddle L1–L3</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 shrink-0" aria-hidden="true">
+                          <circle cx="6" cy="6" r="4.2" fill="none" stroke="#5eead4" strokeWidth="1.2" />
+                          <circle cx="6" cy="6" r="1.4" fill="#5eead4" />
+                        </svg>
+                        <span>Stable L4–L5</span>
+                      </span>
+                    </div>
+                    <span className="hidden sm:inline text-slate-600">|</span>
+                    <div className="flex items-center gap-1 font-mono-tabular">
+                      {SUN_EARTH_LAGRANGE_POINTS.map((pt) => {
+                        const active = selectedSunEarthLPoint === pt.id;
+                        const isStable = pt.stability === 'stable';
+                        return (
+                          <button
+                            key={pt.id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedSunEarthLPoint((prev) => (prev === pt.id ? null : pt.id))
+                            }
+                            className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer ${
+                              active
+                                ? isStable
+                                  ? 'border-teal-300 bg-teal-500/25 text-teal-100 font-semibold'
+                                  : 'border-amber-300 bg-amber-500/25 text-amber-100 font-semibold'
+                                : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-slate-500 hover:text-white'
+                            }`}
+                          >
+                            {pt.id}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span className="hidden md:inline text-slate-600">|</span>
+                    <span className="font-mono-tabular text-slate-300 whitespace-nowrap">
+                      <span
+                        className={
+                          inspectedMeta.stability === 'stable'
+                            ? 'text-teal-300 font-semibold'
+                            : 'text-amber-300 font-semibold'
+                        }
+                      >
+                        {inspectedMeta.id}
+                      </span>{' '}
+                      {inspectedMeta.distanceFromEarthLabel} · {inspectedMeta.notableOccupants}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectBody('earth')}
+                      className="px-1.5 py-0.5 rounded border border-slate-700/90 bg-[#0d1424] text-cyan-200 hover:border-cyan-400/60 hover:text-white transition-colors cursor-pointer font-mono-tabular whitespace-nowrap"
+                    >
+                      Focus Earth
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-slate-400 whitespace-nowrap">
+                      Solar System gravity-balanced frame
+                    </span>
+                    {onJumpToSystem && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpToSystem('solar')}
+                        className="px-2 py-0.5 rounded border border-teal-400/55 bg-teal-500/15 text-teal-200 hover:bg-teal-500/25 hover:text-white transition-colors cursor-pointer font-mono-tabular whitespace-nowrap"
+                      >
+                        Switch to Sol System
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
+          {showTidalForces && (() => {
+            const fallbackPlanet = pickDefaultTidalFocusPlanet(system);
+            return (
+              <div
+                role="note"
+                aria-label="Real-time tidal force vectors legend and telemetry"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-fuchsia-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              >
+                <span className="font-display font-semibold text-fuchsia-200 whitespace-nowrap">
+                  Tidal Forces
+                </span>
+                <div className="flex items-center gap-2 font-mono-tabular">
+                  {TIDAL_FORCE_LEGEND_ITEMS.map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 text-slate-300 whitespace-nowrap"
+                    >
+                      <span
+                        className="w-2 h-0.5 rounded-full shrink-0"
+                        style={{ backgroundColor: item.cssHex }}
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                  ))}
+                </div>
+                <span className="hidden md:inline text-slate-600">|</span>
+                {tidalTelemetry && tidalTelemetry.active ? (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tabular">
+                    <span className="font-semibold text-white whitespace-nowrap">
+                      {tidalTelemetry.planetName}
+                    </span>
+                    <span className="text-amber-300 whitespace-nowrap">
+                      Star {tidalTelemetry.formattedStarAccel}
+                    </span>
+                    {tidalTelemetry.moonCount > 0 ? (
+                      <>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-sky-300 whitespace-nowrap">
+                          {tidalTelemetry.moonCount === 1
+                            ? tidalTelemetry.dominantMoonName
+                            : `${tidalTelemetry.moonCount} Moons`}{' '}
+                          {tidalTelemetry.formattedTotalMoonAccel}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span
+                          className={
+                            tidalTelemetry.tidalPhase === 'spring'
+                              ? 'text-fuchsia-300 font-semibold whitespace-nowrap'
+                              : tidalTelemetry.tidalPhase === 'neap'
+                                ? 'text-sky-200 whitespace-nowrap'
+                                : 'text-slate-300 whitespace-nowrap'
+                          }
+                        >
+                          {tidalTelemetry.tidalPhaseLabel} ({tidalTelemetry.alignmentPct}%)
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400 whitespace-nowrap">
+                          Stellar Tide Only
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-tabular text-slate-400 whitespace-nowrap">
+                      Focus a planet to inspect star &amp; moon tidal vectors
+                    </span>
+                    {fallbackPlanet && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectBody(fallbackPlanet.id)}
+                        className="px-2 py-0.5 rounded border border-fuchsia-400/55 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-100 font-medium transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Focus {fallbackPlanet.name}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {showCollisionProximity && (
+            <div
+              role="note"
+              aria-label="Collision proximity close-approach legend"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-rose-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+            >
+              <span className="font-display font-semibold text-rose-200 whitespace-nowrap">
+                Collision Proximity
+              </span>
+              <div className="flex items-center gap-2 font-mono-tabular">
+                {PROXIMITY_LEGEND_ITEMS.map((item) => (
+                  <span
+                    key={item.severity}
+                    className="inline-flex items-center gap-1 text-slate-300 whitespace-nowrap"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: item.cssHex }}
+                    />
+                    <span>{item.label}</span>
+                  </span>
+                ))}
+              </div>
+              <span className="hidden md:inline text-slate-600">|</span>
+              {activeProximities.length === 0 ? (
+                <span className="font-mono-tabular text-slate-400 whitespace-nowrap">
+                  All bodies outside dynamic close-approach threshold
+                </span>
+              ) : (
+                <div className="hidden md:flex items-center gap-1">
+                  {activeProximities.slice(0, 3).map((prox) => (
+                    <button
+                      key={`prox-pill-${prox.id}`}
+                      type="button"
+                      onClick={() => onSelectBody(prox.isStarPair ? prox.bodyBId : prox.bodyAId)}
+                      title={`${prox.severityLabel} close approach: ${prox.bodyAName} – ${prox.bodyBName} (${prox.formattedDistance}, ${prox.hillRatio.toFixed(1)} mutual Hill radii)`}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-[#060a14] hover:brightness-120 transition-colors cursor-pointer whitespace-nowrap ${prox.badgeBorderClass}`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: prox.cssHex }}
+                      />
+                      <span className={`font-mono-tabular font-semibold ${prox.badgeTextClass}`}>
+                        {prox.formattedDistance}
+                      </span>
+                      <span className="text-slate-300">
+                        {prox.bodyAName}/{prox.bodyBName}
+                      </span>
+                      <span className="font-mono-tabular text-slate-400">
+                        {prox.hillRatio.toFixed(1)} R_H
+                      </span>
+                    </button>
+                  ))}
+                  {activeProximities.length > 3 && (
+                    <span className="font-mono-tabular text-slate-400 px-1 whitespace-nowrap">
+                      +{activeProximities.length - 3}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {showResonanceMap && (
+            <div
+              role="note"
+              aria-label="Orbital resonance map color legend"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+            >
+              <span className="font-display font-semibold text-emerald-200 whitespace-nowrap">
+                Resonance Map
+              </span>
+              <div className="flex items-center gap-2 font-mono-tabular">
+                {RESONANCE_MAP_LEGEND_ITEMS.map((item) => (
+                  <span
+                    key={item.family}
+                    className="inline-flex items-center gap-1 text-slate-300 whitespace-nowrap"
+                  >
+                    <span
+                      className="w-2 h-0.5 rounded-full shrink-0"
+                      style={{ backgroundColor: item.cssHex }}
+                    />
+                    <span>{item.label}</span>
+                  </span>
+                ))}
+              </div>
+              <span className="hidden md:inline text-slate-600">|</span>
+              {systemResonances.length === 0 ? (
+                <span className="font-mono-tabular text-slate-400 whitespace-nowrap">
+                  No low-order locked pairs (≤2%) in {system.shortLabel}
+                </span>
+              ) : (
+                <div className="hidden md:flex items-center gap-1">
+                  {systemResonances.slice(0, 4).map((res) => {
+                    const style = getResonanceHarmonicStyle(res.p, res.q, res.deviationPct);
+                    return (
+                      <button
+                        key={`legend-${res.id}`}
+                        type="button"
+                        onClick={() => onSelectBody(res.innerBody.id)}
+                        title={`Focus ${res.innerBody.name} (${res.ratioLabel} ${style.stabilityLabel}, Δ${res.deviationPct.toFixed(2)}%)`}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-[#060a14] hover:brightness-120 transition-colors cursor-pointer whitespace-nowrap ${style.badgeBorderClass}`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: style.cssHex }}
+                        />
+                        <span className={`font-mono-tabular font-semibold ${style.badgeTextClass}`}>
+                          {res.ratioLabel}
+                        </span>
+                        <span className="text-slate-300">
+                          {shortResonanceBodyName(res.innerBody.name)}/
+                          {shortResonanceBodyName(res.outerBody.name)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {systemResonances.length > 4 && (
+                    <span className="font-mono-tabular text-slate-400 px-1 whitespace-nowrap">
+                      +{systemResonances.length - 4}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {lightTravelDelay && (
+            <div
+              role="note"
+              aria-label="Light-travel delay legend"
+              className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-amber-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+            >
+              <span className="font-display font-semibold text-amber-300">
+                Light-Travel Delay
+              </span>
+              <span className="font-mono-tabular text-amber-200">
+                {lightDelayScale === 'visual' ? 'Visual (c/1500)' : 'Exact (1c)'}
+              </span>
+              <span className="hidden sm:inline text-slate-500">·</span>
+              <span className="hidden sm:inline text-slate-300">
+                Planet = Apparent Position
+              </span>
+              <span className="hidden md:inline text-slate-500">·</span>
+              <span className="hidden md:inline text-amber-300/90">
+                Gold Ring = True Instantaneous Position
+              </span>
+            </div>
+          )}
+          {showAllVelocityVectors && (() => {
+            const range = computeSystemVelocityRangeAtEpoch(system, simDaysRef.current);
+            return (
+              <div
+                role="note"
+                aria-label="All-body orbital velocity vector speed scale"
+                className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-teal-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+              >
+                <span className="font-display font-semibold text-teal-200">
+                  Orbital Velocity Field
+                </span>
+                <span className="font-mono-tabular text-sky-300">
+                  {formatVelocityKmS(range.minKmS)}
+                </span>
+                <div
+                  aria-hidden="true"
+                  className="w-20 sm:w-28 h-1.5 rounded-full border border-slate-700/80"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, #38bdf8 0%, #34d399 50%, #f59e0b 100%)',
+                  }}
+                />
+                <span className="font-mono-tabular text-amber-300">
+                  {formatVelocityKmS(range.maxKmS)}
+                </span>
+                <span className="hidden sm:inline text-slate-500">·</span>
+                <span className="hidden sm:inline text-slate-400">
+                  Arrow length &amp; hue = relative speed
+                </span>
+              </div>
+            );
+          })()}
+          {vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview && (() => {
+            const preset = getVrEnvironmentPreset(vrEnvironment);
+            return (
+              <div
+                role="note"
+                aria-label="Active VR Celestial Office background environment"
+                className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-violet-400/40 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+              >
+                <span
+                  className="w-2 h-2 rounded-sm shrink-0"
+                  style={{ backgroundColor: preset.accentHex }}
+                  aria-hidden="true"
+                />
+                <span className="font-display font-semibold text-violet-200">
+                  VR Celestial Office
+                </span>
+                <span className="text-slate-500">·</span>
+                <span className="font-medium text-slate-100">{preset.name}</span>
+                <span className="hidden sm:inline text-slate-500">·</span>
+                <span className="hidden sm:inline font-mono-tabular text-slate-400">
+                  Shift+V to cycle
+                </span>
+              </div>
+            );
+          })()}
+          {showConstellations && (
+            <div
+              role="note"
+              aria-label="Night sky constellations in current view"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-indigo-400/40 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+            >
+              <span className="font-display font-semibold text-indigo-200">
+                Night Sky Constellations
+              </span>
+              <span className="hidden sm:flex items-center gap-1.5 text-sky-300 font-mono-tabular">
+                <span className="w-2.5 h-0.5 bg-sky-300 shrink-0" />
+                Ecliptic (12)
+              </span>
+              <span className="hidden sm:flex items-center gap-1.5 text-indigo-300 font-mono-tabular">
+                <span className="w-2.5 h-0.5 bg-indigo-300 shrink-0" />
+                Major Sky (14)
+              </span>
+              <span className="text-slate-500">·</span>
+              <span className="text-slate-400">In View:</span>
+              <span
+                ref={skyOrientationFacingRef}
+                className="font-mono-tabular font-medium text-slate-100"
+              >
+                Orienting sky…
+              </span>
+            </div>
+          )}
+          {showCelestialSphere && (
+            <div
+              role="note"
+              aria-label="Celestial sphere reference frame legend"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-sky-400/40 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+            >
+              <span className="font-display font-semibold text-sky-200">
+                Celestial Sphere J2000
+              </span>
+              <span className="flex items-center gap-1.5 text-sky-300 font-mono-tabular">
+                <span className="w-3 h-0.5 bg-sky-400 shrink-0" />
+                RA/Dec Eq (23.4°)
+              </span>
+              <span className="flex items-center gap-1.5 text-amber-300 font-mono-tabular">
+                <span className="w-3 h-0.5 bg-amber-400 shrink-0" />
+                Galactic Plane (60.2°)
+              </span>
+              <span className="hidden sm:flex items-center gap-1.5 text-teal-300 font-mono-tabular">
+                <span className="w-3 h-0.5 bg-teal-400 shrink-0" />
+                Ecliptic (0°)
+              </span>
+            </div>
+          )}
+          {showHillSphere && showStabilityHeatmap && (
+            <div
+              role="note"
+              aria-label="Hill sphere stability heatmap legend"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-sky-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+            >
+              <span className="font-display font-semibold text-sky-200">
+                Hill Stability
+              </span>
+              <span className="flex items-center gap-1 text-rose-300 font-mono-tabular">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                Roche Limit
+              </span>
+              <div
+                aria-hidden="true"
+                className="w-24 sm:w-32 h-1.5 rounded-full border border-slate-700/80"
+                style={{
+                  background:
+                    'linear-gradient(90deg, #ef4444 0%, #f59e0b 20%, #38bdf8 44%, #1d4ed8 60%, #38bdf8 76%, #f59e0b 88%, #ef4444 100%)',
+                }}
+              />
+              <span className="flex items-center gap-1 text-sky-300 font-mono-tabular">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                High Stability
+              </span>
+              <span className="hidden sm:inline text-slate-500">·</span>
+              <span className="hidden sm:inline font-mono-tabular text-rose-300/90">
+                L1/L2 Escape
+              </span>
+            </div>
+          )}
+
+          {showResonances && activeResonances.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {activeResonances.slice(0, 2).map((res) => (
+                <button
+                  key={res.id}
+                  type="button"
+                  onClick={() => onSelectBody(res.innerId)}
+                  title={`Resonant conjunction synchronized (${res.ratioLabel}) — click to focus ${res.innerName}`}
+                  className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-400/55 bg-[#0a0f1c]/95 text-[11px] text-amber-100 hover:border-amber-300 transition-colors cursor-pointer whitespace-nowrap shadow-lg"
+                >
+                  <span className="font-mono-tabular font-semibold text-amber-300">
+                    {res.ratioLabel} Resonance
+                  </span>
+                  <span className="text-slate-500">·</span>
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: res.innerColor }}
+                  />
+                  <span>{res.innerName}</span>
+                  <span className="text-slate-500">/</span>
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: res.outerColor }}
+                  />
+                  <span>{res.outerName}</span>
+                  <span className="font-mono-tabular text-[10px] text-amber-300/90 ml-0.5">
+                    Δ{res.separationDeg.toFixed(1)}°
+                  </span>
+                </button>
+              ))}
+              {activeResonances.length > 2 && (
+                <span className="px-2 py-1 rounded-lg border border-amber-400/40 bg-[#0a0f1c]/95 font-mono-tabular text-[10px] text-amber-300 whitespace-nowrap">
+                  +{activeResonances.length - 2} synced
+                </span>
+              )}
+            </div>
+          )}
+          </div>
+        </div>
+      )}
 
       {/* Graceful WebGL Context Loss Fallback */}
       {contextLost && (

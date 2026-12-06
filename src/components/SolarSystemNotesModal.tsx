@@ -1,5 +1,32 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Check, Compass, Download, Search, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Download,
+  ExternalLink,
+  FlaskConical,
+  Globe,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { ChemicalCompositionModal } from './ChemicalCompositionModal';
+import {
+  AstronomyBriefingRequest,
+  AstronomyBriefingResponse,
+  AstronomyBriefingTopic,
+  buildBriefingCacheKey,
+  fetchAstronomyBriefing,
+  parseBriefingBlocks,
+  parseInlineBoldSegments,
+} from '../data/astronomyBriefing';
 import {
   buildAllSystemsSummaryStats,
   getBodyFieldNote,
@@ -8,15 +35,25 @@ import {
   saveUserPlanetNote,
 } from '../data/planetaryNotes';
 import { detectSystemResonances, shortResonanceBodyName } from '../data/resonances';
-import { STAR_SYSTEMS, StarSystemData } from '../data/systems';
+import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
 
 interface SolarSystemNotesModalProps {
   isOpen: boolean;
   activeSystem: StarSystemData;
+  focusedBodyId?: string | null;
   onClose: () => void;
   onFocusBody: (systemId: string, bodyId?: string) => void;
   onFocusMoon?: (systemId: string, bodyId: string, moonId: string) => void;
 }
+
+const TOPIC_TABS: Array<{ id: Exclude<AstronomyBriefingTopic, 'custom'>; label: string }> = [
+  { id: 'discoveries', label: 'Recent Discoveries' },
+  { id: 'events', label: 'Astronomical Events' },
+  { id: 'missions', label: 'Active Missions' },
+];
+
+// Session-scoped cache so reopening Review Notes shows recent grounded results immediately
+const clientBriefingCache = new Map<string, AstronomyBriefingResponse>();
 
 function formatTempC(tempK: number): string {
   const c = tempK - 273.15;
@@ -35,18 +72,57 @@ function formatPeriodCompact(days: number): string {
   return `${days.toFixed(2)} d (${(days / 365.256).toFixed(2)} yr)`;
 }
 
+function formatFetchedTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function renderInlineSegments(text: string): React.ReactNode {
+  const segments = parseInlineBoldSegments(text);
+  return segments.map((seg, idx) =>
+    seg.bold ? (
+      <strong key={idx} className="font-semibold text-slate-100">
+        {seg.text}
+      </strong>
+    ) : (
+      <React.Fragment key={idx}>{seg.text}</React.Fragment>
+    )
+  );
+}
+
 function buildSystemMarkdownSection(
   system: StarSystemData,
-  userNotes: Record<string, string>
+  userNotes: Record<string, string>,
+  liveBriefing?: AstronomyBriefingResponse | null
 ): string {
   const resonances = detectSystemResonances(system);
   const lines: string[] = [];
   lines.push(`# ${system.name} — Visualization & Planetary Reference Notes`);
   lines.push('');
   lines.push(
-    `> Verified against NASA Planetary & Exoplanet Archive metrics. Covers **True Surface Color**, **False Color Albedo Mapping**, orbital dynamics, and personal study notes.`
+    `> Verified against NASA Planetary & Exoplanet Archive metrics. Covers **True Surface Color**, **False Color Albedo Mapping**, orbital dynamics, live Google Search grounded context, and personal study notes.`
   );
   lines.push('');
+  if (liveBriefing && liveBriefing.summary) {
+    lines.push(
+      `## Live Scientific Briefing (${liveBriefing.targetLabel} · Grounded via Google Search)`
+    );
+    lines.push('');
+    lines.push(liveBriefing.summary);
+    if (liveBriefing.sources.length > 0) {
+      lines.push('');
+      lines.push('**Verified Sources:**');
+      for (const src of liveBriefing.sources) {
+        lines.push(`- [${src.title}](${src.uri}) (${src.domain})`);
+      }
+    }
+    lines.push('');
+  }
   lines.push('## 1. System Overview & Outer Boundaries');
   lines.push(
     `- **Host Star:** ${system.star.name} (${system.star.spectralOrClass}, ${system.starTempK} K, ${system.starMassSolar.toFixed(4)} M☉, ${system.starLuminositySolar.toExponential(2)} L☉)`
@@ -118,6 +194,7 @@ function buildSystemMarkdownSection(
 export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
   isOpen,
   activeSystem,
+  focusedBodyId = null,
   onClose,
   onFocusBody,
   onFocusMoon,
@@ -127,15 +204,44 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
   const [userNotes, setUserNotes] = useState<Record<string, string>>(() => loadUserPlanetNotes());
   const [downloaded, setDownloaded] = useState<boolean>(false);
 
+  // Google Search Grounding live scientific context state
+  const [liveExpanded, setLiveExpanded] = useState<boolean>(true);
+  const [groundingTarget, setGroundingTarget] = useState<{
+    system: StarSystemData;
+    body: CelestialBodyData | null;
+  }>({ system: activeSystem, body: null });
+  const [briefingTopic, setBriefingTopic] = useState<AstronomyBriefingTopic>('discoveries');
+  const [customQuestionDraft, setCustomQuestionDraft] = useState<string>('');
+  const [submittedCustomQuestion, setSubmittedCustomQuestion] = useState<string>('');
+  const [briefingData, setBriefingData] = useState<AstronomyBriefingResponse | null>(null);
+  const [briefingLoading, setBriefingLoading] = useState<boolean>(false);
+  const [briefingError, setBriefingError] = useState<string | null>(null);
+  const [savedSnippetId, setSavedSnippetId] = useState<string | null>(null);
+  const [compositionTarget, setCompositionTarget] = useState<{
+    system: StarSystemData;
+    body: CelestialBodyData;
+  } | null>(null);
+
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     if (isOpen) {
       setSelectedSystemId(activeSystem.id);
       setUserNotes(loadUserPlanetNotes());
+      const initialBody = focusedBodyId
+        ? [activeSystem.star, ...activeSystem.planets].find((b) => b.id === focusedBodyId) ?? null
+        : null;
+      setGroundingTarget({ system: activeSystem, body: initialBody });
+      setBriefingTopic('discoveries');
+      setSubmittedCustomQuestion('');
+      setCustomQuestionDraft('');
+      setCompositionTarget(null);
     }
-  }, [isOpen, activeSystem.id]);
+  }, [isOpen, activeSystem, focusedBodyId]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || compositionTarget !== null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -144,7 +250,79 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
+  }, [isOpen, compositionTarget, onClose]);
+
+  const loadGroundedBriefing = useCallback(
+    async (req: AstronomyBriefingRequest) => {
+      const cacheKey = buildBriefingCacheKey(req);
+      if (!req.forceRefresh) {
+        const cached = clientBriefingCache.get(cacheKey);
+        if (cached) {
+          setBriefingData(cached);
+          setBriefingError(null);
+          setBriefingLoading(false);
+          return;
+        }
+      }
+
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setBriefingLoading(true);
+      setBriefingError(null);
+
+      try {
+        const result = await fetchAstronomyBriefing(req, controller.signal);
+        if (controller.signal.aborted) return;
+        clientBriefingCache.set(cacheKey, result);
+        setBriefingData(result);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to load live Google Search grounded context right now.';
+        setBriefingError(message);
+      } finally {
+        if (!controller.signal.aborted) {
+          setBriefingLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Trigger real-time Google Search grounded fetch whenever modal opens or target/topic changes
+  useEffect(() => {
+    if (!isOpen) return;
+    if (briefingTopic === 'custom' && !submittedCustomQuestion.trim()) return;
+
+    const req: AstronomyBriefingRequest = {
+      systemName: groundingTarget.system.name,
+      bodyName: groundingTarget.body?.name,
+      designation: groundingTarget.body?.designation,
+      spectralOrClass: groundingTarget.body?.spectralOrClass ?? groundingTarget.system.star.spectralOrClass,
+      topic: briefingTopic,
+      customQuestion: briefingTopic === 'custom' ? submittedCustomQuestion.trim() : undefined,
+    };
+
+    void loadGroundedBriefing(req);
+
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+    };
+  }, [
+    isOpen,
+    groundingTarget,
+    briefingTopic,
+    submittedCustomQuestion,
+    loadGroundedBriefing,
+  ]);
 
   const systemsToRender = useMemo(() => {
     if (selectedSystemId === 'all') return STAR_SYSTEMS;
@@ -154,6 +332,28 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
 
   const stats = useMemo(() => buildAllSystemsSummaryStats(STAR_SYSTEMS), []);
 
+  const parsedBlocks = useMemo(
+    () => (briefingData?.summary ? parseBriefingBlocks(briefingData.summary) : []),
+    [briefingData]
+  );
+
+  const focusedCompositionBody = useMemo(() => {
+    if (focusedBodyId) {
+      const match = [activeSystem.star, ...activeSystem.planets].find(
+        (b) => b.id === focusedBodyId
+      );
+      if (match) return { system: activeSystem, body: match };
+    }
+    if (groundingTarget.body) {
+      return { system: groundingTarget.system, body: groundingTarget.body };
+    }
+    const preferredPlanet =
+      activeSystem.planets.find((p) => p.id === 'earth') ??
+      activeSystem.planets[0] ??
+      activeSystem.star;
+    return { system: activeSystem, body: preferredPlanet };
+  }, [activeSystem, focusedBodyId, groundingTarget]);
+
   if (!isOpen) return null;
 
   const q = searchQuery.trim().toLowerCase();
@@ -162,9 +362,75 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
     setUserNotes(saveUserPlanetNote(id, value));
   };
 
+  const handleSelectSystemFilter = (nextSysId: string) => {
+    setSelectedSystemId(nextSysId);
+    if (nextSysId !== 'all') {
+      const targetSys = STAR_SYSTEMS.find((s) => s.id === nextSysId);
+      if (targetSys) {
+        setGroundingTarget({ system: targetSys, body: null });
+        if (briefingTopic === 'custom') {
+          setBriefingTopic('discoveries');
+          setSubmittedCustomQuestion('');
+        }
+      }
+    }
+  };
+
+  const handleInspectBodyLiveContext = (system: StarSystemData, body: CelestialBodyData) => {
+    setGroundingTarget({ system, body });
+    setLiveExpanded(true);
+    if (briefingTopic === 'custom') {
+      setBriefingTopic('discoveries');
+      setSubmittedCustomQuestion('');
+    }
+    scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSubmitCustomQuestion = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = customQuestionDraft.trim();
+    if (!trimmed) return;
+    setBriefingTopic('custom');
+    setSubmittedCustomQuestion(trimmed);
+  };
+
+  const handleForceRefresh = () => {
+    const req: AstronomyBriefingRequest = {
+      systemName: groundingTarget.system.name,
+      bodyName: groundingTarget.body?.name,
+      designation: groundingTarget.body?.designation,
+      spectralOrClass:
+        groundingTarget.body?.spectralOrClass ?? groundingTarget.system.star.spectralOrClass,
+      topic: briefingTopic,
+      customQuestion: briefingTopic === 'custom' ? submittedCustomQuestion.trim() : undefined,
+      forceRefresh: true,
+    };
+    void loadGroundedBriefing(req);
+  };
+
+  const handleAppendBriefingToStudyNote = () => {
+    const targetBody = groundingTarget.body;
+    if (!targetBody || !briefingData?.summary) return;
+    const firstBlock = parsedBlocks.find((b) => b.type !== 'heading')?.text ?? briefingData.summary;
+    const cleanExcerpt = firstBlock.replace(/\*\*/g, '').slice(0, 220);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const existing = (userNotes[targetBody.id] ?? '').trim();
+    const addition = `[${dateStamp} Live] ${cleanExcerpt}`;
+    const nextValue = existing ? `${existing} | ${addition}` : addition;
+    handleUpdateNote(targetBody.id, nextValue);
+    setSavedSnippetId(targetBody.id);
+    window.setTimeout(() => setSavedSnippetId(null), 1800);
+  };
+
   const handleDownloadMarkdown = () => {
     const md = systemsToRender
-      .map((sys) => buildSystemMarkdownSection(sys, userNotes))
+      .map((sys) =>
+        buildSystemMarkdownSection(
+          sys,
+          userNotes,
+          sys.id === groundingTarget.system.id ? briefingData : null
+        )
+      )
       .join('\n---\n\n');
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -183,33 +449,34 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
   };
 
   const primaryDocSystem = systemsToRender[0];
+  const targetSystemBodies = [groundingTarget.system.star, ...groundingTarget.system.planets];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="review-notes-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-2.5 sm:p-5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-6xl max-h-[90vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-6xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
-            <div>
+            <div className="min-w-0">
               <h2
                 id="review-notes-title"
-                className="font-display text-base font-semibold text-white truncate"
+                className="font-display text-sm sm:text-base font-semibold text-white truncate"
               >
                 {selectedSystemId === 'all'
                   ? `All Planetary Systems — Reference & Review Notes (${stats.totalPlanets} Worlds · ${stats.totalMoons} Moons)`
                   : `${primaryDocSystem.name} — Planetary Visualization & Review Notes`}
               </h2>
-              <p className="text-[11px] text-slate-400">
-                Complete guide for every star, planet & satellite · Includes personal review notes saved locally
+              <p className="text-[11px] text-slate-400 truncate">
+                Verified archive notes, real-time Google Search grounded updates &amp; personal field notes
               </p>
             </div>
           </div>
@@ -223,14 +490,14 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter planet or moon..."
                 aria-label="Filter planets or moons in notes"
-                className="w-40 sm:w-48 pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#060a14] text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
+                className="w-36 sm:w-44 pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#060a14] text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
               />
             </div>
 
             <select
               aria-label="Select system notes"
               value={selectedSystemId}
-              onChange={(e) => setSelectedSystemId(e.target.value)}
+              onChange={(e) => handleSelectSystemFilter(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#060a14] text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60"
             >
               <option value="all">All 5 Systems ({stats.totalPlanets} Worlds)</option>
@@ -243,15 +510,29 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
 
             <button
               type="button"
+              onClick={() => setCompositionTarget(focusedCompositionBody)}
+              title={`View D3 chemical composition bar chart for ${focusedCompositionBody.body.name}`}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-amber-400/45 bg-amber-500/12 hover:bg-amber-500/22 text-xs font-medium text-amber-200 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FlaskConical className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className="hidden md:inline">
+                Composition · {focusedCompositionBody.body.name}
+              </span>
+              <span className="md:hidden">Composition</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleDownloadMarkdown}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                 downloaded
                   ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
                   : 'border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200'
               }`}
             >
               {downloaded ? <Check className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-              <span>{downloaded ? 'Saved .md' : 'Export Notes (.md)'}</span>
+              <span className="hidden sm:inline">{downloaded ? 'Saved .md' : 'Export Notes (.md)'}</span>
+              <span className="sm:hidden">{downloaded ? 'Saved' : '.md'}</span>
             </button>
 
             <button
@@ -266,7 +547,280 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto orrery-scroll p-5 space-y-8">
+        <div ref={scrollBodyRef} className="flex-1 overflow-y-auto orrery-scroll p-4 sm:p-5 space-y-6">
+          {/* Real-Time Google Search Grounding Panel */}
+          <section
+            aria-label="Real-time astronomical updates grounded by Google Search"
+            className="rounded-xl border border-cyan-500/35 bg-[#060b16] overflow-hidden"
+          >
+            {/* Panel Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800/90 bg-[#080f1f]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Globe className="w-4 h-4 text-cyan-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-display text-xs sm:text-sm font-semibold text-white">
+                      Live Scientific Context &amp; Real-Time Updates
+                    </h3>
+                    <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded border border-cyan-500/35 bg-cyan-500/10 text-cyan-300 whitespace-nowrap">
+                      Google Search Grounding
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* Target World Selector within System */}
+                <select
+                  aria-label="Select celestial target for live updates"
+                  value={groundingTarget.body?.id ?? '__system__'}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__system__') {
+                      setGroundingTarget({ system: groundingTarget.system, body: null });
+                    } else {
+                      const found = targetSystemBodies.find((b) => b.id === val) ?? null;
+                      setGroundingTarget({ system: groundingTarget.system, body: found });
+                    }
+                    if (briefingTopic === 'custom') {
+                      setBriefingTopic('discoveries');
+                      setSubmittedCustomQuestion('');
+                    }
+                  }}
+                  className="px-2 py-1 rounded-md border border-slate-700/90 bg-[#060a14] text-[11px] font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60 max-w-[175px]"
+                >
+                  <option value="__system__">{groundingTarget.system.name} (System)</option>
+                  {targetSystemBodies.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleForceRefresh}
+                  disabled={briefingLoading}
+                  title="Refresh live Google Search briefing"
+                  className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-[11px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-3 h-3 ${briefingLoading ? 'animate-spin text-cyan-400' : 'text-cyan-400'}`} />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setLiveExpanded((v) => !v)}
+                  aria-label={liveExpanded ? 'Collapse live scientific updates' : 'Expand live scientific updates'}
+                  className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  {liveExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            {liveExpanded && (
+              <div className="p-4 space-y-3">
+                {/* Topic Switcher + Custom Live Query Form */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                  <div
+                    role="group"
+                    aria-label="Live briefing topic"
+                    className="flex items-center gap-1 overflow-x-auto orrery-scroll pb-0.5 md:pb-0 shrink-0"
+                  >
+                    {TOPIC_TABS.map((tab) => {
+                      const active = briefingTopic === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setBriefingTopic(tab.id);
+                            setSubmittedCustomQuestion('');
+                          }}
+                          className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                              : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <form
+                    onSubmit={handleSubmitCustomQuestion}
+                    className="flex items-center gap-1.5 flex-1 md:max-w-md"
+                  >
+                    <input
+                      type="text"
+                      value={customQuestionDraft}
+                      onChange={(e) => setCustomQuestionDraft(e.target.value)}
+                      placeholder={`Ask live Google Search about ${groundingTarget.body?.name ?? groundingTarget.system.name}...`}
+                      aria-label="Ask a live astronomy question"
+                      className="flex-1 min-w-0 px-2.5 py-1 rounded-md border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
+                    />
+                    <button
+                      type="submit"
+                      disabled={briefingLoading || !customQuestionDraft.trim()}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-45 text-xs font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>Ask</span>
+                    </button>
+                  </form>
+                </div>
+
+                {/* Grounded Response Content Area */}
+                {briefingLoading && (
+                  <div className="flex items-center gap-2.5 rounded-lg border border-slate-800/80 bg-[#0a0f1c]/80 px-3.5 py-4 text-xs text-slate-300">
+                    <Loader2 className="w-4 h-4 text-cyan-400 animate-spin shrink-0" />
+                    <span>
+                      Searching live astronomical sources for{' '}
+                      <strong className="text-white">
+                        {groundingTarget.body?.name ?? groundingTarget.system.name}
+                      </strong>
+                      ...
+                    </span>
+                  </div>
+                )}
+
+                {!briefingLoading && briefingError && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-950/25 px-3.5 py-3 text-xs text-rose-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>{briefingError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleForceRefresh}
+                      className="px-2.5 py-1 rounded border border-rose-400/50 bg-rose-500/15 hover:bg-rose-500/25 text-rose-100 font-medium cursor-pointer shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {!briefingLoading && !briefingError && briefingData && (
+                  <div className="space-y-3 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/75 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-slate-800/75 pb-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-cyan-300">
+                          {briefingData.targetLabel}
+                        </span>
+                        <span>·</span>
+                        <span className="capitalize">
+                          {briefingData.topic === 'custom'
+                            ? `Query: "${submittedCustomQuestion}"`
+                            : TOPIC_TABS.find((t) => t.id === briefingData.topic)?.label ??
+                              briefingData.topic}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 font-mono-tabular text-[10px] text-slate-500">
+                        <span>Updated {formatFetchedTime(briefingData.fetchedAt)}</span>
+                        {groundingTarget.body && (
+                          <button
+                            type="button"
+                            onClick={handleAppendBriefingToStudyNote}
+                            className="flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-sans text-[11px] transition-colors cursor-pointer"
+                          >
+                            {savedSnippetId === groundingTarget.body.id ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-300" />
+                                <span>Added to Note</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3 h-3" />
+                                <span>Save to {groundingTarget.body.name} Note</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Rendered Structured Summary */}
+                    <div className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
+                      {parsedBlocks.map((block, idx) => {
+                        if (block.type === 'heading') {
+                          return (
+                            <h4
+                              key={idx}
+                              className="font-display text-xs font-semibold text-cyan-200 pt-1"
+                            >
+                              {renderInlineSegments(block.text)}
+                            </h4>
+                          );
+                        }
+                        if (block.type === 'bullet') {
+                          return (
+                            <div key={idx} className="flex items-start gap-2 pl-1">
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-cyan-400/80 mt-1.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <p className="flex-1">{renderInlineSegments(block.text)}</p>
+                            </div>
+                          );
+                        }
+                        return <p key={idx}>{renderInlineSegments(block.text)}</p>;
+                      })}
+                    </div>
+
+                    {/* Grounding Sources & Queries */}
+                    {(briefingData.sources.length > 0 || briefingData.searchQueries.length > 0) && (
+                      <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                        {briefingData.sources.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-medium">
+                              Grounded Web Sources ({briefingData.sources.length})
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {briefingData.sources.map((src) => (
+                                <a
+                                  key={src.uri}
+                                  href={src.uri}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800 bg-[#060a14] hover:border-cyan-400/50 hover:text-cyan-200 text-[11px] text-slate-300 transition-colors max-w-full"
+                                >
+                                  <span className="truncate max-w-[200px] sm:max-w-[260px]">
+                                    {src.title}
+                                  </span>
+                                  <span className="font-mono-tabular text-[10px] text-slate-500 shrink-0">
+                                    {src.domain}
+                                  </span>
+                                  <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {briefingData.searchQueries.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                            <span className="shrink-0">Google Search queries:</span>
+                            {briefingData.searchQueries.map((query, i) => (
+                              <span
+                                key={`${query}-${i}`}
+                                className="font-mono-tabular px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800/80 text-slate-400"
+                              >
+                                {query}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
           {systemsToRender.map((docSystem) => {
             const resonances = detectSystemResonances(docSystem);
             const systemBodies = [docSystem.star, ...docSystem.planets].filter((body) => {
@@ -375,7 +929,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                 {/* Fact Sheet Table */}
                 {filteredPlanets.length > 0 && (
                   <section className="space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
                         {docSystem.name} Planetary Fact Sheet
                       </h3>
@@ -470,16 +1024,21 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                 {/* Visual, Geological & Personal Field Notes */}
                 <section className="space-y-2.5">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
-                    {docSystem.name} Visual, Geological & Study Notes
+                    {docSystem.name} Visual, Geological &amp; Study Notes
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {systemBodies.map((body) => {
                       const note = getBodyFieldNote(body);
                       const myNote = userNotes[body.id] ?? '';
+                      const isLiveSelected =
+                        groundingTarget.system.id === docSystem.id &&
+                        groundingTarget.body?.id === body.id;
                       return (
                         <article
                           key={body.id}
-                          className="rounded-lg border border-slate-800/90 bg-[#060a14] p-3.5 space-y-2"
+                          className={`rounded-lg border bg-[#060a14] p-3.5 space-y-2 transition-colors ${
+                            isLiveSelected ? 'border-cyan-400/55' : 'border-slate-800/90'
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
@@ -494,17 +1053,41 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                                 {body.designation}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onFocusBody(docSystem.id, body.id);
-                                onClose();
-                              }}
-                              className="flex items-center gap-1 px-2 py-1 rounded border border-slate-700/80 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-cyan-300 cursor-pointer shrink-0"
-                            >
-                              <Compass className="w-3 h-3" />
-                              <span>Focus</span>
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setCompositionTarget({ system: docSystem, body })}
+                                title={`View chemical composition chart for ${body.name}`}
+                                className="flex items-center gap-1 px-2 py-1 rounded border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-[11px] font-medium text-amber-200 cursor-pointer transition-colors"
+                              >
+                                <FlaskConical className="w-3 h-3" aria-hidden="true" />
+                                <span className="hidden sm:inline">Composition</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleInspectBodyLiveContext(docSystem, body)}
+                                title={`Fetch live Google Search scientific updates for ${body.name}`}
+                                className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer transition-colors ${
+                                  isLiveSelected
+                                    ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                                    : 'border-slate-700/80 bg-slate-900 hover:bg-slate-800 text-sky-300'
+                                }`}
+                              >
+                                <Globe className="w-3 h-3" />
+                                <span>Live Updates</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onFocusBody(docSystem.id, body.id);
+                                  onClose();
+                                }}
+                                className="flex items-center gap-1 px-2 py-1 rounded border border-slate-700/80 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-cyan-300 cursor-pointer"
+                              >
+                                <Compass className="w-3 h-3" />
+                                <span>Focus</span>
+                              </button>
+                            </div>
                           </div>
 
                           <div className="text-xs text-slate-300 leading-relaxed space-y-1.5">
@@ -589,6 +1172,18 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
           })}
         </div>
       </div>
+
+      {/* D3 Planetary Chemical Composition Modal */}
+      <ChemicalCompositionModal
+        isOpen={compositionTarget !== null}
+        system={compositionTarget?.system ?? activeSystem}
+        body={compositionTarget?.body ?? null}
+        onSelectBodyInModal={(nextBody) =>
+          setCompositionTarget((prev) => (prev ? { ...prev, body: nextBody } : null))
+        }
+        onClose={() => setCompositionTarget(null)}
+      />
     </div>
   );
 };
+

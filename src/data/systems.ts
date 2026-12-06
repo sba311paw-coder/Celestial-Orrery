@@ -22,6 +22,7 @@ export interface MoonSpec {
   radiusScene: number;
   orbitRadiusScene: number;
   orbitalPeriodDays: number;
+  rotationPeriodHours?: number;
   color: string;
   inclinationDeg: number;
 }
@@ -29,7 +30,7 @@ export interface MoonSpec {
 export interface RingSpec {
   innerScale: number;
   outerScale: number;
-  palette: 'saturn' | 'uranus' | 'dust';
+  palette: 'saturn' | 'uranus' | 'jupiter' | 'neptune' | 'dust';
   opacity: number;
 }
 
@@ -77,6 +78,7 @@ export interface StarSystemData {
   id: string;
   name: string;
   shortLabel: string;
+  thumbnailUrl: string;
   distanceLightYears: number;
   constellation: string;
   starMassSolar: number;
@@ -212,6 +214,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
     id: 'solar',
     name: 'Solar System',
     shortLabel: 'Sol System',
+    thumbnailUrl: '/src/assets/images/solar_system_thumb_1795994775607.jpg',
     distanceLightYears: 0.0000158,
     constellation: 'Local Interstellar Cloud',
     starMassSolar: 1.0,
@@ -334,6 +337,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.28,
             orbitRadiusScene: 2.35,
             orbitalPeriodDays: 27.32,
+            rotationPeriodHours: 655.72,
             color: '#cbd5e1',
             inclinationDeg: 5.14,
           },
@@ -373,6 +377,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.11,
             orbitRadiusScene: 1.35,
             orbitalPeriodDays: 0.32,
+            rotationPeriodHours: 7.66,
             color: '#a8a29e',
             inclinationDeg: 1.1,
           },
@@ -382,6 +387,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.08,
             orbitRadiusScene: 1.75,
             orbitalPeriodDays: 1.26,
+            rotationPeriodHours: 30.31,
             color: '#d6d3d1',
             inclinationDeg: 1.8,
           },
@@ -416,6 +422,12 @@ export const STAR_SYSTEMS: StarSystemData[] = [
         atmosphereOpacity: 0.22,
         hasClouds: true,
         cloudTint: '#ffedd5',
+        rings: {
+          innerScale: 1.28,
+          outerScale: 1.76,
+          palette: 'jupiter',
+          opacity: 0.28,
+        },
         moons: [
           {
             id: 'io',
@@ -423,6 +435,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.19,
             orbitRadiusScene: 3.4,
             orbitalPeriodDays: 1.77,
+            rotationPeriodHours: 42.46,
             color: '#facc15',
             inclinationDeg: 0.05,
           },
@@ -432,6 +445,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.17,
             orbitRadiusScene: 4.1,
             orbitalPeriodDays: 3.55,
+            rotationPeriodHours: 85.23,
             color: '#e2e8f0',
             inclinationDeg: 0.47,
           },
@@ -441,6 +455,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.24,
             orbitRadiusScene: 4.9,
             orbitalPeriodDays: 7.15,
+            rotationPeriodHours: 171.71,
             color: '#94a3b8',
             inclinationDeg: 0.2,
           },
@@ -450,6 +465,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.22,
             orbitRadiusScene: 5.75,
             orbitalPeriodDays: 16.69,
+            rotationPeriodHours: 400.54,
             color: '#78716c',
             inclinationDeg: 0.19,
           },
@@ -495,6 +511,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.12,
             orbitRadiusScene: 3.15,
             orbitalPeriodDays: 1.37,
+            rotationPeriodHours: 32.89,
             color: '#f8fafc',
             inclinationDeg: 0.02,
           },
@@ -504,6 +521,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.24,
             orbitRadiusScene: 5.4,
             orbitalPeriodDays: 15.95,
+            rotationPeriodHours: 382.68,
             color: '#f59e0b',
             inclinationDeg: 0.35,
           },
@@ -549,6 +567,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.14,
             orbitRadiusScene: 2.95,
             orbitalPeriodDays: 8.71,
+            rotationPeriodHours: 208.94,
             color: '#cbd5e1',
             inclinationDeg: 0.34,
           },
@@ -583,6 +602,12 @@ export const STAR_SYSTEMS: StarSystemData[] = [
         atmosphereOpacity: 0.34,
         hasClouds: true,
         cloudTint: '#dbeafe',
+        rings: {
+          innerScale: 1.42,
+          outerScale: 2.02,
+          palette: 'neptune',
+          opacity: 0.34,
+        },
         moons: [
           {
             id: 'triton',
@@ -590,6 +615,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             radiusScene: 0.18,
             orbitRadiusScene: 2.8,
             orbitalPeriodDays: -5.88,
+            rotationPeriodHours: -141.04,
             color: '#cbd5e1',
             inclinationDeg: 23.0,
           },
@@ -619,6 +645,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
     id: 'trappist1',
     name: 'TRAPPIST-1',
     shortLabel: 'TRAPPIST-1',
+    thumbnailUrl: '/src/assets/images/trappist1_thumb_1795994777467.jpg',
     distanceLightYears: 40.66,
     constellation: 'Aquarius',
     starMassSolar: 0.0898,
@@ -866,6 +893,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
     id: 'kepler186',
     name: 'Kepler-186',
     shortLabel: 'Kepler-186',
+    thumbnailUrl: '/src/assets/images/kepler186_thumb_1795994779503.jpg',
     distanceLightYears: 579,
     constellation: 'Cygnus',
     starMassSolar: 0.544,
@@ -1053,6 +1081,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
     id: 'cancri55',
     name: '55 Cancri',
     shortLabel: '55 Cancri',
+    thumbnailUrl: '/src/assets/images/cancri55_thumb_1795994780059.jpg',
     distanceLightYears: 41.06,
     constellation: 'Cancer',
     starMassSolar: 0.905,
@@ -1244,6 +1273,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
     id: 'hd189733',
     name: 'HD 189733',
     shortLabel: 'HD 189733',
+    thumbnailUrl: '/src/assets/images/hd189733_thumb_1795994781342.jpg',
     distanceLightYears: 64.5,
     constellation: 'Vulpecula',
     starMassSolar: 0.846,
@@ -1325,6 +1355,7 @@ export interface KeplerianState {
   y: number;
   z: number;
   trueAnomalyRad: number;
+  eccentricAnomalyRad: number;
   distanceAU: number;
   velocityKmS: number;
 }
@@ -1347,7 +1378,15 @@ export function computeKeplerianState(
       outVec.y = 0;
       outVec.z = 0;
     }
-    return { x: 0, y: 0, z: 0, trueAnomalyRad: 0, distanceAU: 0, velocityKmS: 0 };
+    return {
+      x: 0,
+      y: 0,
+      z: 0,
+      trueAnomalyRad: 0,
+      eccentricAnomalyRad: 0,
+      distanceAU: 0,
+      velocityKmS: 0,
+    };
   }
 
   const n = (2 * Math.PI) / body.orbitalPeriodDays; // mean motion (rad/day)
@@ -1417,6 +1456,7 @@ export function computeKeplerianState(
     y,
     z,
     trueAnomalyRad: ((nu % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI),
+    eccentricAnomalyRad: ((E % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI),
     distanceAU: rRealAU,
     velocityKmS: visViva,
   };
@@ -1534,4 +1574,204 @@ export function buildOrbitCurvePoints(body: CelestialBodyData, segments = 160): 
   }
 
   return arr;
+}
+
+export type ApparentMotionState = 'prograde' | 'stationary' | 'retrograde';
+
+export interface ApparentMotionTelemetry {
+  state: ApparentMotionState;
+  angularRateDegPerDay: number;
+  observerId: string;
+  observerName: string;
+}
+
+const _physPosTargetPrev = { x: 0, y: 0, z: 0 };
+const _physPosTargetNext = { x: 0, y: 0, z: 0 };
+const _physPosObsPrev = { x: 0, y: 0, z: 0 };
+const _physPosObsNext = { x: 0, y: 0, z: 0 };
+
+export function evalPhysicalKeplerianPosAU(
+  body: CelestialBodyData,
+  simDays: number,
+  out: { x: number; y: number; z: number }
+): void {
+  const n = (2 * Math.PI) / body.orbitalPeriodDays;
+  const M0 = body.meanAnomalyEpochDeg * DEG_TO_RAD;
+  const M = ((M0 + n * simDays) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+  const e = Math.min(body.eccentricity, 0.85);
+  let E = M + e * Math.sin(M);
+  for (let i = 0; i < 6; i++) {
+    const f = E - e * Math.sin(E) - M;
+    const fp = 1 - e * Math.cos(E);
+    E -= f / fp;
+  }
+
+  const a = body.semiMajorAxisAU;
+  const xOrb = a * (Math.cos(E) - e);
+  const zOrb = a * Math.sqrt(Math.max(0, 1 - e * e)) * Math.sin(E);
+
+  const iRad = body.inclinationDeg * DEG_TO_RAD;
+  const omegaRad = body.argPeriapsisDeg * DEG_TO_RAD;
+  const bigOmegaRad = body.longitudeAscendingNodeDeg * DEG_TO_RAD;
+
+  const cosW = Math.cos(omegaRad);
+  const sinW = Math.sin(omegaRad);
+  const cosO = Math.cos(bigOmegaRad);
+  const sinO = Math.sin(bigOmegaRad);
+  const cosI = Math.cos(iRad);
+  const sinI = Math.sin(iRad);
+
+  const x1 = xOrb * cosW - zOrb * sinW;
+  const z1 = xOrb * sinW + zOrb * cosW;
+  const y2 = z1 * sinI;
+  const z2 = z1 * cosI;
+
+  out.x = x1 * cosO - z2 * sinO;
+  out.y = y2;
+  out.z = x1 * sinO + z2 * cosO;
+}
+
+function getApparentObserverForBody(
+  system: StarSystemData,
+  target: CelestialBodyData
+): CelestialBodyData | null {
+  if (system.planets.length < 2) return null;
+
+  if (system.id === 'solar') {
+    if (target.id !== 'earth') {
+      return system.planets.find((p) => p.id === 'earth') ?? null;
+    }
+    return system.planets.find((p) => p.id === 'venus') ?? system.planets[0] ?? null;
+  }
+
+  const ref =
+    system.planets.find((p) => p.inHabitableZone) ??
+    system.planets[Math.min(1, system.planets.length - 1)] ??
+    null;
+  if (ref && ref.id !== target.id) {
+    return ref;
+  }
+
+  // Pick closest neighbor by semi-major axis if the focused body itself is the system reference
+  let best: CelestialBodyData | null = null;
+  let bestDelta = Infinity;
+  for (let i = 0; i < system.planets.length; i++) {
+    const p = system.planets[i];
+    if (p.id === target.id) continue;
+    const delta = Math.abs(Math.log(Math.max(1e-5, p.semiMajorAxisAU) / Math.max(1e-5, target.semiMajorAxisAU)));
+    if (delta < bestDelta) {
+      bestDelta = delta;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/**
+ * Evaluates instantaneous apparent angular motion (deg/day in ecliptic longitude) of a body
+ * as seen from a reference observer planet against the background stars.
+ * Negative values (opposite prograde ecliptic rotation) indicate apparent retrograde motion.
+ */
+export function evaluateApparentRetrograde(
+  system: StarSystemData,
+  target: CelestialBodyData,
+  simDays: number
+): ApparentMotionTelemetry | null {
+  if (target.kind === 'star' || target.orbitalPeriodDays === 0 || target.semiMajorAxisAU <= 0) {
+    return null;
+  }
+  const observer = getApparentObserverForBody(system, target);
+  if (!observer || observer.orbitalPeriodDays === 0 || observer.semiMajorAxisAU <= 0) {
+    return null;
+  }
+
+  const minP = Math.min(Math.abs(target.orbitalPeriodDays), Math.abs(observer.orbitalPeriodDays));
+  const eps = Math.max(1e-4, Math.min(0.05, minP * 0.0005));
+
+  evalPhysicalKeplerianPosAU(target, simDays - eps, _physPosTargetPrev);
+  evalPhysicalKeplerianPosAU(target, simDays + eps, _physPosTargetNext);
+  evalPhysicalKeplerianPosAU(observer, simDays - eps, _physPosObsPrev);
+  evalPhysicalKeplerianPosAU(observer, simDays + eps, _physPosObsNext);
+
+  const rx = (_physPosTargetNext.x + _physPosTargetPrev.x) * 0.5 - (_physPosObsNext.x + _physPosObsPrev.x) * 0.5;
+  const rz = (_physPosTargetNext.z + _physPosTargetPrev.z) * 0.5 - (_physPosObsNext.z + _physPosObsPrev.z) * 0.5;
+  const rSq = rx * rx + rz * rz;
+  if (rSq < 1e-10) return null;
+
+  const inv2Eps = 1 / (2 * eps);
+  const vx = ((_physPosTargetNext.x - _physPosTargetPrev.x) - (_physPosObsNext.x - _physPosObsPrev.x)) * inv2Eps;
+  const vz = ((_physPosTargetNext.z - _physPosTargetPrev.z) - (_physPosObsNext.z - _physPosObsPrev.z)) * inv2Eps;
+
+  // In this ecliptic Y-up coordinate system, normal prograde orbital motion has (x * vz - z * vx) > 0
+  const omegaRadPerDay = (rx * vz - rz * vx) / rSq;
+  const angularRateDegPerDay = omegaRadPerDay * (180 / Math.PI);
+
+  const meanRateDegPerDay = 360 / Math.max(0.1, Math.abs(target.orbitalPeriodDays));
+  const stationaryBand = Math.min(0.025, Math.max(0.0008, meanRateDegPerDay * 0.045));
+
+  let state: ApparentMotionState = 'prograde';
+  if (Math.abs(angularRateDegPerDay) <= stationaryBand) {
+    state = 'stationary';
+  } else if (angularRateDegPerDay < 0) {
+    state = 'retrograde';
+  }
+
+  return {
+    state,
+    angularRateDegPerDay,
+    observerId: observer.id,
+    observerName: observer.name.replace(/\s*\([^)]*\)/g, ''),
+  };
+}
+
+export interface OrbitSnapTarget {
+  kind: 'overview' | 'star' | 'planet' | 'moon';
+  system: StarSystemData;
+  planet?: CelestialBodyData;
+  moon?: MoonSpec;
+  showRings?: boolean;
+  hillRadiusScene?: number;
+  velocityMinDist?: number;
+  showHeliopause?: boolean;
+}
+
+/**
+ * Computes a locked Orbit Snap camera distance anchored relative to the focused
+ * body's orbital semi-major axis (with clearance for globe, rings, and active overlays).
+ */
+export function computeOrbitSnapDistance(target: OrbitSnapTarget): number {
+  const {
+    kind,
+    system,
+    planet,
+    moon,
+    showRings = true,
+    hillRadiusScene = 0,
+    velocityMinDist = 0,
+    showHeliopause = false,
+  } = target;
+
+  if (kind === 'moon' && moon) {
+    const semiMajorSnap = Math.max(moon.orbitRadiusScene * 0.92, 2.2);
+    const minClearance = Math.max(moon.radiusScene * 9.0, 2.2);
+    return Math.max(semiMajorSnap, minClearance);
+  }
+
+  if (kind === 'planet' && planet) {
+    const semiMajorScene = Math.max(planet.orbitRadiusScene, planet.visualRadius * 3.0);
+    // Lock distance directly proportional to semi-major axis in scene space
+    const semiMajorSnap = Math.max(semiMajorScene * 0.48, 3.4);
+    const ringFactor = planet.rings && showRings ? planet.rings.outerScale * 1.18 : 1.0;
+    const bodyClearance = Math.max(planet.visualRadius * 3.5 * ringFactor, 3.1);
+    return Math.max(semiMajorSnap, bodyClearance, hillRadiusScene * 2.8, velocityMinDist);
+  }
+
+  if (kind === 'star') {
+    const innerSemiMajor = system.planets[0]?.orbitRadiusScene ?? system.star.visualRadius * 3.5;
+    return Math.max(system.star.visualRadius * 4.6, innerSemiMajor * 1.25);
+  }
+
+  // System overview: frame the full semi-major axis architecture
+  const hpDist = showHeliopause ? system.heliosphere.heliopauseScene * 2.65 : 0;
+  return Math.max(system.orreryOuterRadius * 1.38, hpDist);
 }

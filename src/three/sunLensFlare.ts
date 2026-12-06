@@ -17,6 +17,9 @@ export interface BuiltSunLensFlare {
     sunIntensity: number;
     starFocusDim: number;
     hasPostAnamorphic?: boolean;
+    hasPostStellarFlare?: boolean;
+    diffractionGain?: number;
+    ghostGain?: number;
   }) => void;
 }
 
@@ -39,6 +42,8 @@ const LENS_FLARE_FRAGMENT_SHADER = /* glsl */ `
   uniform float uEclipticFactor;
   uniform float uStarFocusDim;
   uniform float uAnamorphicScale;
+  uniform float uDiffractionGain;
+  uniform float uGhostGain;
   uniform vec3 uCoreColor;
   uniform vec3 uCoronaColor;
 
@@ -89,7 +94,7 @@ const LENS_FLARE_FRAGMENT_SHADER = /* glsl */ `
     float spike12 = pow(abs(cos(ang * 6.0 + 0.2618)), 48.0);
     float rayReach = mix(0.42, 1.18, uScaleFactor) * (0.72 + 0.48 * dirBoost);
     float rayFalloff = exp(-dist * (5.2 / rayReach));
-    float starburst = (spike6 * 0.62 + spike12 * 0.28) * rayFalloff * innerGuard * uStarFocusDim;
+    float starburst = (spike6 * 0.62 + spike12 * 0.28) * rayFalloff * innerGuard * uStarFocusDim * uDiffractionGain;
 
     // 3. Anamorphic horizontal optical streak (reduced when HDR post-processing pass handles it)
     float streakX = exp(-abs(d.x) * (1.65 / (0.55 + 0.65 * uScaleFactor * dirBoost)));
@@ -102,36 +107,29 @@ const LENS_FLARE_FRAGMENT_SHADER = /* glsl */ `
     float ringBand = exp(-pow((dist - ringR) / 0.022, 2.0)) * 0.11 * dirBoost * (0.35 + 0.65 * offCenterAmt);
     float ringR_ch = exp(-pow((dist - ringR * 1.03) / 0.018, 2.0));
     float ringB_ch = exp(-pow((dist - ringR * 0.96) / 0.018, 2.0));
-    vec3 chromaRingCol = vec3(ringR_ch * 1.0, ringBand * 6.5, ringB_ch * 1.15) * 0.085 * dirBoost * (0.25 + 0.75 * offCenterAmt);
+    vec3 chromaRingCol = vec3(ringR_ch * 1.0, ringBand * 6.5, ringB_ch * 1.15) * 0.085 * dirBoost * (0.25 + 0.75 * offCenterAmt) * uGhostGain;
 
     // 5. Multi-coated optical lens ghosts projected along axis across screen center
     vec2 axis = -sunP;
-    float ghostVis = offCenterAmt * (0.38 + 0.62 * dirBoost) * uEclipticFactor;
+    float ghostVis = offCenterAmt * (0.38 + 0.62 * dirBoost) * uEclipticFactor * uGhostGain;
     vec3 ghosts = vec3(0.0);
 
     if (ghostVis > 0.01) {
-      // Ghost 1: subtle warm-cyan inverted halo just past Sun
       ghosts += vec3(0.38, 0.72, 1.0) * softCircleGhost(p, sunP + axis * -0.28, 0.055 * (0.6 + 0.4 * uScaleFactor)) * 0.14;
 
-      // Ghost 2: crisp hexagonal warm amber aperture ghost (with subtle RGB dispersion)
       float g2r = softHexGhost(p, sunP + axis * 0.44, 0.072, 0.24);
       float g2g = softHexGhost(p, sunP + axis * 0.46, 0.074, 0.24);
       float g2b = softHexGhost(p, sunP + axis * 0.48, 0.076, 0.24);
       ghosts += vec3(g2r * uCoronaColor.r * 1.1, g2g * 0.78, g2b * 0.45) * 0.12;
 
-      // Ghost 3: tight bright cyan-teal secondary lens reflection
       ghosts += vec3(0.28, 0.85, 0.98) * softCircleGhost(p, sunP + axis * 0.74, 0.032) * 0.16;
 
-      // Ghost 4: wide translucent hexagonal mid-lens bounce
       float g4r = softHexGhost(p, sunP + axis * 1.12, 0.125, 0.30);
       float g4g = softHexGhost(p, sunP + axis * 1.14, 0.127, 0.30);
       float g4b = softHexGhost(p, sunP + axis * 1.16, 0.129, 0.30);
       ghosts += vec3(g4r * 0.95, g4g * 0.74, g4b * 0.42) * 0.085;
 
-      // Ghost 5: distant emerald-cyan pinpoint flare opposite Sun
       ghosts += vec3(0.32, 0.95, 0.78) * softCircleGhost(p, sunP + axis * 1.46, 0.046) * 0.11;
-
-      // Ghost 6: faint outer violet-blue wide glass reflection
       ghosts += vec3(0.45, 0.62, 1.0) * softHexGhost(p, sunP + axis * 1.78, 0.16, 0.35) * 0.055;
     }
 
@@ -165,6 +163,8 @@ export function buildSunLensFlare(coreHex: string, coronaHex: string): BuiltSunL
       uEclipticFactor: { value: 0.8 },
       uStarFocusDim: { value: 1 },
       uAnamorphicScale: { value: 1.0 },
+      uDiffractionGain: { value: 1.0 },
+      uGhostGain: { value: 1.0 },
       uCoreColor: { value: new THREE.Color(coreHex) },
       uCoronaColor: { value: new THREE.Color(coronaHex) },
     },
@@ -202,8 +202,11 @@ export function buildSunLensFlare(coreHex: string, coronaHex: string): BuiltSunL
       sunIntensity,
       starFocusDim,
       hasPostAnamorphic = false,
+      hasPostStellarFlare = false,
+      diffractionGain = 1.0,
+      ghostGain = 1.0,
     }) => {
-      if (!sunInFront || sunIntensity <= 0.01 || occlusionFactor <= 0.005) {
+      if (hasPostStellarFlare || !sunInFront || sunIntensity <= 0.01 || occlusionFactor <= 0.005) {
         material.uniforms.uOpacity.value = 0;
         mesh.visible = false;
         return;
@@ -231,6 +234,8 @@ export function buildSunLensFlare(coreHex: string, coronaHex: string): BuiltSunL
       material.uniforms.uEclipticFactor.value = eclipticFactor;
       material.uniforms.uStarFocusDim.value = starFocusDim;
       material.uniforms.uAnamorphicScale.value = hasPostAnamorphic ? 0.16 : 1.0;
+      material.uniforms.uDiffractionGain.value = diffractionGain;
+      material.uniforms.uGhostGain.value = ghostGain;
     },
   };
 }

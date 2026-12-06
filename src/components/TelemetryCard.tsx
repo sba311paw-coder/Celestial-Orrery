@@ -8,8 +8,15 @@ import {
   ChevronRight,
   ChevronUp,
   Compass,
+  FileJson,
+  Moon,
+  Mountain,
+  Pause,
+  Play,
+  Rewind,
   RotateCcw,
   RotateCw,
+  Sun,
   X,
 } from 'lucide-react';
 import {
@@ -18,6 +25,13 @@ import {
   loadUserPlanetNotes,
   saveUserPlanetNote,
 } from '../data/planetaryNotes';
+import {
+  computeLightTimeSeconds,
+  formatLightTimeCompact,
+  formatLightTimeDetailed,
+  LightDelayScaleMode,
+} from '../data/lightTravelDelay';
+import { getRealAudioRecordingForBody } from '../data/realSpaceAudio';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
 import {
   detectSystemResonances,
@@ -28,221 +42,58 @@ import {
   computeTheoreticalTransitCurve,
   evaluateTransitFluxAtPhase,
 } from '../data/transitLightCurve';
+import {
+  classifyAxialOrientation,
+  classifyOrbitalInclination,
+  computeRetrogradeVisualMetrics,
+  computeSiderealPeriodDays,
+  EARTH_RADIUS_KM,
+  EARTH_SUN_TIDAL_MS2,
+  formatDistanceAU,
+  formatMass,
+  formatPeriod,
+  formatPeriodSecondary,
+  formatRadius,
+  formatSiderealEarthDays,
+  formatSolarMass,
+  formatTidalAccel,
+  formatTidalMultiplier,
+  SIDEREAL_YEAR_DAYS,
+  SOLAR_MASS_IN_EARTH,
+} from '../data/telemetryFormatters';
+import {
+  formatAlbedoValue,
+  getPlanetaryAlbedoDescriptor,
+  resolveEffectiveMaterialSource,
+  SurfaceMaterialSource,
+} from '../data/planetaryAlbedoMaps';
 import { LiveBodyTelemetry } from './OrreryViewport';
+import { RealSpaceAudioPlayer } from './RealSpaceAudioPlayer';
 
 interface TelemetryCardProps {
   system: StarSystemData;
   focusedBodyId: string | null;
   focusedMoonId?: string | null;
   liveTelemetry: Record<string, LiveBodyTelemetry>;
+  currentSimDays?: number;
+  isPlaying?: boolean;
+  timeScaleDaysPerSec?: number;
+  eclipseDilatedSpeed?: number | null;
+  onTogglePlay?: () => void;
+  onSetSlowMoSpeed?: (absDaysPerSec: number) => void;
+  lightTravelDelay?: boolean;
+  lightDelayScale?: LightDelayScaleMode;
+  onChangeLightDelayScale?: (scale: LightDelayScaleMode) => void;
+  surfaceMaterialSource?: SurfaceMaterialSource;
+  bodyMaterialOverrides?: Record<string, SurfaceMaterialSource>;
+  onSetBodyMaterialOverride?: (bodyId: string, source: SurfaceMaterialSource | null) => void;
   onSelectBody: (bodyId: string | null) => void;
   onSelectMoon?: (bodyId: string, moonId: string) => void;
   onResetOverview: () => void;
   onOpenCompare?: () => void;
   onOpenNotes?: () => void;
-}
-
-const SOLAR_MASS_IN_EARTH = 332946;
-const SIDEREAL_YEAR_DAYS = 365.25636;
-
-function computeSiderealPeriodDays(body: CelestialBodyData, starMassSolar: number): number {
-  if (body.kind === 'star' || body.semiMajorAxisAU <= 0 || starMassSolar <= 0) {
-    return 0;
-  }
-  const totalMassSolar = starMassSolar + Math.max(0, body.massEarth) / SOLAR_MASS_IN_EARTH;
-  const periodYears = Math.sqrt(Math.pow(body.semiMajorAxisAU, 3) / totalMassSolar);
-  return periodYears * SIDEREAL_YEAR_DAYS;
-}
-
-function formatSiderealEarthDays(days: number): string {
-  if (days <= 0) return '—';
-  if (days < 10) return days.toFixed(3);
-  if (days < 1000) return days.toFixed(2);
-  if (days < 10000) {
-    return days.toLocaleString('en-US', {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    });
-  }
-  return Math.round(days).toLocaleString('en-US');
-}
-
-function formatPeriod(days: number): string {
-  if (days <= 0) return '—';
-  if (days < 2) return `${(days * 24).toFixed(2)} hr`;
-  if (days > 730) return `${(days / 365.25).toFixed(2)} yr`;
-  return `${days.toFixed(2)} d`;
-}
-
-function formatPeriodSecondary(days: number): string {
-  if (days <= 0) return '';
-  const degPerDay = 360 / days;
-  const rateStr =
-    degPerDay >= 10
-      ? `${degPerDay.toFixed(1)}°/d`
-      : degPerDay >= 0.1
-        ? `${degPerDay.toFixed(2)}°/d`
-        : `${degPerDay.toFixed(3)}°/d`;
-  const earthYears = days / SIDEREAL_YEAR_DAYS;
-  const yrStr =
-    earthYears >= 100
-      ? `${earthYears.toFixed(1)} yr`
-      : earthYears >= 0.1
-        ? `${earthYears.toFixed(2)} yr`
-        : `${earthYears.toFixed(3)} yr`;
-  return `${yrStr} · ${rateStr}`;
-}
-
-function formatRadius(km: number): string {
-  return `${km.toLocaleString('en-US', { maximumFractionDigits: 0 })} km`;
-}
-
-function formatMass(mEarth: number): string {
-  if (mEarth >= 1000) return `${(mEarth / 332946).toFixed(3)} M☉`;
-  if (mEarth >= 15) return `${mEarth.toFixed(1)} M⊕`;
-  return `${mEarth.toFixed(3)} M⊕`;
-}
-
-function formatSolarMass(mSolar: number): string {
-  return mSolar < 0.1 ? mSolar.toFixed(4) : mSolar.toFixed(3);
-}
-
-function formatDistanceAU(au: number): string {
-  if (au < 0.1) return au.toFixed(5);
-  if (au < 10) return au.toFixed(4);
-  return au.toFixed(3);
-}
-
-const EARTH_RADIUS_KM = 6371.0;
-const EARTH_SUN_TIDAL_MS2 = 5.05e-7;
-
-function formatTidalMultiplier(rel: number): string {
-  if (rel >= 100000) return `${(rel / 1000).toFixed(0)}k×`;
-  if (rel >= 1000) return `${(rel / 1000).toFixed(1)}k×`;
-  if (rel >= 100) return `${rel.toFixed(0)}×`;
-  if (rel >= 10) return `${rel.toFixed(1)}×`;
-  if (rel >= 0.1) return `${rel.toFixed(2)}×`;
-  if (rel >= 0.001) return `${rel.toFixed(3)}×`;
-  return `${rel.toExponential(1)}×`;
-}
-
-function formatTidalAccel(ms2: number): string {
-  if (ms2 >= 0.01) return `${ms2.toFixed(3)} m/s²`;
-  if (ms2 >= 1e-4) return `${(ms2 * 1000).toFixed(2)} mm/s²`;
-  if (ms2 >= 1e-7) return `${(ms2 * 1e6).toFixed(2)} µm/s²`;
-  return `${(ms2 * 1e9).toFixed(2)} nm/s²`;
-}
-
-type InclinationTier = 'coplanar' | 'elevated' | 'high' | 'polar';
-
-interface InclinationAdvisory {
-  tier: InclinationTier;
-  title: string;
-  description: string;
-}
-
-function classifyOrbitalInclination(inclinationDeg: number): InclinationAdvisory {
-  const absInc = Math.abs(inclinationDeg) % 360;
-  const effectiveInc = absInc > 180 ? 360 - absInc : absInc;
-  if (effectiveInc >= 70 && effectiveInc <= 110) {
-    return {
-      tier: 'polar',
-      title: 'Polar Orbit Orientation',
-      description:
-        'Orbits nearly perpendicular to the reference plane, driven by strong nodal precession or Kozai–Lidov dynamics.',
-    };
-  }
-  if (effectiveInc >= 15) {
-    return {
-      tier: 'high',
-      title: 'Highly Inclined Orbit',
-      description:
-        'Steep orbital tilt produces wide vertical excursions and points to gravitational scattering or past capture.',
-    };
-  }
-  if (effectiveInc >= 5) {
-    return {
-      tier: 'elevated',
-      title: 'Highly Inclined Orbit',
-      description:
-        'Notable inclination above the system reference plane (≥5°), indicating secular perturbations or close-in excitation.',
-    };
-  }
-  return {
-    tier: 'coplanar',
-    title: 'Coplanar Orbit',
-    description: '',
-  };
-}
-
-type AxialOrientationTier = 'standard' | 'high-tilt' | 'extreme-tilt' | 'retrograde' | 'inverted';
-
-interface AxialOrientationAdvisory {
-  tier: AxialOrientationTier;
-  tone: 'neutral' | 'amber' | 'rose';
-  isRetrogradeSpin: boolean;
-  title: string;
-  description: string;
-}
-
-function classifyAxialOrientation(
-  axialTiltDeg: number,
-  rotationPeriodHours: number
-): AxialOrientationAdvisory {
-  const effectiveTilt = Math.abs(axialTiltDeg) % 360;
-  const normalizedTilt = effectiveTilt > 180 ? 360 - effectiveTilt : effectiveTilt;
-  const isRetrogradeSpin =
-    rotationPeriodHours < 0 || (normalizedTilt > 90 && normalizedTilt < 270);
-
-  if (normalizedTilt >= 135) {
-    return {
-      tier: 'inverted',
-      tone: 'rose',
-      isRetrogradeSpin,
-      title: 'Inverted Retrograde Rotation',
-      description:
-        'Spins clockwise on a nearly inverted axis (>135° obliquity), causing the host star to rise in the west and set in the east.',
-    };
-  }
-  if (normalizedTilt >= 60) {
-    return {
-      tier: 'extreme-tilt',
-      tone: 'amber',
-      isRetrogradeSpin,
-      title: isRetrogradeSpin
-        ? 'Extreme Sideways & Retrograde Spin'
-        : 'Extreme Sideways Axial Tilt',
-      description:
-        'Rolls nearly on its side (~90° obliquity), subjecting each pole to multi-decade continuous daylight and darkness.',
-    };
-  }
-  if (isRetrogradeSpin) {
-    return {
-      tier: 'retrograde',
-      tone: 'rose',
-      isRetrogradeSpin: true,
-      title: 'Retrograde Axial Rotation',
-      description:
-        'Rotates clockwise opposite its orbital motion, consistent with a past giant collision or strong tidal torque.',
-    };
-  }
-  if (normalizedTilt >= 45) {
-    return {
-      tier: 'high-tilt',
-      tone: 'amber',
-      isRetrogradeSpin: false,
-      title: 'High Non-Standard Axial Tilt',
-      description:
-        'Large obliquity (≥45°) produces severe seasonal insolation swings between hemispheres.',
-    };
-  }
-  return {
-    tier: 'standard',
-    tone: 'neutral',
-    isRetrogradeSpin: false,
-    title: 'Standard Axial Spin',
-    description: '',
-  };
+  onOpenExport?: () => void;
+  onOpenSurfaceViewer?: () => void;
 }
 
 export const TelemetryCard: React.FC<TelemetryCardProps> = ({
@@ -250,13 +101,29 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   focusedBodyId,
   focusedMoonId = null,
   liveTelemetry,
+  currentSimDays = 0,
+  isPlaying = true,
+  timeScaleDaysPerSec = 1,
+  eclipseDilatedSpeed = null,
+  onTogglePlay,
+  onSetSlowMoSpeed,
+  lightTravelDelay = false,
+  lightDelayScale = 'visual',
+  onChangeLightDelayScale,
+  surfaceMaterialSource = 'procedural',
+  bodyMaterialOverrides = {},
+  onSetBodyMaterialOverride,
   onSelectBody,
   onSelectMoon,
   onResetOverview,
   onOpenCompare,
   onOpenNotes,
+  onOpenExport,
+  onOpenSurfaceViewer,
 }) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
   const [userNotes, setUserNotes] = useState<Record<string, string>>(() => loadUserPlanetNotes());
   const activeNoteTargetId = focusedMoonId ?? focusedBodyId ?? '';
   const [draftNote, setDraftNote] = useState<string>(() =>
@@ -281,6 +148,11 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   const activeBody = focusedBodyId
     ? orderedBodies.find((b) => b.id === focusedBodyId) ?? null
     : null;
+
+  const realAudioRecording = useMemo(
+    () => getRealAudioRecordingForBody(system.id, activeBody?.id ?? null, focusedMoonId),
+    [system.id, activeBody?.id, focusedMoonId]
+  );
 
   const transitCurve = useMemo(() => {
     if (!activeBody || activeBody.kind === 'star') return null;
@@ -342,9 +214,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     const overviewResonances = (
       adjacentResonances.length >= 2 ? adjacentResonances : systemResonances
     ).slice(0, 6);
+    const overviewStarShortName =
+      system.id === 'solar' ? 'Sun' : system.star.name.replace(/\s*\([^)]*\)/g, '');
+    const retrogradePlanets = system.planets.filter(
+      (p) => liveTelemetry[p.id]?.apparentMotion?.state === 'retrograde'
+    );
 
     return (
-      <aside className="pointer-events-auto w-[310px] sm:w-[336px] max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl">
+      <aside className="pointer-events-auto w-[min(310px,calc(100vw-1.5rem))] sm:w-[336px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl">
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -355,6 +232,15 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               <h2 className="font-display text-sm font-semibold text-white truncate">
                 {system.name}
               </h2>
+              {retrogradePlanets.length > 0 && (
+                <span
+                  title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0"
+                >
+                  <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
+                  <span>{retrogradePlanets.length} Retro</span>
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-400 truncate mt-0.5">
               {system.constellation} ·{' '}
@@ -426,6 +312,118 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               </div>
             </div>
 
+            {lightTravelDelay &&
+              (() => {
+                const distancesAU = system.planets
+                  .map((p) => liveTelemetry[p.id]?.distanceAU ?? p.semiMajorAxisAU)
+                  .filter((d) => d > 0);
+                const minLightSec =
+                  distancesAU.length > 0 ? computeLightTimeSeconds(Math.min(...distancesAU)) : 0;
+                const maxLightSec =
+                  distancesAU.length > 0 ? computeLightTimeSeconds(Math.max(...distancesAU)) : 0;
+                return (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 px-2.5 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-amber-200">
+                        Light-Travel Delay
+                      </span>
+                      {onChangeLightDelayScale && (
+                        <div className="flex items-center gap-0.5 p-0.5 rounded border border-amber-500/30 bg-[#060a14]">
+                          <button
+                            type="button"
+                            onClick={() => onChangeLightDelayScale('visual')}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                              lightDelayScale === 'visual'
+                                ? 'bg-amber-500/25 text-amber-200'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            c/1500
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onChangeLightDelayScale('exact')}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                              lightDelayScale === 'exact'
+                                ? 'bg-amber-500/25 text-amber-200'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            1c Exact
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <span className="text-slate-400">Starlight Span</span>
+                      <span className="font-mono-tabular font-medium text-amber-300">
+                        {minLightSec === maxLightSec
+                          ? formatLightTimeCompact(minLightSec)
+                          : `${formatLightTimeCompact(minLightSec)} – ${formatLightTimeCompact(maxLightSec)}`}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-300 leading-snug">
+                      Planets render at retarded emission epochs; golden ghost rings mark their
+                      true instantaneous orbital positions.
+                    </p>
+                  </div>
+                );
+              })()}
+
+            {retrogradePlanets.length > 0 && (
+              <div
+                role="status"
+                className="rounded-lg border border-rose-500/45 bg-rose-950/25 px-2.5 py-2 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-rose-200">
+                    <Rewind className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+                    <span>Apparent Retrograde Active</span>
+                  </span>
+                  <span className="font-mono-tabular text-[10px] text-rose-300/90">
+                    rel. {overviewStarShortName}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {retrogradePlanets.map((planet) => {
+                    const am = liveTelemetry[planet.id]?.apparentMotion;
+                    const metrics = am
+                      ? computeRetrogradeVisualMetrics(
+                          am.angularRateDegPerDay,
+                          planet.orbitalPeriodDays,
+                          am.state
+                        )
+                      : null;
+                    const shortLabel = planet.name
+                      .replace('TRAPPIST-1 ', 'T1-')
+                      .replace('Kepler-186 ', 'K186-')
+                      .replace('55 Cancri ', '55 Cnc ')
+                      .replace(/\s*\([^)]*\)/g, '');
+                    return (
+                      <button
+                        key={planet.id}
+                        type="button"
+                        onClick={() => onSelectBody(planet.id)}
+                        title={`Focus ${planet.name} — apparent westward retrograde drift (${metrics?.formattedRate ?? 'retrograde'})`}
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-rose-500/40 bg-[#060a14] hover:border-rose-400/70 hover:bg-rose-950/40 text-[10px] text-slate-100 transition-colors cursor-pointer"
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: planet.swatchColor }}
+                        />
+                        <span className="font-medium">{shortLabel}</span>
+                        {metrics && (
+                          <span className="font-mono-tabular text-rose-300">
+                            {metrics.formattedRate}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Planetary Orbital Periods Quick Table */}
             <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -439,6 +437,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     planet.axialTiltDeg,
                     planet.rotationPeriodHours
                   );
+                  const apparentState = liveTelemetry[planet.id]?.apparentMotion?.state;
+                  const isApparentRetrograde = apparentState === 'retrograde';
                   return (
                     <button
                       key={planet.id}
@@ -458,6 +458,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                             .replace('55 Cancri ', '55 Cnc ')
                             .replace(/\s*\([^)]*\)/g, '')}
                         </span>
+                        {isApparentRetrograde && (
+                          <span
+                            title="Currently exhibiting apparent retrograde motion against background stars"
+                            className="px-1 py-0.2 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold text-rose-300 shrink-0"
+                          >
+                            RETRO
+                          </span>
+                        )}
                         {incInfo.tier !== 'coplanar' && (
                           <span
                             title={`${incInfo.title} (${planet.inclinationDeg.toFixed(2)}°)`}
@@ -548,6 +556,16 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   <span>Review All Planet Notes</span>
                 </button>
               )}
+              {onOpenExport && (
+                <button
+                  type="button"
+                  onClick={onOpenExport}
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-xs font-medium text-cyan-200 transition-colors cursor-pointer"
+                >
+                  <FileJson className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Export Keplerian JSON</span>
+                </button>
+              )}
               {onOpenCompare && (
                 <button
                   type="button"
@@ -633,10 +651,38 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     }
   };
 
+  const apparentMotion = !isStar ? live?.apparentMotion ?? null : null;
+  const isApparentRetrograde = apparentMotion?.state === 'retrograde';
+  const isApparentStationary = apparentMotion?.state === 'stationary';
+  const retroMetrics =
+    apparentMotion && !isStar
+      ? computeRetrogradeVisualMetrics(
+          apparentMotion.angularRateDegPerDay,
+          activeBody.orbitalPeriodDays,
+          apparentMotion.state
+        )
+      : null;
+
   return (
-    <aside className="pointer-events-auto w-[316px] sm:w-[344px] max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/94 text-slate-100 shadow-2xl">
+    <aside
+      className={`pointer-events-auto w-[min(316px,calc(100vw-1.5rem))] sm:w-[344px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border bg-[#0a0f1c]/94 text-slate-100 shadow-2xl transition-colors ${
+        isApparentRetrograde
+          ? 'border-rose-500/65 shadow-[0_0_24px_rgba(244,63,94,0.14)]'
+          : isApparentStationary
+            ? 'border-amber-500/55'
+            : 'border-slate-800/90'
+      }`}
+    >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80 shrink-0">
+      <div
+        className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 ${
+          isApparentRetrograde
+            ? 'border-rose-500/35 bg-rose-950/15'
+            : isApparentStationary
+              ? 'border-amber-500/30 bg-amber-950/10'
+              : 'border-slate-800/80'
+        }`}
+      >
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span
@@ -646,6 +692,25 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <h2 className="font-display text-base font-semibold text-white truncate">
               {activeBody.name}
             </h2>
+            {isApparentRetrograde && apparentMotion && (
+              <span
+                role="status"
+                title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0"
+              >
+                <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
+                <span>Retrograde</span>
+              </span>
+            )}
+            {isApparentStationary && apparentMotion && (
+              <span
+                role="status"
+                title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0"
+              >
+                <span>Stationary</span>
+              </span>
+            )}
           </div>
           <div className="text-[11px] text-slate-400 truncate mt-0.5">
             <span>{activeBody.spectralOrClass}</span>
@@ -659,6 +724,28 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          {onOpenSurfaceViewer && !isStarBody && (
+            <button
+              type="button"
+              onClick={onOpenSurfaceViewer}
+              title="Open Exoplanet Surface Viewer 3D topography (Shift+I)"
+              aria-label="Open Exoplanet Surface Viewer 3D topography"
+              className="p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              <Mountain className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {onOpenExport && (
+            <button
+              type="button"
+              onClick={onOpenExport}
+              title="Export orbital paths & Keplerian telemetry as JSON (Shift+S)"
+              aria-label="Export orbital paths and Keplerian telemetry as JSON"
+              className="p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleStep(-1)}
@@ -697,6 +784,146 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       {/* Body Telemetry */}
       {!collapsed && (
         <div className="p-4 space-y-3.5 overflow-y-auto orrery-scroll">
+          {/* Live Solar / Lunar Eclipse Telemetry Banner */}
+          {!isStar &&
+            live?.activeEclipse &&
+            (() => {
+              const ae = live.activeEclipse;
+              const isSolar = ae.kind === 'solar-eclipse';
+              const isImminent = ae.status === 'imminent';
+              const startsIn = Math.max(0, ae.startSimDays - currentSimDays);
+              const totalD = Math.max(1e-5, ae.totalDurationDays);
+              const remD = isImminent
+                ? totalD
+                : Math.max(0, Math.min(totalD, ae.endSimDays - currentSimDays));
+              const progressPct = isImminent
+                ? 0
+                : Math.max(0, Math.min(100, (remD / totalD) * 100));
+              const obsPct = Math.round(ae.obscuration * 100);
+              const phaseWord =
+                ae.phase === 'total'
+                  ? 'Total'
+                  : ae.phase === 'partial'
+                    ? 'Partial'
+                    : 'Penumbral';
+              const fmtDur = (d: number): string => {
+                if (d <= 1e-5) return '0m';
+                const mins = Math.round(d * 1440);
+                if (mins < 60) return `${Math.max(1, mins)}m`;
+                if (d < 1) {
+                  const h = Math.floor(mins / 60);
+                  const m = mins % 60;
+                  return m > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+                }
+                return `${d.toFixed(d < 10 ? 2 : 1)}d`;
+              };
+              const isFast = Math.abs(timeScaleDaysPerSec) > 0.12 && eclipseDilatedSpeed === null;
+              return (
+                <div
+                  role="status"
+                  className={`rounded-lg border p-3 space-y-2 ${
+                    isSolar
+                      ? 'border-amber-400/55 bg-amber-950/30'
+                      : 'border-rose-400/55 bg-rose-950/30'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isSolar ? (
+                        <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                      )}
+                      <span
+                        className={`text-xs font-semibold truncate ${
+                          isSolar ? 'text-amber-200' : 'text-rose-200'
+                        }`}
+                      >
+                        {ae.label}
+                      </span>
+                      <span
+                        className={`font-mono-tabular text-[9.5px] font-semibold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                          isSolar
+                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                        }`}
+                      >
+                        {isImminent ? 'Imminent' : 'Live'}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular text-[11px] font-semibold text-slate-100 shrink-0">
+                      {isImminent ? `In ${fmtDur(startsIn)}` : `T−${fmtDur(remD)}`}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-200 font-medium truncate">
+                      {ae.moonName} · {phaseWord}
+                    </span>
+                    <span className="font-mono-tabular text-slate-300 shrink-0">
+                      {obsPct}% obsc. · b={ae.impactParam.toFixed(2)}
+                    </span>
+                  </div>
+                  {!isImminent && (
+                    <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-100 ${
+                          isSolar ? 'bg-amber-400' : 'bg-rose-400'
+                        }`}
+                        style={{ width: `${progressPct.toFixed(1)}%` }}
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                    <span className="font-mono-tabular text-[10px] text-slate-400">
+                      Total {fmtDur(totalD)}
+                      {eclipseDilatedSpeed !== null && isPlaying
+                        ? ` · Slow-Mo ${Math.abs(eclipseDilatedSpeed).toFixed(2)} d/s`
+                        : ''}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {onSetSlowMoSpeed && isFast && (
+                        <button
+                          type="button"
+                          onClick={() => onSetSlowMoSpeed(0.05)}
+                          className="px-2 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-medium text-amber-200 transition-colors cursor-pointer"
+                        >
+                          0.05 d/s
+                        </button>
+                      )}
+                      {onTogglePlay && (
+                        <button
+                          type="button"
+                          onClick={onTogglePlay}
+                          className="flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer"
+                        >
+                          {isPlaying ? (
+                            <>
+                              <Pause className="w-2.5 h-2.5" />
+                              <span>Pause</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-2.5 h-2.5" />
+                              <span>Play</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      {onSelectMoon && focusedMoonId !== ae.moonId && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectMoon(activeBody.id, ae.moonId)}
+                          className="px-2 py-0.5 rounded border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+                        >
+                          Focus {ae.moonName}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
           {/* Selected Natural Satellite Details Panel */}
           {selectedMoonSpec && selectedMoonDetail && (
             <div className="rounded-lg border border-sky-400/45 bg-sky-950/25 p-3 space-y-2">
@@ -758,6 +985,71 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               <p className="text-[11px] text-slate-200 leading-relaxed pt-1 border-t border-sky-500/20">
                 {selectedMoonDetail.features}
               </p>
+
+              {realAudioRecording && realAudioRecording.moonId === selectedMoonSpec.id && (
+                <div className="pt-1.5 border-t border-sky-500/20">
+                  <RealSpaceAudioPlayer recording={realAudioRecording} />
+                </div>
+              )}
+
+              {(() => {
+                const moonAlbedo = getPlanetaryAlbedoDescriptor(selectedMoonSpec.id);
+                if (!moonAlbedo) return null;
+                const overrideVal = bodyMaterialOverrides[selectedMoonSpec.id] ?? null;
+                const effSrc = resolveEffectiveMaterialSource(
+                  selectedMoonSpec.id,
+                  surfaceMaterialSource,
+                  bodyMaterialOverrides
+                );
+                return (
+                  <div className="pt-2 border-t border-sky-500/20 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-medium text-emerald-200">
+                        Surface Material
+                      </span>
+                      {onSetBodyMaterialOverride && (
+                        <div className="flex items-center gap-0.5 p-0.5 rounded border border-slate-700/80 bg-[#060a14]">
+                          {(
+                            [
+                              { id: null, label: 'Global' },
+                              { id: 'procedural', label: 'Procedural' },
+                              { id: 'albedo-map', label: 'Real Albedo' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = overrideVal === opt.id;
+                            return (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => onSetBodyMaterialOverride(selectedMoonSpec.id, opt.id)}
+                                className={`px-1.5 py-0.5 rounded text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? opt.id === 'albedo-map'
+                                      ? 'bg-emerald-500/25 text-emerald-200 font-medium'
+                                      : 'bg-cyan-500/25 text-cyan-200 font-medium'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 text-[10px] font-mono-tabular">
+                      <span className="text-slate-300 truncate" title={moonAlbedo.missionSource}>
+                        {effSrc === 'albedo-map' ? moonAlbedo.missionSource : 'Procedural Synthesis'}
+                      </span>
+                      <span className="text-slate-400 shrink-0">
+                        Ag {formatAlbedoValue(moonAlbedo.geometricAlbedo)} · AB{' '}
+                        {formatAlbedoValue(moonAlbedo.bondAlbedo)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
           {/* Live Relative Distance to Sun / Host Star & Orbital State (for planets) */}
@@ -861,6 +1153,255 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   </span>
                 </div>
 
+                {/* Dynamic Apparent Retrograde Motion Visual Indicator relative to Host Star */}
+                {apparentMotion &&
+                  retroMetrics &&
+                  (() => {
+                    const am = apparentMotion;
+                    const isRetro = retroMetrics.isRetrograde;
+                    const isStationary = retroMetrics.isStationary;
+                    // Track spans x=12 to x=252 (width 240); center 0-point at x=132
+                    const trackLeft = 12;
+                    const trackWidth = 240;
+                    const centerX = 132;
+                    const markerX = trackLeft + (retroMetrics.markerPercent / 100) * trackWidth;
+                    const fillX = Math.min(centerX, markerX);
+                    const fillW = Math.max(2, Math.abs(markerX - centerX));
+                    const accentColor = isRetro
+                      ? '#f43f5e'
+                      : isStationary
+                        ? '#fbbf24'
+                        : '#34d399';
+                    const accentLight = isRetro
+                      ? '#fda4af'
+                      : isStationary
+                        ? '#fde68a'
+                        : '#6ee7b7';
+                    return (
+                      <div
+                        role="status"
+                        aria-label={
+                          isRetro
+                            ? `${activeBody.name} is experiencing apparent retrograde motion relative to ${starShortName}`
+                            : isStationary
+                              ? `${activeBody.name} is at a stationary turnaround relative to ${starShortName}`
+                              : `${activeBody.name} is in apparent prograde motion relative to ${starShortName}`
+                        }
+                        className={`rounded-lg border px-2.5 py-2 space-y-2 transition-colors ${
+                          isRetro
+                            ? 'border-rose-500/60 bg-rose-950/25'
+                            : isStationary
+                              ? 'border-amber-500/50 bg-amber-950/20'
+                              : 'border-slate-800/80 bg-[#060a14]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span
+                            className={`flex items-center gap-1.5 font-medium ${
+                              isRetro
+                                ? 'text-rose-200'
+                                : isStationary
+                                  ? 'text-amber-200'
+                                  : 'text-slate-300'
+                            }`}
+                          >
+                            <Rewind
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isRetro
+                                  ? 'text-rose-400'
+                                  : isStationary
+                                    ? 'text-amber-400'
+                                    : 'text-cyan-400'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {isRetro
+                                ? 'Apparent Retrograde'
+                                : isStationary
+                                  ? 'Stationary Point'
+                                  : 'Apparent Sky Motion'}
+                            </span>
+                          </span>
+                          <span
+                            className={`font-mono-tabular text-[11px] font-semibold whitespace-nowrap ${
+                              isRetro
+                                ? 'text-rose-300'
+                                : isStationary
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-300'
+                            }`}
+                          >
+                            {retroMetrics.formattedRate}{' '}
+                            <span className="text-[10px] font-normal text-slate-400">
+                              vs {am.observerName}
+                            </span>
+                          </span>
+                        </div>
+
+                        {/* Star-Relative Apparent Ecliptic Drift & Retrograde Loop Gauge */}
+                        <div className="rounded border border-slate-800/90 bg-[#060a14] px-2 py-1.5">
+                          <svg
+                            viewBox="0 0 264 48"
+                            className="w-full h-[48px] block"
+                            role="img"
+                            aria-label={`Apparent ecliptic drift gauge relative to ${starShortName}: ${retroMetrics.directionLabel} at ${retroMetrics.formattedRate}`}
+                          >
+                            {/* Top labels: Westward Retrograde | Host Star Ref | Eastward Prograde */}
+                            <text
+                              x="12"
+                              y="10"
+                              fontSize="8.5"
+                              fontFamily="JetBrains Mono, ui-monospace, monospace"
+                              fontWeight={isRetro ? '700' : '500'}
+                              fill={isRetro ? '#fda4af' : '#64748b'}
+                            >
+                              ← W RETROGRADE
+                            </text>
+                            <text
+                              x="132"
+                              y="10"
+                              textAnchor="middle"
+                              fontSize="8"
+                              fontFamily="JetBrains Mono, ui-monospace, monospace"
+                              fill="#fbbf24"
+                              opacity="0.9"
+                            >
+                              ★ {starShortName}
+                            </text>
+                            <text
+                              x="252"
+                              y="10"
+                              textAnchor="end"
+                              fontSize="8.5"
+                              fontFamily="JetBrains Mono, ui-monospace, monospace"
+                              fontWeight={!isRetro && !isStationary ? '600' : '500'}
+                              fill={!isRetro && !isStationary ? '#6ee7b7' : '#64748b'}
+                            >
+                              PROGRADE E →
+                            </text>
+
+                            {/* Split background track: left = retrograde zone, right = prograde zone */}
+                            <rect
+                              x={trackLeft}
+                              y="20"
+                              width={trackWidth / 2}
+                              height="8"
+                              rx="3"
+                              fill={isRetro ? '#4c0519' : '#1e293b'}
+                              opacity={isRetro ? '0.95' : '0.55'}
+                            />
+                            <rect
+                              x={centerX}
+                              y="20"
+                              width={trackWidth / 2}
+                              height="8"
+                              rx="3"
+                              fill={!isRetro && !isStationary ? '#064e3b' : '#1e293b'}
+                              opacity={!isRetro && !isStationary ? '0.7' : '0.55'}
+                            />
+
+                            {/* Active drift magnitude bar from stationary zero-point to live marker */}
+                            <rect
+                              x={fillX}
+                              y="21"
+                              width={fillW}
+                              height="6"
+                              rx="2"
+                              fill={accentColor}
+                              opacity={isRetro ? '0.92' : '0.78'}
+                            />
+
+                            {/* Center stationary turnaround reference tick */}
+                            <line
+                              x1={centerX}
+                              y1="15"
+                              x2={centerX}
+                              y2="33"
+                              stroke={isStationary ? '#fbbf24' : '#64748b'}
+                              strokeWidth={isStationary ? '1.8' : '1.2'}
+                              strokeDasharray={isStationary ? undefined : '2 1.5'}
+                            />
+
+                            {/* Retrograde S-loop schematic cue tucked cleanly at bottom-left when active */}
+                            {isRetro && (
+                              <path
+                                d="M 12 42 C 21 42, 27 38, 23 37 C 19 36, 16 39, 21 42 C 26 45, 34 42, 44 42"
+                                fill="none"
+                                stroke="#fb7185"
+                                strokeWidth="1.25"
+                                strokeLinecap="round"
+                                opacity="0.9"
+                              />
+                            )}
+
+                            {/* Live planet marker on ecliptic drift scale */}
+                            <circle
+                              cx={markerX}
+                              cy="24"
+                              r="5.5"
+                              fill="#060a14"
+                              stroke={accentColor}
+                              strokeWidth="2"
+                            />
+                            <circle
+                              cx={markerX}
+                              cy="24"
+                              r="2.4"
+                              fill={activeBody.swatchColor}
+                            />
+
+                            {/* Directional chevron next to marker */}
+                            {isRetro && markerX > 26 && (
+                              <path
+                                d={`M ${markerX - 9} 21 L ${markerX - 13} 24 L ${markerX - 9} 27`}
+                                fill="none"
+                                stroke={accentLight}
+                                strokeWidth="1.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            )}
+                            {!isRetro && !isStationary && markerX < 238 && (
+                              <path
+                                d={`M ${markerX + 9} 21 L ${markerX + 13} 24 L ${markerX + 9} 27`}
+                                fill="none"
+                                stroke={accentLight}
+                                strokeWidth="1.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            )}
+
+                            {/* Bottom axis caption */}
+                            <text
+                              x={isRetro ? '148' : '132'}
+                              y="44"
+                              textAnchor="middle"
+                              fontSize="8"
+                              fontFamily="JetBrains Mono, ui-monospace, monospace"
+                              fill={isRetro ? '#fda4af' : isStationary ? '#fde68a' : '#94a3b8'}
+                            >
+                              {isRetro
+                                ? `REVERSAL LOOP · ${retroMetrics.directionLabel}`
+                                : isStationary
+                                  ? '0°/d TURNAROUND · APPARENT PAUSE'
+                                  : `DIRECT MOTION · ${retroMetrics.directionLabel}`}
+                            </text>
+                          </svg>
+                        </div>
+
+                        <p className="text-[10px] text-slate-300 leading-snug">
+                          {isRetro
+                            ? `Apparent westward reversal relative to ${starShortName} and background stars as ${am.observerName} overtakes ${activeBody.name} in orbit.`
+                            : isStationary
+                              ? `Near zero ecliptic drift relative to ${starShortName} — transitioning between prograde and retrograde motion from ${am.observerName}.`
+                              : `Advancing eastward in prograde sky motion relative to ${starShortName} as viewed from ${am.observerName}.`}
+                        </p>
+                      </div>
+                    );
+                  })()}
+
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/60 text-xs">
                   <button
                     type="button"
@@ -877,6 +1418,66 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     </span>
                   </span>
                 </div>
+
+                {lightTravelDelay &&
+                  (() => {
+                    const ld = live?.lightDelay;
+                    const lightTimeSec = ld
+                      ? ld.lightTimeSec
+                      : computeLightTimeSeconds(currentDistanceAU);
+                    const physicalLagKm = ld
+                      ? ld.physicalLagKm
+                      : currentVelocityKmS * lightTimeSec;
+                    const physicalLagArcsec = ld ? ld.physicalLagArcsec : 0;
+                    const apparentLagDeg = ld ? ld.apparentLagDeg : 0;
+                    return (
+                      <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 px-2.5 py-2 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-amber-200">
+                            Light-Travel Delay
+                          </span>
+                          {onChangeLightDelayScale && (
+                            <div className="flex items-center gap-0.5 p-0.5 rounded border border-amber-500/30 bg-[#060a14]">
+                              <button
+                                type="button"
+                                onClick={() => onChangeLightDelayScale('visual')}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                                  lightDelayScale === 'visual'
+                                    ? 'bg-amber-500/25 text-amber-200'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                c/1500
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onChangeLightDelayScale('exact')}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                                  lightDelayScale === 'exact'
+                                    ? 'bg-amber-500/25 text-amber-200'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                1c Exact
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-mono-tabular text-base font-semibold text-amber-300">
+                            −{formatLightTimeDetailed(lightTimeSec)}
+                          </span>
+                          <span className="font-mono-tabular text-[10px] text-slate-300">
+                            Δν {apparentLagDeg >= 0.05 ? `${apparentLagDeg.toFixed(2)}°` : `${(apparentLagDeg * 3600).toFixed(1)}″`}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+                          <span>1c motion: {Math.round(physicalLagKm).toLocaleString('en-US')} km</span>
+                          <span>{physicalLagArcsec.toFixed(1)}″ true lag</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
               </div>
             </div>
           )}
@@ -899,6 +1500,86 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               </div>
             </div>
           )}
+
+          {/* Authentic Spacecraft Audio Recording (shown ONLY for bodies with verified real recordings) */}
+          {realAudioRecording && !realAudioRecording.moonId && (
+            <RealSpaceAudioPlayer recording={realAudioRecording} />
+          )}
+
+          {/* Dynamic Surface Material Switcher (Procedural vs. Real-World Planetary Albedo Map) */}
+          {!isStar && (() => {
+            const planetAlbedo = getPlanetaryAlbedoDescriptor(activeBody.id);
+            if (!planetAlbedo) return null;
+            const overrideVal = bodyMaterialOverrides[activeBody.id] ?? null;
+            const effSrc = resolveEffectiveMaterialSource(
+              activeBody.id,
+              surfaceMaterialSource,
+              bodyMaterialOverrides
+            );
+            return (
+              <div className="rounded-lg border border-emerald-500/35 bg-[#08121d] px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-emerald-200 whitespace-nowrap">
+                    Surface Material
+                  </span>
+                  {onSetBodyMaterialOverride && (
+                    <div
+                      role="group"
+                      aria-label={`Surface material mode for ${activeBody.name}`}
+                      className="flex items-center gap-0.5 p-0.5 rounded border border-slate-700/80 bg-[#060a14]"
+                    >
+                      {(
+                        [
+                          { id: null, label: 'Global' },
+                          { id: 'procedural', label: 'Procedural' },
+                          { id: 'albedo-map', label: 'Real Albedo' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = overrideVal === opt.id;
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => onSetBodyMaterialOverride(activeBody.id, opt.id)}
+                            className={`px-1.5 py-0.5 rounded text-[10px] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                              active
+                                ? opt.id === 'albedo-map'
+                                  ? 'bg-emerald-500/25 text-emerald-200 font-medium'
+                                  : 'bg-cyan-500/25 text-cyan-200 font-medium'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                  <span className="text-slate-400 shrink-0">Active Map</span>
+                  <span
+                    className={`font-mono-tabular text-right truncate ${
+                      effSrc === 'albedo-map' ? 'text-emerald-300' : 'text-cyan-200'
+                    }`}
+                    title={effSrc === 'albedo-map' ? planetAlbedo.missionSource : 'Procedural PBR texture synthesis'}
+                  >
+                    {effSrc === 'albedo-map' ? planetAlbedo.shortDatasetLabel : 'Procedural Synthesis'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+                  <span>Geometric Albedo {formatAlbedoValue(planetAlbedo.geometricAlbedo)}</span>
+                  <span>Bond {formatAlbedoValue(planetAlbedo.bondAlbedo)}</span>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  {effSrc === 'albedo-map'
+                    ? `${planetAlbedo.missionSource} — ${planetAlbedo.spectralNote}.`
+                    : `Real-time procedural PBR shaders active; switch to Real Albedo for ${planetAlbedo.shortDatasetLabel}.`}
+                </p>
+              </div>
+            );
+          })()}
 
           {/* Orbital Elements & Physical Parameters */}
           <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
@@ -1688,6 +2369,16 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           </div>
 
           <div className="space-y-1.5">
+            {onOpenSurfaceViewer && !isStarBody && (
+              <button
+                type="button"
+                onClick={onOpenSurfaceViewer}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/20 text-xs font-medium text-cyan-100 transition-colors cursor-pointer"
+              >
+                <Mountain className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Inspect 3D Surface Topography</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onResetOverview}

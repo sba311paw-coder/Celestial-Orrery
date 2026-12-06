@@ -1,0 +1,127 @@
+import { LightDelayScaleMode } from '../data/lightTravelDelay';
+import {
+  DEFAULT_LIGHTING_ENVIRONMENT,
+  LightingEnvironmentPresetId,
+} from '../data/lightingEnvironment';
+import { SurfaceMaterialSource } from '../data/planetaryAlbedoMaps';
+import { DEFAULT_VR_ENVIRONMENT, VrEnvironmentId } from '../data/vrEnvironments';
+import { ArScalePresetId } from '../three/webXrController';
+import { SurfaceColorMode } from '../three/proceduralTextures';
+
+export interface OrreryDisplaySettings {
+  showOrbits: boolean;
+  showCircularOrbits: boolean;
+  showTrails: boolean;
+  fadeOrbit: boolean;
+  depthFadeTrails: boolean;
+  orbitColors: Record<string, string>;
+  showLabels: boolean;
+  showHabitableZone: boolean;
+  showOrreryDial: boolean;
+  showEclipticGrid: boolean;
+  showGravityWell: boolean;
+  showLagrangePoints: boolean;
+  showSunEarthLagrange: boolean;
+  showL4L5Labels: boolean;
+  showLagrangeContours: boolean;
+  showLagrangePath: boolean;
+  showLagrangeSparklines: boolean;
+  showHaloOrbits: boolean;
+  showHillSphere: boolean;
+  showStabilityHeatmap: boolean;
+  showHeliopause: boolean;
+  parallaxView: boolean;
+  sunIntensity: number;
+  starGlowIntensity: number;
+  showBloomLensFlares: boolean;
+  lightingEnvironment: LightingEnvironmentPresetId;
+  ambientLightEnabled: boolean;
+  dynamicLighting: boolean;
+  showVelocityVectors: boolean;
+  showAllVelocityVectors: boolean;
+  showTidalForces: boolean;
+  showRings: boolean;
+  showConstellations: boolean;
+  showCelestialSphere: boolean;
+  showResonances: boolean;
+  showResonanceMap: boolean;
+  showResonanceChains: boolean;
+  showPeriodHistogram: boolean;
+  showPerturbationAnalysis: boolean;
+  showBiosignatures: boolean;
+  showCollisionProximity: boolean;
+  showSpectralClasses: boolean;
+  showRotation: boolean;
+  starClusterView: boolean;
+  lightTravelDelay: boolean;
+  lightDelayScale: LightDelayScaleMode;
+  surfaceColorMode: SurfaceColorMode;
+  surfaceMaterialSource: SurfaceMaterialSource;
+  bodyMaterialOverrides: Record<string, SurfaceMaterialSource>;
+  showPlanetInterior: boolean;
+  vrEnvironment: VrEnvironmentId;
+  vrEnvironmentDesktopPreview: boolean;
+  arScalePreset: ArScalePresetId;
+  arHitTestPlacement: boolean;
+}
+
+export type BooleanDisplaySettingKey = {
+  [K in keyof OrreryDisplaySettings]: OrreryDisplaySettings[K] extends boolean ? K : never;
+}[keyof OrreryDisplaySettings];
+
+export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
+  showOrbits: true,
+  showCircularOrbits: false,
+  showTrails: true,
+  fadeOrbit: false,
+  depthFadeTrails: true,
+  orbitColors: {},
+  showLabels: true,
+  showHabitableZone: true,
+  showOrreryDial: true,
+  showEclipticGrid: false,
+  showGravityWell: false,
+  showLagrangePoints: false,
+  showSunEarthLagrange: false,
+  showL4L5Labels: true,
+  showLagrangeContours: false,
+  showLagrangePath: false,
+  showLagrangeSparklines: false,
+  showHaloOrbits: false,
+  showHillSphere: false,
+  showStabilityHeatmap: false,
+  showHeliopause: false,
+  parallaxView: false,
+  sunIntensity: 1.0,
+  starGlowIntensity: 1.0,
+  showBloomLensFlares: true,
+  lightingEnvironment: DEFAULT_LIGHTING_ENVIRONMENT,
+  ambientLightEnabled: true,
+  dynamicLighting: true,
+  showVelocityVectors: false,
+  showAllVelocityVectors: false,
+  showTidalForces: false,
+  showRings: true,
+  showConstellations: false,
+  showCelestialSphere: false,
+  showResonances: true,
+  showResonanceMap: false,
+  showResonanceChains: false,
+  showPeriodHistogram: false,
+  showPerturbationAnalysis: false,
+  showBiosignatures: false,
+  showCollisionProximity: false,
+  showSpectralClasses: false,
+  showRotation: false,
+  starClusterView: false,
+  lightTravelDelay: false,
+  lightDelayScale: 'visual',
+  surfaceColorMode: 'true-color',
+  surfaceMaterialSource: 'procedural',
+  bodyMaterialOverrides: {},
+  showPlanetInterior: true,
+  vrEnvironment: DEFAULT_VR_ENVIRONMENT,
+  vrEnvironmentDesktopPreview: true,
+  arScalePreset: 'tabletop',
+  arHitTestPlacement: true,
+};
