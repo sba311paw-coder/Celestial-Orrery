@@ -1352,6 +1352,7 @@ export interface BuiltParallaxBenchmark {
   apparentMarker: THREE.Mesh;
   apparentHalo: THREE.Sprite;
   spectralClassRing: THREE.Mesh;
+  rayProxy: THREE.Mesh;
   displacementLine: THREE.Line;
   ellipseLoop: THREE.LineLoop;
 }
@@ -1440,6 +1441,16 @@ export function buildParallaxOverlayGroup(
     spectralClassRing.visible = false;
     root.add(spectralClassRing);
 
+    // Invisible layer-1 picking proxy for effortless mouse/XR selection
+    const rayProxy = new THREE.Mesh(
+      new THREE.SphereGeometry(4.5, 10, 8),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    rayProxy.layers.set(1);
+    rayProxy.position.copy(apparentPos);
+    rayProxy.userData = { parallaxStarId: spec.id };
+    root.add(rayProxy);
+
     // Displacement vector line (true anchor -> apparent position)
     const dispGeo = new THREE.BufferGeometry();
     const dispArr = new Float32Array([
@@ -1488,6 +1499,7 @@ export function buildParallaxOverlayGroup(
       apparentMarker,
       apparentHalo,
       spectralClassRing,
+      rayProxy,
       displacementLine,
       ellipseLoop,
     };

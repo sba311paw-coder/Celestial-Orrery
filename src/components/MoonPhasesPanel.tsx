@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Moon, Sun } from 'lucide-react';
+import { ChevronDown, ChevronUp, Moon, Pause, Play, Sun } from 'lucide-react';
 import { MoonPhaseSnapshot, computePlanetMoonPhases } from '../data/moonPhases';
 import {
   ActiveEclipseTelemetry,
@@ -13,6 +13,10 @@ interface MoonPhasesPanelProps {
   focusedMoonId: string | null;
   simDays: number;
   activeEclipses: ActiveEclipseTelemetry[];
+  isPlaying?: boolean;
+  timeScaleDaysPerSec?: number;
+  onTogglePlay?: () => void;
+  onSetSlowMoSpeed?: (absDaysPerSec: number) => void;
   onSelectMoon: (planetId: string, moonId: string) => void;
   onSelectPlanet: (planetId: string) => void;
 }
@@ -162,6 +166,10 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
   focusedMoonId,
   simDays,
   activeEclipses,
+  isPlaying = true,
+  timeScaleDaysPerSec = 1,
+  onTogglePlay,
+  onSetSlowMoSpeed,
   onSelectMoon,
   onSelectPlanet,
 }) => {
@@ -424,17 +432,19 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                 : 0;
 
               return (
-                <button
+                <div
                   key={snap.moon.id}
-                  type="button"
-                  onClick={() => onSelectMoon(planet.id, snap.moon.id)}
-                  className={`w-full text-left py-2 px-2 -mx-1 rounded-lg flex flex-col gap-1.5 transition-colors cursor-pointer ${
+                  className={`w-full text-left py-2 px-2 -mx-1 rounded-lg flex flex-col gap-1.5 transition-colors ${
                     isSelected
                       ? 'bg-cyan-500/10 ring-1 ring-inset ring-cyan-400/40'
                       : 'hover:bg-slate-800/45'
                   }`}
                 >
-                  <div className="w-full flex items-center justify-between gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectMoon(planet.id, snap.moon.id)}
+                    className="w-full text-left flex items-center justify-between gap-2.5 cursor-pointer"
+                  >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MoonDiscSvg snapshot={snap} size={34} />
                       <div className="min-w-0">
@@ -463,7 +473,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                         {formatOrbitalPeriod(snap.synodicPeriodDays)}
                       </div>
                     </div>
-                  </div>
+                  </button>
 
                   {eclipse && (
                     <div className="w-full pl-[44px]">
@@ -479,54 +489,77 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 text-[10px]">
-                        <span
-                          className={`font-medium truncate ${
-                            eclipse.kind === 'solar-eclipse'
-                              ? 'text-amber-300'
-                              : 'text-orange-300'
-                          }`}
-                        >
-                          ● {eclipse.label} ({isImminent ? 'Imminent' : eclipse.phase})
-                        </span>
-                        <span className="font-mono-tabular text-slate-200 shrink-0">
-                          {isImminent
-                            ? `In ${formatEclipseDuration(startsInDays)}`
-                            : `T−${formatEclipseDuration(remainingEclipseDays)}`}
-                        </span>
-                      </div>
-                      <div
-                        className="h-1.5 w-full rounded-full bg-slate-800/95 overflow-hidden"
-                        role="progressbar"
-                        aria-label={
-                          isImminent
-                            ? `${eclipse.label} approach countdown`
-                            : `${eclipse.label} remaining duration`
-                        }
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={Math.round(barPct)}
-                      >
-                        <div
-                          className={`h-full rounded-full transition-[width] duration-100 ${
-                            eclipse.kind === 'solar-eclipse'
-                              ? 'bg-amber-400'
-                              : 'bg-orange-400'
-                          }`}
-                          style={{ width: `${barPct.toFixed(1)}%` }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-[9.5px] font-mono-tabular text-slate-400">
-                        <span>Total {formatEclipseDuration(totalEclipseDays)}</span>
-                          <span>
-                            {isImminent
-                              ? `Starts < 5m (${eclipse.phase})`
-                              : `${Math.round(barPct)}% remaining`}
+                          <span
+                            className={`font-medium truncate ${
+                              eclipse.kind === 'solar-eclipse'
+                                ? 'text-amber-300'
+                                : 'text-orange-300'
+                            }`}
+                          >
+                            ● {eclipse.label} ({isImminent ? 'Imminent' : `${eclipse.phase} · ${Math.round(eclipse.obscuration * 100)}%`})
                           </span>
+                          <span className="font-mono-tabular text-slate-200 shrink-0">
+                            {isImminent
+                              ? `In ${formatEclipseDuration(startsInDays)}`
+                              : `T−${formatEclipseDuration(remainingEclipseDays)}`}
+                          </span>
+                        </div>
+                        <div
+                          className="h-1.5 w-full rounded-full bg-slate-800/95 overflow-hidden"
+                          role="progressbar"
+                          aria-label={
+                            isImminent
+                              ? `${eclipse.label} approach countdown`
+                              : `${eclipse.label} remaining duration`
+                          }
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(barPct)}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-100 ${
+                              eclipse.kind === 'solar-eclipse'
+                                ? 'bg-amber-400'
+                                : 'bg-orange-400'
+                            }`}
+                            style={{ width: `${barPct.toFixed(1)}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono-tabular text-slate-400">
+                          <span>
+                            Total {formatEclipseDuration(totalEclipseDays)} · b=
+                            {eclipse.impactParam.toFixed(2)}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {onSetSlowMoSpeed && Math.abs(timeScaleDaysPerSec) > 0.12 && (
+                              <button
+                                type="button"
+                                onClick={() => onSetSlowMoSpeed(0.05)}
+                                className="px-1.5 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer"
+                              >
+                                0.05 d/s
+                              </button>
+                            )}
+                            {onTogglePlay && (
+                              <button
+                                type="button"
+                                onClick={onTogglePlay}
+                                className="flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 cursor-pointer"
+                              >
+                                {isPlaying ? (
+                                  <Pause className="w-2.5 h-2.5" />
+                                ) : (
+                                  <Play className="w-2.5 h-2.5" />
+                                )}
+                                <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>

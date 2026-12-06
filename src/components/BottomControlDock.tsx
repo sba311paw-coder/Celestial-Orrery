@@ -1,16 +1,21 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Glasses,
+  Headset,
   Lock,
   Pause,
   Play,
   RotateCcw,
+  Scan,
   Sun,
+  X,
 } from 'lucide-react';
 import { StarSystemData } from '../data/systems';
 import { SurfaceColorMode } from '../three/proceduralTextures';
+import { XrCapabilities, XrSessionModeChoice } from '../three/xrSessionController';
 import { CameraViewMode } from './OrreryViewport';
 
 interface BottomControlDockProps {
@@ -21,6 +26,9 @@ interface BottomControlDockProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
   timeScaleDaysPerSec: number;
+  eclipseDilatedSpeed?: number | null;
+  eclipseAutoSlow?: boolean;
+  onToggleEclipseAutoSlow?: () => void;
   onChangeTimeScale: (val: number) => void;
   onResetEpoch: () => void;
   showOrbits: boolean;
@@ -75,6 +83,13 @@ interface BottomControlDockProps {
   onChangeCameraViewMode: (mode: CameraViewMode) => void;
   orbitSnap: boolean;
   onToggleOrbitSnap: () => void;
+  focusedMoonName?: string | null;
+  xrCapabilities: XrCapabilities;
+  xrActiveMode: XrSessionModeChoice | null;
+  xrError: string | null;
+  onEnterXr: (mode: XrSessionModeChoice) => void;
+  onExitXr: () => void;
+  onDismissXrError: () => void;
   dockCollapsed: boolean;
   onToggleDockCollapsed: () => void;
 }
@@ -86,6 +101,7 @@ const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
 ];
 
 const SPEED_PRESETS = [
+  { label: '0.05 d/s', value: 0.05 },
   { label: '0.2 d/s', value: 0.2 },
   { label: '1 d/s', value: 1 },
   { label: '10 d/s', value: 10 },
@@ -93,15 +109,15 @@ const SPEED_PRESETS = [
   { label: '1 yr/s', value: 365.25 },
 ];
 
-// Logarithmic slider mapping: slider [0..100] <-> [0.05 .. 730] days/sec
+// Logarithmic slider mapping: slider [0..100] <-> [0.02 .. 730] days/sec
 function speedToSlider(speed: number): number {
-  const abs = Math.max(0.05, Math.min(730, Math.abs(speed)));
-  return ((Math.log10(abs) - Math.log10(0.05)) / (Math.log10(730) - Math.log10(0.05))) * 100;
+  const abs = Math.max(0.02, Math.min(730, Math.abs(speed)));
+  return ((Math.log10(abs) - Math.log10(0.02)) / (Math.log10(730) - Math.log10(0.02))) * 100;
 }
 
 function sliderToSpeed(sliderVal: number): number {
   const t = Math.max(0, Math.min(100, sliderVal)) / 100;
-  const minLog = Math.log10(0.05);
+  const minLog = Math.log10(0.02);
   const maxLog = Math.log10(730);
   return Math.pow(10, minLog + t * (maxLog - minLog));
 }
@@ -124,6 +140,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   isPlaying,
   onTogglePlay,
   timeScaleDaysPerSec,
+  eclipseDilatedSpeed = null,
+  eclipseAutoSlow = true,
+  onToggleEclipseAutoSlow,
   onChangeTimeScale,
   onResetEpoch,
   showOrbits,
@@ -178,10 +197,27 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onChangeCameraViewMode,
   orbitSnap,
   onToggleOrbitSnap,
+  focusedMoonName = null,
+  xrCapabilities,
+  xrActiveMode,
+  xrError,
+  onEnterXr,
+  onExitXr,
+  onDismissXrError,
   dockCollapsed,
   onToggleDockCollapsed,
 }) => {
+  const [xrMenuOpen, setXrMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (xrActiveMode !== null || dockCollapsed) {
+      setXrMenuOpen(false);
+    }
+  }, [xrActiveMode, dockCollapsed]);
+
   const direction = timeScaleDaysPerSec < 0 ? -1 : 1;
+  const isSlowMoEngaged = isPlaying && eclipseDilatedSpeed !== null;
+  const displayedSpeed = isSlowMoEngaged ? eclipseDilatedSpeed : timeScaleDaysPerSec;
   const absSpeed = Math.abs(timeScaleDaysPerSec);
   const sliderVal = speedToSlider(absSpeed);
 
@@ -190,9 +226,113 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   };
 
   const bodies = [system.star, ...system.planets];
+  const focusedBody = focusedBodyId ? bodies.find((b) => b.id === focusedBodyId) ?? null : null;
+  const xrTargetLabel = focusedMoonName
+    ? `${focusedMoonName} Orbit`
+    : focusedBody
+      ? `${focusedBody.name} Orbit`
+      : `${system.shortLabel} Overview`;
 
   return (
-    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,96vw)] overflow-hidden">
+    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,96vw)]">
+      {xrMenuOpen && !dockCollapsed && (
+        <div
+          role="dialog"
+          aria-label="WebXR Immersive View"
+          className="pointer-events-auto ml-auto mb-2 w-[360px] max-w-[92vw] rounded-xl border border-slate-700/90 bg-[#0a0f1c] p-3.5 shadow-2xl space-y-2.5"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                <Headset className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>Immersive WebXR View</span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Target:{' '}
+                <span className="font-medium text-cyan-300">{xrTargetLabel}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setXrMenuOpen(false)}
+              aria-label="Close WebXR launcher"
+              className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={!xrCapabilities.available}
+              onClick={() => onEnterXr('immersive-vr')}
+              className={`flex flex-col items-start gap-1 px-3 py-2 rounded-lg border text-left transition-colors whitespace-nowrap ${
+                xrCapabilities.available
+                  ? 'border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/20 text-slate-100 cursor-pointer'
+                  : 'border-slate-800 bg-slate-900/50 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium">
+                <Glasses className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                <span>Enter VR</span>
+              </div>
+              <span
+                className={`text-[10px] font-mono-tabular ${
+                  xrCapabilities.vrSupported ? 'text-emerald-300' : 'text-slate-400'
+                }`}
+              >
+                {xrCapabilities.vrSupported ? 'Ready' : 'No headset detected'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!xrCapabilities.available}
+              onClick={() => onEnterXr('immersive-ar')}
+              className={`flex flex-col items-start gap-1 px-3 py-2 rounded-lg border text-left transition-colors whitespace-nowrap ${
+                xrCapabilities.available
+                  ? 'border-sky-500/45 bg-sky-500/12 hover:bg-sky-500/20 text-slate-100 cursor-pointer'
+                  : 'border-slate-800 bg-slate-900/50 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium">
+                <Scan className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span>Enter AR</span>
+              </div>
+              <span
+                className={`text-[10px] font-mono-tabular ${
+                  xrCapabilities.arSupported ? 'text-emerald-300' : 'text-slate-400'
+                }`}
+              >
+                {xrCapabilities.arSupported ? 'Passthrough Ready' : 'Not detected'}
+              </span>
+            </button>
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            Point controller rays and pull triggers to focus planets or moons; use thumbsticks to orbit, dolly, and pan.
+          </p>
+
+          {(xrError || (!xrCapabilities.vrSupported && !xrCapabilities.arSupported && xrCapabilities.reason)) && (
+            <div className="flex items-start justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+              <span>{xrError ?? xrCapabilities.reason}</span>
+              {xrError && (
+                <button
+                  type="button"
+                  onClick={onDismissXrError}
+                  aria-label="Dismiss WebXR message"
+                  className="text-amber-300 hover:text-white shrink-0 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="overflow-hidden">
       <div
         className={`pb-2 transition-transform duration-300 ease-out ${
           dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
@@ -307,6 +447,48 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 {orbitSnap ? 'On' : 'Off'}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (xrActiveMode) {
+                  onExitXr();
+                } else {
+                  setXrMenuOpen((open) => !open);
+                }
+              }}
+              aria-pressed={xrActiveMode !== null || xrMenuOpen}
+              aria-expanded={xrActiveMode === null ? xrMenuOpen : undefined}
+              title={
+                xrActiveMode
+                  ? `Exit ${xrActiveMode === 'immersive-ar' ? 'AR' : 'VR'} WebXR session`
+                  : 'Launch immersive Three.js WebXR VR or AR session'
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                xrActiveMode
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : xrMenuOpen
+                    ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                    : 'bg-[#070b14] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+              }`}
+            >
+              <Headset
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  xrActiveMode
+                    ? 'text-emerald-300'
+                    : xrMenuOpen || xrCapabilities.vrSupported || xrCapabilities.arSupported
+                      ? 'text-cyan-300'
+                      : 'text-slate-400'
+                }`}
+              />
+              <span>
+                {xrActiveMode === 'immersive-ar'
+                  ? 'Exit AR'
+                  : xrActiveMode === 'immersive-vr'
+                    ? 'Exit VR'
+                    : 'VR / AR'}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -351,12 +533,26 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 className="orrery-slider w-24 sm:w-32"
               />
               <span
-                className={`font-mono-tabular text-xs font-medium w-[68px] text-right whitespace-nowrap transition-colors ${
-                  isPlaying && absSpeed > 500 ? 'text-fuchsia-300' : 'text-cyan-300'
+                title={
+                  isSlowMoEngaged
+                    ? `Eclipse Slow-Mo active (nominal rate ${formatTimeScale(timeScaleDaysPerSec)} resumes after egress)`
+                    : undefined
+                }
+                className={`font-mono-tabular text-xs font-medium min-w-[68px] text-right whitespace-nowrap transition-colors ${
+                  isSlowMoEngaged
+                    ? 'text-amber-300'
+                    : isPlaying && absSpeed > 500
+                      ? 'text-fuchsia-300'
+                      : 'text-cyan-300'
                 }`}
               >
-                {isPlaying ? formatTimeScale(timeScaleDaysPerSec) : 'Paused'}
+                {isPlaying ? formatTimeScale(displayedSpeed) : 'Paused'}
               </span>
+              {isSlowMoEngaged && (
+                <span className="font-mono-tabular text-[9.5px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 whitespace-nowrap shrink-0">
+                  Slow-Mo
+                </span>
+              )}
             </div>
 
             <div className="hidden md:flex items-center gap-1 pl-1">
@@ -687,6 +883,29 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               </span>
             </button>
 
+            {onToggleEclipseAutoSlow && (
+              <button
+                type="button"
+                onClick={onToggleEclipseAutoSlow}
+                aria-pressed={eclipseAutoSlow}
+                title="Automatically slow playback during live solar or lunar eclipses on the focused planet"
+                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                  eclipseAutoSlow
+                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>Eclipse Slow-Mo</span>
+                <span
+                  className={`font-mono-tabular ${
+                    eclipseAutoSlow ? 'text-amber-300' : 'text-slate-500'
+                  }`}
+                >
+                  {eclipseAutoSlow ? 'On' : 'Off'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onToggleDynamicLighting}
@@ -835,6 +1054,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             </button>
           </div>
         </div>
+      </div>
       </div>
       </div>
     </div>

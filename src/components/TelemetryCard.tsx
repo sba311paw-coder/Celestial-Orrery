@@ -8,9 +8,13 @@ import {
   ChevronRight,
   ChevronUp,
   Compass,
+  Moon,
+  Pause,
+  Play,
   Rewind,
   RotateCcw,
   RotateCw,
+  Sun,
   X,
 } from 'lucide-react';
 import {
@@ -36,6 +40,12 @@ interface TelemetryCardProps {
   focusedBodyId: string | null;
   focusedMoonId?: string | null;
   liveTelemetry: Record<string, LiveBodyTelemetry>;
+  currentSimDays?: number;
+  isPlaying?: boolean;
+  timeScaleDaysPerSec?: number;
+  eclipseDilatedSpeed?: number | null;
+  onTogglePlay?: () => void;
+  onSetSlowMoSpeed?: (absDaysPerSec: number) => void;
   onSelectBody: (bodyId: string | null) => void;
   onSelectMoon?: (bodyId: string, moonId: string) => void;
   onResetOverview: () => void;
@@ -251,6 +261,12 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   focusedBodyId,
   focusedMoonId = null,
   liveTelemetry,
+  currentSimDays = 0,
+  isPlaying = true,
+  timeScaleDaysPerSec = 1,
+  eclipseDilatedSpeed = null,
+  onTogglePlay,
+  onSetSlowMoSpeed,
   onSelectBody,
   onSelectMoon,
   onResetOverview,
@@ -771,6 +787,149 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               </p>
             </div>
           )}
+          {/* Live Solar / Lunar Eclipse Telemetry Banner */}
+          {!isStar &&
+            live?.activeEclipse &&
+            (() => {
+              const ae = live.activeEclipse;
+              const isSolar = ae.kind === 'solar-eclipse';
+              const isImminent = ae.status === 'imminent';
+              const startsIn = Math.max(0, ae.startSimDays - currentSimDays);
+              const totalD = Math.max(1e-5, ae.totalDurationDays);
+              const remD = isImminent
+                ? totalD
+                : Math.max(0, Math.min(totalD, ae.endSimDays - currentSimDays));
+              const progressPct = isImminent
+                ? 0
+                : Math.max(0, Math.min(100, (remD / totalD) * 100));
+              const obsPct = Math.round(ae.obscuration * 100);
+              const phaseWord =
+                ae.phase === 'total'
+                  ? 'Total'
+                  : ae.phase === 'partial'
+                    ? 'Partial'
+                    : 'Penumbral';
+              const fmtDur = (d: number): string => {
+                if (d <= 1e-5) return '0m';
+                const mins = Math.round(d * 1440);
+                if (mins < 60) return `${Math.max(1, mins)}m`;
+                if (d < 1) {
+                  const h = Math.floor(mins / 60);
+                  const m = mins % 60;
+                  return m > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+                }
+                return `${d.toFixed(d < 10 ? 2 : 1)}d`;
+              };
+              const isFast = Math.abs(timeScaleDaysPerSec) > 0.12 && eclipseDilatedSpeed === null;
+
+              return (
+                <div
+                  role="status"
+                  className={`rounded-lg border p-3 space-y-2 ${
+                    isSolar
+                      ? 'border-amber-400/55 bg-amber-950/30'
+                      : 'border-rose-400/55 bg-rose-950/30'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {isSolar ? (
+                        <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                      )}
+                      <span
+                        className={`text-xs font-semibold truncate ${
+                          isSolar ? 'text-amber-200' : 'text-rose-200'
+                        }`}
+                      >
+                        {ae.label}
+                      </span>
+                      <span
+                        className={`font-mono-tabular text-[9.5px] font-semibold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                          isSolar
+                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                        }`}
+                      >
+                        {isImminent ? 'Imminent' : 'Live'}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular text-[11px] font-semibold text-slate-100 shrink-0">
+                      {isImminent ? `In ${fmtDur(startsIn)}` : `T−${fmtDur(remD)}`}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-200 font-medium truncate">
+                      {ae.moonName} · {phaseWord}
+                    </span>
+                    <span className="font-mono-tabular text-slate-300 shrink-0">
+                      {obsPct}% obsc. · b={ae.impactParam.toFixed(2)}
+                    </span>
+                  </div>
+
+                  {!isImminent && (
+                    <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-100 ${
+                          isSolar ? 'bg-amber-400' : 'bg-rose-400'
+                        }`}
+                        style={{ width: `${progressPct.toFixed(1)}%` }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                    <span className="font-mono-tabular text-[10px] text-slate-400">
+                      Total {fmtDur(totalD)}
+                      {eclipseDilatedSpeed !== null && isPlaying
+                        ? ` · Slow-Mo ${Math.abs(eclipseDilatedSpeed).toFixed(2)} d/s`
+                        : ''}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {onSetSlowMoSpeed && isFast && (
+                        <button
+                          type="button"
+                          onClick={() => onSetSlowMoSpeed(0.05)}
+                          className="px-2 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-medium text-amber-200 transition-colors cursor-pointer"
+                        >
+                          0.05 d/s
+                        </button>
+                      )}
+                      {onTogglePlay && (
+                        <button
+                          type="button"
+                          onClick={onTogglePlay}
+                          className="flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer"
+                        >
+                          {isPlaying ? (
+                            <>
+                              <Pause className="w-2.5 h-2.5" />
+                              <span>Pause</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-2.5 h-2.5" />
+                              <span>Play</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      {onSelectMoon && focusedMoonId !== ae.moonId && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectMoon(activeBody.id, ae.moonId)}
+                          className="px-2 py-0.5 rounded border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+                        >
+                          Focus {ae.moonName}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           {/* Live Relative Distance to Sun / Host Star & Orbital State (for planets) */}
           {!isStar && (
             <div className="space-y-3 pb-3 border-b border-slate-800/80">

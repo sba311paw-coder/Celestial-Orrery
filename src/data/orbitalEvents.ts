@@ -970,3 +970,54 @@ export function detectActiveEclipses(
   active.sort((a, b) => a.impactParam - b.impactParam);
   return active;
 }
+
+/**
+ * Evaluates all moon solar/lunar eclipses for a single planet at a given epoch.
+ * Used both for sub-frame focused eclipse detection and real-time slow-mo dilation.
+ */
+export function evaluatePlanetEclipsesAtEpoch(
+  system: StarSystemData,
+  planet: CelestialBodyData,
+  simDays: number
+): ActiveEclipseTelemetry[] {
+  if (!planet.moons || planet.moons.length === 0) return [];
+  const starMass = system.starMassSolar;
+  const kp = computeKeplerianState(planet, simDays, starMass);
+  const found: ActiveEclipseTelemetry[] = [];
+
+  for (let mIdx = 0; mIdx < planet.moons.length; mIdx++) {
+    const m = planet.moons[mIdx];
+    if (Math.abs(m.orbitalPeriodDays) < 0.05) continue;
+
+    const ang = (simDays / m.orbitalPeriodDays) * Math.PI * 2;
+    const inclRad = m.inclinationDeg * DEG_TO_RAD;
+    const cosIncl = Math.cos(inclRad);
+    const mx = kp.x + m.orbitRadiusScene * cosIncl * Math.cos(ang);
+    const my = kp.y + m.orbitRadiusScene * Math.sin(inclRad);
+    const mz = kp.z - m.orbitRadiusScene * cosIncl * Math.sin(ang);
+
+    const detected = evaluatePlanetMoonEclipse(
+      planet.id,
+      planet.name,
+      planet.visualRadius,
+      kp.x,
+      kp.y,
+      kp.z,
+      m.id,
+      m.name,
+      m.radiusScene,
+      mx,
+      my,
+      mz,
+      simDays,
+      { planet, moon: m, starMassSolar: starMass }
+    );
+    if (detected) {
+      found.push(detected);
+    }
+  }
+
+  found.sort((a, b) => a.impactParam - b.impactParam);
+  return found;
+}
+

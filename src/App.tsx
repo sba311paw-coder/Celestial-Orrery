@@ -12,7 +12,10 @@ import {
   Eye,
   EyeOff,
   Keyboard,
+  Pause,
+  Play,
   ScatterChart,
+  X,
 } from 'lucide-react';
 import { BottomControlDock } from './components/BottomControlDock';
 import { HabitableZoneChartModal } from './components/HabitableZoneChartModal';
@@ -31,9 +34,14 @@ import {
   getEventLookaheadDays,
   OrbitalEvent,
 } from './data/orbitalEvents';
-import { ParallaxLiveTelemetry } from './data/parallax';
+import { PARALLAX_BENCHMARK_STARS, ParallaxLiveTelemetry } from './data/parallax';
 import { STAR_SYSTEMS, StarSystemData } from './data/systems';
 import { SurfaceColorMode } from './three/proceduralTextures';
+import {
+  XrCapabilities,
+  XrSessionApi,
+  XrSessionModeChoice,
+} from './three/xrSessionController';
 
 // J2000 reference epoch: Jan 1, 2000 12:00 UTC
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
@@ -90,6 +98,7 @@ export default function App() {
   const [activeSystemId, setActiveSystemId] = useState<string>('solar');
   const [focusedBodyId, setFocusedBodyId] = useState<string | null>(null);
   const [focusedMoonId, setFocusedMoonId] = useState<string | null>(null);
+  const [focusedParallaxStarId, setFocusedParallaxStarId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(14.0);
   const [showOrbits, setShowOrbits] = useState<boolean>(true);
@@ -124,6 +133,8 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
   const [orbitSnap, setOrbitSnap] = useState<boolean>(false);
+  const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(true);
+  const [eclipseDilatedSpeed, setEclipseDilatedSpeed] = useState<number | null>(null);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
   const [overviewSignal, setOverviewSignal] = useState<number>(0);
   const [focusSignal, setFocusSignal] = useState<number>(0);
@@ -148,6 +159,16 @@ export default function App() {
   const [isEditingDate, setIsEditingDate] = useState<boolean>(false);
   const [draftDate, setDraftDate] = useState<string>('');
   const [screenshotSaved, setScreenshotSaved] = useState<boolean>(false);
+  const [xrCapabilities, setXrCapabilities] = useState<XrCapabilities>({
+    checked: false,
+    available: false,
+    vrSupported: false,
+    arSupported: false,
+  });
+  const [xrActiveMode, setXrActiveMode] = useState<XrSessionModeChoice | null>(null);
+  const [xrError, setXrError] = useState<string | null>(null);
+  const xrControlRef = useRef<XrSessionApi | null>(null);
+  const xrDomOverlayRef = useRef<HTMLDivElement | null>(null);
 
   const activeSystem: StarSystemData = useMemo(
     () => STAR_SYSTEMS.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0],
@@ -159,6 +180,38 @@ export default function App() {
     const found = activeSystem.planets.find((p) => p.id === focusedBodyId);
     return found && found.moons && found.moons.length > 0 ? found : null;
   }, [activeSystem, focusedBodyId]);
+
+  const focusedMoonName = useMemo(() => {
+    if (!focusedBodyId || !focusedMoonId) return null;
+    const planet = activeSystem.planets.find((p) => p.id === focusedBodyId);
+    return planet?.moons?.find((m) => m.id === focusedMoonId)?.name ?? null;
+  }, [activeSystem, focusedBodyId, focusedMoonId]);
+
+  const focusedTargetLabel = useMemo(() => {
+    if (focusedParallaxStarId && parallaxView) {
+      const pStar = PARALLAX_BENCHMARK_STARS.find((s) => s.id === focusedParallaxStarId);
+      if (pStar) return `${pStar.name} Parallax`;
+    }
+    if (focusedMoonName) return `${focusedMoonName} Orbit`;
+    if (focusedBodyId) {
+      if (focusedBodyId === activeSystem.star.id) return `${activeSystem.star.name} Orbit`;
+      const planet = activeSystem.planets.find((p) => p.id === focusedBodyId);
+      if (planet) return `${planet.name} Orbit`;
+    }
+    return `${activeSystem.shortLabel} Overview`;
+  }, [activeSystem, focusedBodyId, focusedMoonName, focusedParallaxStarId, parallaxView]);
+
+  const handleXrSessionChange = useCallback(
+    (mode: XrSessionModeChoice | null, error?: string | null) => {
+      setXrActiveMode(mode);
+      if (error !== undefined) {
+        setXrError(error);
+      } else if (mode !== null) {
+        setXrError(null);
+      }
+    },
+    []
+  );
 
   const formattedEpoch = useMemo(() => formatSimEpoch(displayDays), [displayDays]);
 
@@ -202,6 +255,7 @@ export default function App() {
       setActiveSystemId(systemId);
       setFocusedBodyId(null);
       setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
       setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
       simDaysRef.current = startDays;
       setDisplayDays(startDays);
@@ -215,7 +269,23 @@ export default function App() {
   const handleSelectBody = useCallback((bodyId: string | null) => {
     setFocusedBodyId(bodyId);
     setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
     setFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectParallaxStar = useCallback((starId: string | null) => {
+    setFocusedParallaxStarId(starId);
+    setFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleToggleParallaxView = useCallback(() => {
+    setParallaxView((prev) => {
+      const next = !prev;
+      if (!next) {
+        setFocusedParallaxStarId(null);
+      }
+      return next;
+    });
   }, []);
 
   const handleToggleStabilityHeatmap = useCallback(() => {
@@ -231,12 +301,14 @@ export default function App() {
   const handleSelectMoon = useCallback((bodyId: string, moonId: string) => {
     setFocusedBodyId(bodyId);
     setFocusedMoonId(moonId);
+    setFocusedParallaxStarId(null);
     setFocusSignal((n) => n + 1);
   }, []);
 
   const handleResetOverview = useCallback(() => {
     setFocusedBodyId(null);
     setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
     setOverviewSignal((n) => n + 1);
   }, []);
 
@@ -274,16 +346,72 @@ export default function App() {
       if (ev.moonId) {
         setFocusedBodyId(ev.primaryBodyId);
         setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
         setFocusSignal((n) => n + 1);
+      } else if (ev.category === 'solar-transit') {
+        setFocusedBodyId(ev.secondaryBodyId ?? ev.primaryBodyId);
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+        setFocusSignal((n) => n + 1);
+      }
+      if (ev.category === 'solar-eclipse' || ev.category === 'lunar-eclipse') {
+        setTimeScaleDaysPerSec((prev) => {
+          const dir = prev < 0 ? -1 : 1;
+          return Math.abs(prev) > 0.2 ? dir * 0.08 : prev;
+        });
+      } else if (ev.category === 'solar-transit') {
+        setTimeScaleDaysPerSec((prev) => {
+          const dir = prev < 0 ? -1 : 1;
+          return Math.abs(prev) > 0.5 ? dir * 0.25 : prev;
+        });
       }
     },
     [activeSystem, syncEclipsesForEpoch]
   );
 
-  const handleSelectActiveEclipse = useCallback((eclipse: ActiveEclipseTelemetry) => {
-    setFocusedBodyId(eclipse.planetId);
-    setFocusedMoonId(null);
-    setFocusSignal((n) => n + 1);
+  const handleSelectActiveEclipse = useCallback(
+    (eclipse: ActiveEclipseTelemetry) => {
+      setFocusedBodyId(eclipse.planetId);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setFocusSignal((n) => n + 1);
+
+      const curDays = simDaysRef.current;
+      const outsideActiveWindow =
+        eclipse.status === 'imminent' ||
+        curDays < eclipse.startSimDays ||
+        curDays > eclipse.endSimDays;
+      if (outsideActiveWindow) {
+        const targetDays =
+          eclipse.startSimDays + Math.max(0.002, eclipse.totalDurationDays * 0.28);
+        simDaysRef.current = targetDays;
+        setDisplayDays(targetDays);
+        setEventAnchorDays(targetDays);
+        setIsEditingDate(false);
+        setResetTrailsSignal((n) => n + 1);
+        syncEclipsesForEpoch(activeSystem, targetDays);
+      }
+
+      const idealInspectSpeed = Math.max(
+        0.02,
+        Math.min(0.2, eclipse.totalDurationDays / 10)
+      );
+      setTimeScaleDaysPerSec((prev) => {
+        const dir = prev < 0 ? -1 : 1;
+        return Math.abs(prev) > idealInspectSpeed * 1.35
+          ? dir * Number(idealInspectSpeed.toFixed(3))
+          : prev;
+      });
+    },
+    [activeSystem, syncEclipsesForEpoch]
+  );
+
+  const handleSetSlowMoSpeed = useCallback((absDaysPerSec: number) => {
+    setTimeScaleDaysPerSec((prev) => {
+      const dir = prev < 0 ? -1 : 1;
+      return dir * absDaysPerSec;
+    });
+    setIsPlaying(true);
   }, []);
 
   const handleHalfOrbitJump = useCallback(
@@ -312,7 +440,7 @@ export default function App() {
       if (detectedEclipses.length > 0) {
         eclipseHoldRef.current = {
           eclipses: detectedEclipses,
-          expiresAtMs: now + 900,
+          expiresAtMs: now + 2400,
         };
         setActiveEclipses(detectedEclipses);
       } else if (
@@ -373,6 +501,7 @@ export default function App() {
       }
       setFocusedBodyId(bodyId ?? null);
       setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
       if (bodyId) {
         setFocusSignal((n) => n + 1);
       } else {
@@ -399,6 +528,7 @@ export default function App() {
       }
       setFocusedBodyId(bodyId);
       setFocusedMoonId(moonId);
+      setFocusedParallaxStarId(null);
       setFocusSignal((n) => n + 1);
       setComparisonOpen(false);
       setHzChartOpen(false);
@@ -429,6 +559,8 @@ export default function App() {
           setNotesOpen(false);
         } else if (comparisonOpen) {
           setComparisonOpen(false);
+        } else if (focusedParallaxStarId) {
+          setFocusedParallaxStarId(null);
         } else {
           handleResetOverview();
         }
@@ -507,6 +639,7 @@ export default function App() {
             : (curIdx + dir + bodies.length) % bodies.length;
         setFocusedBodyId(bodies[nextIdx].id);
         setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
         setFocusSignal((n) => n + 1);
       } else if (e.key === 'v' || e.key === 'V') {
         const nextMode = viewOrder[(viewOrder.indexOf(cameraViewMode) + 1) % viewOrder.length];
@@ -536,7 +669,7 @@ export default function App() {
       } else if (e.key === 'j' || e.key === 'J') {
         setShowLagrangeContours((v) => !v);
       } else if (e.key === 'p' || e.key === 'P') {
-        setParallaxView((v) => !v);
+        handleToggleParallaxView();
       } else if (e.key === 'w' || e.key === 'W') {
         setShowVelocityVectors((v) => !v);
       } else if (e.key === 'y' || e.key === 'Y') {
@@ -568,11 +701,13 @@ export default function App() {
     cameraViewMode,
     comparisonOpen,
     focusedBodyId,
+    focusedParallaxStarId,
     handleChangeCameraViewMode,
     handleExportScreenshot,
     handleResetEpoch,
     handleResetOverview,
     handleSelectSystem,
+    handleToggleParallaxView,
     handleToggleStabilityHeatmap,
     hzChartOpen,
     notesOpen,
@@ -586,8 +721,10 @@ export default function App() {
         system={activeSystem}
         focusedBodyId={focusedBodyId}
         focusedMoonId={focusedMoonId}
+        focusedParallaxStarId={focusedParallaxStarId}
         onSelectBody={handleSelectBody}
         onSelectMoon={handleSelectMoon}
+        onSelectParallaxStar={handleSelectParallaxStar}
         isPlaying={isPlaying}
         timeScaleDaysPerSec={timeScaleDaysPerSec}
         simDaysRef={simDaysRef}
@@ -627,14 +764,61 @@ export default function App() {
         cameraViewMode={cameraViewMode}
         orbitSnap={orbitSnap}
         showOrbitSnapBadge={orbitSnap && !zenMode}
+        eclipseAutoSlow={eclipseAutoSlow}
         cameraViewSignal={cameraViewSignal}
         overviewSignal={overviewSignal}
         focusSignal={focusSignal}
         resetTrailsSignal={resetTrailsSignal}
         captureScreenshotRef={screenshotCaptureRef}
+        xrControlRef={xrControlRef}
+        xrDomOverlayRef={xrDomOverlayRef}
+        onXrCapabilitiesChange={setXrCapabilities}
+        onXrSessionChange={handleXrSessionChange}
         onTelemetryUpdate={handleTelemetryUpdate}
+        onEclipseDilationChange={setEclipseDilatedSpeed}
         onParallaxUpdate={setParallaxTelemetry}
       />
+
+      {/* WebXR AR DOM Overlay HUD (active during immersive-ar passthrough) */}
+      <div
+        ref={xrDomOverlayRef}
+        className={
+          xrActiveMode === 'immersive-ar'
+            ? 'fixed inset-x-0 top-4 z-50 flex justify-center px-4 pointer-events-none'
+            : 'hidden'
+        }
+      >
+        <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-cyan-500/45 bg-[#0a0f1c]/92 px-3 py-2 shadow-2xl">
+          <span className="text-xs font-medium text-cyan-200 whitespace-nowrap">
+            AR · {focusedTargetLabel}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsPlaying((p) => !p)}
+            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+          >
+            {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
+          {(focusedBodyId !== null || focusedParallaxStarId !== null) && (
+            <button
+              type="button"
+              onClick={handleResetOverview}
+              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+            >
+              Overview
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => xrControlRef.current?.exitXr()}
+            className="flex items-center gap-1 rounded-md border border-rose-500/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer whitespace-nowrap"
+          >
+            <X className="w-3 h-3" />
+            <span>Exit AR</span>
+          </button>
+        </div>
+      </div>
 
       {/* Top Navigation & System Switcher Ribbon */}
       <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex items-center justify-between gap-4 px-4 sm:px-6 py-3">
@@ -808,6 +992,12 @@ export default function App() {
             focusedBodyId={focusedBodyId}
             focusedMoonId={focusedMoonId}
             liveTelemetry={liveTelemetry}
+            currentSimDays={displayDays}
+            isPlaying={isPlaying}
+            timeScaleDaysPerSec={timeScaleDaysPerSec}
+            eclipseDilatedSpeed={eclipseDilatedSpeed}
+            onTogglePlay={() => setIsPlaying((p) => !p)}
+            onSetSlowMoSpeed={handleSetSlowMoSpeed}
             onSelectBody={handleSelectBody}
             onSelectMoon={handleSelectMoon}
             onResetOverview={handleResetOverview}
@@ -823,8 +1013,13 @@ export default function App() {
           {parallaxView && (
             <ParallaxPanel
               telemetry={parallaxTelemetry}
+              focusedParallaxStarId={focusedParallaxStarId}
+              onSelectParallaxStar={handleSelectParallaxStar}
               onHalfOrbitJump={handleHalfOrbitJump}
-              onClose={() => setParallaxView(false)}
+              onClose={() => {
+                setParallaxView(false);
+                setFocusedParallaxStarId(null);
+              }}
             />
           )}
           {focusedPlanetWithMoons && (
@@ -834,6 +1029,10 @@ export default function App() {
               focusedMoonId={focusedMoonId}
               simDays={displayDays}
               activeEclipses={activeEclipses}
+              isPlaying={isPlaying}
+              timeScaleDaysPerSec={timeScaleDaysPerSec}
+              onTogglePlay={() => setIsPlaying((p) => !p)}
+              onSetSlowMoSpeed={handleSetSlowMoSpeed}
               onSelectMoon={handleSelectMoon}
               onSelectPlanet={(planetId) => handleSelectBody(planetId)}
             />
@@ -851,6 +1050,9 @@ export default function App() {
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           timeScaleDaysPerSec={timeScaleDaysPerSec}
+          eclipseDilatedSpeed={eclipseDilatedSpeed}
+          eclipseAutoSlow={eclipseAutoSlow}
+          onToggleEclipseAutoSlow={() => setEclipseAutoSlow((v) => !v)}
           onChangeTimeScale={setTimeScaleDaysPerSec}
           onResetEpoch={handleResetEpoch}
           showOrbits={showOrbits}
@@ -880,7 +1082,7 @@ export default function App() {
           showHeliopause={showHeliopause}
           onToggleHeliopause={() => setShowHeliopause((v) => !v)}
           parallaxView={parallaxView}
-          onToggleParallaxView={() => setParallaxView((v) => !v)}
+          onToggleParallaxView={handleToggleParallaxView}
           sunIntensity={sunIntensity}
           onChangeSunIntensity={setSunIntensity}
           ambientLightEnabled={ambientLightEnabled}
@@ -905,6 +1107,13 @@ export default function App() {
           onChangeCameraViewMode={handleChangeCameraViewMode}
           orbitSnap={orbitSnap}
           onToggleOrbitSnap={() => setOrbitSnap((v) => !v)}
+          focusedMoonName={focusedMoonName}
+          xrCapabilities={xrCapabilities}
+          xrActiveMode={xrActiveMode}
+          xrError={xrError}
+          onEnterXr={(mode) => xrControlRef.current?.enterXr(mode)}
+          onExitXr={() => xrControlRef.current?.exitXr()}
+          onDismissXrError={() => setXrError(null)}
           dockCollapsed={dockCollapsed}
           onToggleDockCollapsed={() => setDockCollapsed((c) => !c)}
         />
@@ -918,6 +1127,7 @@ export default function App() {
           activeEclipses={activeEclipses}
           focusedBodyId={focusedBodyId}
           currentSimDays={displayDays}
+          eclipseDilatedSpeed={eclipseDilatedSpeed}
           formatEpochDate={formatSimEpoch}
           onJumpToEvent={handleJumpToEvent}
           onSelectActiveEclipse={handleSelectActiveEclipse}
