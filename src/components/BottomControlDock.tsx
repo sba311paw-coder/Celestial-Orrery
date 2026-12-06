@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Lock,
   Pause,
   Play,
   RotateCcw,
@@ -72,6 +73,8 @@ interface BottomControlDockProps {
   onChangeSurfaceColorMode: (mode: SurfaceColorMode) => void;
   cameraViewMode: CameraViewMode;
   onChangeCameraViewMode: (mode: CameraViewMode) => void;
+  orbitSnap: boolean;
+  onToggleOrbitSnap: () => void;
   dockCollapsed: boolean;
   onToggleDockCollapsed: () => void;
 }
@@ -173,6 +176,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onChangeSurfaceColorMode,
   cameraViewMode,
   onChangeCameraViewMode,
+  orbitSnap,
+  onToggleOrbitSnap,
   dockCollapsed,
   onToggleDockCollapsed,
 }) => {
@@ -259,29 +264,49 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
           <div className="hidden sm:block w-px h-5 bg-slate-800 shrink-0" />
 
-          {/* Camera Perspective Selector */}
-          <div
-            role="group"
-            aria-label="Camera perspective"
-            className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
-          >
-            {CAMERA_VIEW_MODES.map((mode) => {
-              const active = cameraViewMode === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={() => onChangeCameraViewMode(mode.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                      : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
-                  }`}
-                >
-                  {mode.label}
-                </button>
-              );
-            })}
+          {/* Camera Perspective Selector & Orbit Snap Lock */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div
+              role="group"
+              aria-label="Camera perspective"
+              className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+            >
+              {CAMERA_VIEW_MODES.map((mode) => {
+                const active = cameraViewMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => onChangeCameraViewMode(mode.id)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                        : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleOrbitSnap}
+              aria-pressed={orbitSnap}
+              title="Lock camera distance relative to focused body's semi-major axis (.)"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                orbitSnap
+                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                  : 'bg-[#070b14] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+              }`}
+            >
+              <Lock className={`w-3 h-3 shrink-0 ${orbitSnap ? 'text-cyan-300' : 'text-slate-500'}`} />
+              <span>Orbit Snap</span>
+              <span className={`font-mono-tabular ${orbitSnap ? 'text-cyan-300' : 'text-slate-500'}`}>
+                {orbitSnap ? 'On' : 'Off'}
+              </span>
+            </button>
           </div>
         </div>
 

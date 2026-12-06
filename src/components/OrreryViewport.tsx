@@ -37,11 +37,13 @@ import {
   CelestialBodyData,
   computeKeplerianState,
   computeKeplerianVelocityDir,
+  computeOrbitSnapDistance,
   evaluateApparentRetrograde,
   getStarColorFromTemperature,
   KeplerianState,
   StarSystemData,
 } from '../data/systems';
+import { Lock } from 'lucide-react';
 import {
   appendOrbitalTrailPoint,
   applyPlanetSurfaceColorMode,
@@ -162,6 +164,8 @@ export interface OrreryViewportProps {
   showRotationLabels?: boolean;
   surfaceColorMode: SurfaceColorMode;
   cameraViewMode: CameraViewMode;
+  orbitSnap?: boolean;
+  showOrbitSnapBadge?: boolean;
   cameraViewSignal: number;
   overviewSignal: number;
   focusSignal?: number;
@@ -233,6 +237,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   showRotationLabels = true,
   surfaceColorMode,
   cameraViewMode,
+  orbitSnap = false,
+  showOrbitSnapBadge = orbitSnap,
   cameraViewSignal,
   overviewSignal,
   focusSignal = 0,
@@ -281,6 +287,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   } | null>(null);
   const velocityLabelRef = useRef<HTMLDivElement | null>(null);
   const velocityTextRef = useRef<HTMLSpanElement | null>(null);
+  const orbitSnapTextRef = useRef<HTMLSpanElement | null>(null);
   const labelPointerHandledRef = useRef<boolean>(false);
   const captureHandlerRef = useRef(captureScreenshotRef);
   captureHandlerRef.current = captureScreenshotRef;
@@ -329,6 +336,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showRotationLabels,
     surfaceColorMode,
     cameraViewMode,
+    orbitSnap,
     onTelemetryUpdate,
     onParallaxUpdate,
   });
@@ -373,6 +381,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showRotationLabels,
     surfaceColorMode,
     cameraViewMode,
+    orbitSnap,
     onTelemetryUpdate,
     onParallaxUpdate,
   };
@@ -402,6 +411,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const prevShowHillSphereRef = useRef<boolean>(showHillSphere);
   const prevShowHeliopauseRef = useRef<boolean>(showHeliopause);
   const prevShowVelocityVectorsRef = useRef<boolean>(showVelocityVectors);
+  const prevOrbitSnapRef = useRef<boolean>(orbitSnap);
 
   useEffect(() => {
     if (prevSystemIdRef.current !== system.id) {
@@ -482,6 +492,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     }
   }, [showVelocityVectors, focusedBodyId, system.star.id]);
+
+  useEffect(() => {
+    if (prevOrbitSnapRef.current !== orbitSnap) {
+      prevOrbitSnapRef.current = orbitSnap;
+      if (orbitSnap) {
+        cameraFlightRef.current.pendingInit = true;
+      }
+    }
+  }, [orbitSnap]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -1346,6 +1365,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         showRotationLabels: curShowRotationLabels,
         surfaceColorMode: curSurfaceColorMode,
         cameraViewMode: viewMode,
+        orbitSnap: curOrbitSnap,
         onTelemetryUpdate: pushTelemetry,
         onParallaxUpdate: pushParallax,
       } = propsRef.current;
@@ -1710,12 +1730,95 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         focusedPlanet.root.updateMatrixWorld(true);
       }
 
+      // Compute Orbit Snap fixed distance relative to focused body's semi-major axis
+      let activeSnapDist = 0;
+      if (curOrbitSnap) {
+        let snapLabelText = '';
+        if (focusedPlanet && focusedMoon && !curShowHillSphere) {
+          activeSnapDist = computeOrbitSnapDistance({
+            kind: 'moon',
+            system: curSys,
+            planet: focusedPlanet.data,
+            moon: focusedMoon.spec,
+          });
+          snapLabelText = `${focusedMoon.spec.name} · a = ${focusedMoon.spec.orbitRadiusScene.toFixed(2)}u · ${activeSnapDist.toFixed(1)}u`;
+        } else if (focusedPlanet) {
+          const rCurSnap = Math.hypot(
+            focusedPlanet.root.position.x,
+            focusedPlanet.root.position.y,
+            focusedPlanet.root.position.z
+          );
+          const hillRSnap =
+            curShowHillSphere && rCurSnap > 0.2
+              ? computeVisualHillRadius(
+                  focusedPlanet.data,
+                  curSys.starMassSolar,
+                  rCurSnap,
+                  starVisR
+                )
+              : 0;
+          const velDistMinSnap = curShowVelocityVectors
+            ? focusedPlanet.data.visualRadius * 3.2 + 5.8
+            : 0;
+          activeSnapDist = computeOrbitSnapDistance({
+            kind: 'planet',
+            system: curSys,
+            planet: focusedPlanet.data,
+            showRings: ringsVis,
+            hillRadiusScene: hillRSnap,
+            velocityMinDist: velDistMinSnap,
+          });
+          const aVal = focusedPlanet.data.semiMajorAxisAU;
+          const aStr = aVal < 0.1 ? `${aVal.toFixed(4)} AU` : aVal < 1 ? `${aVal.toFixed(3)} AU` : `${aVal.toFixed(2)} AU`;
+          snapLabelText = `${focusedPlanet.data.name} · a = ${aStr} · ${activeSnapDist.toFixed(1)}u`;
+        } else if (curFocus && builtStar && curFocus === builtStar.data.id) {
+          activeSnapDist = computeOrbitSnapDistance({
+            kind: 'star',
+            system: curSys,
+          });
+          snapLabelText = `${builtStar.data.name} · Inner a · ${activeSnapDist.toFixed(1)}u`;
+        } else {
+          activeSnapDist = computeOrbitSnapDistance({
+            kind: 'overview',
+            system: curSys,
+            showHeliopause: curShowHeliopause,
+          });
+          const outerAU = curSys.planets[curSys.planets.length - 1]?.semiMajorAxisAU ?? 1;
+          const outerStr = outerAU < 1 ? `${outerAU.toFixed(3)} AU` : `${outerAU.toFixed(2)} AU`;
+          snapLabelText = `${curSys.shortLabel} · Outer a = ${outerStr} · ${activeSnapDist.toFixed(1)}u`;
+        }
+        if (orbitSnapTextRef.current && orbitSnapTextRef.current.textContent !== snapLabelText) {
+          orbitSnapTextRef.current.textContent = snapLabelText;
+        }
+      }
+
       // Helper to compute live destination target & camera framing position
       const computeGoalPose = () => {
         if (focusedPlanet && focusedMoon && !curShowHillSphere) {
           focusedMoon.mesh.getWorldPosition(_goalTarget);
-          const mDist = Math.max(focusedMoon.spec.radiusScene * 9.5, 2.15);
-          if (viewMode === 'top-down') {
+          const mDist =
+            curOrbitSnap && activeSnapDist > 0
+              ? activeSnapDist
+              : Math.max(focusedMoon.spec.radiusScene * 9.5, 2.15);
+          if (curOrbitSnap && activeSnapDist > 0) {
+            if (viewMode === 'top-down') {
+              _vec3D.set(0, 1, 0.008).normalize();
+            } else if (viewMode === 'isometric') {
+              _vec3D.set(0.82, 0.68, 0.82).normalize();
+            } else {
+              _vec3A.copy(_goalTarget).normalize();
+              if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
+              _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
+              _vec3D
+                .set(
+                  _vec3A.x * 0.62 + _vec3B.x * 0.72,
+                  0.34,
+                  _vec3A.z * 0.62 + _vec3B.z * 0.72
+                )
+                .normalize();
+            }
+            _goalPos.copy(_goalTarget).addScaledVector(_vec3D, mDist);
+          } else if (viewMode === 'top-down') {
             _goalPos.set(_goalTarget.x, _goalTarget.y + mDist * 1.45, _goalTarget.z + 0.01);
           } else if (viewMode === 'isometric') {
             _goalPos.set(
@@ -1755,9 +1858,30 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const velDistMin = curShowVelocityVectors
             ? focusedPlanet.data.visualRadius * 3.2 + 5.8
             : 0;
-          const dist = Math.max(baseDist, hillR * 2.85, velDistMin);
+          const dist =
+            curOrbitSnap && activeSnapDist > 0
+              ? activeSnapDist
+              : Math.max(baseDist, hillR * 2.85, velDistMin);
 
-          if (viewMode === 'top-down') {
+          if (curOrbitSnap && activeSnapDist > 0) {
+            if (viewMode === 'top-down') {
+              _vec3D.set(0, 1, 0.008).normalize();
+            } else if (viewMode === 'isometric') {
+              _vec3D.set(0.82, 0.72, 0.82).normalize();
+            } else {
+              _vec3A.copy(curPos).normalize();
+              if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
+              _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
+              _vec3D
+                .set(
+                  _vec3A.x * 0.65 + _vec3B.x * 0.72,
+                  0.36,
+                  _vec3A.z * 0.65 + _vec3B.z * 0.72
+                )
+                .normalize();
+            }
+            _goalPos.copy(curPos).addScaledVector(_vec3D, dist);
+          } else if (viewMode === 'top-down') {
             _goalPos.set(curPos.x, curPos.y + dist * 1.45, curPos.z + 0.01);
           } else if (viewMode === 'isometric') {
             _goalPos.set(
@@ -1779,8 +1903,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         } else if (curFocus && builtStar && curFocus === builtStar.data.id) {
           _goalTarget.set(0, 0, 0);
-          const starDist = builtStar.data.visualRadius * 4.6;
-          if (viewMode === 'top-down') {
+          const starDist =
+            curOrbitSnap && activeSnapDist > 0
+              ? activeSnapDist
+              : builtStar.data.visualRadius * 4.6;
+          if (curOrbitSnap && activeSnapDist > 0) {
+            if (viewMode === 'top-down') {
+              _vec3D.set(0, 1, 0.008).normalize();
+            } else if (viewMode === 'isometric') {
+              _vec3D.set(0.74, 0.64, 0.74).normalize();
+            } else {
+              _vec3D.set(0, 0.42, 1).normalize();
+            }
+            _goalPos.copy(_vec3D).multiplyScalar(starDist);
+          } else if (viewMode === 'top-down') {
             _goalPos.set(0, starDist * 1.35, 0.01);
           } else if (viewMode === 'isometric') {
             _goalPos.set(starDist * 0.74, starDist * 0.64, starDist * 0.74);
@@ -1789,25 +1925,37 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         } else {
           _goalTarget.set(0, 0, 0);
-          const hpR = curSys.heliosphere.heliopauseScene;
-          if (viewMode === 'top-down') {
-            const topY = curShowHeliopause
-              ? Math.max(curSys.orreryOuterRadius * 1.85, hpR * 2.95)
-              : curSys.orreryOuterRadius * 1.85;
-            _goalPos.set(0, topY, 0.01);
-          } else if (viewMode === 'isometric') {
-            const isoDist = curShowHeliopause
-              ? Math.max(curSys.orreryOuterRadius * 0.98, hpR * 1.68)
-              : curSys.orreryOuterRadius * 0.98;
-            _goalPos.set(isoDist, isoDist * 0.82, isoDist);
-          } else {
-            const [dx, dy, dz] = curSys.defaultCameraPos;
-            if (curShowHeliopause) {
-              const baseLen = Math.max(1, Math.hypot(dx, dy, dz));
-              const scale = Math.max(1.25, (hpR * 2.85) / baseLen);
-              _goalPos.set(dx * scale, dy * scale, dz * scale);
+          if (curOrbitSnap && activeSnapDist > 0) {
+            if (viewMode === 'top-down') {
+              _vec3D.set(0, 1, 0.008).normalize();
+            } else if (viewMode === 'isometric') {
+              _vec3D.set(1, 0.82, 1).normalize();
             } else {
-              _goalPos.set(dx, dy, dz);
+              const [dx, dy, dz] = curSys.defaultCameraPos;
+              _vec3D.set(dx, dy, dz).normalize();
+            }
+            _goalPos.copy(_vec3D).multiplyScalar(activeSnapDist);
+          } else {
+            const hpR = curSys.heliosphere.heliopauseScene;
+            if (viewMode === 'top-down') {
+              const topY = curShowHeliopause
+                ? Math.max(curSys.orreryOuterRadius * 1.85, hpR * 2.95)
+                : curSys.orreryOuterRadius * 1.85;
+              _goalPos.set(0, topY, 0.01);
+            } else if (viewMode === 'isometric') {
+              const isoDist = curShowHeliopause
+                ? Math.max(curSys.orreryOuterRadius * 0.98, hpR * 1.68)
+                : curSys.orreryOuterRadius * 0.98;
+              _goalPos.set(isoDist, isoDist * 0.82, isoDist);
+            } else {
+              const [dx, dy, dz] = curSys.defaultCameraPos;
+              if (curShowHeliopause) {
+                const baseLen = Math.max(1, Math.hypot(dx, dy, dz));
+                const scale = Math.max(1.25, (hpR * 2.85) / baseLen);
+                _goalPos.set(dx * scale, dy * scale, dz * scale);
+              } else {
+                _goalPos.set(dx, dy, dz);
+              }
             }
           }
         }
@@ -1818,6 +1966,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const prefersReducedMotion =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      controls.enableZoom = !curOrbitSnap;
 
       if (flight.pendingInit) {
         flight.pendingInit = false;
@@ -1843,6 +1993,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       if (flight.active) {
         computeGoalPose();
+        controls.minDistance = 1.5;
+        controls.maxDistance = 270;
         flight.progress = Math.min(1, flight.progress + dt / flight.duration);
         const t = flight.progress;
         // C2-continuous quintic smootherstep easing
@@ -1880,6 +2032,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             controls.target.add(_vec3A);
             camera.position.add(_vec3A);
           }
+        }
+        if (curOrbitSnap && activeSnapDist > 0) {
+          controls.minDistance = activeSnapDist;
+          controls.maxDistance = activeSnapDist;
+        } else {
+          controls.minDistance = 1.5;
+          controls.maxDistance = 270;
         }
         controls.enableDamping = !isSoftwareGl;
         controls.update();
@@ -3617,10 +3776,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         </div>
       </div>
 
-      {/* Top-Center Analytical Indicator Stack: Stability Heatmap Legend & Active Resonances */}
-      {((showHillSphere && showStabilityHeatmap && showStabilityLegend) ||
+      {/* Top-Center Analytical Indicator Stack: Orbit Snap Lock, Stability Heatmap Legend & Active Resonances */}
+      {((orbitSnap && showOrbitSnapBadge) ||
+        (showHillSphere && showStabilityHeatmap && showStabilityLegend) ||
         (showResonances && showResonanceLabels && activeResonances.length > 0)) && (
         <div className="pointer-events-none fixed top-[58px] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[92vw]">
+          {orbitSnap && showOrbitSnapBadge && (
+            <div
+              role="status"
+              aria-label="Orbit Snap semi-major axis distance lock active"
+              className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-cyan-400/55 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+            >
+              <Lock className="w-3 h-3 text-cyan-400 shrink-0" aria-hidden="true" />
+              <span className="font-display font-semibold text-cyan-200">Orbit Snap</span>
+              <span ref={orbitSnapTextRef} className="font-mono-tabular text-cyan-300" />
+              <span className="hidden sm:inline text-slate-500">·</span>
+              <span className="hidden sm:inline text-slate-400">Zoom Locked</span>
+            </div>
+          )}
           {showHillSphere && showStabilityHeatmap && showStabilityLegend && (
             <div
               role="note"

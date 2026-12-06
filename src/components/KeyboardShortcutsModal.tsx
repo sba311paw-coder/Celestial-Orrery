@@ -33,6 +33,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['1', '–', '5'], description: 'Switch active star system' },
       { keys: ['←', '→'], description: 'Focus previous or next celestial body' },
       { keys: ['V'], description: 'Cycle camera perspective view' },
+      { keys: ['.'], description: 'Toggle Orbit Snap camera distance lock' },
       { keys: ['Esc'], description: 'Return to system overview or close modal' },
     ],
   },
@@ -67,6 +68,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: 'Interface & Tools',
     items: [
       { keys: ['S'], description: 'Export PNG screenshot of 3D view' },
+      { keys: ['/'], description: 'Open or close Mass–Orbit HZ Clustering chart' },
       { keys: ['C'], description: 'Open or close system comparison' },
       { keys: ['N'], description: 'Open or close Solar System review notes' },
       { keys: ['H'], description: 'Toggle Zen mode (hide / show HUD)' },

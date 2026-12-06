@@ -1707,3 +1707,56 @@ export function evaluateApparentRetrograde(
     observerName: observer.name.replace(/\s*\([^)]*\)/g, ''),
   };
 }
+
+export interface OrbitSnapTarget {
+  kind: 'overview' | 'star' | 'planet' | 'moon';
+  system: StarSystemData;
+  planet?: CelestialBodyData;
+  moon?: MoonSpec;
+  showRings?: boolean;
+  hillRadiusScene?: number;
+  velocityMinDist?: number;
+  showHeliopause?: boolean;
+}
+
+/**
+ * Computes a locked Orbit Snap camera distance anchored relative to the focused
+ * body's orbital semi-major axis (with clearance for globe, rings, and active overlays).
+ */
+export function computeOrbitSnapDistance(target: OrbitSnapTarget): number {
+  const {
+    kind,
+    system,
+    planet,
+    moon,
+    showRings = true,
+    hillRadiusScene = 0,
+    velocityMinDist = 0,
+    showHeliopause = false,
+  } = target;
+
+  if (kind === 'moon' && moon) {
+    const semiMajorSnap = Math.max(moon.orbitRadiusScene * 0.92, 2.2);
+    const minClearance = Math.max(moon.radiusScene * 9.0, 2.2);
+    return Math.max(semiMajorSnap, minClearance);
+  }
+
+  if (kind === 'planet' && planet) {
+    const semiMajorScene = Math.max(planet.orbitRadiusScene, planet.visualRadius * 3.0);
+    // Lock distance directly proportional to semi-major axis in scene space
+    const semiMajorSnap = Math.max(semiMajorScene * 0.48, 3.4);
+    const ringFactor = planet.rings && showRings ? planet.rings.outerScale * 1.18 : 1.0;
+    const bodyClearance = Math.max(planet.visualRadius * 3.5 * ringFactor, 3.1);
+    return Math.max(semiMajorSnap, bodyClearance, hillRadiusScene * 2.8, velocityMinDist);
+  }
+
+  if (kind === 'star') {
+    const innerSemiMajor = system.planets[0]?.orbitRadiusScene ?? system.star.visualRadius * 3.5;
+    return Math.max(system.star.visualRadius * 4.6, innerSemiMajor * 1.25);
+  }
+
+  // System overview: frame the full semi-major axis architecture
+  const hpDist = showHeliopause ? system.heliosphere.heliopauseScene * 2.65 : 0;
+  return Math.max(system.orreryOuterRadius * 1.38, hpDist);
+}
+

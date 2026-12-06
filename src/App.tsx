@@ -4,8 +4,18 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, BookOpen, Camera, Check, Eye, EyeOff, Keyboard } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Camera,
+  Check,
+  Eye,
+  EyeOff,
+  Keyboard,
+  ScatterChart,
+} from 'lucide-react';
 import { BottomControlDock } from './components/BottomControlDock';
+import { HabitableZoneChartModal } from './components/HabitableZoneChartModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { MoonPhasesPanel } from './components/MoonPhasesPanel';
 import { OrbitalEventTicker } from './components/OrbitalEventTicker';
@@ -109,9 +119,11 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [zenMode, setZenMode] = useState<boolean>(false);
   const [comparisonOpen, setComparisonOpen] = useState<boolean>(false);
+  const [hzChartOpen, setHzChartOpen] = useState<boolean>(false);
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
+  const [orbitSnap, setOrbitSnap] = useState<boolean>(false);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
   const [overviewSignal, setOverviewSignal] = useState<number>(0);
   const [focusSignal, setFocusSignal] = useState<number>(0);
@@ -367,6 +379,7 @@ export default function App() {
         setOverviewSignal((n) => n + 1);
       }
       setComparisonOpen(false);
+      setHzChartOpen(false);
       setNotesOpen(false);
     },
     [activeSystemId, syncEclipsesForEpoch]
@@ -388,6 +401,7 @@ export default function App() {
       setFocusedMoonId(moonId);
       setFocusSignal((n) => n + 1);
       setComparisonOpen(false);
+      setHzChartOpen(false);
       setNotesOpen(false);
     },
     [activeSystemId, syncEclipsesForEpoch]
@@ -409,6 +423,8 @@ export default function App() {
       if (e.key === 'Escape') {
         if (shortcutsOpen) {
           setShortcutsOpen(false);
+        } else if (hzChartOpen) {
+          setHzChartOpen(false);
         } else if (notesOpen) {
           setNotesOpen(false);
         } else if (comparisonOpen) {
@@ -422,13 +438,24 @@ export default function App() {
       if (e.key === '?') {
         e.preventDefault();
         setComparisonOpen(false);
+        setHzChartOpen(false);
         setNotesOpen(false);
         setShortcutsOpen((o) => !o);
         return;
       }
 
+      if (e.key === '/') {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        setComparisonOpen(false);
+        setNotesOpen(false);
+        setHzChartOpen((o) => !o);
+        return;
+      }
+
       if (e.key === 'c' || e.key === 'C') {
         setShortcutsOpen(false);
+        setHzChartOpen(false);
         setNotesOpen(false);
         setComparisonOpen((o) => !o);
         return;
@@ -436,12 +463,13 @@ export default function App() {
 
       if (e.key === 'n' || e.key === 'N') {
         setShortcutsOpen(false);
+        setHzChartOpen(false);
         setComparisonOpen(false);
         setNotesOpen((o) => !o);
         return;
       }
 
-      if (comparisonOpen || shortcutsOpen || notesOpen) return;
+      if (comparisonOpen || shortcutsOpen || notesOpen || hzChartOpen) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -527,6 +555,8 @@ export default function App() {
         setShowSpectralClasses((v) => !v);
       } else if (e.key === ';') {
         setShowRotation((v) => !v);
+      } else if (e.key === '.') {
+        setOrbitSnap((v) => !v);
       } else if (e.key === 's' || e.key === 'S') {
         handleExportScreenshot();
       }
@@ -544,6 +574,7 @@ export default function App() {
     handleResetOverview,
     handleSelectSystem,
     handleToggleStabilityHeatmap,
+    hzChartOpen,
     notesOpen,
     shortcutsOpen,
   ]);
@@ -594,6 +625,8 @@ export default function App() {
         showRotationLabels={showRotation && !zenMode}
         surfaceColorMode={surfaceColorMode}
         cameraViewMode={cameraViewMode}
+        orbitSnap={orbitSnap}
+        showOrbitSnapBadge={orbitSnap && !zenMode}
         cameraViewSignal={cameraViewSignal}
         overviewSignal={overviewSignal}
         focusSignal={focusSignal}
@@ -620,7 +653,7 @@ export default function App() {
         {!zenMode && (
           <nav
             aria-label="Star Systems"
-            className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 overflow-x-auto orrery-scroll max-w-[38vw] lg:max-w-[48vw]"
+            className="pointer-events-auto flex items-center gap-1 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 overflow-x-auto orrery-scroll max-w-[32vw] lg:max-w-[40vw]"
           >
             {STAR_SYSTEMS.map((sys) => {
               const isSelected = sys.id === activeSystem.id;
@@ -691,12 +724,22 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={() => setHzChartOpen(true)}
+                title="Open Mass vs. Semi-Major Axis Habitable Zone clustering chart (/)"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:border-emerald-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ScatterChart className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">HZ Clustering</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setNotesOpen(true)}
                 title="Open Solar System visualization & reference notes (N)"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-amber-300 hover:text-amber-200 hover:border-amber-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Review Notes</span>
+                <span className="hidden xl:inline">Review Notes</span>
               </button>
             </>
           )}
@@ -860,6 +903,8 @@ export default function App() {
           onChangeSurfaceColorMode={setSurfaceColorMode}
           cameraViewMode={cameraViewMode}
           onChangeCameraViewMode={handleChangeCameraViewMode}
+          orbitSnap={orbitSnap}
+          onToggleOrbitSnap={() => setOrbitSnap((v) => !v)}
           dockCollapsed={dockCollapsed}
           onToggleDockCollapsed={() => setDockCollapsed((c) => !c)}
         />
@@ -894,6 +939,17 @@ export default function App() {
         onClose={() => setNotesOpen(false)}
         onFocusBody={handleInspectFromModal}
         onFocusMoon={handleInspectMoonFromModal}
+      />
+
+      {/* Mass vs. Semi-Major Axis Habitable Zone Clustering Chart Modal */}
+      <HabitableZoneChartModal
+        isOpen={hzChartOpen}
+        activeSystemId={activeSystem.id}
+        onClose={() => setHzChartOpen(false)}
+        onInspectPlanet={(sysId, bodyId) => {
+          setHzChartOpen(false);
+          handleInspectFromModal(sysId, bodyId);
+        }}
       />
 
       {/* Keyboard Shortcuts Reference Modal */}
