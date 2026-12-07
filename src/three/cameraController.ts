@@ -34,6 +34,7 @@ export interface CameraGoalInput {
   showPlanetInterior?: boolean;
   orbitSnap?: boolean;
   focusedParallaxStarPos?: THREE.Vector3 | null;
+  focusedParallaxViewDist?: number;
   hillRadiusScene: number;
 }
 
@@ -92,6 +93,7 @@ export function computeCameraGoalPose(
     showPlanetInterior = false,
     orbitSnap = false,
     focusedParallaxStarPos = null,
+    focusedParallaxViewDist = 34,
     hillRadiusScene,
   } = input;
 
@@ -102,12 +104,13 @@ export function computeCameraGoalPose(
     _camTangent.set(-_camRadial.z, 0, _camRadial.x);
     if (_camTangent.lengthSq() < 0.001) _camTangent.set(1, 0, 0);
     _camTangent.normalize();
-    // Position camera inside the celestial sphere looking directly at the star's parallax ellipse
+    const viewDist = THREE.MathUtils.clamp(focusedParallaxViewDist, 16, 78);
+    // Position camera inside the celestial sphere looking directly at the star and its parallax ellipse
     outPos
       .copy(focusedParallaxStarPos)
-      .addScaledVector(_camRadial, -34)
-      .addScaledVector(_camTangent, 6);
-    outPos.y += 4;
+      .addScaledVector(_camRadial, -viewDist)
+      .addScaledVector(_camTangent, viewDist * 0.16);
+    outPos.y += viewDist * 0.1;
     return;
   }
 
@@ -340,6 +343,8 @@ export function stepCameraFlightAndTracking(params: {
       camera.position.y += Math.sin(Math.PI * eased) * flight.arcHeight;
     }
 
+    controls.minDistance = goalInput.focusedParallaxStarPos ? 4 : 1.5;
+    controls.maxPolarAngle = goalInput.focusedParallaxStarPos ? Math.PI * 0.985 : Math.PI * 0.92;
     controls.enableDamping = false;
     controls.update();
 
@@ -367,6 +372,8 @@ export function stepCameraFlightAndTracking(params: {
     orbitSnap = false,
     focusedParallaxStarPos = null,
   } = goalInput;
+  controls.minDistance = focusedParallaxStarPos ? 4 : 1.5;
+  controls.maxPolarAngle = focusedParallaxStarPos ? Math.PI * 0.985 : Math.PI * 0.92;
   if (focusedParallaxStarPos) {
     controls.target.lerp(focusedParallaxStarPos, Math.min(1, dt * 8));
   } else if (focusedMoon && focusedPlanet && !showHillSphere) {

@@ -1,5 +1,6 @@
 import { isDistanceInHabitableZone } from './habitability';
-import { StarSystemData } from './systems';
+import { computeStarRelativeLayout } from './starClusterCatalog';
+import { getStarColorFromTemperature, StarSystemData } from './systems';
 
 export interface FastTravelDestination {
   key: string;
@@ -18,12 +19,59 @@ export interface FastTravelDestination {
   isActiveSystem: boolean;
 }
 
+export interface FastTravelSystemDestination {
+  systemId: string;
+  systemName: string;
+  systemShortLabel: string;
+  spectralOrClass: string;
+  starColorHex: string;
+  planetCount: number;
+  distanceFromActiveLy: number;
+  isActiveSystem: boolean;
+}
+
 export interface FastTravelTransitState {
   systemId: string;
-  planetId: string;
+  planetId: string | null;
   planetName: string;
   systemShortLabel: string;
+  fromSystemShortLabel?: string;
+  distanceLy?: number;
+  isInterstellar?: boolean;
   swatchColor: string;
+}
+
+/**
+ * Builds an ordered list of Fast Travel star-system destinations with true 3D
+ * interstellar separation (in light-years) from the currently active star system.
+ */
+export function buildFastTravelSystemDestinations(
+  systems: StarSystemData[],
+  activeSystemId: string
+): FastTravelSystemDestination[] {
+  const relativeNodes = computeStarRelativeLayout(activeSystemId);
+  const distBySystemId = new Map<string, number>();
+  for (const node of relativeNodes) {
+    if (node.star.linkedSystemId) {
+      distBySystemId.set(node.star.linkedSystemId, node.distanceFromOriginLy);
+    }
+  }
+
+  return systems
+    .map((sys) => ({
+      systemId: sys.id,
+      systemName: sys.name,
+      systemShortLabel: sys.shortLabel,
+      spectralOrClass: sys.star.spectralOrClass,
+      starColorHex: getStarColorFromTemperature(sys.starTempK).swatchHex,
+      planetCount: sys.planets.length,
+      distanceFromActiveLy: sys.id === activeSystemId ? 0 : (distBySystemId.get(sys.id) ?? 0),
+      isActiveSystem: sys.id === activeSystemId,
+    }))
+    .sort((a, b) => {
+      if (a.isActiveSystem !== b.isActiveSystem) return a.isActiveSystem ? -1 : 1;
+      return a.distanceFromActiveLy - b.distanceFromActiveLy;
+    });
 }
 
 /**

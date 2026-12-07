@@ -26,11 +26,13 @@ import {
 } from 'lucide-react';
 import {
   buildFastTravelDestinations,
+  buildFastTravelSystemDestinations,
   FastTravelTransitState,
   filterFastTravelDestinations,
   formatFastTravelDistanceAU,
   formatFastTravelPeriod,
 } from '../data/fastTravel';
+import { formatLightYears } from '../data/starClusterCatalog';
 import { HabitabilityTier } from '../data/habitability';
 import {
   clearSystemOrbitColors,
@@ -76,7 +78,7 @@ interface BottomControlDockProps {
   systems: StarSystemData[];
   focusedBodyId: string | null;
   onSelectBody: (bodyId: string | null) => void;
-  onFastTravel: (systemId: string, planetId: string) => void;
+  onFastTravel: (systemId: string, planetId: string | null) => void;
   fastTravelTransit: FastTravelTransitState | null;
   onResetOverview: () => void;
   isPlaying: boolean;
@@ -303,6 +305,21 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     [systems, system.id, fastTravelScope]
   );
 
+  const fastTravelSystems = useMemo(
+    () => buildFastTravelSystemDestinations(systems, system.id),
+    [systems, system.id]
+  );
+
+  const visibleFastTravelSystems = useMemo(() => {
+    const q = fastTravelQuery.trim().toLowerCase();
+    if (!q) return fastTravelSystems;
+    return fastTravelSystems.filter((sysDest) =>
+      `${sysDest.systemName} ${sysDest.systemShortLabel} ${sysDest.spectralOrClass}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [fastTravelSystems, fastTravelQuery]);
+
   const visibleFastTravelDestinations = useMemo(
     () => filterFastTravelDestinations(fastTravelDestinations, fastTravelQuery),
     [fastTravelDestinations, fastTravelQuery]
@@ -329,6 +346,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     showHillSphere,
     showStabilityHeatmap,
     showHeliopause,
+    showVoyagerTrajectories,
     parallaxView,
     sunIntensity,
     starGlowIntensity,
@@ -352,6 +370,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     showSpectralClasses,
     showRotation,
     starClusterView,
+    galaxyView,
     lightTravelDelay,
     lightDelayScale,
     surfaceColorMode,
@@ -519,12 +538,76 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               )}
             </div>
 
-            {/* Destination Planet List */}
-            <div className="max-h-[240px] sm:max-h-[280px] overflow-y-auto orrery-scroll divide-y divide-slate-800/70">
-              {visibleFastTravelDestinations.length === 0 ? (
-                <div className="px-4 py-6 text-center text-xs text-slate-400">
-                  No destination planets match "{fastTravelQuery}".
+            {/* Destination List (Star Systems + Planets) */}
+            <div className="max-h-[260px] sm:max-h-[300px] overflow-y-auto orrery-scroll divide-y divide-slate-800/70">
+              {fastTravelScope === 'all' && visibleFastTravelSystems.length > 0 && (
+                <div className="px-3 py-2 bg-[#070c16]/90 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                    <span>Star Systems · Interstellar Jump</span>
+                    <span className="font-mono-tabular text-slate-500">
+                      {visibleFastTravelSystems.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-1">
+                    {visibleFastTravelSystems.map((sysDest) => (
+                      <button
+                        key={sysDest.systemId}
+                        type="button"
+                        onClick={() => {
+                          setFastTravelOpen(false);
+                          setFastTravelQuery('');
+                          onFastTravel(sysDest.systemId, null);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer group ${
+                          sysDest.isActiveSystem
+                            ? 'border-sky-400/45 bg-sky-500/12 text-white'
+                            : 'border-slate-800/90 bg-[#0b1222] hover:border-sky-400/50 hover:bg-sky-500/12 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/25"
+                            style={{ backgroundColor: sysDest.starColorHex }}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-semibold text-white truncate">
+                                {sysDest.systemName}
+                              </span>
+                              {sysDest.isActiveSystem && (
+                                <span className="font-mono-tabular text-[9px] text-sky-300 shrink-0">
+                                  Current
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {sysDest.spectralOrClass} · {sysDest.planetCount} planets
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 font-mono-tabular">
+                          <span className="text-[11px] font-medium text-sky-300">
+                            {sysDest.isActiveSystem
+                              ? 'Overview'
+                              : formatLightYears(sysDest.distanceFromActiveLy)}
+                          </span>
+                          <ArrowRight
+                            className="w-3.5 h-3.5 text-slate-600 group-hover:text-sky-300 transition-colors"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
+              )}
+
+              {visibleFastTravelDestinations.length === 0 ? (
+                visibleFastTravelSystems.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-slate-400">
+                    No destination systems or planets match "{fastTravelQuery}".
+                  </div>
+                ) : null
               ) : (
                 visibleFastTravelDestinations.map((dest) => {
                   const isCurrentFocus =
@@ -829,10 +912,16 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               style={{ backgroundColor: fastTravelTransit.swatchColor }}
             />
             <span className="font-medium whitespace-nowrap">
-              Fast traveling to {fastTravelTransit.planetName}
+              {fastTravelTransit.isInterstellar && fastTravelTransit.fromSystemShortLabel
+                ? `Interstellar transit: ${fastTravelTransit.fromSystemShortLabel} → ${fastTravelTransit.planetName}`
+                : `Fast traveling to ${fastTravelTransit.planetName}`}
             </span>
             <span className="hidden sm:inline text-[11px] text-slate-400 font-mono-tabular">
-              · {fastTravelTransit.systemShortLabel}
+              {fastTravelTransit.isInterstellar &&
+              typeof fastTravelTransit.distanceLy === 'number' &&
+              fastTravelTransit.distanceLy > 0
+                ? `· ${formatLightYears(fastTravelTransit.distanceLy)}`
+                : `· ${fastTravelTransit.systemShortLabel}`}
             </span>
           </div>
         </div>
@@ -2037,6 +2126,27 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
             <button
               type="button"
+              onClick={() => onToggleSetting('showVoyagerTrajectories')}
+              aria-pressed={showVoyagerTrajectories}
+              title="Toggle NASA/JPL Voyager 1 & Voyager 2 live interstellar travel trajectories (Public Domain)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                showVoyagerTrajectories
+                  ? 'bg-amber-500/18 border-amber-400/60 text-amber-200'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Voyager 1 &amp; 2</span>
+              <span
+                className={`font-mono-tabular ${
+                  showVoyagerTrajectories ? 'text-amber-300' : 'text-slate-500'
+                }`}
+              >
+                {showVoyagerTrajectories ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => onToggleSetting('showLagrangePoints')}
               aria-pressed={showLagrangePoints}
               title="Toggle L1–L5 Lagrange gravitational stability points (G)"
@@ -2691,6 +2801,27 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 }`}
               >
                 {starClusterView ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSetting('galaxyView')}
+              aria-pressed={galaxyView}
+              title="Expand to 3D Milky Way Galaxy & Local Group Neighboring Galaxies (Shift+\)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
+                galaxyView
+                  ? 'bg-violet-500/24 border-violet-400/65 text-violet-100'
+                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>Galaxy &amp; Local Group</span>
+              <span
+                className={`font-mono-tabular ${
+                  galaxyView ? 'text-violet-300' : 'text-slate-500'
+                }`}
+              >
+                {galaxyView ? 'On' : 'Off'}
               </span>
             </button>
 

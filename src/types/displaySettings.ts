@@ -30,6 +30,7 @@ export interface OrreryDisplaySettings {
   showHillSphere: boolean;
   showStabilityHeatmap: boolean;
   showHeliopause: boolean;
+  showVoyagerTrajectories: boolean;
   parallaxView: boolean;
   sunIntensity: number;
   starGlowIntensity: number;
@@ -53,6 +54,7 @@ export interface OrreryDisplaySettings {
   showSpectralClasses: boolean;
   showRotation: boolean;
   starClusterView: boolean;
+  galaxyView: boolean;
   lightTravelDelay: boolean;
   lightDelayScale: LightDelayScaleMode;
   surfaceColorMode: SurfaceColorMode;
@@ -91,6 +93,7 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   showHillSphere: false,
   showStabilityHeatmap: false,
   showHeliopause: false,
+  showVoyagerTrajectories: false,
   parallaxView: false,
   sunIntensity: 1.0,
   starGlowIntensity: 1.0,
@@ -114,6 +117,7 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   showSpectralClasses: false,
   showRotation: false,
   starClusterView: false,
+  galaxyView: false,
   lightTravelDelay: false,
   lightDelayScale: 'visual',
   surfaceColorMode: 'true-color',

@@ -69,6 +69,7 @@ import {
   evaluateApparentRetrograde,
   getStarColorFromTemperature,
   KeplerianState,
+  STAR_SYSTEMS,
   StarSystemData,
 } from '../data/systems';
 import { Lock } from 'lucide-react';
@@ -130,9 +131,20 @@ import { ProceduralTextureLibrary } from '../three/proceduralTextures';
 import { OrreryDisplaySettings } from '../types/displaySettings';
 import {
   CameraViewMode,
+  computeCameraGoalPose,
   createCameraFlightState,
   stepCameraFlightAndTracking,
 } from '../three/cameraController';
+import {
+  BASE_CAMERA_FOV_DEG,
+  beginInterstellarTransition,
+  buildInterstellarWarpField,
+  createInterstellarTransitionState,
+  evaluateInterstellarCameraPose,
+  evaluateInterstellarPhase,
+  InterstellarFastTravelRequest,
+  InterstellarPhaseSample,
+} from '../three/interstellarTransition';
 import {
   intersectPointerWithOrbitPlane,
   pickCelestialTargetAtPointer,
@@ -343,6 +355,25 @@ import {
   buildPlanetInteriorCutaway,
   BuiltPlanetInteriorCutaway,
 } from '../three/planetInteriorCutaway';
+import {
+  CosmicScaleMode,
+  DEFAULT_GALAXY_LAYER_OPTIONS,
+  formatGalacticDistance,
+  GalaxyLayerOptions,
+  GalaxySceneNode,
+  MILKY_WAY_LANDMARKS,
+  MILKY_WAY_SPIRAL_ARMS,
+} from '../data/galacticCatalog';
+import { MILKY_WAY_BLACK_HOLES } from '../data/blackHoles';
+import { VOYAGER_MISSIONS, VoyagerId } from '../data/voyagerMissions';
+import {
+  buildGalacticLayer,
+  BuiltGalacticLayer,
+} from '../three/galacticLayer';
+import {
+  buildVoyagerOverlay,
+  BuiltVoyagerOverlay,
+} from '../three/voyagerOverlay';
 
 export type { CameraViewMode };
 
@@ -379,6 +410,22 @@ export interface OrreryViewportProps {
   aimClusterStarSignal?: number;
   onSelectClusterStar?: (starId: string | null) => void;
   onJumpToSystem?: (systemId: string) => void;
+  galaxyScaleMode?: CosmicScaleMode;
+  galaxyNodes?: GalaxySceneNode[];
+  galaxyVisibleIds?: Set<string> | null;
+  selectedGalaxyId?: string | null;
+  selectedLandmarkId?: string | null;
+  selectedBlackHoleId?: string | null;
+  galaxyLayerOptions?: GalaxyLayerOptions;
+  galaxyFocusSignal?: number;
+  onSelectGalaxy?: (galaxyId: string | null) => void;
+  onSelectLandmark?: (landmarkId: string | null) => void;
+  onSelectBlackHole?: (blackHoleId: string | null) => void;
+  onChangeGalaxyScaleMode?: (mode: CosmicScaleMode) => void;
+  onReturnToSolarSystem?: () => void;
+  selectedVoyagerId?: VoyagerId | null;
+  voyagerFocusSignal?: number;
+  onSelectVoyager?: (voyagerId: VoyagerId | null) => void;
   cameraViewMode: CameraViewMode;
   orbitSnap?: boolean;
   cameraViewSignal: number;
@@ -386,6 +433,8 @@ export interface OrreryViewportProps {
   focusSignal?: number;
   onEclipseDilationChange?: (dilatedDaysPerSec: number | null) => void;
   fastTravelSignal?: number;
+  interstellarTravelRequest?: InterstellarFastTravelRequest | null;
+  onCommitInterstellarSystem?: (systemId: string, planetId: string | null) => void;
   resetTrailsSignal: number;
   captureScreenshotRef?: React.MutableRefObject<((filename?: string) => boolean) | null>;
   toggleVrSessionRef?: React.MutableRefObject<(() => Promise<void>) | null>;
@@ -438,6 +487,14 @@ const _xrMat4 = new THREE.Matrix4();
 const _arHitPos = new THREE.Vector3();
 const _arAnchorVec = new THREE.Vector3();
 const _ambientTargetColor = new THREE.Color();
+const _isoCamPos = new THREE.Vector3();
+const _isoCamTarget = new THREE.Vector3();
+const _isoForward = new THREE.Vector3();
+const _isoVeilColorA = new THREE.Color();
+const _isoVeilColorB = new THREE.Color();
+const _isoVeilColorMix = new THREE.Color();
+const SOLAR_INITIAL_EPOCH_DAYS = 9836;
+const J2000_EPOCH_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 const _hemiSkyTargetColor = new THREE.Color();
 const _hemiGroundTargetColor = new THREE.Color();
 const _dirTargetColor = new THREE.Color();
@@ -486,6 +543,23 @@ const _clusterFlareResponseScratch: CameraAngleFlareResponse = {
 };
 const _clusterStarProj = new THREE.Vector3();
 const _clusterStarDir = new THREE.Vector3();
+const _galaxyPickVec = new THREE.Vector3();
+const _galaxyWorldPos = new THREE.Vector3();
+const _galaxyFocusPos = new THREE.Vector3();
+const _galaxyDirScratch = new THREE.Vector3();
+const _galaxyTanScratch = new THREE.Vector3();
+const _GALAXY_PRIMARY_LABEL_IDS = new Set<string>([
+  'gal-milky-way',
+  'gal-lmc',
+  'gal-smc',
+  'gal-andromeda',
+  'gal-triangulum',
+  'gal-m81',
+  'gal-m82',
+  'gal-m104',
+  'gal-cena',
+  'gal-m87',
+]);
 const _flareEmittersScratch: StellarFlareEmitter[] = Array.from(
   { length: MAX_FLARE_STARS },
   () => ({
@@ -534,6 +608,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   aimClusterStarSignal = 0,
   onSelectClusterStar,
   onJumpToSystem,
+  galaxyScaleMode = 'milky-way',
+  galaxyNodes = [],
+  galaxyVisibleIds = null,
+  selectedGalaxyId = null,
+  selectedLandmarkId = null,
+  selectedBlackHoleId = null,
+  galaxyLayerOptions = DEFAULT_GALAXY_LAYER_OPTIONS,
+  galaxyFocusSignal = 0,
+  onSelectGalaxy,
+  onSelectLandmark,
+  onSelectBlackHole,
+  onChangeGalaxyScaleMode,
+  onReturnToSolarSystem,
+  selectedVoyagerId = null,
+  voyagerFocusSignal = 0,
+  onSelectVoyager,
   cameraViewMode,
   orbitSnap = false,
   cameraViewSignal,
@@ -541,6 +631,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   focusSignal = 0,
   onEclipseDilationChange,
   fastTravelSignal = 0,
+  interstellarTravelRequest = null,
+  onCommitInterstellarSystem,
   resetTrailsSignal,
   captureScreenshotRef,
   toggleVrSessionRef,
@@ -571,6 +663,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showHillSphere,
     showStabilityHeatmap,
     showHeliopause,
+    showVoyagerTrajectories,
     parallaxView,
     showVelocityVectors,
     showAllVelocityVectors,
@@ -583,6 +676,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showConstellations,
     showCelestialSphere,
     starClusterView,
+    galaxyView,
     lightTravelDelay,
     lightDelayScale,
     surfaceColorMode,
@@ -596,15 +690,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lightDelayBadgeRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const moonLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const parallaxLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const parallaxLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lagrangeLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const sunEarthLagrangeLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const heliopauseLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const voyagerLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const voyagerAuSpanRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const zodiacLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const constellationStarLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const skyOrientationFacingRef = useRef<HTMLSpanElement | null>(null);
   const celestialMarkerRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const starClusterLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const galaxyLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const mwLandmarkLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const mwBlackHoleLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const mwArmLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const hoveredGalacticTargetRef = useRef<{
+    kind: 'galaxy' | 'landmark' | 'black-hole';
+    id: string;
+  } | null>(null);
   const resonanceLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const resonanceSepRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const resonanceMapLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -829,6 +933,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     starClusterVisibleIds,
     selectedClusterStarId,
     starClusterOptions,
+    galaxyScaleMode,
+    galaxyVisibleIds,
+    selectedGalaxyId,
+    selectedLandmarkId,
+    selectedBlackHoleId,
+    galaxyLayerOptions,
+    onSelectGalaxy,
+    onSelectLandmark,
+    onSelectBlackHole,
+    onChangeGalaxyScaleMode,
+    onReturnToSolarSystem,
+    selectedVoyagerId,
+    onSelectVoyager,
     cameraViewMode,
     orbitSnap,
     onEclipseDilationChange,
@@ -836,6 +953,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onParallaxUpdate,
     onWebXrStatusChange,
     onFastTravelComplete,
+    onCommitInterstellarSystem,
     onLagrangeThresholdEntries,
     onEffectiveTimeScaleChange,
     resonanceChainFilterMode,
@@ -861,6 +979,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     starClusterVisibleIds,
     selectedClusterStarId,
     starClusterOptions,
+    galaxyScaleMode,
+    galaxyVisibleIds,
+    selectedGalaxyId,
+    selectedLandmarkId,
+    selectedBlackHoleId,
+    galaxyLayerOptions,
+    onSelectGalaxy,
+    onSelectLandmark,
+    onSelectBlackHole,
+    onChangeGalaxyScaleMode,
+    onReturnToSolarSystem,
+    selectedVoyagerId,
+    onSelectVoyager,
     cameraViewMode,
     orbitSnap,
     onEclipseDilationChange,
@@ -868,6 +999,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onParallaxUpdate,
     onWebXrStatusChange,
     onFastTravelComplete,
+    onCommitInterstellarSystem,
     onLagrangeThresholdEntries,
     onEffectiveTimeScaleChange,
     resonanceChainFilterMode,
@@ -880,6 +1012,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const systemChangeRef = useRef<StarSystemData | null>(null);
   const resetTrailsPendingRef = useRef<boolean>(false);
   const cameraFlightRef = useRef(createCameraFlightState());
+  const interstellarStateRef = useRef(createInterstellarTransitionState());
+  const pendingInterstellarReqRef = useRef<InterstellarFastTravelRequest | null>(null);
+  const cancelInterstellarPendingRef = useRef<boolean>(false);
+  const interstellarVeilRef = useRef<HTMLDivElement | null>(null);
   const orbitPhaseOffsetsRef = useRef<Record<string, number>>({});
   const [orbitPhaseHud, setOrbitPhaseHud] = useState<{
     draggingBodyId: string | null;
@@ -923,11 +1059,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const prevShowTrailsRef = useRef<boolean>(showTrails);
   const prevShowHillSphereRef = useRef<boolean>(showHillSphere);
   const prevShowHeliopauseRef = useRef<boolean>(showHeliopause);
+  const prevShowVoyagerRef = useRef<boolean>(showVoyagerTrajectories);
+  const prevVoyagerFocusSignalRef = useRef<number>(voyagerFocusSignal);
+  const pendingVoyagerFocusRef = useRef<VoyagerId | 'overview' | null>(null);
   const prevShowVelocityVectorsRef = useRef<boolean>(showVelocityVectors);
   const prevShowTidalForcesRef = useRef<boolean>(showTidalForces);
   const prevShowPlanetInteriorRef = useRef<boolean>(showPlanetInterior);
   const prevAimClusterSignalRef = useRef<number>(aimClusterStarSignal);
   const prevStarClusterViewRef = useRef<boolean>(starClusterView);
+  const prevGalaxyViewRef = useRef<boolean>(galaxyView);
+  const prevGalaxyScaleModeRef = useRef<CosmicScaleMode>(galaxyScaleMode);
+  const prevGalaxyFocusSignalRef = useRef<number>(galaxyFocusSignal);
+  const prevSelectedGalaxyIdRef = useRef<string | null>(selectedGalaxyId);
+  const prevSelectedLandmarkIdRef = useRef<string | null>(selectedLandmarkId);
+  const prevSelectedBlackHoleIdRef = useRef<string | null>(selectedBlackHoleId);
+  const pendingGalaxyCameraRef = useRef<{
+    kind: 'overview' | 'galaxy' | 'landmark' | 'black-hole';
+    scaleMode: CosmicScaleMode;
+    targetId: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (prevSystemIdRef.current !== system.id) {
@@ -954,6 +1104,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   }, [system]);
 
   useEffect(() => {
+    if (interstellarTravelRequest) {
+      if (interstellarTravelRequest.id !== interstellarStateRef.current.requestId) {
+        cancelInterstellarPendingRef.current = false;
+        pendingInterstellarReqRef.current = interstellarTravelRequest;
+      }
+    } else if (interstellarStateRef.current.active) {
+      pendingInterstellarReqRef.current = null;
+      cancelInterstellarPendingRef.current = true;
+    }
+  }, [interstellarTravelRequest]);
+
+  useEffect(() => {
     const isFastTravelTrigger = prevFastTravelSignalRef.current !== fastTravelSignal;
     if (
       prevFocusedIdRef.current !== focusedBodyId ||
@@ -965,6 +1127,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       prevFocusedMoonIdRef.current = focusedMoonId;
       prevFocusSignalRef.current = focusSignal;
       prevFastTravelSignalRef.current = fastTravelSignal;
+      // Do not overwrite the active Phase 3 interstellar arrival when midpoint commit updates focusedBodyId
+      const iso = interstellarStateRef.current;
+      if (
+        !isFastTravelTrigger &&
+        iso.active &&
+        iso.swapped &&
+        focusedBodyId === iso.targetPlanetId &&
+        focusedMoonId === null
+      ) {
+        return;
+      }
       cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.isFastTravel = isFastTravelTrigger;
       cameraFlightRef.current.pendingInit = true;
@@ -1053,6 +1226,97 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
     prevStarClusterViewRef.current = starClusterView;
   }, [starClusterView, focusedBodyId, system.defaultCameraPos]);
+
+  useEffect(() => {
+    const enteredGalaxy = !prevGalaxyViewRef.current && galaxyView;
+    const exitedGalaxy = prevGalaxyViewRef.current && !galaxyView;
+    const scaleChanged = prevGalaxyScaleModeRef.current !== galaxyScaleMode;
+    const focusTriggered = prevGalaxyFocusSignalRef.current !== galaxyFocusSignal;
+    const galaxyChanged = prevSelectedGalaxyIdRef.current !== selectedGalaxyId;
+    const landmarkChanged = prevSelectedLandmarkIdRef.current !== selectedLandmarkId;
+    const blackHoleChanged = prevSelectedBlackHoleIdRef.current !== selectedBlackHoleId;
+
+    prevGalaxyViewRef.current = galaxyView;
+    prevGalaxyScaleModeRef.current = galaxyScaleMode;
+    prevGalaxyFocusSignalRef.current = galaxyFocusSignal;
+    prevSelectedGalaxyIdRef.current = selectedGalaxyId;
+    prevSelectedLandmarkIdRef.current = selectedLandmarkId;
+    prevSelectedBlackHoleIdRef.current = selectedBlackHoleId;
+
+    if (exitedGalaxy) {
+      pendingGalaxyCameraRef.current = null;
+      cameraFlightRef.current.useCustomGoal = false;
+      cameraFlightRef.current.pendingInit = true;
+      return;
+    }
+
+    if (!galaxyView) return;
+
+    if (enteredGalaxy || scaleChanged) {
+      pendingGalaxyCameraRef.current = {
+        kind: 'overview',
+        scaleMode: galaxyScaleMode,
+        targetId: null,
+      };
+    } else if (focusTriggered || galaxyChanged || landmarkChanged || blackHoleChanged) {
+      if (galaxyScaleMode === 'milky-way') {
+        if (selectedBlackHoleId) {
+          pendingGalaxyCameraRef.current = {
+            kind: 'black-hole',
+            scaleMode: 'milky-way',
+            targetId: selectedBlackHoleId,
+          };
+        } else if (selectedLandmarkId) {
+          pendingGalaxyCameraRef.current = {
+            kind: 'landmark',
+            scaleMode: 'milky-way',
+            targetId: selectedLandmarkId,
+          };
+        } else {
+          pendingGalaxyCameraRef.current = {
+            kind: 'overview',
+            scaleMode: 'milky-way',
+            targetId: null,
+          };
+        }
+      } else {
+        pendingGalaxyCameraRef.current = selectedGalaxyId
+          ? { kind: 'galaxy', scaleMode: 'local-group', targetId: selectedGalaxyId }
+          : { kind: 'overview', scaleMode: 'local-group', targetId: null };
+      }
+    }
+  }, [
+    galaxyView,
+    galaxyScaleMode,
+    selectedGalaxyId,
+    selectedLandmarkId,
+    selectedBlackHoleId,
+    galaxyFocusSignal,
+  ]);
+
+  useEffect(() => {
+    const toggledOn = !prevShowVoyagerRef.current && showVoyagerTrajectories;
+    const focusChanged = prevVoyagerFocusSignalRef.current !== voyagerFocusSignal;
+    prevShowVoyagerRef.current = showVoyagerTrajectories;
+    prevVoyagerFocusSignalRef.current = voyagerFocusSignal;
+
+    if (!showVoyagerTrajectories || system.id !== 'solar' || galaxyView || starClusterView) {
+      return;
+    }
+    if (focusChanged && selectedVoyagerId) {
+      pendingVoyagerFocusRef.current = selectedVoyagerId;
+    } else if (toggledOn && !focusedBodyId) {
+      pendingVoyagerFocusRef.current = 'overview';
+    }
+  }, [
+    showVoyagerTrajectories,
+    voyagerFocusSignal,
+    selectedVoyagerId,
+    system.id,
+    galaxyView,
+    starClusterView,
+    focusedBodyId,
+  ]);
 
   useEffect(() => {
     if (prevResetTrailsSignalRef.current !== resetTrailsSignal) {
@@ -1197,7 +1461,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       46,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.1,
-      900
+      1650
     );
     camera.position.set(...propsRef.current.system.defaultCameraPos);
     xrRig.add(camera);
@@ -1298,13 +1562,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const cancelTransitionOnUserDrag = () => {
       const wasFastTravel = cameraFlightRef.current.isFastTravel;
+      const wasInterstellar = interstellarStateRef.current.active;
       cameraFlightRef.current.pendingInit = false;
       cameraFlightRef.current.active = false;
       cameraFlightRef.current.isFastTravel = false;
       cameraFlightRef.current.useCustomGoal = false;
-      controls.enableDamping = !isSoftwareGl;
-      if (wasFastTravel) {
-        propsRef.current.onFastTravelComplete?.();
+      if (wasInterstellar) {
+        abortInterstellarTransition(true);
+      } else {
+        controls.enableDamping = !isSoftwareGl;
+        if (wasFastTravel) {
+          propsRef.current.onFastTravelComplete?.();
+        }
       }
     };
     controls.addEventListener('start', cancelTransitionOnUserDrag);
@@ -1380,6 +1649,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const albedoManager = new PlanetaryAlbedoTextureManager(maxAniso);
     const starfield = buildStarfield(2600);
     scene.add(starfield);
+    const warpField = buildInterstellarWarpField(220);
+    scene.add(warpField.root);
     const vrEnvironmentDome: BuiltVrEnvironmentDome = buildVrEnvironmentDome(maxAniso);
     scene.add(vrEnvironmentDome.root);
     const _vrEnvFogColor = new THREE.Color();
@@ -1392,6 +1663,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let celestialSphereOverlay: CelestialSphereGridOverlay | null = null;
     let starClusterLayer: BuiltStarClusterLayer | null = null;
     let smoothedClusterOpacity = 0;
+    let galacticLayer: BuiltGalacticLayer | null = null;
+    let smoothedGalaxyOpacity = 0;
     const lagrangeOverlay: BuiltLagrangeOverlay = buildLagrangeOverlayGroup(textures);
     scene.add(lagrangeOverlay.root);
     const sunEarthLagrangeOverlay: BuiltSunEarthLagrangeOverlay = buildSunEarthLagrangeOverlay();
@@ -1484,6 +1757,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const systemRoot = new THREE.Group();
     scene.add(systemRoot);
 
+    let loadedSystem: StarSystemData = propsRef.current.system;
     let builtStar: BuiltStar | null = null;
     let hostStarSpectralHalo: BuiltHostStarSpectralHalo | null = null;
     let baseStarIntensity = 3.8;
@@ -1496,6 +1770,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let overviewStabilityDiscs: BuiltHillStabilityHeatmapDisc[] = [];
     let builtBelt: BuiltAsteroidBelt | null = null;
     let builtHeliosphere: BuiltHeliosphereBoundary | null = null;
+    let voyagerOverlay: BuiltVoyagerOverlay | null = null;
+    const voyagerEpochDate = new Date(J2000_EPOCH_UTC_MS + SOLAR_INITIAL_EPOCH_DAYS * 86_400_000);
+    const _voyagerPickVec = new THREE.Vector3();
+    const _voyagerFocusPos = new THREE.Vector3();
     let dialGroup: THREE.Group | null = null;
     let hzMesh: THREE.Mesh | null = null;
     let hzDiscoveryGroup: THREE.Group | null = null;
@@ -1547,6 +1825,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
 
     function loadSystemScene(sys: StarSystemData) {
+      loadedSystem = sys;
       // Clear previous system objects cleanly
       planetInteriors.forEach((interior) => interior.dispose());
       planetInteriors.clear();
@@ -1570,6 +1849,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       collisionProximityOverlay = null;
       lightDelayOverlay = null;
       builtHeliosphere = null;
+      voyagerOverlay?.dispose();
+      voyagerOverlay = null;
       overviewStabilityDiscs = [];
       Object.keys(liveTelemetry).forEach((key) => {
         delete liveTelemetry[key];
@@ -1886,6 +2167,157 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       return bestHit;
     };
 
+    const _parallaxPickVec = new THREE.Vector3();
+    const pickParallaxStarAtPointer = (
+      relX: number,
+      relY: number,
+      cw: number,
+      ch: number
+    ): string | null => {
+      if (cw <= 0 || ch <= 0 || !parallaxOverlay.root.visible) return null;
+      let bestDist = 28;
+      let bestStarId: string | null = null;
+      for (let b = 0; b < parallaxOverlay.benchmarks.length; b++) {
+        const bm = parallaxOverlay.benchmarks[b];
+        _parallaxPickVec.copy(bm.apparentPos).project(camera);
+        if (_parallaxPickVec.z >= -1 && _parallaxPickVec.z <= 1) {
+          const sx = ((_parallaxPickVec.x + 1) / 2) * cw;
+          const sy = ((-_parallaxPickVec.y + 1) / 2) * ch;
+          const d = Math.hypot(sx - relX, sy - relY);
+          if (d < bestDist) {
+            bestDist = d;
+            bestStarId = bm.spec.id;
+          }
+        }
+        _parallaxPickVec.copy(bm.anchorPos).project(camera);
+        if (_parallaxPickVec.z >= -1 && _parallaxPickVec.z <= 1) {
+          const ax = ((_parallaxPickVec.x + 1) / 2) * cw;
+          const ay = ((-_parallaxPickVec.y + 1) / 2) * ch;
+          const ad = Math.hypot(ax - relX, ay - relY);
+          if (ad < Math.min(bestDist, 18)) {
+            bestDist = ad;
+            bestStarId = bm.spec.id;
+          }
+        }
+      }
+      return bestStarId;
+    };
+
+    const galaxyRaycaster = new THREE.Raycaster();
+    const _galaxyNdc = new THREE.Vector2();
+    const pickGalacticTargetAtPointer = (
+      relX: number,
+      relY: number,
+      cw: number,
+      ch: number
+    ): { kind: 'galaxy' | 'landmark' | 'black-hole'; id: string } | null => {
+      if (
+        cw <= 0 ||
+        ch <= 0 ||
+        !galacticLayer ||
+        !propsRef.current.displaySettings.galaxyView ||
+        smoothedGalaxyOpacity < 0.35
+      ) {
+        return null;
+      }
+      const mode = propsRef.current.galaxyScaleMode;
+      const visIds = propsRef.current.galaxyVisibleIds;
+      const includeBlackHoles = propsRef.current.galaxyLayerOptions.showBlackHoles;
+
+      // Stage 1: Volumetric 3D raycast against invisible galaxy / landmark / black-hole hit spheres
+      _galaxyNdc.set((relX / cw) * 2 - 1, -(relY / ch) * 2 + 1);
+      galaxyRaycaster.setFromCamera(_galaxyNdc, camera);
+      const pickTargets = galacticLayer.getPickTargets(mode, includeBlackHoles);
+      if (pickTargets.length > 0) {
+        const hits = galaxyRaycaster.intersectObjects(pickTargets, false);
+        if (hits.length > 0) {
+          if (mode === 'local-group' && visIds) {
+            // Prefer filter-matched or Milky Way hit if overlapping a dimmed galaxy
+            for (let i = 0; i < hits.length; i++) {
+              const ud = hits[i].object.userData as {
+                kind?: 'galaxy' | 'landmark' | 'black-hole';
+                id?: string;
+              };
+              if (ud?.kind === 'galaxy' && ud.id && (ud.id === 'gal-milky-way' || visIds.has(ud.id))) {
+                return { kind: 'galaxy', id: ud.id };
+              }
+            }
+          }
+          const firstUd = hits[0].object.userData as {
+            kind?: 'galaxy' | 'landmark' | 'black-hole';
+            id?: string;
+          };
+          if (firstUd?.kind && firstUd?.id) {
+            return { kind: firstUd.kind, id: firstUd.id };
+          }
+        }
+      }
+
+      // Stage 2: Generous screen-space proximity fallback for distant / small targets
+      if (mode === 'milky-way') {
+        let bestDist = 34;
+        let bestHit: { kind: 'landmark' | 'black-hole'; id: string } | null = null;
+        if (includeBlackHoles) {
+          for (let i = 0; i < MILKY_WAY_BLACK_HOLES.length; i++) {
+            const bh = MILKY_WAY_BLACK_HOLES[i];
+            if (!galacticLayer.getBlackHolePosition(bh.id, _galaxyPickVec)) continue;
+            _galaxyPickVec.project(camera);
+            if (_galaxyPickVec.z >= -1 && _galaxyPickVec.z <= 1) {
+              const sx = ((_galaxyPickVec.x + 1) / 2) * cw;
+              const sy = ((-_galaxyPickVec.y + 1) / 2) * ch;
+              const d = Math.hypot(sx - relX, sy - relY);
+              if (d < bestDist) {
+                bestDist = d;
+                bestHit = { kind: 'black-hole', id: bh.id };
+              }
+            }
+          }
+        }
+        for (let i = 0; i < MILKY_WAY_LANDMARKS.length; i++) {
+          const lm = MILKY_WAY_LANDMARKS[i];
+          if (!galacticLayer.getLandmarkPosition(lm.id, _galaxyPickVec)) continue;
+          _galaxyPickVec.project(camera);
+          if (_galaxyPickVec.z >= -1 && _galaxyPickVec.z <= 1) {
+            const sx = ((_galaxyPickVec.x + 1) / 2) * cw;
+            const sy = ((-_galaxyPickVec.y + 1) / 2) * ch;
+            const d = Math.hypot(sx - relX, sy - relY);
+            if (d < bestDist) {
+              bestDist = d;
+              bestHit = { kind: 'landmark', id: lm.id };
+            }
+          }
+        }
+        return bestHit;
+      }
+
+      const nodes = galacticLayer.getGalaxyNodes();
+      let bestMatchDist = 36;
+      let bestMatchId: string | null = null;
+      let bestDimDist = 32;
+      let bestDimId: string | null = null;
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        _galaxyPickVec.set(node.sceneX, node.sceneY, node.sceneZ).project(camera);
+        if (_galaxyPickVec.z >= -1 && _galaxyPickVec.z <= 1) {
+          const sx = ((_galaxyPickVec.x + 1) / 2) * cw;
+          const sy = ((-_galaxyPickVec.y + 1) / 2) * ch;
+          const d = Math.hypot(sx - relX, sy - relY);
+          const isMatched = !visIds || visIds.has(node.galaxy.id) || node.isMilkyWay;
+          if (isMatched) {
+            if (d < bestMatchDist) {
+              bestMatchDist = d;
+              bestMatchId = node.galaxy.id;
+            }
+          } else if (d < bestDimDist) {
+            bestDimDist = d;
+            bestDimId = node.galaxy.id;
+          }
+        }
+      }
+      const chosenId = bestMatchId ?? bestDimId;
+      return chosenId ? { kind: 'galaxy', id: chosenId } : null;
+    };
+
     const _ghostSegA = new THREE.Vector3();
     const _ghostSegB = new THREE.Vector3();
     const pickGhostPathAtPointer = (
@@ -1947,6 +2379,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       pointerDownY = e.clientY;
 
       const downRect = renderer.domElement.getBoundingClientRect();
+      if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
+        return;
+      }
       const downLagrangeHit = pickLagrangeMarkerAtPointer(
         e.clientX - downRect.left,
         e.clientY - downRect.top,
@@ -1954,6 +2389,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         downRect.height
       );
       if (downLagrangeHit) {
+        return;
+      }
+
+      const downParallaxHit = pickParallaxStarAtPointer(
+        e.clientX - downRect.left,
+        e.clientY - downRect.top,
+        downRect.width,
+        downRect.height
+      );
+      if (downParallaxHit) {
         return;
       }
 
@@ -2021,6 +2466,55 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (dist > 12) return; // Was an orbit drag, not a click
 
       const upRect = renderer.domElement.getBoundingClientRect();
+      if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
+        const galHit = pickGalacticTargetAtPointer(
+          e.clientX - upRect.left,
+          e.clientY - upRect.top,
+          upRect.width,
+          upRect.height
+        );
+        if (galHit) {
+          if (galHit.kind === 'galaxy') {
+            propsRef.current.onSelectGalaxy?.(galHit.id);
+          } else if (galHit.kind === 'black-hole') {
+            propsRef.current.onSelectBlackHole?.(galHit.id);
+          } else {
+            propsRef.current.onSelectLandmark?.(galHit.id);
+          }
+        }
+        return;
+      }
+
+      if (
+        voyagerOverlay &&
+        voyagerOverlay.root.visible &&
+        propsRef.current.displaySettings.showVoyagerTrajectories &&
+        propsRef.current.system.id === 'solar'
+      ) {
+        const relX = e.clientX - upRect.left;
+        const relY = e.clientY - upRect.top;
+        let bestVId: VoyagerId | null = null;
+        let bestVDist = 30;
+        for (let i = 0; i < VOYAGER_MISSIONS.length; i++) {
+          const vid = VOYAGER_MISSIONS[i].id;
+          if (!voyagerOverlay.getSpacecraftPosition(vid, _voyagerPickVec)) continue;
+          _voyagerPickVec.project(camera);
+          if (_voyagerPickVec.z >= -1 && _voyagerPickVec.z <= 1) {
+            const sx = ((_voyagerPickVec.x + 1) / 2) * upRect.width;
+            const sy = ((-_voyagerPickVec.y + 1) / 2) * upRect.height;
+            const d = Math.hypot(sx - relX, sy - relY);
+            if (d < bestVDist) {
+              bestVDist = d;
+              bestVId = vid;
+            }
+          }
+        }
+        if (bestVId) {
+          propsRef.current.onSelectVoyager?.(bestVId);
+          pendingVoyagerFocusRef.current = bestVId;
+          return;
+        }
+      }
       const lagrangeHit = pickLagrangeMarkerAtPointer(
         e.clientX - upRect.left,
         e.clientY - upRect.top,
@@ -2045,6 +2539,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
+      const parallaxHit = pickParallaxStarAtPointer(
+        e.clientX - upRect.left,
+        e.clientY - upRect.top,
+        upRect.width,
+        upRect.height
+      );
+      if (parallaxHit && propsRef.current.onSelectParallaxStar) {
+        propsRef.current.onSelectParallaxStar(parallaxHit);
+        return;
+      }
+
       const hit = pickCelestialObjectAtPointer(e);
       if (hit) {
         if (hit.moonId && hit.bodyId && propsRef.current.onSelectMoon) {
@@ -2063,6 +2568,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     let lastHoverHit: { bodyId: string; moonId?: string } | null = null;
+    let lastParallaxHoverId: string | null = null;
     let lastLagrangeHoverHit: {
       pointId: LagrangeTargetId;
       overlaySource: 'path' | 'sun-earth' | 'lagrange';
@@ -2134,6 +2640,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const relX = e.clientX - rect.left;
       const relY = e.clientY - rect.top;
 
+      if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
+        const galHover = pickGalacticTargetAtPointer(relX, relY, rect.width, rect.height);
+        hoveredGalacticTargetRef.current = galHover;
+        renderer.domElement.style.cursor = galHover ? 'pointer' : 'grab';
+        return;
+      }
+
       const now = performance.now();
       if (now - lastHoverCheck >= 32) {
         lastHoverCheck = now;
@@ -2141,25 +2654,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (!lastLagrangeHoverHit) {
           lastGhostPathHovered = pickGhostPathAtPointer(relX, relY, rect.width, rect.height);
           if (!lastGhostPathHovered) {
-            lastHoverHit = pickCelestialObjectAtPointer(e);
-            if (!lastHoverHit) {
-              const orbitHit = pickOrbitPathAtPointer({
-                event: e,
-                domElement: renderer.domElement,
-                camera,
-                raycaster: orbitRaycaster,
-                builtPlanets,
-                maxScreenDistPx: 12,
-              });
-              hoveredOrbitBodyId = orbitHit ? orbitHit.bodyId : null;
+            lastParallaxHoverId = pickParallaxStarAtPointer(relX, relY, rect.width, rect.height);
+            if (!lastParallaxHoverId) {
+              lastHoverHit = pickCelestialObjectAtPointer(e);
+              if (!lastHoverHit) {
+                const orbitHit = pickOrbitPathAtPointer({
+                  event: e,
+                  domElement: renderer.domElement,
+                  camera,
+                  raycaster: orbitRaycaster,
+                  builtPlanets,
+                  maxScreenDistPx: 12,
+                });
+                hoveredOrbitBodyId = orbitHit ? orbitHit.bodyId : null;
+              } else {
+                hoveredOrbitBodyId = null;
+              }
             } else {
+              lastHoverHit = null;
               hoveredOrbitBodyId = null;
             }
           } else {
+            lastParallaxHoverId = null;
             lastHoverHit = null;
             hoveredOrbitBodyId = null;
           }
         } else {
+          lastParallaxHoverId = null;
           lastGhostPathHovered = false;
           lastHoverHit = null;
           hoveredOrbitBodyId = null;
@@ -2214,7 +2735,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             relY,
             source: 'canvas',
           };
-        } else if (lastHoverHit) {
+        } else if (lastParallaxHoverId || lastHoverHit) {
           renderer.domElement.style.cursor = 'pointer';
           hoverCursorStateRef.current = null;
         } else if (hoveredOrbitBodyId) {
@@ -2234,8 +2755,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const onPointerLeave = () => {
       if (!orbitDrag.active) {
         hoveredOrbitBodyId = null;
+        lastParallaxHoverId = null;
         lastLagrangeHoverHit = null;
         lastGhostPathHovered = false;
+        hoveredGalacticTargetRef.current = null;
         renderer.domElement.style.cursor = 'grab';
       }
       if (hoverCursorStateRef.current?.source === 'canvas') {
@@ -2249,11 +2772,41 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     };
 
+    const onDoubleClick = (e: MouseEvent) => {
+      if (!propsRef.current.displaySettings.galaxyView || smoothedGalaxyOpacity < 0.35) {
+        return;
+      }
+      const rect = renderer.domElement.getBoundingClientRect();
+      const galHit = pickGalacticTargetAtPointer(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        rect.width,
+        rect.height
+      );
+      if (!galHit) return;
+      if (galHit.kind === 'galaxy') {
+        if (galHit.id === 'gal-milky-way') {
+          propsRef.current.onChangeGalaxyScaleMode?.('milky-way');
+        } else {
+          propsRef.current.onSelectGalaxy?.(galHit.id);
+        }
+      } else if (galHit.kind === 'black-hole') {
+        propsRef.current.onSelectBlackHole?.(galHit.id);
+      } else if (galHit.kind === 'landmark') {
+        if (galHit.id === 'mw-solar-system') {
+          propsRef.current.onReturnToSolarSystem?.();
+        } else {
+          propsRef.current.onSelectLandmark?.(galHit.id);
+        }
+      }
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+    renderer.domElement.addEventListener('dblclick', onDoubleClick);
 
     // 8. Resize Handling (must skip while WebXR is presenting)
     const onResize = () => {
@@ -2519,19 +3072,79 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let zenLabelFadeRemainingSec = 0;
     let lastReportedEclipseDilation: number | null = null;
 
+    function resetInterstellarVisuals() {
+      if (systemRoot.scale.x !== 1) {
+        systemRoot.scale.setScalar(1);
+      }
+      if (!renderer.xr.isPresenting && Math.abs(camera.fov - BASE_CAMERA_FOV_DEG) > 0.02) {
+        camera.fov = BASE_CAMERA_FOV_DEG;
+        camera.updateProjectionMatrix();
+      }
+      controls.maxDistance = 270;
+      warpField.hide();
+      const veilEl = interstellarVeilRef.current;
+      if (veilEl && veilEl.style.opacity !== '0') {
+        veilEl.style.opacity = '0';
+      }
+    }
+
+    function abortInterstellarTransition(commitPendingDestination: boolean) {
+      const iso = interstellarStateRef.current;
+      if (!iso.active) {
+        resetInterstellarVisuals();
+        return;
+      }
+      if (commitPendingDestination && !iso.swapped) {
+        iso.swapped = true;
+        const destSys = STAR_SYSTEMS.find((s) => s.id === iso.toSystemId) ?? STAR_SYSTEMS[0];
+        const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+        simDaysRef.current = destStartDays;
+        prevSystemIdRef.current = destSys.id;
+        systemChangeRef.current = null;
+        loadSystemScene(destSys);
+        lastParallaxKey = '';
+        propsRef.current.onCommitInterstellarSystem?.(destSys.id, iso.targetPlanetId);
+      }
+      iso.active = false;
+      cancelInterstellarPendingRef.current = false;
+      resetInterstellarVisuals();
+      controls.enableDamping = !isSoftwareGl;
+      propsRef.current.onFastTravelComplete?.();
+    }
+
     function tick() {
       if (disposed) return;
 
-      // Handle star system swap if triggered
-      if (systemChangeRef.current) {
-        const nextSys = systemChangeRef.current;
-        loadSystemScene(nextSys);
-        systemChangeRef.current = null;
-        lastParallaxKey = '';
-        if (renderer.xr.isPresenting) {
+      const isXrPresenting = renderer.xr.isPresenting;
+      const dt = Math.min(clock.getDelta(), 0.1);
+      const elapsed = clock.getElapsedTime();
+      const isoReducedMotion = Boolean(reducedMotionQuery?.matches);
+
+      // Handle external cancellation of an active interstellar transition (e.g. clicking top-bar system or Reset)
+      if (cancelInterstellarPendingRef.current) {
+        cancelInterstellarPendingRef.current = false;
+        if (interstellarStateRef.current.active) {
+          interstellarStateRef.current.active = false;
+          resetInterstellarVisuals();
+          controls.enableDamping = !isSoftwareGl;
+        }
+      }
+
+      // Initialize new interstellar Fast Travel request if queued
+      if (pendingInterstellarReqRef.current) {
+        const req = pendingInterstellarReqRef.current;
+        pendingInterstellarReqRef.current = null;
+        const destSys = STAR_SYSTEMS.find((s) => s.id === req.toSystemId) ?? STAR_SYSTEMS[0];
+        if (isXrPresenting) {
+          const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+          simDaysRef.current = destStartDays;
+          prevSystemIdRef.current = destSys.id;
+          systemChangeRef.current = null;
+          loadSystemScene(destSys);
+          lastParallaxKey = '';
           if (activeXrMode === 'ar') {
             const arPose = computeArTabletopRigPose(
-              nextSys.orreryOuterRadius,
+              destSys.orreryOuterRadius,
               propsRef.current.displaySettings.arScalePreset,
               activeXrRefSpaceType
             );
@@ -2540,7 +3153,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             xrRig.rotation.set(0, 0, 0);
             lastArScalePreset = propsRef.current.displaySettings.arScalePreset;
           } else {
-            xrRig.position.set(...nextSys.defaultCameraPos);
+            xrRig.position.set(...destSys.defaultCameraPos);
             xrRig.rotation.set(
               0,
               computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }),
@@ -2548,16 +3161,83 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             );
           }
           xrManualOffset = false;
+          propsRef.current.onCommitInterstellarSystem?.(destSys.id, req.targetPlanetId);
+          propsRef.current.onFastTravelComplete?.();
+        } else {
+          cameraFlightRef.current.pendingInit = false;
+          cameraFlightRef.current.active = false;
+          cameraFlightRef.current.isFastTravel = false;
+          cameraFlightRef.current.useCustomGoal = false;
+          beginInterstellarTransition(
+            interstellarStateRef.current,
+            req,
+            camera.position,
+            controls.target,
+            loadedSystem.orreryOuterRadius,
+            destSys.orreryOuterRadius,
+            isoReducedMotion
+          );
         }
       }
 
-      const isXrPresenting = renderer.xr.isPresenting;
+      // Advance 3-phase interstellar camera transition & execute midpoint scene handoff seamlessly
+      let activeIsoSample: InterstellarPhaseSample | null = null;
+      if (interstellarStateRef.current.active && !isXrPresenting) {
+        const iso = interstellarStateRef.current;
+        iso.progress = Math.min(1, iso.progress + dt / Math.max(0.05, iso.duration));
+        activeIsoSample = evaluateInterstellarPhase(iso.progress, isoReducedMotion);
 
-      const dt = Math.min(clock.getDelta(), 0.1);
-      const elapsed = clock.getElapsedTime();
+        if (activeIsoSample.shouldSwap && !iso.swapped) {
+          iso.swapped = true;
+          const destSys = STAR_SYSTEMS.find((s) => s.id === iso.toSystemId) ?? STAR_SYSTEMS[0];
+          const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+          simDaysRef.current = destStartDays;
+          prevSystemIdRef.current = destSys.id;
+          systemChangeRef.current = null;
+          loadSystemScene(destSys);
+          lastParallaxKey = '';
+          propsRef.current.onCommitInterstellarSystem?.(destSys.id, iso.targetPlanetId);
+        }
+
+        systemRoot.scale.setScalar(activeIsoSample.systemScale);
+        if (Math.abs(camera.fov - activeIsoSample.fovDeg) > 0.02) {
+          camera.fov = activeIsoSample.fovDeg;
+          camera.updateProjectionMatrix();
+        }
+      } else {
+        resetInterstellarVisuals();
+        // Handle immediate star system swap if triggered outside interstellar Fast Travel
+        if (systemChangeRef.current) {
+          const nextSys = systemChangeRef.current;
+          loadSystemScene(nextSys);
+          systemChangeRef.current = null;
+          lastParallaxKey = '';
+          if (isXrPresenting) {
+            if (activeXrMode === 'ar') {
+              const arPose = computeArTabletopRigPose(
+                nextSys.orreryOuterRadius,
+                propsRef.current.displaySettings.arScalePreset,
+                activeXrRefSpaceType
+              );
+              xrRig.scale.setScalar(arPose.invScale);
+              xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
+              xrRig.rotation.set(0, 0, 0);
+              lastArScalePreset = propsRef.current.displaySettings.arScalePreset;
+            } else {
+              xrRig.position.set(...nextSys.defaultCameraPos);
+              xrRig.rotation.set(
+                0,
+                computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }),
+                0
+              );
+            }
+            xrManualOffset = false;
+          }
+        }
+      }
+
       const {
-        system: curSys,
-        focusedBodyId: curFocus,
+        focusedBodyId: propsFocus,
         focusedMoonId: curMoonFocus,
         focusedParallaxStarId: curParallaxStarFocus,
         isPlaying: playing,
@@ -2569,12 +3249,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         starClusterVisibleIds: curClusterVisibleIds,
         selectedClusterStarId: curSelectedClusterStarId,
         starClusterOptions: curClusterOptions,
+        galaxyScaleMode: curGalaxyScaleMode,
+        galaxyVisibleIds: curGalaxyVisibleIds,
+        selectedGalaxyId: curSelectedGalaxyId,
+        selectedLandmarkId: curSelectedLandmarkId,
+        selectedBlackHoleId: curSelectedBlackHoleId,
+        galaxyLayerOptions: curGalaxyLayerOptions,
+        selectedVoyagerId: curSelectedVoyagerId,
         cameraViewMode: viewMode,
         orbitSnap: curOrbitSnap,
         onEclipseDilationChange: pushEclipseDilation,
         onTelemetryUpdate: pushTelemetry,
         onParallaxUpdate: pushParallax,
       } = propsRef.current;
+      const curSys = loadedSystem;
+      const curFocus =
+        interstellarStateRef.current.active && interstellarStateRef.current.swapped
+          ? interstellarStateRef.current.targetPlanetId
+          : propsFocus;
 
       const {
         showOrbits: orbitsVis,
@@ -2596,6 +3288,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         showHillSphere: curShowHillSphere,
         showStabilityHeatmap: curShowStabilityHeatmap,
         showHeliopause: curShowHeliopause,
+        showVoyagerTrajectories: curShowVoyager,
         parallaxView: curParallaxView,
         sunIntensity: curSunIntensity,
         starGlowIntensity: curStarGlowIntensity,
@@ -2616,6 +3309,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         showSpectralClasses: spectralClassesVis,
         showRotation: rotationVis,
         starClusterView: curStarClusterView,
+        galaxyView: curGalaxyView,
         lightTravelDelay: curLightTravelDelay,
         lightDelayScale: curLightDelayScale,
         surfaceColorMode: curSurfaceColorMode,
@@ -2868,6 +3562,30 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         systemRoot.add(builtHeliosphere.root);
       }
       if (builtHeliosphere) builtHeliosphere.root.visible = curShowHeliopause;
+
+      const voyagerActive =
+        curShowVoyager && curSys.id === 'solar' && !curGalaxyView && !curStarClusterView;
+      if (voyagerActive) {
+        voyagerEpochDate.setTime(J2000_EPOCH_UTC_MS + simDaysRef.current * 86_400_000);
+        if (!voyagerOverlay) {
+          voyagerOverlay = buildVoyagerOverlay(
+            voyagerEpochDate,
+            curSys.heliosphere.terminationShockScene,
+            curSys.heliosphere.heliopauseScene
+          );
+          systemRoot.add(voyagerOverlay.root);
+        }
+        voyagerOverlay.root.visible = true;
+        voyagerOverlay.update({
+          epochDate: voyagerEpochDate,
+          camera,
+          selectedVoyagerId: curSelectedVoyagerId,
+          terminationShockScene: curSys.heliosphere.terminationShockScene,
+          heliopauseScene: curSys.heliosphere.heliopauseScene,
+        });
+      } else if (voyagerOverlay) {
+        voyagerOverlay.root.visible = false;
+      }
 
       // Smoothly damp light-travel delay transition so planets glide along their orbits
       const targetLightBlend = curLightTravelDelay ? 1 : 0;
@@ -3590,46 +4308,282 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       } else {
         let focusedParallaxStarPos: THREE.Vector3 | null = null;
+        let focusedParallaxViewDist = 34;
         if (curParallaxView && curParallaxStarFocus) {
           const bm = parallaxOverlay.benchmarks.find(
             (b) => b.spec.id === curParallaxStarFocus
           );
           if (bm) {
+            const obsForFocus = getObserverPlanet(curSys, curFocus);
+            if (obsForFocus) {
+              const obsFState = computeKeplerianState(
+                obsForFocus,
+                simDays,
+                curSys.starMassSolar
+              );
+              const invObsR = 1 / Math.max(0.001, obsForFocus.orbitRadiusScene);
+              const bFactor = computeVisualBaselineFactor(
+                curSys,
+                obsForFocus,
+                obsFState.distanceAU
+              );
+              const amp = PARALLAX_VISUAL_GAIN / bm.spec.distancePc;
+              bm.apparentPos
+                .set(
+                  bm.baseDir.x - obsFState.x * invObsR * bFactor * amp,
+                  bm.baseDir.y - obsFState.y * invObsR * bFactor * amp,
+                  bm.baseDir.z - obsFState.z * invObsR * bFactor * amp
+                )
+                .normalize()
+                .multiplyScalar(PARALLAX_SKY_RADIUS);
+              bm.apparentMarker.position.copy(bm.apparentPos);
+              const ellipseSpan = amp * bFactor * PARALLAX_SKY_RADIUS;
+              focusedParallaxViewDist = THREE.MathUtils.clamp(
+                Math.max(18, ellipseSpan * 2.15),
+                18,
+                74
+              );
+            }
             focusedParallaxStarPos = bm.apparentMarker.position;
           }
         }
-        stepCameraFlightAndTracking({
-          flight: cameraFlightRef.current,
-          goalInput: {
-            system: curSys,
-            viewMode,
-            focusedBodyId: curFocus,
-            focusedPlanet,
-            focusedMoon,
-            builtStar,
-            showHillSphere: curShowHillSphere,
-            showHeliopause: curShowHeliopause,
-            showVelocityVectors: curShowVelocityVectors,
-            showTidalForces: curShowTidalForces,
-            showRings: ringsVis,
-            showPlanetInterior: curShowPlanetInterior,
-            orbitSnap: curOrbitSnap,
-            focusedParallaxStarPos,
-            hillRadiusScene: focusedHillRadiusScene,
-          },
-          camera,
-          controls,
-          dt,
-          isSoftwareGl,
-          prefersReducedMotion: Boolean(prefersReducedMotion),
-          prevPlanetPos,
-          prevMoonPos,
-          goalTargetScratch: _goalTarget,
-          goalPosScratch: _goalPos,
-          onFastTravelComplete: () => {
+        if (interstellarStateRef.current.active && activeIsoSample) {
+          const iso = interstellarStateRef.current;
+          if (activeIsoSample.phase === 'approaching') {
+            computeCameraGoalPose(
+              {
+                system: curSys,
+                viewMode,
+                focusedBodyId: curFocus,
+                focusedPlanet,
+                focusedMoon: null,
+                builtStar,
+                showHillSphere: curShowHillSphere,
+                showHeliopause: curShowHeliopause,
+                showVelocityVectors: curShowVelocityVectors,
+                showTidalForces: curShowTidalForces,
+                showRings: ringsVis,
+                showPlanetInterior: curShowPlanetInterior,
+                orbitSnap: curOrbitSnap,
+                focusedParallaxStarPos: null,
+                hillRadiusScene: focusedHillRadiusScene,
+              },
+              _goalTarget,
+              _goalPos
+            );
+          }
+
+          evaluateInterstellarCameraPose(
+            iso,
+            activeIsoSample,
+            _goalTarget,
+            _goalPos,
+            _isoCamTarget,
+            _isoCamPos
+          );
+
+          controls.target.copy(_isoCamTarget);
+          camera.position.copy(_isoCamPos);
+          controls.minDistance = 1.5;
+          controls.maxDistance = 600;
+          controls.maxPolarAngle = Math.PI * 0.985;
+          controls.enableDamping = false;
+          controls.update();
+
+          _isoForward.copy(controls.target).sub(camera.position);
+          if (_isoForward.lengthSq() < 1e-6) {
+            _isoForward.copy(iso.travelDir);
+          } else {
+            _isoForward.normalize();
+          }
+
+          warpField.update({
+            cameraPos: camera.position,
+            forwardDir: _isoForward,
+            warpIntensity: activeIsoSample.warpIntensity,
+            dt,
+            fromColorHex: iso.fromStarColorHex,
+            toColorHex: iso.toStarColorHex,
+            tintMix: activeIsoSample.veilTintMix,
+          });
+
+          const veilEl = interstellarVeilRef.current;
+          if (veilEl) {
+            if (activeIsoSample.veilOpacity > 0.004) {
+              _isoVeilColorA.set(iso.fromStarColorHex);
+              _isoVeilColorB.set(iso.toStarColorHex);
+              _isoVeilColorMix.copy(_isoVeilColorA).lerp(_isoVeilColorB, activeIsoSample.veilTintMix);
+              const r = Math.round(_isoVeilColorMix.r * 255);
+              const g = Math.round(_isoVeilColorMix.g * 255);
+              const b = Math.round(_isoVeilColorMix.b * 255);
+              veilEl.style.background = `radial-gradient(circle at 50% 50%, rgba(${r}, ${g}, ${b}, 0.52) 0%, rgba(8, 13, 28, 0.72) 55%, rgba(5, 7, 13, 0.92) 100%)`;
+              veilEl.style.opacity = activeIsoSample.veilOpacity.toFixed(3);
+            } else if (veilEl.style.opacity !== '0') {
+              veilEl.style.opacity = '0';
+            }
+          }
+
+          if (iso.progress >= 1) {
+            controls.target.copy(_goalTarget);
+            camera.position.copy(_goalPos);
+            controls.maxPolarAngle = Math.PI * 0.92;
+            controls.update();
+            iso.active = false;
+            resetInterstellarVisuals();
+            controls.enableDamping = !isSoftwareGl;
             propsRef.current.onFastTravelComplete?.();
-          },
-        });
+          }
+        } else {
+          // Lazily construct Galactic & Local Group layer before camera flight so targets resolve immediately
+          if (curGalaxyView && !galacticLayer) {
+            galacticLayer = buildGalacticLayer();
+            scene.add(galacticLayer.root);
+          }
+
+          // Resolve pending Galactic / Local Group camera flight target
+          if (curGalaxyView && galacticLayer && pendingGalaxyCameraRef.current) {
+            const req = pendingGalaxyCameraRef.current;
+            pendingGalaxyCameraRef.current = null;
+            if (req.kind === 'overview') {
+              cameraFlightRef.current.customGoalTarget.set(0, 0, 0);
+              if (req.scaleMode === 'milky-way') {
+                cameraFlightRef.current.customGoalPos.set(0, 108, 132);
+              } else {
+                cameraFlightRef.current.customGoalPos.set(36, 178, 258);
+              }
+              cameraFlightRef.current.useCustomGoal = true;
+              cameraFlightRef.current.pendingInit = true;
+            } else if (req.kind === 'black-hole' && req.targetId) {
+              if (galacticLayer.getBlackHolePosition(req.targetId, _galaxyFocusPos)) {
+                cameraFlightRef.current.customGoalTarget.copy(_galaxyFocusPos);
+                _galaxyDirScratch.set(_galaxyFocusPos.x, 0, _galaxyFocusPos.z);
+                if (_galaxyDirScratch.lengthSq() < 0.01) {
+                  _galaxyDirScratch.set(0.25, 0, 1).normalize();
+                } else {
+                  _galaxyDirScratch.normalize();
+                }
+                _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
+                const standoff = req.targetId === 'bh-sgr-a' ? 36 : 26;
+                cameraFlightRef.current.customGoalPos
+                  .copy(_galaxyFocusPos)
+                  .addScaledVector(_galaxyDirScratch, standoff * 0.72)
+                  .addScaledVector(_galaxyTanScratch, standoff * 0.35);
+                cameraFlightRef.current.customGoalPos.y += standoff * 0.58;
+                cameraFlightRef.current.useCustomGoal = true;
+                cameraFlightRef.current.pendingInit = true;
+              }
+            } else if (req.kind === 'landmark' && req.targetId) {
+              if (galacticLayer.getLandmarkPosition(req.targetId, _galaxyFocusPos)) {
+                cameraFlightRef.current.customGoalTarget.copy(_galaxyFocusPos);
+                _galaxyDirScratch.set(_galaxyFocusPos.x, 0, _galaxyFocusPos.z);
+                if (_galaxyDirScratch.lengthSq() < 0.01) {
+                  _galaxyDirScratch.set(0.25, 0, 1).normalize();
+                } else {
+                  _galaxyDirScratch.normalize();
+                }
+                _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
+                const standoff = req.targetId === 'mw-sgr-a' ? 38 : 30;
+                cameraFlightRef.current.customGoalPos
+                  .copy(_galaxyFocusPos)
+                  .addScaledVector(_galaxyDirScratch, standoff * 0.72)
+                  .addScaledVector(_galaxyTanScratch, standoff * 0.35);
+                cameraFlightRef.current.customGoalPos.y += standoff * 0.62;
+                cameraFlightRef.current.useCustomGoal = true;
+                cameraFlightRef.current.pendingInit = true;
+              }
+            } else if (req.kind === 'galaxy' && req.targetId) {
+              if (galacticLayer.getGalaxyPosition(req.targetId, _galaxyFocusPos)) {
+                cameraFlightRef.current.customGoalTarget.copy(_galaxyFocusPos);
+                const vr = galacticLayer.getVisualRadiusForTarget('local-group', req.targetId);
+                const standoff = Math.max(28, vr * 3.15);
+                if (req.targetId === 'gal-milky-way' || _galaxyFocusPos.lengthSq() < 1) {
+                  cameraFlightRef.current.customGoalPos.set(
+                    standoff * 0.42,
+                    standoff * 0.68,
+                    standoff * 0.94
+                  );
+                } else {
+                  _galaxyDirScratch.copy(_galaxyFocusPos).normalize();
+                  _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
+                  if (_galaxyTanScratch.lengthSq() < 0.01) {
+                    _galaxyTanScratch.set(1, 0, 0);
+                  } else {
+                    _galaxyTanScratch.normalize();
+                  }
+                  cameraFlightRef.current.customGoalPos
+                    .copy(_galaxyFocusPos)
+                    .addScaledVector(_galaxyDirScratch, -standoff * 0.72)
+                    .addScaledVector(_galaxyTanScratch, standoff * 0.58);
+                  cameraFlightRef.current.customGoalPos.y += standoff * 0.46;
+                }
+                cameraFlightRef.current.useCustomGoal = true;
+                cameraFlightRef.current.pendingInit = true;
+              }
+            }
+          }
+
+          // Resolve pending Voyager 1 & 2 camera framing or spacecraft focus
+          if (voyagerActive && voyagerOverlay && pendingVoyagerFocusRef.current) {
+            const vReq = pendingVoyagerFocusRef.current;
+            pendingVoyagerFocusRef.current = null;
+            if (vReq === 'overview') {
+              cameraFlightRef.current.customGoalTarget.set(0, 4, 0);
+              cameraFlightRef.current.customGoalPos.set(-48, 86, 178);
+              cameraFlightRef.current.useCustomGoal = true;
+              cameraFlightRef.current.pendingInit = true;
+            } else if (voyagerOverlay.getSpacecraftPosition(vReq, _voyagerFocusPos)) {
+              cameraFlightRef.current.customGoalTarget.copy(_voyagerFocusPos);
+              _galaxyDirScratch.copy(_voyagerFocusPos).normalize();
+              _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
+              if (_galaxyTanScratch.lengthSq() < 0.01) {
+                _galaxyTanScratch.set(1, 0, 0);
+              } else {
+                _galaxyTanScratch.normalize();
+              }
+              cameraFlightRef.current.customGoalPos
+                .copy(_voyagerFocusPos)
+                .addScaledVector(_galaxyDirScratch, -24)
+                .addScaledVector(_galaxyTanScratch, 26);
+              cameraFlightRef.current.customGoalPos.y += 14;
+              cameraFlightRef.current.useCustomGoal = true;
+              cameraFlightRef.current.pendingInit = true;
+            }
+          }
+
+          stepCameraFlightAndTracking({
+            flight: cameraFlightRef.current,
+            goalInput: {
+              system: curSys,
+              viewMode,
+              focusedBodyId: curFocus,
+              focusedPlanet,
+              focusedMoon,
+              builtStar,
+              showHillSphere: curShowHillSphere,
+              showHeliopause: curShowHeliopause,
+              showVelocityVectors: curShowVelocityVectors,
+              showTidalForces: curShowTidalForces,
+              showRings: ringsVis,
+              showPlanetInterior: curShowPlanetInterior,
+              orbitSnap: curOrbitSnap,
+              focusedParallaxStarPos,
+              focusedParallaxViewDist,
+              hillRadiusScene: focusedHillRadiusScene,
+            },
+            camera,
+            controls,
+            dt,
+            isSoftwareGl,
+            prefersReducedMotion: Boolean(prefersReducedMotion),
+            prevPlanetPos,
+            prevMoonPos,
+            goalTargetScratch: _goalTarget,
+            goalPosScratch: _goalPos,
+            onFastTravelComplete: () => {
+              propsRef.current.onFastTravelComplete?.();
+            },
+          });
+        }
       }
 
       // Planetary Interior Cutaway reveal: when visiting a selected planet, smoothly slide open
@@ -3783,6 +4737,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
           bm.apparentMarker.position.copy(bm.apparentPos);
           bm.apparentHalo.position.copy(bm.apparentPos);
+          const haloScale = isFocusedBm ? 14.0 : 9.5;
+          bm.apparentHalo.scale.set(haloScale, haloScale, 1);
+          (bm.displacementLine.material as THREE.LineBasicMaterial).opacity = isFocusedBm
+            ? 1.0
+            : 0.78;
+          (bm.ellipseLoop.material as THREE.LineBasicMaterial).opacity = isFocusedBm
+            ? 0.92
+            : 0.42;
           bm.spectralClassRing.visible = spectralClassesVis;
           if (spectralClassesVis) {
             bm.spectralClassRing.position.copy(bm.apparentPos);
@@ -4545,11 +5507,64 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       smoothedClusterOpacity = THREE.MathUtils.damp(
         smoothedClusterOpacity,
-        curStarClusterView ? 1 : 0,
+        curStarClusterView && !curGalaxyView ? 1 : 0,
         7.5,
         Math.max(0.001, dt)
       );
-      controls.maxDistance = curStarClusterView ? 350 : 270;
+      if (curGalaxyView && !galacticLayer) {
+        galacticLayer = buildGalacticLayer();
+        scene.add(galacticLayer.root);
+      }
+      smoothedGalaxyOpacity = THREE.MathUtils.damp(
+        smoothedGalaxyOpacity,
+        curGalaxyView ? 1 : 0,
+        6.5,
+        Math.max(0.001, dt)
+      );
+      if (!activeIsoSample) {
+        if (smoothedGalaxyOpacity > 0.004) {
+          const orreryScale = Math.max(0.001, 1 - smoothedGalaxyOpacity);
+          systemRoot.scale.setScalar(orreryScale);
+          systemRoot.visible = smoothedGalaxyOpacity < 0.88;
+        } else {
+          if (!systemRoot.visible) systemRoot.visible = true;
+          if (systemRoot.scale.x !== 1) systemRoot.scale.setScalar(1);
+        }
+      } else if (!systemRoot.visible) {
+        systemRoot.visible = true;
+      }
+      if (!activeIsoSample) {
+        controls.maxDistance = curGalaxyView
+          ? curGalaxyScaleMode === 'local-group'
+            ? 560
+            : 320
+          : curStarClusterView
+            ? 350
+            : 270;
+      }
+      if (galacticLayer) {
+        const hoveredGalTarget = hoveredGalacticTargetRef.current;
+        galacticLayer.update({
+          elapsed,
+          dt,
+          camera,
+          scaleMode: curGalaxyScaleMode,
+          opacity: smoothedGalaxyOpacity,
+          selectedGalaxyId: curSelectedGalaxyId,
+          selectedLandmarkId: curSelectedLandmarkId,
+          selectedBlackHoleId: curSelectedBlackHoleId,
+          hoveredGalaxyId: hoveredGalTarget?.kind === 'galaxy' ? hoveredGalTarget.id : null,
+          hoveredLandmarkId: hoveredGalTarget?.kind === 'landmark' ? hoveredGalTarget.id : null,
+          hoveredBlackHoleId: hoveredGalTarget?.kind === 'black-hole' ? hoveredGalTarget.id : null,
+          visibleGalaxyIds: curGalaxyVisibleIds,
+          showDistanceRings: curGalaxyLayerOptions.showDistanceRings,
+          showDropStems: curGalaxyLayerOptions.showDropStems,
+          showGroupFilaments: curGalaxyLayerOptions.showGroupFilaments,
+          showArmLabels: curGalaxyLayerOptions.showArmLabels,
+          showBlackHoles: curGalaxyLayerOptions.showBlackHoles,
+          starGlowIntensity: glowParams.clusterGlowGain,
+        });
+      }
       if (starClusterLayer) {
         starClusterLayer.setOriginSystem(curSys.id);
         starClusterLayer.update({
@@ -4653,6 +5668,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const useGpuStellarFlarePass = Boolean(composer && stellarFlarePass && !isXrPresenting);
 
+      const orreryFlareFade = Math.max(0, 1 - smoothedGalaxyOpacity * 1.4);
+
       // Software-WebGL / WebXR scene-space lens flare fallback (yields when GPU post pass is active)
       sunLensFlare.update({
         sunNdcX: _projVec.x,
@@ -4664,7 +5681,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         scaleFactor: hostFlareResp.flareScale,
         eclipticFactor: hostFlareResp.eclipticFactor,
         occlusionFactor,
-        sunIntensity: curBloomLensFlares ? hostFlareResp.flareBrightness : 0,
+        sunIntensity: curBloomLensFlares ? hostFlareResp.flareBrightness * orreryFlareFade : 0,
         starFocusDim,
         hasPostStellarFlare: useGpuStellarFlarePass,
         diffractionGain: hostFlareResp.diffractionWeight,
@@ -4674,7 +5691,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (stellarFlarePass) {
         smoothedApparentBrightness = THREE.MathUtils.damp(
           smoothedApparentBrightness,
-          hostFlareResp.flareBrightness,
+          hostFlareResp.flareBrightness * orreryFlareFade,
           10.5,
           safeDt
         );
@@ -4682,7 +5699,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         let emitterCount = 0;
         if (curBloomLensFlares) {
           // Slot 0: Active host star with full luminosity-class optics & eclipse occlusion
-          if (sunInFront && smoothedApparentBrightness > 0.003) {
+          if (sunInFront && smoothedApparentBrightness > 0.003 && orreryFlareFade > 0.01) {
             const primary = _flareEmittersScratch[0];
             primary.uvX = (_projVec.x + 1) * 0.5;
             primary.uvY = (_projVec.y + 1) * 0.5;
@@ -5090,6 +6107,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       // Update projected 3D DOM labels directly via style.transform (zero React re-renders!)
       if (!isXrPresenting) {
+      const orreryLabelsVis = labelsVis && smoothedGalaxyOpacity < 0.35;
       if (builtStar) {
         updateProjectedLabel(
           builtStar.data.id,
@@ -5097,18 +6115,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           0,
           0,
           builtStar.data.visualRadius,
-          labelsVis,
+          orreryLabelsVis,
           cw,
           ch,
           curDiscoveryMode && curFocus !== builtStar.data.id ? 0.72 : 1
         );
         const specEl = spectralClassBadgeRef.current;
         if (specEl) {
-          if (spectralClassesVis && curShowSpectralLabels) {
+          if (spectralClassesVis && curShowSpectralLabels && smoothedGalaxyOpacity < 0.35) {
             _projVec.set(0, -builtStar.data.visualRadius * 1.45, 0).project(camera);
             if (_projVec.z <= 1 && _projVec.z >= -1) {
               const sx = ((_projVec.x + 1) / 2) * cw;
-              const sy = ((-_projVec.y + 1) / 2) * ch + (labelsVis ? 10 : 4);
+              const sy = ((-_projVec.y + 1) / 2) * ch + (orreryLabelsVis ? 10 : 4);
               if (sx >= 60 && sx <= cw - 60 && sy >= 56 && sy <= ch - 72) {
                 specEl.style.opacity = '1';
                 specEl.style.pointerEvents = 'auto';
@@ -5139,13 +6157,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           p.y,
           p.z,
           bp.data.visualRadius,
-          labelsVis,
+          orreryLabelsVis,
           cw,
           ch,
           labelOpacity
         );
         if (bp.moons.length > 0) {
-          const showMoonsForPlanet = labelsVis && curFocus === bp.data.id;
+          const showMoonsForPlanet = orreryLabelsVis && curFocus === bp.data.id;
           if (showMoonsForPlanet) {
             bp.root.updateMatrixWorld(true);
           }
@@ -5320,6 +6338,46 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           cw,
           ch
         );
+      }
+
+      // Project clickable 3D Voyager 1 & Voyager 2 labels with live AU readout
+      for (let i = 0; i < VOYAGER_MISSIONS.length; i++) {
+        const vm = VOYAGER_MISSIONS[i];
+        const el = voyagerLabelRefs.current[vm.id];
+        if (!el) continue;
+        if (!voyagerActive || !voyagerOverlay || !hudLabelsAllowed) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        if (!voyagerOverlay.getSpacecraftPosition(vm.id, _voyagerPickVec)) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        _projVec.set(_voyagerPickVec.x, _voyagerPickVec.y + 3.4, _voyagerPickVec.z).project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        const sx = ((_projVec.x + 1) / 2) * cw;
+        const sy = ((-_projVec.y + 1) / 2) * ch;
+        if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        const auSpan = voyagerAuSpanRefs.current[vm.id];
+        if (auSpan) {
+          const snap = voyagerOverlay.getSnapshots()[vm.id];
+          if (snap) {
+            auSpan.textContent = `${snap.sunDistanceAU.toFixed(1)} AU`;
+          }
+        }
+        el.style.opacity = '1';
+        el.style.pointerEvents = 'auto';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
       }
 
       const hillEl = hillSphereLabelRef.current;
@@ -6202,6 +7260,177 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
+      // Project interactive 3D Galactic & Local Group labels (zero React re-renders)
+      if (galacticLayer) {
+        const showGalacticLabels =
+          curGalaxyView &&
+          hudLabelsAllowed &&
+          smoothedGalaxyOpacity > 0.1;
+        const isMilkyWayMode = curGalaxyScaleMode === 'milky-way';
+
+        // Milky Way Landmarks
+        for (let i = 0; i < MILKY_WAY_LANDMARKS.length; i++) {
+          const lm = MILKY_WAY_LANDMARKS[i];
+          const el = mwLandmarkLabelRefs.current[lm.id];
+          if (!el) continue;
+          if (!showGalacticLabels || !isMilkyWayMode) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          if (!galacticLayer.getLandmarkPosition(lm.id, _galaxyWorldPos)) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          _projVec.set(_galaxyWorldPos.x, _galaxyWorldPos.y + 3.2, _galaxyWorldPos.z).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 40 || sx > cw - 40 || sy < 52 || sy > ch - 72) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const isSel = curSelectedLandmarkId === lm.id;
+          const isSol = lm.category === 'solar-system';
+          el.style.opacity = ((isSel || isSol ? 1.0 : 0.86) * smoothedGalaxyOpacity).toFixed(2);
+          el.style.pointerEvents = 'auto';
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+
+        // Milky Way Public-Domain Black Holes (Gaia DR4, Chandra, Hubble IMBH)
+        for (let i = 0; i < MILKY_WAY_BLACK_HOLES.length; i++) {
+          const bh = MILKY_WAY_BLACK_HOLES[i];
+          const el = mwBlackHoleLabelRefs.current[bh.id];
+          if (!el) continue;
+          const isSelBh = curSelectedBlackHoleId === bh.id;
+          // Avoid overlapping Sgr A* & Omega Cen landmark labels unless directly selected as a black hole
+          const suppressDuplicate = Boolean(bh.linkedLandmarkId) && !isSelBh;
+          if (
+            !showGalacticLabels ||
+            !isMilkyWayMode ||
+            !curGalaxyLayerOptions.showBlackHoles ||
+            suppressDuplicate
+          ) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          if (!galacticLayer.getBlackHolePosition(bh.id, _galaxyWorldPos)) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          _projVec.set(_galaxyWorldPos.x, _galaxyWorldPos.y + 3.0, _galaxyWorldPos.z).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 38 || sx > cw - 38 || sy < 50 || sy > ch - 70) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          el.style.opacity = ((isSelBh ? 1.0 : 0.88) * smoothedGalaxyOpacity).toFixed(2);
+          el.style.pointerEvents = 'auto';
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+
+        // Milky Way Spiral Arm Guides
+        for (let i = 0; i < MILKY_WAY_SPIRAL_ARMS.length; i++) {
+          const arm = MILKY_WAY_SPIRAL_ARMS[i];
+          const el = mwArmLabelRefs.current[arm.id];
+          if (!el) continue;
+          if (!showGalacticLabels || !isMilkyWayMode || !curGalaxyLayerOptions.showArmLabels) {
+            el.style.opacity = '0';
+            continue;
+          }
+          if (!galacticLayer.getArmLabelPosition(arm.id, _galaxyWorldPos)) {
+            el.style.opacity = '0';
+            continue;
+          }
+          _projVec.set(_galaxyWorldPos.x, _galaxyWorldPos.y + 1.5, _galaxyWorldPos.z).project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            el.style.opacity = '0';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 48 || sx > cw - 48 || sy < 56 || sy > ch - 76) {
+            el.style.opacity = '0';
+            continue;
+          }
+          el.style.opacity = (0.72 * smoothedGalaxyOpacity).toFixed(2);
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        }
+
+        // Local Group & Neighboring Galaxies (all matching galaxies remain clickable in 3D)
+        const galNodes = galacticLayer.getGalaxyNodes();
+        const hoveredGal = hoveredGalacticTargetRef.current;
+        const hoveredGalId = hoveredGal?.kind === 'galaxy' ? hoveredGal.id : null;
+        for (let i = 0; i < galNodes.length; i++) {
+          const node = galNodes[i];
+          const el = galaxyLabelRefs.current[node.galaxy.id];
+          if (!el) continue;
+          if (!showGalacticLabels || isMilkyWayMode) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const isSel = curSelectedGalaxyId === node.galaxy.id;
+          const isHov = hoveredGalId === node.galaxy.id;
+          const isMatch =
+            curGalaxyVisibleIds === null ||
+            curGalaxyVisibleIds.has(node.galaxy.id) ||
+            node.isMilkyWay;
+          const isPrimary = _GALAXY_PRIMARY_LABEL_IDS.has(node.galaxy.id);
+          const showThisGalaxy = isSel || isHov || isMatch;
+
+          if (!showThisGalaxy) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+
+          _projVec
+            .set(node.sceneX, node.sceneY + Math.max(3.6, node.visualRadius * 0.72), node.sceneZ)
+            .project(camera);
+          if (_projVec.z > 1 || _projVec.z < -1) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = ((_projVec.x + 1) / 2) * cw;
+          const sy = ((-_projVec.y + 1) / 2) * ch;
+          if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const baseOp =
+            isSel || isHov
+              ? 1.0
+              : node.isMilkyWay || node.galaxy.id === 'gal-andromeda'
+                ? 0.96
+                : isPrimary
+                  ? 0.84
+                  : 0.68;
+          const op = baseOp * smoothedGalaxyOpacity;
+          el.style.opacity = op.toFixed(2);
+          el.style.zIndex = isHov ? '25' : isSel ? '20' : isPrimary ? '10' : '5';
+          el.style.pointerEvents = 'auto';
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+      }
+
       // Update projected Orbital Resonance midpoint indicators (zero React re-renders!)
       if (orbitalResonanceOverlay) {
         const showResNow = resonancesVis && curShowResonanceLabels;
@@ -7053,6 +8282,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
+      renderer.domElement.removeEventListener('dblclick', onDoubleClick);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       renderPass?.dispose();
@@ -7061,7 +8291,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       highSpeedStreaks?.dispose();
       outputPass?.dispose();
       composer?.dispose();
+      warpField.dispose();
       starClusterLayer?.dispose();
+      galacticLayer?.dispose();
+      voyagerOverlay?.dispose();
       vrEnvironmentDome.dispose();
       zodiacOverlay?.dispose();
       celestialSphereOverlay?.dispose();
@@ -7105,6 +8338,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     <div className="relative w-full h-full overflow-hidden bg-[#05070d]">
       {/* Isolated WebGL Mount Container */}
       <div ref={mountRef} className="w-full h-full touch-none" />
+
+      {/* Subtle Starlight Atmospheric Veil for Interstellar Fast Travel Midpoint Handoff */}
+      <div
+        ref={interstellarVeilRef}
+        aria-hidden="true"
+        style={{ opacity: 0 }}
+        className="pointer-events-none absolute inset-0 z-[5]"
+      />
 
       {/* Projected 3D Celestial Labels Layer */}
       <div
@@ -7279,14 +8520,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
         {PARALLAX_BENCHMARK_STARS.map((star) => {
           const starSpecInfo = resolveSpectralClassification(star.spectral);
+          const isParallaxStarFocused = focusedParallaxStarId === star.id;
           return (
-            <div
+            <button
               key={star.id}
+              type="button"
+              aria-pressed={isParallaxStarFocused}
+              onClick={() => onSelectParallaxStar?.(star.id)}
+              title={`Fly camera to ${star.name} (${star.distancePc.toFixed(star.distancePc < 10 ? 2 : 1)} pc)`}
               ref={(el) => {
                 parallaxLabelRefs.current[star.id] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-cyan-500/35 text-[10px] whitespace-nowrap"
+              className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+                isParallaxStarFocused
+                  ? 'bg-[#0b1526]/95 border border-cyan-300/90 shadow-lg shadow-cyan-500/20'
+                  : 'bg-[#070b14]/85 border border-cyan-500/35 hover:border-cyan-300/80 hover:bg-[#0b1526]/92'
+              }`}
             >
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -7296,7 +8546,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     : star.color,
                 }}
               />
-              <span className="font-medium text-slate-100">{star.name}</span>
+              <span
+                className={`font-medium ${
+                  isParallaxStarFocused ? 'text-cyan-200' : 'text-slate-100'
+                }`}
+              >
+                {star.name}
+              </span>
               {showSpectralClasses && (
                 <span
                   className="font-mono-tabular font-semibold"
@@ -7308,7 +8564,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <span className="font-mono-tabular text-cyan-300">
                 {star.distancePc.toFixed(star.distancePc < 10 ? 2 : 1)} pc
               </span>
-            </div>
+            </button>
           );
         })}
 
@@ -7451,6 +8707,60 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <span className="font-semibold">Term. Shock</span>
           <span className="text-teal-300">~{system.heliosphere.terminationShockAU} AU</span>
         </div>
+
+        {showVoyagerTrajectories &&
+          system.id === 'solar' &&
+          !galaxyView &&
+          !starClusterView &&
+          VOYAGER_MISSIONS.map((vm) => {
+            const isSelV = selectedVoyagerId === vm.id;
+            return (
+              <button
+                key={vm.id}
+                ref={(el) => {
+                  voyagerLabelRefs.current[vm.id] = el;
+                }}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button === 0) {
+                    labelPointerHandledRef.current = true;
+                    onSelectVoyager?.(vm.id);
+                    pendingVoyagerFocusRef.current = vm.id;
+                  }
+                }}
+                onClick={() => {
+                  if (labelPointerHandledRef.current) {
+                    labelPointerHandledRef.current = false;
+                    return;
+                  }
+                  onSelectVoyager?.(vm.id);
+                  pendingVoyagerFocusRef.current = vm.id;
+                }}
+                title={`${vm.name} (${vm.constellation}, ${vm.eclipticLatDeg >= 0 ? '+' : ''}${vm.eclipticLatDeg}°) — Click to focus spacecraft`}
+                style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap transition-colors cursor-pointer ${
+                  isSelV
+                    ? 'bg-[#1a1307]/95 border border-amber-300 text-amber-100'
+                    : 'bg-[#070b14]/90 border border-amber-400/55 text-slate-100 hover:border-amber-300'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: vm.colorHex }}
+                />
+                <span className="font-semibold">{vm.name}</span>
+                <span
+                  ref={(el) => {
+                    voyagerAuSpanRefs.current[vm.id] = el;
+                  }}
+                  className="text-amber-300"
+                >
+                  {vm.anchorSunDistanceAU.toFixed(1)} AU
+                </span>
+              </button>
+            );
+          })}
 
         <div
           ref={hillSphereLabelRef}
@@ -7735,6 +9045,249 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 </span>
                 {isSimulated && (
                   <span className="font-mono-tabular text-[9px] text-emerald-300">Sim</span>
+                )}
+              </button>
+            );
+          })}
+
+        {galaxyView &&
+          galaxyScaleMode === 'milky-way' &&
+          MILKY_WAY_SPIRAL_ARMS.map((arm) => (
+            <div
+              key={arm.id}
+              ref={(el) => {
+                mwArmLabelRefs.current[arm.id] = el;
+              }}
+              style={{
+                opacity: 0,
+                left: 0,
+                top: 0,
+                color: arm.colorHex,
+                textShadow: '0 1px 6px rgba(2, 4, 9, 0.95)',
+              }}
+              className="pointer-events-none absolute font-display text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap"
+            >
+              {arm.name}
+            </div>
+          ))}
+
+        {galaxyView &&
+          galaxyScaleMode === 'milky-way' &&
+          MILKY_WAY_LANDMARKS.map((lm) => {
+            const isSelected = selectedLandmarkId === lm.id;
+            const isSolarSystem = lm.category === 'solar-system';
+            return (
+              <button
+                key={lm.id}
+                ref={(el) => {
+                  mwLandmarkLabelRefs.current[lm.id] = el;
+                }}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button === 0) {
+                    labelPointerHandledRef.current = true;
+                    onSelectLandmark?.(lm.id);
+                  }
+                }}
+                onClick={() => {
+                  if (labelPointerHandledRef.current) {
+                    labelPointerHandledRef.current = false;
+                    return;
+                  }
+                  onSelectLandmark?.(lm.id);
+                }}
+                onPointerEnter={() => {
+                  hoveredGalacticTargetRef.current = { kind: 'landmark', id: lm.id };
+                }}
+                onPointerLeave={() => {
+                  if (
+                    hoveredGalacticTargetRef.current?.kind === 'landmark' &&
+                    hoveredGalacticTargetRef.current.id === lm.id
+                  ) {
+                    hoveredGalacticTargetRef.current = null;
+                  }
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (isSolarSystem) {
+                    onReturnToSolarSystem?.();
+                  }
+                }}
+                title={
+                  isSolarSystem
+                    ? `${lm.name} — ${lm.planetaryData.planetStatusLabel} · ${lm.planetaryData.atmosphereStatusLabel} (double-click to enter Orrery)`
+                    : `${lm.name} — ${lm.planetaryData.planetStatusLabel} · ${lm.planetaryData.atmosphereStatusLabel}`
+                }
+                style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+                  isSolarSystem
+                    ? isSelected
+                      ? 'bg-[#081d2a]/95 border border-cyan-300 text-cyan-100'
+                      : 'bg-[#071520]/90 border border-cyan-400/65 text-cyan-200 hover:border-cyan-300'
+                    : isSelected
+                      ? 'bg-[#171229]/95 border border-violet-400/80 text-violet-100'
+                      : 'bg-[#070b14]/82 border border-slate-700/80 text-slate-200 hover:border-violet-400/65 hover:text-white'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: lm.colorHex }}
+                />
+                <span className="font-medium">{lm.name}</span>
+                <span className="font-mono-tabular text-[9px] text-slate-400">
+                  {lm.distanceFromCenterKly < 0.1
+                    ? 'Core'
+                    : `${lm.distanceFromCenterKly.toFixed(1)} kly`}
+                </span>
+              </button>
+            );
+          })}
+
+        {galaxyView &&
+          galaxyScaleMode === 'milky-way' &&
+          MILKY_WAY_BLACK_HOLES.map((bh) => {
+            const isSelBh = selectedBlackHoleId === bh.id;
+            return (
+              <button
+                key={bh.id}
+                ref={(el) => {
+                  mwBlackHoleLabelRefs.current[bh.id] = el;
+                }}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button === 0) {
+                    labelPointerHandledRef.current = true;
+                    onSelectBlackHole?.(bh.id);
+                  }
+                }}
+                onClick={() => {
+                  if (labelPointerHandledRef.current) {
+                    labelPointerHandledRef.current = false;
+                    return;
+                  }
+                  onSelectBlackHole?.(bh.id);
+                }}
+                onPointerEnter={() => {
+                  hoveredGalacticTargetRef.current = { kind: 'black-hole', id: bh.id };
+                }}
+                onPointerLeave={() => {
+                  if (
+                    hoveredGalacticTargetRef.current?.kind === 'black-hole' &&
+                    hoveredGalacticTargetRef.current.id === bh.id
+                  ) {
+                    hoveredGalacticTargetRef.current = null;
+                  }
+                }}
+                title={`${bh.name} (${bh.massLabel}, ${bh.distanceLabel}) · ${bh.publicDomainSource}`}
+                style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                  isSelBh
+                    ? 'bg-[#1c1306]/95 border border-amber-300 text-amber-100'
+                    : 'bg-[#070b14]/88 border border-amber-500/45 text-amber-100/90 hover:border-amber-300 hover:text-white'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full bg-black shrink-0"
+                  style={{ boxShadow: `0 0 0 1.25px ${bh.colorHex}` }}
+                />
+                <span className="font-medium">{bh.name}</span>
+                <span className="font-mono-tabular text-[9px] text-amber-300/90">
+                  {bh.massLabel}
+                </span>
+              </button>
+            );
+          })}
+
+        {galaxyView &&
+          galaxyScaleMode === 'local-group' &&
+          galaxyNodes.map((node) => {
+            const g = node.galaxy;
+            const isSelected = selectedGalaxyId === g.id;
+            const isHome = node.isMilkyWay;
+            const isM31 = g.id === 'gal-andromeda';
+            const pd = g.planetaryData;
+            const planetHint =
+              pd.planetStatus === 'confirmed'
+                ? 'Planets'
+                : pd.planetStatus === 'candidate'
+                  ? 'Candidate'
+                  : pd.planetStatus === 'disks-observed'
+                    ? 'Disks'
+                    : null;
+            return (
+              <button
+                key={g.id}
+                ref={(el) => {
+                  galaxyLabelRefs.current[g.id] = el;
+                }}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button === 0) {
+                    labelPointerHandledRef.current = true;
+                    onSelectGalaxy?.(g.id);
+                  }
+                }}
+                onClick={() => {
+                  if (labelPointerHandledRef.current) {
+                    labelPointerHandledRef.current = false;
+                    return;
+                  }
+                  onSelectGalaxy?.(g.id);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (isHome) {
+                    onChangeGalaxyScaleMode?.('milky-way');
+                  } else {
+                    onSelectGalaxy?.(g.id);
+                  }
+                }}
+                onPointerEnter={() => {
+                  hoveredGalacticTargetRef.current = { kind: 'galaxy', id: g.id };
+                }}
+                onPointerLeave={() => {
+                  if (
+                    hoveredGalacticTargetRef.current?.kind === 'galaxy' &&
+                    hoveredGalacticTargetRef.current.id === g.id
+                  ) {
+                    hoveredGalacticTargetRef.current = null;
+                  }
+                }}
+                title={`${g.name} (${g.morphology}) · ${formatGalacticDistance(g.distanceMly)} — ${pd.planetStatusLabel} · ${pd.atmosphereStatusLabel}${isHome ? ' (double-click to explore Milky Way disk)' : ''}`}
+                style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-400 ${
+                  isSelected
+                    ? 'bg-[#17112b]/95 border border-violet-300 text-violet-100'
+                    : isHome
+                      ? 'bg-[#071624]/92 border border-cyan-400/65 text-cyan-100 hover:border-cyan-300'
+                      : isM31
+                        ? 'bg-[#140f26]/90 border border-indigo-400/65 text-indigo-100 hover:border-indigo-300'
+                        : 'bg-[#070b14]/84 border border-slate-700/80 text-slate-200 hover:border-violet-400/65 hover:text-white'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: g.colorHex }}
+                />
+                <span className="font-medium">{g.name}</span>
+                <span className="font-mono-tabular text-[9px] text-violet-300">
+                  {isHome ? 'Home' : formatGalacticDistance(g.distanceMly)}
+                </span>
+                {planetHint && (
+                  <span
+                    className={`font-mono-tabular text-[9px] ${
+                      pd.planetStatus === 'confirmed'
+                        ? 'text-emerald-300'
+                        : pd.planetStatus === 'candidate'
+                          ? 'text-amber-300'
+                          : 'text-sky-300'
+                    }`}
+                  >
+                    · {planetHint}
+                  </span>
                 )}
               </button>
             );

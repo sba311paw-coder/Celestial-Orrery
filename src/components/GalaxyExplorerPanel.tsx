@@ -1,0 +1,1136 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  CircleDot,
+  Compass,
+  Crosshair,
+  Globe2,
+  Orbit,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Wind,
+  X,
+} from 'lucide-react';
+import {
+  BLACK_HOLE_PUBLIC_DOMAIN_ATTRIBUTION,
+  BLACK_HOLES_CATALOG,
+  BlackHoleRecord,
+  computeSchwarzschildRadiusKm,
+  EXTRAGALACTIC_BLACK_HOLES,
+  formatSchwarzschildRadius,
+  MILKY_WAY_BLACK_HOLES,
+} from '../data/blackHoles';
+import {
+  CosmicScaleMode,
+  DEFAULT_GALAXY_FILTERS,
+  formatAtmosphereStatusCompact,
+  formatGalacticDistance,
+  formatPlanetStatusCompact,
+  formatRadialVelocity,
+  GalaxyFilters,
+  GalaxyLayerOptions,
+  GalaxyPlanetaryData,
+  GalaxyRegionFilter,
+  GalaxySceneNode,
+  MILKY_WAY_LANDMARKS,
+  MILKY_WAY_SPIRAL_ARMS,
+  MILKY_WAY_SUMMARY,
+} from '../data/galacticCatalog';
+
+interface GalaxyExplorerPanelProps {
+  scaleMode: CosmicScaleMode;
+  onChangeScaleMode: (mode: CosmicScaleMode) => void;
+  allGalaxyNodes: GalaxySceneNode[];
+  filteredGalaxyNodes: GalaxySceneNode[];
+  selectedGalaxyId: string | null;
+  selectedLandmarkId: string | null;
+  selectedBlackHoleId?: string | null;
+  filters: GalaxyFilters;
+  layerOptions: GalaxyLayerOptions;
+  onChangeFilters: (next: GalaxyFilters) => void;
+  onChangeLayerOptions: (patch: Partial<GalaxyLayerOptions>) => void;
+  onSelectGalaxy: (galaxyId: string | null) => void;
+  onSelectLandmark: (landmarkId: string | null) => void;
+  onSelectBlackHole?: (blackHoleId: string | null) => void;
+  onFlyToTarget: () => void;
+  onReturnToSolarSystem: () => void;
+  onJumpToSystem?: (systemId: string) => void;
+  onClose: () => void;
+}
+
+const REGION_OPTIONS: Array<{ id: GalaxyRegionFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'mw-satellites', label: 'MW Satellites' },
+  { id: 'local-group', label: 'Local Group' },
+  { id: 'nearby-groups', label: 'Nearby Groups' },
+  { id: 'virgo-active', label: 'Virgo & AGN' },
+];
+
+const EXPLORABLE_SYSTEM_LABELS: Record<string, string> = {
+  solar: 'Solar System',
+  trappist1: 'TRAPPIST-1',
+  kepler186: 'Kepler-186',
+  cancri55: '55 Cancri',
+  hd189733: 'HD 189733',
+};
+
+function getPlanetStatusColorClass(status: GalaxyPlanetaryData['planetStatus']): string {
+  switch (status) {
+    case 'confirmed':
+      return 'text-emerald-300';
+    case 'candidate':
+      return 'text-amber-300';
+    case 'disks-observed':
+      return 'text-sky-300';
+    case 'none-detected':
+      return 'text-slate-300';
+  }
+}
+
+function getAtmosphereStatusColorClass(status: GalaxyPlanetaryData['atmosphereStatus']): string {
+  switch (status) {
+    case 'planetary-spectra':
+      return 'text-cyan-300';
+    case 'ism-disk-spectra':
+      return 'text-violet-200';
+    case 'gas-depleted':
+      return 'text-slate-400';
+  }
+}
+
+const PlanetaryAtmosphereTelemetry: React.FC<{
+  data: GalaxyPlanetaryData;
+  onJumpToSystem?: (systemId: string) => void;
+}> = ({ data, onJumpToSystem }) => {
+  const planetColor = getPlanetStatusColorClass(data.planetStatus);
+  const atmoColor = getAtmosphereStatusColorClass(data.atmosphereStatus);
+
+  return (
+    <div className="rounded-lg border border-slate-800/90 bg-[#0b1222] p-2.5 space-y-2">
+      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-300">
+        <span className="flex items-center gap-1.5">
+          <Globe2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+          <span>Planets &amp; Atmospheric Data</span>
+        </span>
+        <span className="font-mono-tabular text-[10px] text-slate-400 truncate">
+          {data.metallicityLabel}
+        </span>
+      </div>
+
+      {/* Planets vs Atmospheric Data 2-Column Readout */}
+      <div className="grid grid-cols-1 gap-1.5 text-[11px]">
+        <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] text-slate-500">Planets</span>
+            <span className={`font-mono-tabular font-medium ${planetColor}`}>
+              {data.planetStatusLabel}
+            </span>
+          </div>
+          <div className="text-[10px] text-slate-400 mt-0.5 font-mono-tabular">
+            {data.confirmedCountLabel}
+          </div>
+        </div>
+
+        <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 text-[10px] text-slate-500">
+              <Wind className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
+              <span>Atmosphere / Gas</span>
+            </span>
+            <span className={`font-mono-tabular font-medium text-right ${atmoColor}`}>
+              {data.atmosphereStatusLabel}
+            </span>
+          </div>
+          {data.detectedSpecies.length > 0 && (
+            <div className="text-[10px] text-slate-300 mt-1 font-mono-tabular leading-relaxed">
+              <span className="text-slate-500">Detected: </span>
+              {data.detectedSpecies.join(' · ')}
+            </div>
+          )}
+          <div className="text-[10px] text-slate-500 mt-0.5 truncate">
+            Source: {data.spectroscopySource}
+          </div>
+        </div>
+      </div>
+
+      {/* Peer-reviewed Extragalactic Planet Candidate Details (M51-ULS-1b / PA-99-N2 b) */}
+      {data.notableCandidate && (
+        <div className="px-2.5 py-2 rounded bg-amber-950/25 border border-amber-500/35 space-y-1 text-[10px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-amber-200 font-mono-tabular">
+              Candidate: {data.notableCandidate.name}
+            </span>
+            <span className="text-amber-300/90 font-mono-tabular truncate">
+              {data.notableCandidate.method}
+            </span>
+          </div>
+          <div className="text-slate-300 font-mono-tabular">
+            {data.notableCandidate.estimate} · {data.notableCandidate.reference}
+          </div>
+          <p className="text-slate-400 leading-relaxed">{data.notableCandidate.statusNote}</p>
+        </div>
+      )}
+
+      <p className="text-[11px] text-slate-300 leading-relaxed">{data.summary}</p>
+
+      {/* Interactive Jump Links Into Simulated Milky Way Planetary Systems */}
+      {data.explorableSystemIds && data.explorableSystemIds.length > 0 && onJumpToSystem && (
+        <div className="pt-1.5 border-t border-slate-800/80 space-y-1.5">
+          <div className="text-[10px] text-slate-400">
+            Explore planets &amp; atmospheres in 3D Orrery:
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {data.explorableSystemIds.map((sysId) => (
+              <button
+                key={sysId}
+                type="button"
+                onClick={() => onJumpToSystem(sysId)}
+                className="flex items-center gap-1 px-2 py-1 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+              >
+                <span>{EXPLORABLE_SYSTEM_LABELS[sysId] ?? sysId}</span>
+                <ArrowUpRight className="w-2.5 h-2.5 text-cyan-300" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
+  scaleMode,
+  onChangeScaleMode,
+  allGalaxyNodes,
+  filteredGalaxyNodes,
+  selectedGalaxyId,
+  selectedLandmarkId,
+  selectedBlackHoleId = null,
+  filters,
+  layerOptions,
+  onChangeFilters,
+  onChangeLayerOptions,
+  onSelectGalaxy,
+  onSelectLandmark,
+  onSelectBlackHole,
+  onFlyToTarget,
+  onReturnToSolarSystem,
+  onJumpToSystem,
+  onClose,
+}) => {
+  const [collapsed, setCollapsed] = useState(false);
+
+  // Auto-expand when user clicks a galaxy, landmark, or black hole in the 3D canvas
+  useEffect(() => {
+    if (selectedGalaxyId || selectedLandmarkId || selectedBlackHoleId) {
+      setCollapsed(false);
+    }
+  }, [selectedGalaxyId, selectedLandmarkId, selectedBlackHoleId]);
+
+  const selectedGalaxyNode = selectedGalaxyId
+    ? allGalaxyNodes.find((n) => n.galaxy.id === selectedGalaxyId) ?? null
+    : null;
+  const selectedLandmark = selectedLandmarkId
+    ? MILKY_WAY_LANDMARKS.find((l) => l.id === selectedLandmarkId) ?? null
+    : null;
+  const selectedBlackHole: BlackHoleRecord | null = selectedBlackHoleId
+    ? BLACK_HOLES_CATALOG.find((bh) => bh.id === selectedBlackHoleId) ?? null
+    : null;
+  const milkyWayNode = allGalaxyNodes.find((n) => n.isMilkyWay) ?? null;
+
+  const companionGalaxyNode = selectedGalaxyNode?.galaxy.companionId
+    ? allGalaxyNodes.find((n) => n.galaxy.id === selectedGalaxyNode.galaxy.companionId) ?? null
+    : null;
+
+  const isDefaultFilters =
+    filters.region === DEFAULT_GALAXY_FILTERS.region &&
+    filters.query.trim() === '' &&
+    !filters.planetEvidenceOnly;
+
+  return (
+    <aside
+      aria-label="Galaxy and Local Group Navigator"
+      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[384px] max-h-[52dvh] lg:max-h-[calc(100vh-236px)] flex flex-col rounded-xl border border-violet-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+    >
+      {/* Panel Header */}
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Orbit className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white truncate">
+              {scaleMode === 'milky-way' ? 'Milky Way Galaxy' : 'Local Group & Neighbors'}
+            </h2>
+          </div>
+          <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
+            {scaleMode === 'milky-way' ? (
+              <>
+                <span>ESA Gaia DR4 · BeSSeL · EHT</span>
+                <span aria-hidden="true"> · </span>
+                <span className="text-violet-300 font-medium">105.7 kly</span>
+              </>
+            ) : (
+              <>
+                <span>Cosmicflows-4 · JWST · EHT</span>
+                <span aria-hidden="true"> · </span>
+                <span className="text-violet-300 font-medium">
+                  {filteredGalaxyNodes.length}/{allGalaxyNodes.length} clickable
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          {scaleMode === 'local-group' && !isDefaultFilters && (
+            <button
+              type="button"
+              onClick={() => onChangeFilters(DEFAULT_GALAXY_FILTERS)}
+              title="Reset galaxy filters"
+              aria-label="Reset galaxy filters"
+              className="p-1.5 text-slate-400 hover:text-violet-300 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Expand Galaxy panel' : 'Collapse Galaxy panel'}
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+          >
+            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Exit Galactic View (Shift+\)"
+            aria-label="Exit Galactic View"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {!collapsed && (
+        <div className="flex flex-col min-h-0 flex-1 overflow-y-auto orrery-scroll">
+          {/* Cosmic Scale Switcher + Return to Solar System */}
+          <div className="p-3.5 space-y-2.5 border-b border-slate-800/80 shrink-0">
+            <div
+              role="group"
+              aria-label="Cosmic scale selector"
+              className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070b14]"
+            >
+              <button
+                type="button"
+                aria-pressed={scaleMode === 'milky-way'}
+                onClick={() => onChangeScaleMode('milky-way')}
+                className={`px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  scaleMode === 'milky-way'
+                    ? 'bg-violet-500/25 text-violet-100 border border-violet-400/55'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200'
+                }`}
+              >
+                Milky Way (100 kly)
+              </button>
+              <button
+                type="button"
+                aria-pressed={scaleMode === 'local-group'}
+                onClick={() => onChangeScaleMode('local-group')}
+                className={`px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  scaleMode === 'local-group'
+                    ? 'bg-violet-500/25 text-violet-100 border border-violet-400/55'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200'
+                }`}
+              >
+                All 24 Galaxies (55 Mly)
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onReturnToSolarSystem}
+              className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/22 text-xs font-medium text-cyan-200 transition-colors cursor-pointer"
+            >
+              <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Zoom Back Into Solar System Orrery</span>
+            </button>
+
+            {/* 3D Visual Layer Sub-Toggles */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <button
+                type="button"
+                aria-pressed={layerOptions.showDistanceRings}
+                onClick={() =>
+                  onChangeLayerOptions({ showDistanceRings: !layerOptions.showDistanceRings })
+                }
+                className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                  layerOptions.showDistanceRings
+                    ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
+                    : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Distance Rings
+              </button>
+              {scaleMode === 'milky-way' ? (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.showArmLabels}
+                    onClick={() =>
+                      onChangeLayerOptions({ showArmLabels: !layerOptions.showArmLabels })
+                    }
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showArmLabels
+                        ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Spiral Arm Guides
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.showBlackHoles}
+                    onClick={() =>
+                      onChangeLayerOptions({ showBlackHoles: !layerOptions.showBlackHoles })
+                    }
+                    title="Show public-domain Milky Way black holes (ESA Gaia DR4, Chandra, HST, EHT)"
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showBlackHoles
+                        ? 'border-amber-400/60 bg-amber-500/18 text-amber-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Black Holes ({MILKY_WAY_BLACK_HOLES.length})
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.showDropStems}
+                    onClick={() =>
+                      onChangeLayerOptions({ showDropStems: !layerOptions.showDropStems })
+                    }
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showDropStems
+                        ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    3D Stems
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.showGroupFilaments}
+                    onClick={() =>
+                      onChangeLayerOptions({
+                        showGroupFilaments: !layerOptions.showGroupFilaments,
+                      })
+                    }
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showGroupFilaments
+                        ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Group Filaments
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={Boolean(filters.planetEvidenceOnly)}
+                    onClick={() =>
+                      onChangeFilters({
+                        ...filters,
+                        planetEvidenceOnly: !filters.planetEvidenceOnly,
+                      })
+                    }
+                    title="Filter to galaxies with confirmed planets, candidates, or observed protoplanetary disks"
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      filters.planetEvidenceOnly
+                        ? 'border-emerald-400/55 bg-emerald-500/18 text-emerald-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Planet Evidence
+                  </button>
+                </>
+              )}
+            </div>
+
+            {scaleMode === 'local-group' && (
+              <>
+                {/* Search Input */}
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={filters.query}
+                    onChange={(e) => onChangeFilters({ ...filters, query: e.target.value })}
+                    placeholder="Search galaxy, candidate (M51-ULS-1b), or gas..."
+                    aria-label="Search neighboring galaxies, planet candidates, or detected gases"
+                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/65"
+                  />
+                  {filters.query && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeFilters({ ...filters, query: '' })}
+                      aria-label="Clear galaxy search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Region Filter Strip */}
+                <div
+                  role="group"
+                  aria-label="Galaxy region filter"
+                  className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] overflow-x-auto orrery-scroll"
+                >
+                  {REGION_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={filters.region === opt.id}
+                      onClick={() => onChangeFilters({ ...filters, region: opt.id })}
+                      className={`px-2 py-1 rounded text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        filters.region === opt.id
+                          ? 'bg-violet-500/25 text-violet-100 border border-violet-400/50'
+                          : 'text-slate-400 border border-transparent hover:text-slate-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Selected Target Scientific Telemetry Card (Milky Way Mode) */}
+          {scaleMode === 'milky-way' && (
+            <div className="p-3.5 border-b border-slate-800/80 bg-[#070b14]/80 space-y-2.5">
+              {selectedBlackHole && selectedBlackHole.scope === 'milky-way' ? (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full bg-black shrink-0 ring-2"
+                          style={{ boxShadow: `0 0 0 1.5px ${selectedBlackHole.colorHex}` }}
+                        />
+                        <h3 className="text-xs font-semibold text-white truncate">
+                          {selectedBlackHole.name}
+                        </h3>
+                      </div>
+                      <p className="text-[10px] text-amber-300/90 font-mono-tabular mt-0.5 truncate">
+                        {selectedBlackHole.categoryLabel} · {selectedBlackHole.yearLabel}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectBlackHole?.(null)}
+                      aria-label="Clear selected black hole"
+                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                    >
+                      Overview
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Black Hole Mass</div>
+                      <div className="text-amber-200 font-medium">
+                        {selectedBlackHole.massLabel}
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Schwarzschild Radius</div>
+                      <div className="text-cyan-200 font-medium">
+                        {formatSchwarzschildRadius(
+                          computeSchwarzschildRadiusKm(selectedBlackHole.massSolar)
+                        )}
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Distance from Earth</div>
+                      <div className="text-sky-200 font-medium">
+                        {selectedBlackHole.distanceLabel}
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Constellation</div>
+                      <div className="text-violet-200 font-medium truncate">
+                        {selectedBlackHole.constellation}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-800/80 bg-[#0b1222] p-2.5 space-y-1 text-[10px]">
+                    <div className="text-slate-400 font-mono-tabular">
+                      <span className="text-slate-500">System: </span>
+                      {selectedBlackHole.environmentLabel}
+                    </div>
+                    <div className="text-slate-400 font-mono-tabular">
+                      <span className="text-slate-500">Method: </span>
+                      {selectedBlackHole.discoveryMethod}
+                    </div>
+                    <div className="text-emerald-300/80 font-mono-tabular">
+                      <span className="text-slate-500">Source: </span>
+                      {selectedBlackHole.publicDomainSource}
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {selectedBlackHole.highlights}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={onFlyToTarget}
+                    className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-400/50 bg-amber-500/18 hover:bg-amber-500/28 text-xs font-medium text-amber-100 transition-colors cursor-pointer"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>Center Black Hole</span>
+                  </button>
+                </>
+              ) : selectedLandmark ? (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: selectedLandmark.colorHex }}
+                        />
+                        <h3 className="text-xs font-semibold text-white truncate">
+                          {selectedLandmark.name}
+                        </h3>
+                      </div>
+                      <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5">
+                        {selectedLandmark.massLabel} · {selectedLandmark.ageOrPeriodLabel}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectLandmark(null)}
+                      aria-label="Clear selected landmark"
+                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                    >
+                      Overview
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">From Sgr A*</div>
+                      <div className="text-violet-200 font-medium">
+                        {selectedLandmark.distanceFromCenterKly.toFixed(1)} kly
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">From Sol</div>
+                      <div className="text-sky-200 font-medium">
+                        {selectedLandmark.distanceFromSunKly.toFixed(1)} kly
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {selectedLandmark.highlights}
+                  </p>
+
+                  <PlanetaryAtmosphereTelemetry
+                    data={selectedLandmark.planetaryData}
+                    onJumpToSystem={onJumpToSystem}
+                  />
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onFlyToTarget}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-violet-400/50 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      <span>Center View</span>
+                    </button>
+                    {selectedLandmark.category === 'solar-system' && (
+                      <button
+                        type="button"
+                        onClick={onReturnToSolarSystem}
+                        className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-cyan-400/55 bg-cyan-500/18 hover:bg-cyan-500/28 text-xs font-medium text-cyan-100 transition-colors cursor-pointer"
+                      >
+                        <span>Enter Orrery</span>
+                      </button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                      <span className="text-xs font-semibold text-white">
+                        {MILKY_WAY_SUMMARY.name} · {MILKY_WAY_SUMMARY.type}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Virial Mass</div>
+                      <div className="text-amber-200 font-medium">
+                        {MILKY_WAY_SUMMARY.virialMassSolar}
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Sol Galactocentric</div>
+                      <div className="text-sky-200 font-medium">
+                        {MILKY_WAY_SUMMARY.solarRadiusKly.toFixed(2)} kly
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Central SMBH</div>
+                      <div className="text-violet-200 font-medium">
+                        {MILKY_WAY_SUMMARY.smbhMassSolar}
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Galactic Year</div>
+                      <div className="text-emerald-200 font-medium">
+                        {MILKY_WAY_SUMMARY.galacticYearMyr} Myr
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {MILKY_WAY_SUMMARY.notes}
+                  </p>
+                  {milkyWayNode && (
+                    <PlanetaryAtmosphereTelemetry
+                      data={milkyWayNode.galaxy.planetaryData}
+                      onJumpToSystem={onJumpToSystem}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Selected Galaxy Telemetry + Planets & Atmospheric Data (Local Group Mode) */}
+          {scaleMode === 'local-group' && selectedGalaxyNode && (
+            <div className="p-3.5 border-b border-slate-800/80 bg-[#070b14]/80 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: selectedGalaxyNode.galaxy.colorHex }}
+                    />
+                    <h3 className="text-xs font-semibold text-white truncate">
+                      {selectedGalaxyNode.galaxy.name}
+                    </h3>
+                  </div>
+                  <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5 truncate">
+                    {selectedGalaxyNode.galaxy.catalogId} · {selectedGalaxyNode.galaxy.morphology}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectGalaxy(null)}
+                  className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                >
+                  Overview
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Distance</div>
+                  <div className="text-sky-200 font-medium">
+                    {formatGalacticDistance(selectedGalaxyNode.galaxy.distanceMly)}
+                    {selectedGalaxyNode.distanceMpc >= 0.05 && (
+                      <span className="text-[10px] text-slate-400 ml-1">
+                        ({selectedGalaxyNode.distanceMpc.toFixed(2)} Mpc)
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Diameter / Mass</div>
+                  <div className="text-amber-200 font-medium truncate">
+                    {selectedGalaxyNode.galaxy.diameterKly.toFixed(0)} kly ·{' '}
+                    {selectedGalaxyNode.galaxy.massLabel}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Radial Velocity</div>
+                  <div
+                    className={`font-medium truncate ${
+                      selectedGalaxyNode.galaxy.radialVelocityKmS < 0
+                        ? 'text-cyan-300'
+                        : selectedGalaxyNode.galaxy.radialVelocityKmS > 0
+                          ? 'text-rose-300'
+                          : 'text-slate-300'
+                    }`}
+                  >
+                    {formatRadialVelocity(selectedGalaxyNode.galaxy.radialVelocityKmS)}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Galactic (l, b)</div>
+                  <div className="text-violet-200 font-medium">
+                    {selectedGalaxyNode.galaxy.galLonDeg.toFixed(1)}°,{' '}
+                    {selectedGalaxyNode.galaxy.galLatDeg >= 0 ? '+' : ''}
+                    {selectedGalaxyNode.galaxy.galLatDeg.toFixed(1)}°
+                  </div>
+                </div>
+              </div>
+
+              <PlanetaryAtmosphereTelemetry
+                data={selectedGalaxyNode.galaxy.planetaryData}
+                onJumpToSystem={onJumpToSystem}
+              />
+
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                {selectedGalaxyNode.galaxy.notes}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onFlyToTarget}
+                  className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-violet-400/50 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>Fly To Galaxy</span>
+                </button>
+                {selectedGalaxyNode.isMilkyWay && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeScaleMode('milky-way')}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-sky-400/55 bg-sky-500/18 hover:bg-sky-500/28 text-xs font-medium text-sky-100 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Explore Disk</span>
+                  </button>
+                )}
+                {companionGalaxyNode && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectGalaxy(companionGalaxyNode.galaxy.id)}
+                    title={`Jump to companion galaxy ${companionGalaxyNode.galaxy.name}`}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-slate-800 bg-[#0b1222] hover:border-violet-400/50 text-[11px] text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="truncate">
+                      Companion: <strong className="font-medium text-slate-100">{companionGalaxyNode.galaxy.name}</strong>
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Catalog List */}
+          {scaleMode === 'milky-way' ? (
+            <div className="p-3.5 space-y-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Milky Way Landmarks</span>
+                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                    Click to inspect
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {MILKY_WAY_LANDMARKS.map((lm) => {
+                    const isSel = selectedLandmarkId === lm.id;
+                    const pColor = getPlanetStatusColorClass(lm.planetaryData.planetStatus);
+                    return (
+                      <button
+                        key={lm.id}
+                        type="button"
+                        onClick={() => onSelectLandmark(lm.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          isSel
+                            ? 'border-violet-400/60 bg-violet-500/18 text-white'
+                            : 'border-slate-800/80 bg-[#070b14] hover:border-slate-700 hover:bg-slate-800/45 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
+                            style={{ backgroundColor: lm.colorHex }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{lm.name}</div>
+                            <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                              <span className={pColor}>
+                                {formatPlanetStatusCompact(lm.planetaryData)}
+                              </span>
+                              <span aria-hidden="true"> · </span>
+                              <span>{formatAtmosphereStatusCompact(lm.planetaryData)}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono-tabular text-[11px] text-violet-300 shrink-0">
+                          {lm.distanceFromCenterKly === 0
+                            ? 'Core'
+                            : `${lm.distanceFromCenterKly.toFixed(1)} kly`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Public-Domain Milky Way Black Holes Catalog */}
+              <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
+                <div className="flex items-center justify-between text-[11px] text-amber-200/90">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <CircleDot className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                    <span>Known Milky Way Black Holes</span>
+                  </span>
+                  <span className="font-mono-tabular text-[10px] text-slate-400">
+                    ESA Gaia DR4 · Chandra
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {MILKY_WAY_BLACK_HOLES.map((bh) => {
+                    const isSel = selectedBlackHoleId === bh.id;
+                    const rsLabel = formatSchwarzschildRadius(
+                      computeSchwarzschildRadiusKm(bh.massSolar)
+                    );
+                    return (
+                      <button
+                        key={bh.id}
+                        type="button"
+                        onClick={() => {
+                          if (!layerOptions.showBlackHoles) {
+                            onChangeLayerOptions({ showBlackHoles: true });
+                          }
+                          onSelectBlackHole?.(bh.id);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          isSel
+                            ? 'border-amber-400/65 bg-amber-500/18 text-white'
+                            : 'border-slate-800/80 bg-[#070b14] hover:border-amber-500/45 hover:bg-slate-800/45 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full bg-black shrink-0"
+                            style={{ boxShadow: `0 0 0 1.5px ${bh.colorHex}` }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{bh.name}</div>
+                            <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                              <span className="text-amber-300/90">{bh.massLabel}</span>
+                              <span aria-hidden="true"> · </span>
+                              <span>rₛ {rsLabel}</span>
+                              <span aria-hidden="true"> · </span>
+                              <span>{bh.categoryLabel}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono-tabular text-[11px] text-sky-300 shrink-0">
+                          {bh.distanceLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Mapped Spiral Arms (BeSSeL VLBI)</span>
+                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                    {MILKY_WAY_SPIRAL_ARMS.length} arms
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {MILKY_WAY_SPIRAL_ARMS.map((arm) => (
+                    <div
+                      key={arm.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-800/70 bg-[#070b14]/80"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: arm.colorHex }}
+                        />
+                        <span className="text-[11px] font-medium text-slate-200 truncate">
+                          {arm.name}
+                        </span>
+                      </div>
+                      <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                        {arm.isMajor ? 'Primary' : 'Local/Minor'} · {arm.pitchAngleDeg}°
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-start gap-1.5 text-[10px] text-slate-500 border-t border-slate-800/70 leading-snug">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{BLACK_HOLE_PUBLIC_DOMAIN_ATTRIBUTION}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3.5 space-y-3">
+              {/* Extragalactic Supermassive Black Holes Quick-Jump */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-amber-200/90">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <CircleDot className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                    <span>Extragalactic SMBHs (EHT / HST)</span>
+                  </span>
+                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                    Click to fly
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-1">
+                  {EXTRAGALACTIC_BLACK_HOLES.map((bh) => {
+                    const isHostSelected = selectedGalaxyId === bh.hostGalaxyId;
+                    const rsLabel = formatSchwarzschildRadius(
+                      computeSchwarzschildRadiusKm(bh.massSolar)
+                    );
+                    return (
+                      <button
+                        key={bh.id}
+                        type="button"
+                        onClick={() => {
+                          if (bh.hostGalaxyId) {
+                            onSelectGalaxy(bh.hostGalaxyId);
+                          }
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                          isHostSelected
+                            ? 'border-amber-400/60 bg-amber-500/15 text-white'
+                            : 'border-slate-800/80 bg-[#070b14] hover:border-amber-500/45 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full bg-black shrink-0"
+                            style={{ boxShadow: `0 0 0 1.5px ${bh.colorHex}` }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold truncate">{bh.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono-tabular truncate">
+                              <span className="text-amber-300/90">{bh.massLabel}</span>
+                              <span aria-hidden="true"> · </span>
+                              <span>rₛ {rsLabel}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono-tabular text-[10px] text-violet-300 shrink-0">
+                          {bh.distanceLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>All Clickable Galaxies</span>
+                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                    Sorted by distance
+                  </span>
+                </div>
+
+              {filteredGalaxyNodes.length === 0 ? (
+                <div className="py-5 px-3 text-center space-y-2 border border-slate-800/80 rounded-lg bg-[#070b14]">
+                  <p className="text-xs text-slate-300">No galaxies match the active filters.</p>
+                  <button
+                    type="button"
+                    onClick={() => onChangeFilters(DEFAULT_GALAXY_FILTERS)}
+                    className="text-xs text-violet-300 hover:text-violet-200 underline underline-offset-2 cursor-pointer"
+                  >
+                    Reset filters
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {filteredGalaxyNodes.map((node) => {
+                    const isSel = selectedGalaxyId === node.galaxy.id;
+                    const pd = node.galaxy.planetaryData;
+                    const pColor = getPlanetStatusColorClass(pd.planetStatus);
+                    return (
+                      <button
+                        key={node.galaxy.id}
+                        type="button"
+                        onClick={() => onSelectGalaxy(node.galaxy.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          isSel
+                            ? 'border-violet-400/60 bg-violet-500/18 text-white'
+                            : 'border-slate-800/80 bg-[#070b14] hover:border-slate-700 hover:bg-slate-800/45 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
+                            style={{ backgroundColor: node.galaxy.colorHex }}
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-semibold truncate">
+                                {node.galaxy.name}
+                              </span>
+                              {node.galaxy.hasRelativisticJet && (
+                                <span className="font-mono-tabular text-[9px] text-amber-300 shrink-0">
+                                  AGN
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                              <span className={pColor}>{formatPlanetStatusCompact(pd)}</span>
+                              <span aria-hidden="true"> · </span>
+                              <span>{formatAtmosphereStatusCompact(pd)}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right font-mono-tabular shrink-0">
+                          <div className="text-[11px] font-medium text-violet-300">
+                            {formatGalacticDistance(node.galaxy.distanceMly)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {node.galaxy.diameterKly.toFixed(0)} kly
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="pt-2 space-y-1 text-[10px] text-slate-500 border-t border-slate-800/70">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1">
+                    <Compass className="w-3 h-3" aria-hidden="true" />
+                    3D J2000 Galactic (l, b)
+                  </span>
+                  <span>Click any galaxy in 3D or list</span>
+                </div>
+                <div className="flex items-start gap-1.5 leading-snug">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>Public Domain &amp; Open Science · NASA Exoplanet Archive (Dec 2026) · ESA Gaia · JWST · EHT</span>
+                </div>
+              </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+};

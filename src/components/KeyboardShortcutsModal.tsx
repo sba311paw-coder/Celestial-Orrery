@@ -82,6 +82,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['Shift', 'Q'], description: 'Toggle 3D planetary interior cutaway when visiting a planet' },
       { keys: [';'], description: 'Toggle 3D sidereal rotation & day/night cycles' },
       { keys: ['\\'], description: 'Toggle Star Cluster View navigational background' },
+      { keys: ['Shift', '\\'], description: 'Expand to Milky Way Galaxy & Local Group neighboring galaxies' },
       { keys: ['.'], description: 'Toggle Light-Travel Delay orbital simulation' },
     ],
   },

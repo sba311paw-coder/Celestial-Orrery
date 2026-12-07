@@ -11,17 +11,22 @@ import {
   BookOpen,
   Camera,
   Check,
+  ChevronDown,
+  CircleDot,
   Eye,
   EyeOff,
   FileJson,
   Keyboard,
   Mountain,
   Network,
+  Orbit,
   Pause,
   Play,
   Radar,
+  Rocket,
   Ruler,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { BiosignatureOverlay } from './components/BiosignatureOverlay';
@@ -40,12 +45,15 @@ import { ParallaxPanel } from './components/ParallaxPanel';
 import { PeriodHistogramOverlay } from './components/PeriodHistogramOverlay';
 import { PlanetInteriorOverlay } from './components/PlanetInteriorOverlay';
 import { ResonanceChainOverlay } from './components/ResonanceChainOverlay';
+import { VoyagerMissionPanel } from './components/VoyagerMissionPanel';
+import { VoyagerId } from './data/voyagerMissions';
 import { ResonanceNotificationPanel } from './components/ResonanceNotificationPanel';
 import { ScaleComparisonOverlay } from './components/ScaleComparisonOverlay';
 import { LagrangePotentialOverlay } from './components/LagrangePotentialOverlay';
 import { LagrangePotentialSparklineOverlay } from './components/LagrangePotentialSparklineOverlay';
 import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
 import { StarClusterPanel } from './components/StarClusterPanel';
+import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { TelemetryCard } from './components/TelemetryCard';
 import { ResonanceChainFilterMode } from './data/resonanceChains';
@@ -64,6 +72,15 @@ import {
   StarClusterLayerOptions,
 } from './data/starClusterCatalog';
 import {
+  buildGalaxySceneNodes,
+  CosmicScaleMode,
+  DEFAULT_GALAXY_FILTERS,
+  DEFAULT_GALAXY_LAYER_OPTIONS,
+  filterGalaxyNodes,
+  GalaxyFilters,
+  GalaxyLayerOptions,
+} from './data/galacticCatalog';
+import {
   ActiveEclipseTelemetry,
   computeUpcomingOrbitalEvents,
   detectActiveEclipses,
@@ -79,7 +96,11 @@ import {
   removeRecentSearch,
   saveRecentSearches,
 } from './data/recentSearches';
-import { STAR_SYSTEMS, StarSystemData } from './data/systems';
+import { getStarColorFromTemperature, STAR_SYSTEMS, StarSystemData } from './data/systems';
+import {
+  computeInterstellarTrajectory,
+  InterstellarFastTravelRequest,
+} from './three/interstellarTransition';
 import { getNextVrEnvironmentPreset } from './data/vrEnvironments';
 import { detectSystemResonances } from './data/resonances';
 import {
@@ -120,7 +141,7 @@ import {
 
 // J2000 reference epoch: Jan 1, 2000 12:00 UTC
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
-const INITIAL_SOLAR_OFFSET_DAYS = 9825; // ~Nov 2026 epoch offset from J2000
+const INITIAL_SOLAR_OFFSET_DAYS = 9836; // Dec 6, 2026 live epoch offset from J2000
 
 function formatSimEpoch(simDays: number): string {
   const date = new Date(J2000_MS + simDays * 86400000);
@@ -211,6 +232,42 @@ export default function App() {
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+  const toolsBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !toolsMenuRef.current?.contains(target) &&
+        !toolsBtnRef.current?.contains(target)
+      ) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [toolsMenuOpen]);
+
+  useEffect(() => {
+    if (zenMode) setToolsMenuOpen(false);
+  }, [zenMode]);
+
   const handleSetSlowMoSpeed = useCallback((absDaysPerSec: number) => {
     setTimeScaleDaysPerSec((prev) => (prev < 0 ? -Math.abs(absDaysPerSec) : Math.abs(absDaysPerSec)));
     setIsPlaying(true);
@@ -227,6 +284,17 @@ export default function App() {
     null
   );
   const [discoveryMode, setDiscoveryMode] = useState<boolean>(false);
+  const activeToolsCount =
+    (discoveryMode ? 1 : 0) +
+    (displaySettings.showVoyagerTrajectories ? 1 : 0) +
+    (scaleComparisonOpen ? 1 : 0) +
+    (lagrangePotentialOpen ? 1 : 0) +
+    (lightCurveOpen ? 1 : 0) +
+    (surfaceViewerOpen ? 1 : 0) +
+    (hzChartOpen ? 1 : 0) +
+    (comparisonOpen ? 1 : 0) +
+    (notesOpen ? 1 : 0) +
+    (exportModalOpen ? 1 : 0);
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>(
     DEFAULT_DISCOVERY_FILTERS
   );
@@ -242,6 +310,17 @@ export default function App() {
     DEFAULT_STAR_CLUSTER_OPTIONS
   );
   const [aimClusterStarSignal, setAimClusterStarSignal] = useState<number>(0);
+  const [galaxyScaleMode, setGalaxyScaleMode] = useState<CosmicScaleMode>('milky-way');
+  const [selectedGalaxyId, setSelectedGalaxyId] = useState<string | null>('gal-andromeda');
+  const [selectedLandmarkId, setSelectedLandmarkId] = useState<string | null>('mw-solar-system');
+  const [selectedBlackHoleId, setSelectedBlackHoleId] = useState<string | null>(null);
+  const [selectedVoyagerId, setSelectedVoyagerId] = useState<VoyagerId | null>('voyager-1');
+  const [voyagerFocusSignal, setVoyagerFocusSignal] = useState<number>(0);
+  const [galaxyFilters, setGalaxyFilters] = useState<GalaxyFilters>(DEFAULT_GALAXY_FILTERS);
+  const [galaxyLayerOptions, setGalaxyLayerOptions] = useState<GalaxyLayerOptions>(
+    DEFAULT_GALAXY_LAYER_OPTIONS
+  );
+  const [galaxyFocusSignal, setGalaxyFocusSignal] = useState<number>(0);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
   const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(true);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
@@ -249,6 +328,9 @@ export default function App() {
   const [focusSignal, setFocusSignal] = useState<number>(0);
   const [fastTravelSignal, setFastTravelSignal] = useState<number>(0);
   const [fastTravelTransit, setFastTravelTransit] = useState<FastTravelTransitState | null>(null);
+  const [interstellarTravelRequest, setInterstellarTravelRequest] =
+    useState<InterstellarFastTravelRequest | null>(null);
+  const interstellarReqIdRef = useRef<number>(0);
   const [resetTrailsSignal, setResetTrailsSignal] = useState<number>(0);
 
   const [webXrStatus, setWebXrStatus] = useState<WebXrStatusSnapshot>(DEFAULT_WEBXR_STATUS);
@@ -320,6 +402,18 @@ export default function App() {
     [filteredStarClusterNodes]
   );
 
+  const allGalaxyNodes = useMemo(() => buildGalaxySceneNodes(), []);
+
+  const filteredGalaxyNodes = useMemo(
+    () => filterGalaxyNodes(allGalaxyNodes, galaxyFilters),
+    [allGalaxyNodes, galaxyFilters]
+  );
+
+  const visibleGalaxyIds = useMemo(
+    () => new Set(filteredGalaxyNodes.map((n) => n.galaxy.id)),
+    [filteredGalaxyNodes]
+  );
+
   const focusedPlanetWithMoons = useMemo(() => {
     if (!focusedBodyId) return null;
     const found = activeSystem.planets.find((p) => p.id === focusedBodyId);
@@ -327,6 +421,10 @@ export default function App() {
   }, [activeSystem, focusedBodyId]);
 
   const formattedEpoch = useMemo(() => formatSimEpoch(displayDays), [displayDays]);
+  const currentEpochDate = useMemo(
+    () => new Date(J2000_MS + displayDays * 86400000),
+    [displayDays]
+  );
 
   const lookaheadDays = useMemo(() => getEventLookaheadDays(activeSystem), [activeSystem]);
 
@@ -450,10 +548,17 @@ export default function App() {
     (systemId: string) => {
       const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
       const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+      setInterstellarTravelRequest(null);
       setActiveSystemId(systemId);
       setFastTravelTransit(null);
       setFocusedBodyId(null);
       setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setDisplaySettings((prev) => {
+        if (!prev.galaxyView) return prev;
+        setOverviewSignal((n) => n + 1);
+        return { ...prev, galaxyView: false };
+      });
       setSelectedClusterStarId((prev) => {
         if (!prev) return null;
         const matched = computeStarRelativeLayout(systemId).find(
@@ -472,9 +577,11 @@ export default function App() {
   );
 
   const handleSelectBody = useCallback((bodyId: string | null) => {
+    setInterstellarTravelRequest(null);
     setFastTravelTransit(null);
     setFocusedBodyId(bodyId);
     setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
     setHighlightedInteriorLayerId(null);
     setFocusSignal((n) => n + 1);
   }, []);
@@ -484,6 +591,7 @@ export default function App() {
       if (systemId !== activeSystemId) {
         handleSelectSystem(systemId);
       }
+      setInterstellarTravelRequest(null);
       setFastTravelTransit(null);
       setFocusedBodyId(bodyId);
       setFocusedMoonId(null);
@@ -492,39 +600,92 @@ export default function App() {
     [activeSystemId, handleSelectSystem]
   );
 
-  const handleFastTravel = useCallback(
-    (systemId: string, planetId: string) => {
+  const handleCommitInterstellarSystem = useCallback(
+    (systemId: string, planetId: string | null) => {
       const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
-      const targetPlanet = targetSys.planets.find((p) => p.id === planetId);
-      if (!targetPlanet) return;
+      const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+      setActiveSystemId(systemId);
+      setFocusedBodyId(planetId);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setHighlightedInteriorLayerId(null);
+      setSelectedClusterStarId((prev) => {
+        if (!prev) return null;
+        const matched = computeStarRelativeLayout(systemId).find(
+          (n) => n.star.id === prev && !n.isCurrentOrigin
+        );
+        return matched ? prev : null;
+      });
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+      simDaysRef.current = startDays;
+      setDisplayDays(startDays);
+      setEventAnchorDays(startDays);
+      setIsEditingDate(false);
+      syncEclipsesForEpoch(targetSys, startDays);
+    },
+    [syncEclipsesForEpoch]
+  );
+
+  const handleFastTravel = useCallback(
+    (systemId: string, planetId: string | null) => {
+      const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+      const targetPlanet = planetId
+        ? targetSys.planets.find((p) => p.id === planetId) ?? null
+        : null;
+      if (planetId && !targetPlanet) return;
+
+      const targetStarColor = getStarColorFromTemperature(targetSys.starTempK).swatchHex;
 
       if (systemId !== activeSystemId) {
-        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
-        setActiveSystemId(systemId);
-        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
-        simDaysRef.current = startDays;
-        setDisplayDays(startDays);
-        setEventAnchorDays(startDays);
-        setIsEditingDate(false);
-        syncEclipsesForEpoch(targetSys, startDays);
+        const originSys = STAR_SYSTEMS.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0];
+        const originStarColor = getStarColorFromTemperature(originSys.starTempK).swatchHex;
+        const trajectory = computeInterstellarTrajectory(originSys.id, targetSys.id);
+
+        interstellarReqIdRef.current += 1;
+        setFocusedParallaxStarId(null);
+        setFastTravelTransit({
+          systemId: targetSys.id,
+          planetId: targetPlanet ? targetPlanet.id : null,
+          planetName: targetPlanet ? targetPlanet.name : targetSys.name,
+          systemShortLabel: targetSys.shortLabel,
+          fromSystemShortLabel: originSys.shortLabel,
+          distanceLy: trajectory.distanceLy,
+          isInterstellar: true,
+          swatchColor: targetPlanet ? targetPlanet.swatchColor : targetStarColor,
+        });
+        setInterstellarTravelRequest({
+          id: interstellarReqIdRef.current,
+          fromSystemId: originSys.id,
+          toSystemId: targetSys.id,
+          targetPlanetId: targetPlanet ? targetPlanet.id : null,
+          distanceLy: trajectory.distanceLy,
+          travelDir: trajectory.travelDir,
+          fromStarColorHex: originStarColor,
+          toStarColorHex: targetStarColor,
+        });
+        return;
       }
 
-      setFocusedBodyId(targetPlanet.id);
+      setInterstellarTravelRequest(null);
+      setFocusedBodyId(targetPlanet ? targetPlanet.id : null);
       setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
       setFastTravelTransit({
         systemId: targetSys.id,
-        planetId: targetPlanet.id,
-        planetName: targetPlanet.name,
+        planetId: targetPlanet ? targetPlanet.id : null,
+        planetName: targetPlanet ? targetPlanet.name : `${targetSys.shortLabel} Overview`,
         systemShortLabel: targetSys.shortLabel,
-        swatchColor: targetPlanet.swatchColor,
+        isInterstellar: false,
+        swatchColor: targetPlanet ? targetPlanet.swatchColor : targetStarColor,
       });
       setFastTravelSignal((n) => n + 1);
     },
-    [activeSystemId, syncEclipsesForEpoch]
+    [activeSystemId]
   );
 
   const handleFastTravelComplete = useCallback(() => {
     setFastTravelTransit(null);
+    setInterstellarTravelRequest(null);
   }, []);
 
   const handleToggleDisplaySetting = useCallback(
@@ -540,6 +701,16 @@ export default function App() {
             const nearest = starClusterNodes.find((n) => !n.isCurrentOrigin);
             return nearest ? nearest.star.id : null;
           });
+          return { ...prev, starClusterView: true, galaxyView: false };
+        }
+        if (key === 'galaxyView' && nextVal) {
+          setFocusedBodyId(null);
+          setFocusedMoonId(null);
+          setFocusedParallaxStarId(null);
+          return { ...prev, galaxyView: true, starClusterView: false, parallaxView: false };
+        }
+        if (key === 'parallaxView' && nextVal) {
+          return { ...prev, parallaxView: true, galaxyView: false };
         }
         if (key === 'showTidalForces' && nextVal) {
           const isStarOrOverview = !focusedBodyId || focusedBodyId === activeSystem.star.id;
@@ -582,9 +753,123 @@ export default function App() {
           return nearest ? nearest.star.id : null;
         });
       }
-      return { ...prev, starClusterView: next };
+      return { ...prev, starClusterView: next, galaxyView: next ? false : prev.galaxyView };
     });
   }, [starClusterNodes]);
+
+  const handleToggleGalaxyView = useCallback(() => {
+    setDisplaySettings((prev) => {
+      const next = !prev.galaxyView;
+      if (next) {
+        setFocusedBodyId(null);
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+        return {
+          ...prev,
+          galaxyView: true,
+          starClusterView: false,
+          parallaxView: false,
+        };
+      }
+      setOverviewSignal((n) => n + 1);
+      return { ...prev, galaxyView: false };
+    });
+  }, []);
+
+  const handleUpdateGalaxyLayerOptions = useCallback(
+    (patch: Partial<GalaxyLayerOptions>) => {
+      setGalaxyLayerOptions((prev) => ({ ...prev, ...patch }));
+    },
+    []
+  );
+
+  const handleChangeGalaxyScaleMode = useCallback((mode: CosmicScaleMode) => {
+    setGalaxyScaleMode(mode);
+  }, []);
+
+  const handleSelectGalaxy = useCallback((galaxyId: string | null) => {
+    setSelectedGalaxyId(galaxyId);
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectLandmark = useCallback((landmarkId: string | null) => {
+    setSelectedBlackHoleId(null);
+    setSelectedLandmarkId(landmarkId);
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectBlackHole = useCallback((blackHoleId: string | null) => {
+    setSelectedLandmarkId(null);
+    setSelectedBlackHoleId(blackHoleId);
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleOpenBlackHolesView = useCallback(() => {
+    setFocusedBodyId(null);
+    setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
+    setGalaxyScaleMode('milky-way');
+    setGalaxyLayerOptions((prev) => ({ ...prev, showBlackHoles: true }));
+    setSelectedLandmarkId(null);
+    setSelectedBlackHoleId('bh-gaia-bh21');
+    setDisplaySettings((prev) => ({
+      ...prev,
+      galaxyView: true,
+      starClusterView: false,
+      parallaxView: false,
+    }));
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleToggleVoyagerTracker = useCallback(() => {
+    setDisplaySettings((prev) => {
+      const next = !prev.showVoyagerTrajectories;
+      if (next) {
+        if (activeSystemId !== 'solar') {
+          setActiveSystemId('solar');
+          simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+          setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+          setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
+        }
+        setFocusedBodyId(null);
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+        return {
+          ...prev,
+          showVoyagerTrajectories: true,
+          showHeliopause: true,
+          galaxyView: false,
+          starClusterView: false,
+        };
+      }
+      return { ...prev, showVoyagerTrajectories: false };
+    });
+  }, [activeSystemId]);
+
+  const handleFocusVoyager = useCallback((id: VoyagerId) => {
+    setSelectedVoyagerId(id);
+    setFocusedBodyId(null);
+    setFocusedMoonId(null);
+    setVoyagerFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleFlyToGalaxyTarget = useCallback(() => {
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleReturnToSolarSystem = useCallback(() => {
+    setDisplaySettings((prev) => ({ ...prev, galaxyView: false }));
+    if (activeSystemId !== 'solar') {
+      setActiveSystemId('solar');
+      simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+      setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
+    }
+    setFocusedBodyId(null);
+    setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
+    setOverviewSignal((n) => n + 1);
+  }, [activeSystemId]);
 
   const handleUpdateClusterLayerOptions = useCallback(
     (patch: Partial<StarClusterLayerOptions>) => {
@@ -612,9 +897,11 @@ export default function App() {
     if (starId) {
       setFocusedMoonId(null);
     }
+    setFocusSignal((n) => n + 1);
   }, []);
 
   const handleResetOverview = useCallback(() => {
+    setInterstellarTravelRequest(null);
     setFastTravelTransit(null);
     setFocusedBodyId(null);
     setFocusedMoonId(null);
@@ -1243,6 +1530,9 @@ export default function App() {
       } else if (e.key === '/') {
         e.preventDefault();
         handleToggleDiscoveryMode();
+      } else if (e.key === '|') {
+        e.preventDefault();
+        handleToggleGalaxyView();
       } else if (e.key === '\\') {
         e.preventDefault();
         handleToggleStarClusterView();
@@ -1272,6 +1562,7 @@ export default function App() {
     handleSelectSystem,
     handleToggleDiscoveryMode,
     handleToggleDisplaySetting,
+    handleToggleGalaxyView,
     handleToggleStarClusterView,
     lagrangePotentialOpen,
     lightCurveOpen,
@@ -1307,7 +1598,23 @@ export default function App() {
         starClusterOptions={clusterLayerOptions}
         aimClusterStarSignal={aimClusterStarSignal}
         onSelectClusterStar={setSelectedClusterStarId}
-        onJumpToSystem={handleSelectSystem}
+        onJumpToSystem={(sysId) => handleFastTravel(sysId, null)}
+        galaxyScaleMode={galaxyScaleMode}
+        galaxyNodes={allGalaxyNodes}
+        galaxyVisibleIds={visibleGalaxyIds}
+        selectedGalaxyId={selectedGalaxyId}
+        selectedLandmarkId={selectedLandmarkId}
+        selectedBlackHoleId={selectedBlackHoleId}
+        galaxyLayerOptions={galaxyLayerOptions}
+        galaxyFocusSignal={galaxyFocusSignal}
+        onSelectGalaxy={handleSelectGalaxy}
+        onSelectLandmark={handleSelectLandmark}
+        onSelectBlackHole={handleSelectBlackHole}
+        onChangeGalaxyScaleMode={handleChangeGalaxyScaleMode}
+        onReturnToSolarSystem={handleReturnToSolarSystem}
+        selectedVoyagerId={selectedVoyagerId}
+        voyagerFocusSignal={voyagerFocusSignal}
+        onSelectVoyager={setSelectedVoyagerId}
         cameraViewMode={cameraViewMode}
         orbitSnap={orbitSnap}
         cameraViewSignal={cameraViewSignal}
@@ -1315,6 +1622,8 @@ export default function App() {
         focusSignal={focusSignal}
         onEclipseDilationChange={setEclipseDilatedSpeed}
         fastTravelSignal={fastTravelSignal}
+        interstellarTravelRequest={interstellarTravelRequest}
+        onCommitInterstellarSystem={handleCommitInterstellarSystem}
         resetTrailsSignal={resetTrailsSignal}
         captureScreenshotRef={screenshotCaptureRef}
         toggleVrSessionRef={toggleVrSessionRef}
@@ -1411,34 +1720,34 @@ export default function App() {
       </div>
 
       {/* Top Navigation & System Switcher Ribbon */}
-      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 lg:gap-4 px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 lg:py-3">
+      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 lg:gap-3 px-3 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 lg:py-2.5">
         {/* Top Row Wrapper on Mobile/Tablet (transparent via lg:contents on Desktop) */}
         <div className="flex items-center justify-between gap-2 min-w-0 lg:contents">
           {/* Zone 1: Brand Wordmark */}
-          <div className="pointer-events-auto flex items-center gap-3 shrink-0 lg:order-1">
+          <div className="pointer-events-auto flex items-center shrink-0 lg:order-1">
             <button
               type="button"
               onClick={handleResetOverview}
-              className="font-display text-sm sm:text-base lg:text-lg font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="font-display text-sm sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Celestial Orrery
             </button>
           </div>
 
-          {/* Zone 3: Epoch Clock, Mode Toggles & HUD Visibility (horizontally scrollable on phones) */}
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto orrery-scroll lg:overflow-visible lg:shrink-0 lg:order-3">
+          {/* Zone 3: Epoch Clock, Scale Views (Star Cluster / Galaxy), Observatory Tools Menu & Zen */}
+          <div className="pointer-events-auto relative flex items-center gap-1.5 shrink-0 lg:order-3">
             <div
               aria-hidden={zenMode}
-              className={`flex items-center gap-1.5 sm:gap-2 shrink-0 zen-hud-layer ${
+              className={`flex items-center gap-1.5 shrink-0 zen-hud-layer ${
                 zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
               }`}
             >
               <label
                 htmlFor="epoch-date-picker"
                 title="Jump to a specific calendar date (UTC)"
-                className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 hover:border-slate-700 focus-within:border-cyan-400/70 focus-within:ring-1 focus-within:ring-cyan-400/30 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="hidden xl:flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 hover:border-slate-700 focus-within:border-cyan-400/70 focus-within:ring-1 focus-within:ring-cyan-400/30 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <span className="text-slate-400 select-none">Epoch</span>
+                <span className="hidden 2xl:inline text-slate-400 select-none">Epoch</span>
                 <input
                   id="epoch-date-picker"
                   type="date"
@@ -1469,215 +1778,369 @@ export default function App() {
 
               <button
                 type="button"
-                aria-pressed={discoveryMode}
-                onClick={handleToggleDiscoveryMode}
-                title="Toggle Habitable Zone Discovery Mode (/)"
-                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                  discoveryMode
-                    ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/92 text-emerald-300 hover:text-emerald-200 hover:border-emerald-500/45'
-                }`}
-              >
-                <Radar className="w-3.5 h-3.5" />
-                <span>Discovery</span>
-                {discoveryMode && (
-                  <span className="font-mono-tabular text-[11px] text-emerald-300">
-                    {discoveryCatalog.candidates.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
                 aria-pressed={displaySettings.starClusterView}
                 onClick={handleToggleStarClusterView}
                 title="Toggle Star Cluster View navigational neighboring stars (\)"
-                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
                   displaySettings.starClusterView
                     ? 'border-indigo-400/65 bg-indigo-500/22 text-indigo-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/92 text-indigo-300 hover:text-indigo-200 hover:border-indigo-500/45'
+                    : 'border-slate-800/90 bg-[#0a0f1c]/95 text-indigo-300 hover:text-indigo-200 hover:border-indigo-500/45'
                 }`}
               >
-                <Network className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Star Cluster</span>
-                <span className="lg:hidden">Cluster</span>
+                <Network className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden 2xl:inline">Star Cluster</span>
+                <span className="2xl:hidden">Cluster</span>
               </button>
 
               <button
                 type="button"
-                aria-pressed={scaleComparisonOpen}
-                onClick={() => {
-                  setLagrangePotentialOpen(false);
-                  setScaleComparisonOpen((o) => !o);
-                }}
-                title="Toggle Scale Comparison D3 silhouette & orbit overlay (=)"
-                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
-                  scaleComparisonOpen
-                    ? 'border-sky-400/65 bg-sky-500/22 text-sky-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/92 text-sky-300 hover:text-sky-200 hover:border-sky-500/45'
+                onClick={handleExportScreenshot}
+                title="Export PNG screenshot (S)"
+                aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot'}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                  screenshotSaved
+                    ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
+                    : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
                 }`}
               >
-                <Ruler className="w-3.5 h-3.5" />
-                <span>Scale</span>
+                {screenshotSaved ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                )}
+                <span className="hidden sm:inline">
+                  {screenshotSaved ? 'Saved' : 'Screenshot'}
+                </span>
               </button>
 
+              {/* Observatory Tools Dropdown Trigger */}
               <button
+                ref={toolsBtnRef}
                 type="button"
-                aria-pressed={lagrangePotentialOpen}
-                onClick={() => {
-                  setScaleComparisonOpen(false);
-                  setLagrangePotentialOpen((o) => !o);
-                }}
-                title="Plot D3 stability potential surface around L1–L5 Lagrange points (Shift+U)"
-                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                  lagrangePotentialOpen
-                    ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/92 text-emerald-300 hover:text-emerald-200 hover:border-emerald-500/45'
+                aria-expanded={toolsMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setToolsMenuOpen((o) => !o)}
+                title="Analysis tools, charts, Discovery Mode, and export options"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                  toolsMenuOpen || activeToolsCount > 0
+                    ? 'border-cyan-400/60 bg-cyan-500/18 text-cyan-100'
+                    : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200 hover:text-white hover:border-slate-700'
                 }`}
               >
-                <Mountain className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Potential Well</span>
-                <span className="xl:hidden">Potential</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={lightCurveOpen}
-                onClick={() => setLightCurveOpen((o) => !o)}
-                title="Open Light Curve transit photometry modal (Shift+F)"
-                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                  lightCurveOpen
-                    ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/92 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
-                }`}
-              >
-                <Activity className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Light Curve</span>
-                <span className="md:hidden">Flux</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={surfaceViewerOpen}
-                onClick={() => setSurfaceViewerOpen((o) => !o)}
-                title="Open Exoplanet Surface Viewer 3D topography modal (Shift+I)"
-                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                  surfaceViewerOpen
-                    ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/92 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
-                }`}
-              >
-                <Mountain className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Surface 3D</span>
-                <span className="md:hidden">Terrain</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={hzChartOpen}
-                onClick={() => setHzChartOpen((o) => !o)}
-                title="Open Mass–Orbit Habitable Zone Clustering Chart (Shift+H)"
-                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                  hzChartOpen
-                    ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/92 text-emerald-300 hover:text-emerald-200 hover:border-emerald-500/45'
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">HZ Chart</span>
-                <span className="md:hidden">HZ</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setComparisonOpen(true)}
-                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5" />
-                <span>Compare</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setNotesOpen(true)}
-                title="Open Solar System visualization & reference notes (N)"
-                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-amber-300 hover:text-amber-200 hover:border-amber-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Review Notes</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>Tools</span>
+                {activeToolsCount > 0 && (
+                  <span className="font-mono-tabular text-[11px] text-cyan-300">
+                    · {activeToolsCount}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${
+                    toolsMenuOpen ? 'rotate-180 text-cyan-300' : ''
+                  }`}
+                />
               </button>
             </div>
 
-          <button
-            type="button"
-            onClick={handleExportScreenshot}
-            title="Export current 3D view as PNG screenshot (S)"
-            aria-label="Export current 3D view as PNG screenshot"
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border bg-[#0a0f1c]/92 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-              screenshotSaved
-                ? 'border-emerald-400/60 text-emerald-300'
-                : 'border-slate-800/90 text-slate-300 hover:text-white hover:border-slate-700'
-            }`}
-          >
-            {screenshotSaved ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden sm:inline">Saved</span>
-              </>
-            ) : (
-              <>
-                <Camera className="w-3.5 h-3.5 text-cyan-400" />
-                <span className="hidden sm:inline">Screenshot</span>
-              </>
+            <button
+              type="button"
+              onClick={() => setZenMode((z) => !z)}
+              title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
+              aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {zenMode ? (
+                <>
+                  <Eye className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="hidden sm:inline">Show HUD</span>
+                </>
+              ) : (
+                <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              )}
+            </button>
+
+            {/* Observatory Tools Popover Menu */}
+            {toolsMenuOpen && !zenMode && (
+              <div
+                ref={toolsMenuRef}
+                role="menu"
+                aria-label="Observatory tools and utilities"
+                className="absolute right-0 top-full mt-2 w-[296px] sm:w-[320px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50"
+              >
+                {/* Epoch Picker for screens < xl */}
+                <div className="xl:hidden px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+                  <label
+                    htmlFor="epoch-date-picker-menu"
+                    className="flex items-center justify-between gap-2 text-xs text-slate-300"
+                  >
+                    <span className="text-slate-400">Epoch (UTC)</span>
+                    <input
+                      id="epoch-date-picker-menu"
+                      type="date"
+                      min="0001-01-01"
+                      max="9999-12-31"
+                      value={isEditingDate ? draftDate : formattedEpoch}
+                      onFocus={() => {
+                        setIsEditingDate(true);
+                        setDraftDate(formattedEpoch);
+                      }}
+                      onBlur={() => setIsEditingDate(false)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setDraftDate(nextVal);
+                        handleJumpToDate(nextVal);
+                      }}
+                      className="orrery-date-input bg-slate-900 border border-slate-700/90 rounded px-2 py-1 font-mono-tabular font-medium text-slate-100 text-xs focus:outline-none focus:border-cyan-400/70"
+                    />
+                  </label>
+                </div>
+
+                {/* Section 1: Science & Analysis */}
+                <div className="p-2.5 border-b border-slate-800/80 space-y-1.5">
+                  <div className="px-1.5 text-[11px] font-medium text-slate-400">
+                    Analysis &amp; Visualizations
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={discoveryMode}
+                      onClick={() => {
+                        handleToggleDiscoveryMode();
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        discoveryMode
+                          ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-emerald-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Radar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="truncate">Discovery</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-500">/</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={scaleComparisonOpen}
+                      onClick={() => {
+                        setLagrangePotentialOpen(false);
+                        setScaleComparisonOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        scaleComparisonOpen
+                          ? 'border-sky-400/65 bg-sky-500/22 text-sky-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-sky-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Ruler className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <span className="truncate">Scale</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-500">=</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={lagrangePotentialOpen}
+                      onClick={() => {
+                        setScaleComparisonOpen(false);
+                        setLagrangePotentialOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        lagrangePotentialOpen
+                          ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-emerald-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Mountain className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="truncate">Potential Well</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={lightCurveOpen}
+                      onClick={() => {
+                        setLightCurveOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        lightCurveOpen
+                          ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-cyan-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">Light Curve</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={surfaceViewerOpen}
+                      onClick={() => {
+                        setSurfaceViewerOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        surfaceViewerOpen
+                          ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-cyan-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Mountain className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">Surface 3D</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={hzChartOpen}
+                      onClick={() => {
+                        setHzChartOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        hzChartOpen
+                          ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-emerald-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <BarChart3 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="truncate">HZ Chart</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={displaySettings.showVoyagerTrajectories}
+                      onClick={() => {
+                        handleToggleVoyagerTracker();
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        displaySettings.showVoyagerTrajectories
+                          ? 'border-amber-400/65 bg-amber-500/20 text-amber-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-amber-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Rocket className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate">Voyager 1 &amp; 2</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        handleOpenBlackHolesView();
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        displaySettings.galaxyView && selectedBlackHoleId
+                          ? 'border-amber-400/65 bg-amber-500/20 text-amber-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-amber-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <CircleDot className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate">Black Holes</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setComparisonOpen(true);
+                        setToolsMenuOpen(false);
+                      }}
+                      className="col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border border-slate-800 bg-slate-900/70 text-xs font-medium text-cyan-200 hover:border-cyan-500/45 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span>Compare Star Systems</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-500">C</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Section 2: Export & Reference */}
+                <div className="p-2.5 space-y-1 bg-[#070b14]">
+                  <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
+                    Export &amp; Reference
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportModalOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <FileJson className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Export Orbital Data (JSON)</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">Shift+S</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setNotesOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Review &amp; Reference Notes</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">N</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShortcutsOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Keyboard className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Keyboard Shortcuts</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">?</span>
+                  </button>
+                </div>
+              </div>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setExportModalOpen(true)}
-            aria-pressed={exportModalOpen}
-            title="Export orbital paths & raw Keplerian telemetry as JSON (Shift+S)"
-            aria-label="Export orbital paths and Keplerian telemetry as JSON"
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-              exportModalOpen
-                ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
-                : 'border-slate-800/90 bg-[#0a0f1c]/92 text-slate-300 hover:text-white hover:border-cyan-500/45'
-            }`}
-          >
-            <FileJson className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden xl:inline">Export JSON</span>
-            <span className="hidden sm:inline xl:hidden">JSON</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShortcutsOpen(true)}
-            title="Keyboard shortcuts (?)"
-            aria-label="Open keyboard shortcuts"
-            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
-          >
-            <Keyboard className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden xl:inline">Shortcuts</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setZenMode((z) => !z)}
-            title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
-            className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {zenMode ? (
-              <>
-                <Eye className="w-3.5 h-3.5 text-cyan-400" />
-                <span className="hidden sm:inline">Show HUD</span>
-              </>
-            ) : (
-              <>
-                <EyeOff className="w-3.5 h-3.5 text-slate-400" />
-                <span className="hidden sm:inline">Zen</span>
-              </>
-            )}
-          </button>
           </div>
         </div>
 
@@ -1685,134 +2148,149 @@ export default function App() {
         <nav
           aria-label="Star Systems"
           aria-hidden={zenMode}
-          className={`pointer-events-auto flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 w-full lg:w-auto lg:max-w-[50vw] lg:order-2 min-w-0 zen-hud-layer ${
+          className={`pointer-events-auto flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 w-full lg:w-auto lg:flex-1 lg:max-w-[740px] lg:order-2 min-w-0 overflow-hidden zen-hud-layer ${
             zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
           }`}
         >
-            {/* Compact Pinned Search Input */}
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-950/85 focus-within:border-cyan-400/65 focus-within:ring-1 focus-within:ring-cyan-400/25 w-[138px] sm:w-[158px] shrink-0 transition-colors">
-              <Search className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-              <input
-                type="text"
-                role="searchbox"
-                value={systemSearchQuery}
-                onChange={(e) => setSystemSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.stopPropagation();
-                    if (systemSearchQuery) {
-                      setSystemSearchQuery('');
-                    } else {
-                      e.currentTarget.blur();
-                    }
-                  } else if (e.key === 'Enter' && filteredStarSystems.length > 0) {
-                    e.preventDefault();
-                    handleSelectSystem(filteredStarSystems[0].id);
+          {/* Compact Pinned Search Input */}
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-950/85 focus-within:border-cyan-400/65 focus-within:ring-1 focus-within:ring-cyan-400/25 w-[112px] sm:w-[122px] shrink-0 transition-colors">
+            <Search className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+            <input
+              type="text"
+              role="searchbox"
+              value={systemSearchQuery}
+              onChange={(e) => setSystemSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  if (systemSearchQuery) {
+                    setSystemSearchQuery('');
+                  } else {
                     e.currentTarget.blur();
                   }
-                }}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="Name or class…"
-                aria-label="Filter star systems by name or spectral class"
-                title="Filter star systems by name or spectral class (e.g. TRAPPIST, G2V, M, K2V)"
-                className="bg-transparent text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none min-w-0 flex-1"
-              />
-              {systemSearchQuery.trim().length > 0 && (
-                <>
-                  <span
-                    aria-live="polite"
-                    className="font-mono-tabular text-[10px] text-slate-400 shrink-0 select-none"
-                  >
-                    {filteredStarSystems.length}/{STAR_SYSTEMS.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSystemSearchQuery('')}
-                    aria-label="Clear star system filter"
-                    title="Clear filter"
-                    className="p-0.5 rounded text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
-                  >
-                    <X className="w-3 h-3" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </div>
+                } else if (e.key === 'Enter' && filteredStarSystems.length > 0) {
+                  e.preventDefault();
+                  handleSelectSystem(filteredStarSystems[0].id);
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Name or class…"
+              aria-label="Filter star systems by name or spectral class"
+              title="Filter star systems by name or spectral class (e.g. TRAPPIST, G2V, M, K2V)"
+              className="bg-transparent text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none min-w-0 flex-1"
+            />
+            {systemSearchQuery.trim().length > 0 && (
+              <>
+                <span
+                  aria-live="polite"
+                  className="font-mono-tabular text-[10px] text-slate-400 shrink-0 select-none"
+                >
+                  {filteredStarSystems.length}/{STAR_SYSTEMS.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSystemSearchQuery('')}
+                  aria-label="Clear star system filter"
+                  title="Clear filter"
+                  className="p-0.5 rounded text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </>
+            )}
+          </div>
 
-            <div className="h-4 w-px bg-slate-800/90 shrink-0" aria-hidden="true" />
+          <div className="h-4 w-px bg-slate-800/90 shrink-0" aria-hidden="true" />
 
-            {/* Scrollable Filtered Star System Tabs */}
-            <div className="flex items-center gap-1 overflow-x-auto orrery-scroll min-w-0 flex-1">
-              {filteredStarSystems.length === 0 ? (
-                <div className="flex items-center gap-2 px-2 py-1 text-[11px] text-slate-400 whitespace-nowrap shrink-0">
-                  <span>No matching systems</span>
+          {/* Scrollable Galaxy + Filtered Star System Tabs */}
+          <div className="flex items-center gap-1 overflow-x-auto orrery-scroll min-w-0 flex-1">
+            <button
+              type="button"
+              aria-pressed={displaySettings.galaxyView}
+              onClick={handleToggleGalaxyView}
+              title="Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\)"
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
+                displaySettings.galaxyView
+                  ? 'bg-violet-500/25 text-violet-100 border border-violet-400/70'
+                  : 'text-violet-300 border border-transparent hover:text-violet-100 hover:bg-violet-500/15 hover:border-violet-500/40'
+              }`}
+            >
+              <Orbit className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Galaxy</span>
+            </button>
+
+            {filteredStarSystems.length === 0 ? (
+              <div className="flex items-center gap-2 px-2 py-1 text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                <span>No matching systems</span>
+                <button
+                  type="button"
+                  onClick={() => setSystemSearchQuery('')}
+                  className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2 transition-colors cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+            ) : (
+              filteredStarSystems.map((sys) => {
+                const isSelected = sys.id === activeSystem.id && !displaySettings.galaxyView;
+                const spectralCode = extractStarSpectralCode(sys);
+                const spectralLetter = extractStarSpectralLetter(sys);
+                const spectralColorClass = getSpectralCodeTextClass(spectralLetter);
+                const summary = discoveryCatalog.systemSummaries.find(
+                  (s) => s.system.id === sys.id
+                );
+                const matchCount = summary?.matchingCount ?? 0;
+                const hasMatches = matchCount > 0;
+                const navBtnClass = discoveryMode
+                  ? isSelected
+                    ? hasMatches
+                      ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/75'
+                      : 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                    : hasMatches
+                      ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-400/45 hover:bg-emerald-500/20 hover:text-white'
+                      : 'text-slate-400 border border-transparent opacity-40 hover:opacity-85 hover:text-slate-200 hover:bg-slate-800/60'
+                  : isSelected
+                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                    : 'text-slate-300 border border-transparent hover:text-white hover:bg-slate-800/70';
+                return (
                   <button
+                    key={sys.id}
                     type="button"
-                    onClick={() => setSystemSearchQuery('')}
-                    className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2 transition-colors cursor-pointer"
+                    onClick={() => handleSelectSystem(sys.id)}
+                    title={
+                      discoveryMode
+                        ? hasMatches
+                          ? `${sys.name} (${sys.star.spectralOrClass}): ${matchCount} habitable-zone candidate${matchCount === 1 ? '' : 's'} matching filter`
+                          : `${sys.name} (${sys.star.spectralOrClass}): no candidates match current Discovery filter`
+                        : `${sys.name} · ${sys.star.spectralOrClass}`
+                    }
+                    className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${navBtnClass}`}
                   >
-                    Reset
-                  </button>
-                </div>
-              ) : (
-                filteredStarSystems.map((sys) => {
-                  const isSelected = sys.id === activeSystem.id;
-                  const spectralCode = extractStarSpectralCode(sys);
-                  const spectralLetter = extractStarSpectralLetter(sys);
-                  const spectralColorClass = getSpectralCodeTextClass(spectralLetter);
-                  const summary = discoveryCatalog.systemSummaries.find(
-                    (s) => s.system.id === sys.id
-                  );
-                  const matchCount = summary?.matchingCount ?? 0;
-                  const hasMatches = matchCount > 0;
-                  const navBtnClass = discoveryMode
-                    ? isSelected
-                      ? hasMatches
-                        ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/75'
-                        : 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                      : hasMatches
-                        ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-400/45 hover:bg-emerald-500/20 hover:text-white'
-                        : 'text-slate-400 border border-transparent opacity-40 hover:opacity-85 hover:text-slate-200 hover:bg-slate-800/60'
-                    : isSelected
-                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                      : 'text-slate-300 border border-transparent hover:text-white hover:bg-slate-800/70';
-                  return (
-                    <button
-                      key={sys.id}
-                      type="button"
-                      onClick={() => handleSelectSystem(sys.id)}
-                      title={
-                        discoveryMode
-                          ? hasMatches
-                            ? `${sys.name} (${sys.star.spectralOrClass}): ${matchCount} habitable-zone candidate${matchCount === 1 ? '' : 's'} matching filter`
-                            : `${sys.name} (${sys.star.spectralOrClass}): no candidates match current Discovery filter`
-                          : `${sys.name} · ${sys.star.spectralOrClass}`
-                      }
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${navBtnClass}`}
+                    <span>{sys.shortLabel}</span>
+                    <span
+                      className={`font-mono-tabular text-[10px] font-normal ${
+                        isSelected ? 'text-cyan-300/90' : spectralColorClass
+                      }`}
                     >
-                      <span>{sys.shortLabel}</span>
+                      {spectralCode}
+                    </span>
+                    {discoveryMode && (
                       <span
-                        className={`font-mono-tabular text-[10px] font-normal ${
-                          isSelected ? 'text-cyan-300/90' : spectralColorClass
+                        className={`font-mono-tabular text-[10px] ${
+                          hasMatches ? 'text-emerald-300' : 'text-slate-500'
                         }`}
                       >
-                        {spectralCode}
+                        · {matchCount}
                       </span>
-                      {discoveryMode && (
-                        <span
-                          className={`font-mono-tabular text-[10px] ${
-                            hasMatches ? 'text-emerald-300' : 'text-slate-500'
-                          }`}
-                        >
-                          · {matchCount}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </nav>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </nav>
       </header>
 
       {/* Orbital Telemetry Card (Top-Left, Collapsible) */}
@@ -1879,6 +2357,8 @@ export default function App() {
           displaySettings.showResonanceChains ||
           displaySettings.showPeriodHistogram ||
           displaySettings.starClusterView ||
+          displaySettings.galaxyView ||
+          displaySettings.showVoyagerTrajectories ||
           discoveryMode ||
           displaySettings.parallaxView ||
           Boolean(focusedPlanetWithMoons);
@@ -1975,8 +2455,45 @@ export default function App() {
               onChangeLayerOptions={handleUpdateClusterLayerOptions}
               onSelectStar={setSelectedClusterStarId}
               onAimAtStar={handleAimAtClusterStar}
-              onJumpToSystem={handleSelectSystem}
+              onJumpToSystem={(sysId) => handleFastTravel(sysId, null)}
               onClose={() => handleUpdateDisplaySettings({ starClusterView: false })}
+            />
+          )}
+          {displaySettings.showVoyagerTrajectories &&
+            !displaySettings.galaxyView &&
+            !displaySettings.starClusterView && (
+              <VoyagerMissionPanel
+                epochDate={currentEpochDate}
+                activeSystemId={activeSystem.id}
+                selectedVoyagerId={selectedVoyagerId}
+                showHeliopause={displaySettings.showHeliopause}
+                onSelectVoyager={setSelectedVoyagerId}
+                onFocusVoyager={handleFocusVoyager}
+                onToggleHeliopause={() => handleToggleDisplaySetting('showHeliopause')}
+                onSwitchToSolarSystem={handleReturnToSolarSystem}
+                onClose={() => handleUpdateDisplaySettings({ showVoyagerTrajectories: false })}
+              />
+            )}
+          {displaySettings.galaxyView && (
+            <GalaxyExplorerPanel
+              scaleMode={galaxyScaleMode}
+              onChangeScaleMode={handleChangeGalaxyScaleMode}
+              allGalaxyNodes={allGalaxyNodes}
+              filteredGalaxyNodes={filteredGalaxyNodes}
+              selectedGalaxyId={selectedGalaxyId}
+              selectedLandmarkId={selectedLandmarkId}
+              selectedBlackHoleId={selectedBlackHoleId}
+              filters={galaxyFilters}
+              layerOptions={galaxyLayerOptions}
+              onChangeFilters={setGalaxyFilters}
+              onChangeLayerOptions={handleUpdateGalaxyLayerOptions}
+              onSelectGalaxy={handleSelectGalaxy}
+              onSelectLandmark={handleSelectLandmark}
+              onSelectBlackHole={handleSelectBlackHole}
+              onFlyToTarget={handleFlyToGalaxyTarget}
+              onReturnToSolarSystem={handleReturnToSolarSystem}
+              onJumpToSystem={handleSelectSystem}
+              onClose={handleReturnToSolarSystem}
             />
           )}
           {discoveryMode && (
@@ -1999,7 +2516,7 @@ export default function App() {
             <ParallaxPanel
               telemetry={parallaxTelemetry}
               focusedParallaxStarId={focusedParallaxStarId}
-              onSelectParallaxStar={setFocusedParallaxStarId}
+              onSelectParallaxStar={handleSelectParallaxStar}
               onHalfOrbitJump={handleHalfOrbitJump}
               onClose={() => {
                 setFocusedParallaxStarId(null);
