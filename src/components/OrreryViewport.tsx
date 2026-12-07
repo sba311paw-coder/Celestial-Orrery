@@ -1460,8 +1460,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const camera = new THREE.PerspectiveCamera(
       46,
       container.clientWidth / Math.max(1, container.clientHeight),
-      0.1,
-      1650
+      0.2,
+      4200
     );
     camera.position.set(...propsRef.current.system.defaultCameraPos);
     xrRig.add(camera);
@@ -3561,7 +3561,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         builtHeliosphere = buildHeliosphereBoundaryGroup(curSys);
         systemRoot.add(builtHeliosphere.root);
       }
-      if (builtHeliosphere) builtHeliosphere.root.visible = curShowHeliopause;
+      if (builtHeliosphere) {
+        builtHeliosphere.root.visible =
+          curShowHeliopause && !curGalaxyView && !curStarClusterView;
+      }
 
       const voyagerActive =
         curShowVoyager && curSys.id === 'solar' && !curGalaxyView && !curStarClusterView;
@@ -4434,6 +4437,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             propsRef.current.onFastTravelComplete?.();
           }
         } else {
+          // Ensure OrbitControls maxDistance & zoomSpeed match the active cosmic scale BEFORE
+          // camera flight & controls.update() run so panoramic zoom-outs are never clamped.
+          controls.maxDistance = curGalaxyView
+            ? curGalaxyScaleMode === 'local-group'
+              ? 1450
+              : 720
+            : curStarClusterView
+              ? 420
+              : 320;
+          controls.zoomSpeed = curGalaxyView
+            ? curGalaxyScaleMode === 'local-group'
+              ? 1.65
+              : 1.4
+            : curStarClusterView
+              ? 1.2
+              : 1.0;
+
           // Lazily construct Galactic & Local Group layer before camera flight so targets resolve immediately
           if (curGalaxyView && !galacticLayer) {
             galacticLayer = buildGalacticLayer();
@@ -4447,9 +4467,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             if (req.kind === 'overview') {
               cameraFlightRef.current.customGoalTarget.set(0, 0, 0);
               if (req.scaleMode === 'milky-way') {
-                cameraFlightRef.current.customGoalPos.set(0, 108, 132);
+                cameraFlightRef.current.customGoalPos.set(0, 148, 198);
               } else {
-                cameraFlightRef.current.customGoalPos.set(36, 178, 258);
+                cameraFlightRef.current.customGoalPos.set(62, 415, 575);
               }
               cameraFlightRef.current.useCustomGoal = true;
               cameraFlightRef.current.pendingInit = true;
@@ -5536,11 +5556,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (!activeIsoSample) {
         controls.maxDistance = curGalaxyView
           ? curGalaxyScaleMode === 'local-group'
-            ? 560
-            : 320
+            ? 1450
+            : 720
           : curStarClusterView
-            ? 350
-            : 270;
+            ? 420
+            : 320;
       }
       if (galacticLayer) {
         const hoveredGalTarget = hoveredGalacticTargetRef.current;
@@ -6315,7 +6335,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       if (builtHeliosphere) {
-        const hpVis = curShowHeliopause && curShowHeliopauseLabels;
+        const hpVis =
+          curShowHeliopause && curShowHeliopauseLabels && !curGalaxyView && !curStarClusterView;
         const rightX = sightZ;
         const rightZ = -sightX;
         const hpR = builtHeliosphere.heliopauseRadius;

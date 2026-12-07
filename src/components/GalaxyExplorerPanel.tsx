@@ -58,6 +58,7 @@ interface GalaxyExplorerPanelProps {
   onSelectLandmark: (landmarkId: string | null) => void;
   onSelectBlackHole?: (blackHoleId: string | null) => void;
   onFlyToTarget: () => void;
+  onZoomOutOverview?: () => void;
   onReturnToSolarSystem: () => void;
   onJumpToSystem?: (systemId: string) => void;
   onClose: () => void;
@@ -219,6 +220,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   onSelectLandmark,
   onSelectBlackHole,
   onFlyToTarget,
+  onZoomOutOverview,
   onReturnToSolarSystem,
   onJumpToSystem,
   onClose,
@@ -352,14 +354,27 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onReturnToSolarSystem}
-              className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/22 text-xs font-medium text-cyan-200 transition-colors cursor-pointer"
-            >
-              <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Zoom Back Into Solar System Orrery</span>
-            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              {onZoomOutOverview && (
+                <button
+                  type="button"
+                  onClick={onZoomOutOverview}
+                  title="Zoom out to frame the full panoramic view of all displayed galaxies"
+                  className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-violet-500/45 bg-violet-500/14 hover:bg-violet-500/24 text-xs font-medium text-violet-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Zoom Out All</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onReturnToSolarSystem}
+                className={`${onZoomOutOverview ? '' : 'col-span-2'} flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/22 text-xs font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap`}
+              >
+                <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Return to Sol</span>
+              </button>
+            </div>
 
             {/* 3D Visual Layer Sub-Toggles */}
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">

@@ -8,11 +8,13 @@ import {
   Activity,
   ArrowLeftRight,
   BarChart3,
+  BookMarked,
   BookOpen,
   Camera,
   Check,
   ChevronDown,
   CircleDot,
+  Compass,
   Eye,
   EyeOff,
   FileJson,
@@ -31,12 +33,15 @@ import {
 } from 'lucide-react';
 import { BiosignatureOverlay } from './components/BiosignatureOverlay';
 import { BottomControlDock } from './components/BottomControlDock';
+import { CelestialVoyageOverlay } from './components/CelestialVoyageOverlay';
 import { DiscoveryPanel } from './components/DiscoveryPanel';
 import { ExoplanetSurfaceModal } from './components/ExoplanetSurfaceModal';
+import { GlossaryModal } from './components/GlossaryModal';
 import { HabitableZoneChartModal } from './components/HabitableZoneChartModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { LightCurveModal } from './components/LightCurveModal';
 import { MoonPhasesPanel } from './components/MoonPhasesPanel';
+import { NavigationBreadcrumbBar } from './components/NavigationBreadcrumbBar';
 import { OrbitalEventTicker } from './components/OrbitalEventTicker';
 import { OrbitalExportModal } from './components/OrbitalExportModal';
 import { OrbitalPerturbationOverlay } from './components/OrbitalPerturbationOverlay';
@@ -46,7 +51,7 @@ import { PeriodHistogramOverlay } from './components/PeriodHistogramOverlay';
 import { PlanetInteriorOverlay } from './components/PlanetInteriorOverlay';
 import { ResonanceChainOverlay } from './components/ResonanceChainOverlay';
 import { VoyagerMissionPanel } from './components/VoyagerMissionPanel';
-import { VoyagerId } from './data/voyagerMissions';
+import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
 import { ResonanceNotificationPanel } from './components/ResonanceNotificationPanel';
 import { ScaleComparisonOverlay } from './components/ScaleComparisonOverlay';
 import { LagrangePotentialOverlay } from './components/LagrangePotentialOverlay';
@@ -56,6 +61,18 @@ import { StarClusterPanel } from './components/StarClusterPanel';
 import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { TelemetryCard } from './components/TelemetryCard';
+import { BLACK_HOLES_CATALOG } from './data/blackHoles';
+import { CELESTIAL_VOYAGE_STOPS, CelestialVoyageStop } from './data/celestialVoyage';
+import {
+  clearNavigationHistory,
+  createInitialNavigationHistory,
+  jumpToNavigationIndex,
+  NavigationHistoryEntry,
+  NavigationHistoryState,
+  pushNavigationHistory,
+  stepBackNavigation,
+  stepForwardNavigation,
+} from './data/navigationHistory';
 import { ResonanceChainFilterMode } from './data/resonanceChains';
 import { FastTravelTransitState } from './data/fastTravel';
 import {
@@ -79,6 +96,8 @@ import {
   filterGalaxyNodes,
   GalaxyFilters,
   GalaxyLayerOptions,
+  MILKY_WAY_LANDMARKS,
+  NEIGHBOR_GALAXIES_CATALOG,
 } from './data/galacticCatalog';
 import {
   ActiveEclipseTelemetry,
@@ -230,8 +249,15 @@ export default function App() {
   const [orbitSnap, setOrbitSnap] = useState<boolean>(false);
   const [eclipseDilatedSpeed, setEclipseDilatedSpeed] = useState<number | null>(null);
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
+  const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
+  const [glossaryInitialTermId, setGlossaryInitialTermId] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [celestialVoyageActive, setCelestialVoyageActive] = useState<boolean>(false);
+  const [voyageStopIndex, setVoyageStopIndex] = useState<number>(0);
+  const [voyageAutoPlaying, setVoyageAutoPlaying] = useState<boolean>(true);
+  const [voyageDwellProgress, setVoyageDwellProgress] = useState<number>(0);
+  const voyageFocusTimerRef = useRef<number | null>(null);
   const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
   const toolsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -286,7 +312,6 @@ export default function App() {
   const [discoveryMode, setDiscoveryMode] = useState<boolean>(false);
   const activeToolsCount =
     (discoveryMode ? 1 : 0) +
-    (displaySettings.showVoyagerTrajectories ? 1 : 0) +
     (scaleComparisonOpen ? 1 : 0) +
     (lagrangePotentialOpen ? 1 : 0) +
     (lightCurveOpen ? 1 : 0) +
@@ -294,6 +319,7 @@ export default function App() {
     (hzChartOpen ? 1 : 0) +
     (comparisonOpen ? 1 : 0) +
     (notesOpen ? 1 : 0) +
+    (glossaryOpen ? 1 : 0) +
     (exportModalOpen ? 1 : 0);
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>(
     DEFAULT_DISCOVERY_FILTERS
@@ -764,6 +790,10 @@ export default function App() {
         setFocusedBodyId(null);
         setFocusedMoonId(null);
         setFocusedParallaxStarId(null);
+        setSelectedGalaxyId(null);
+        setSelectedLandmarkId(null);
+        setSelectedBlackHoleId(null);
+        setGalaxyScaleMode('local-group');
         return {
           ...prev,
           galaxyView: true,
@@ -774,6 +804,13 @@ export default function App() {
       setOverviewSignal((n) => n + 1);
       return { ...prev, galaxyView: false };
     });
+  }, []);
+
+  const handleZoomOutGalaxyOverview = useCallback(() => {
+    setSelectedGalaxyId(null);
+    setSelectedLandmarkId(null);
+    setSelectedBlackHoleId(null);
+    setGalaxyFocusSignal((n) => n + 1);
   }, []);
 
   const handleUpdateGalaxyLayerOptions = useCallback(
@@ -858,6 +895,7 @@ export default function App() {
   }, []);
 
   const handleReturnToSolarSystem = useCallback(() => {
+    setCelestialVoyageActive(false);
     setDisplaySettings((prev) => ({ ...prev, galaxyView: false }));
     if (activeSystemId !== 'solar') {
       setActiveSystemId('solar');
@@ -870,6 +908,441 @@ export default function App() {
     setFocusedParallaxStarId(null);
     setOverviewSignal((n) => n + 1);
   }, [activeSystemId]);
+
+  // ── Guided "A Celestial Voyage" Tour Controller ────────────────────────────
+  const applyVoyageStop = useCallback(
+    (stop: CelestialVoyageStop) => {
+      if (voyageFocusTimerRef.current !== null) {
+        window.clearTimeout(voyageFocusTimerRef.current);
+        voyageFocusTimerRef.current = null;
+      }
+      setVoyageDwellProgress(0);
+      const target = stop.target;
+
+      if (target.kind === 'body') {
+        const wasInGalaxy = displaySettings.galaxyView;
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+
+        if (wasInGalaxy) {
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: false,
+            starClusterView: false,
+            parallaxView: false,
+            showVoyagerTrajectories: false,
+          }));
+          if (activeSystemId !== target.systemId) {
+            handleCommitInterstellarSystem(target.systemId, target.bodyId);
+          } else {
+            setFocusedBodyId(target.bodyId);
+          }
+          voyageFocusTimerRef.current = window.setTimeout(() => {
+            setFocusSignal((n) => n + 1);
+          }, 90);
+          return;
+        }
+
+        setDisplaySettings((prev) => ({
+          ...prev,
+          starClusterView: false,
+          parallaxView: false,
+          showVoyagerTrajectories: false,
+        }));
+
+        if (activeSystemId !== target.systemId) {
+          handleFastTravel(target.systemId, target.bodyId);
+        } else {
+          setInterstellarTravelRequest(null);
+          setFastTravelTransit(null);
+          setFocusedBodyId(target.bodyId);
+          setFastTravelSignal((n) => n + 1);
+        }
+        return;
+      }
+
+      if (target.kind === 'voyager') {
+        if (activeSystemId !== 'solar') {
+          handleCommitInterstellarSystem('solar', null);
+        }
+        setInterstellarTravelRequest(null);
+        setFastTravelTransit(null);
+        setFocusedBodyId(null);
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+        setSelectedVoyagerId(target.voyagerId);
+        setDisplaySettings((prev) => ({
+          ...prev,
+          galaxyView: false,
+          starClusterView: false,
+          parallaxView: false,
+          showVoyagerTrajectories: true,
+          showHeliopause: true,
+        }));
+        voyageFocusTimerRef.current = window.setTimeout(() => {
+          setVoyagerFocusSignal((n) => n + 1);
+        }, 120);
+        return;
+      }
+
+      const alreadyInGalaxy = displaySettings.galaxyView;
+      const sameScale = alreadyInGalaxy && galaxyScaleMode === target.scaleMode;
+
+      setInterstellarTravelRequest(null);
+      setFastTravelTransit(null);
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setGalaxyScaleMode(target.scaleMode);
+
+      if (target.kind === 'mw-landmark') {
+        setSelectedBlackHoleId(null);
+        setSelectedLandmarkId(target.landmarkId);
+      } else if (target.kind === 'mw-black-hole') {
+        setGalaxyLayerOptions((prev) => ({ ...prev, showBlackHoles: true }));
+        setSelectedLandmarkId(null);
+        setSelectedBlackHoleId(target.blackHoleId);
+      } else if (target.kind === 'galaxy') {
+        setSelectedGalaxyId(target.galaxyId);
+      }
+
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: true,
+        starClusterView: false,
+        parallaxView: false,
+        showVoyagerTrajectories: false,
+      }));
+
+      if (sameScale) {
+        setGalaxyFocusSignal((n) => n + 1);
+      } else {
+        // Allow brief establishing panorama when entering a new cosmic scale, then glide to target
+        voyageFocusTimerRef.current = window.setTimeout(() => {
+          setGalaxyFocusSignal((n) => n + 1);
+        }, 900);
+      }
+    },
+    [
+      activeSystemId,
+      displaySettings.galaxyView,
+      galaxyScaleMode,
+      handleCommitInterstellarSystem,
+      handleFastTravel,
+    ]
+  );
+
+  const handleToggleCelestialVoyage = useCallback(() => {
+    if (celestialVoyageActive) {
+      if (voyageFocusTimerRef.current !== null) {
+        window.clearTimeout(voyageFocusTimerRef.current);
+        voyageFocusTimerRef.current = null;
+      }
+      setCelestialVoyageActive(false);
+      return;
+    }
+    setZenMode(false);
+    setDiscoveryMode(false);
+    setToolsMenuOpen(false);
+    setCelestialVoyageActive(true);
+    setVoyageAutoPlaying(true);
+    setVoyageStopIndex(0);
+    setVoyageDwellProgress(0);
+    applyVoyageStop(CELESTIAL_VOYAGE_STOPS[0]);
+  }, [applyVoyageStop, celestialVoyageActive]);
+
+  const handleSelectVoyageStop = useCallback(
+    (index: number) => {
+      const clamped = Math.max(0, Math.min(CELESTIAL_VOYAGE_STOPS.length - 1, index));
+      setVoyageStopIndex(clamped);
+      applyVoyageStop(CELESTIAL_VOYAGE_STOPS[clamped]);
+    },
+    [applyVoyageStop]
+  );
+
+  const handlePrevVoyageStop = useCallback(() => {
+    handleSelectVoyageStop(voyageStopIndex - 1);
+  }, [handleSelectVoyageStop, voyageStopIndex]);
+
+  const handleNextVoyageStop = useCallback(() => {
+    handleSelectVoyageStop(voyageStopIndex + 1);
+  }, [handleSelectVoyageStop, voyageStopIndex]);
+
+  const handleRestartVoyageFromEarth = useCallback(() => {
+    setVoyageAutoPlaying(true);
+    handleSelectVoyageStop(0);
+  }, [handleSelectVoyageStop]);
+
+  const handleOpenGlossaryTerm = useCallback((termId?: string) => {
+    setGlossaryInitialTermId(termId ?? null);
+    setGlossaryOpen(true);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (voyageFocusTimerRef.current !== null) {
+        window.clearTimeout(voyageFocusTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      !celestialVoyageActive ||
+      !voyageAutoPlaying ||
+      glossaryOpen ||
+      voyageStopIndex >= CELESTIAL_VOYAGE_STOPS.length - 1
+    ) {
+      return;
+    }
+    const stop = CELESTIAL_VOYAGE_STOPS[voyageStopIndex];
+    const durationMs = Math.max(4000, stop.dwellSeconds * 1000);
+    const startMs = Date.now();
+    const intervalId = window.setInterval(() => {
+      const elapsed = Date.now() - startMs;
+      const ratio = Math.min(1, elapsed / durationMs);
+      setVoyageDwellProgress(ratio);
+      if (ratio >= 1) {
+        window.clearInterval(intervalId);
+        const nextIdx = Math.min(CELESTIAL_VOYAGE_STOPS.length - 1, voyageStopIndex + 1);
+        setVoyageStopIndex(nextIdx);
+        applyVoyageStop(CELESTIAL_VOYAGE_STOPS[nextIdx]);
+      }
+    }, 120);
+    return () => window.clearInterval(intervalId);
+  }, [applyVoyageStop, celestialVoyageActive, glossaryOpen, voyageAutoPlaying, voyageStopIndex]);
+
+  // ── Navigation History Breadcrumb Tracker ──────────────────────────────────
+  const currentNavigationEntry = useMemo<NavigationHistoryEntry>(() => {
+    const baseState = {
+      systemId: activeSystem.id,
+      bodyId: focusedBodyId,
+      galaxyView: displaySettings.galaxyView,
+      galaxyScaleMode,
+      selectedGalaxyId,
+      selectedLandmarkId,
+      selectedBlackHoleId,
+      showVoyagerTrajectories: displaySettings.showVoyagerTrajectories,
+      selectedVoyagerId: selectedVoyagerId ?? 'voyager-1',
+      starClusterView: displaySettings.starClusterView,
+    };
+
+    if (displaySettings.galaxyView) {
+      if (galaxyScaleMode === 'local-group') {
+        const gal = selectedGalaxyId
+          ? NEIGHBOR_GALAXIES_CATALOG.find((g) => g.id === selectedGalaxyId)
+          : null;
+        return {
+          ...baseState,
+          key: `local-group:${gal?.id ?? 'overview'}`,
+          kind: 'local-group',
+          label: gal ? gal.name : 'Local Group',
+          contextLabel: gal ? `${gal.groupName} · ${gal.distanceMly.toFixed(2)} Mly` : 'Extragalactic',
+        };
+      }
+      if (selectedBlackHoleId) {
+        const bh = BLACK_HOLES_CATALOG.find((b) => b.id === selectedBlackHoleId);
+        return {
+          ...baseState,
+          key: `mw-bh:${selectedBlackHoleId}`,
+          kind: 'milky-way',
+          label: bh ? bh.name : 'Milky Way Black Hole',
+          contextLabel: bh ? `Milky Way · ${bh.distanceLabel}` : 'Milky Way',
+        };
+      }
+      const lm = selectedLandmarkId
+        ? MILKY_WAY_LANDMARKS.find((l) => l.id === selectedLandmarkId)
+        : null;
+      return {
+        ...baseState,
+        key: `milky-way:${lm?.id ?? 'overview'}`,
+        kind: 'milky-way',
+        label: lm ? lm.name : 'Milky Way',
+        contextLabel: 'Milky Way Galaxy',
+      };
+    }
+
+    if (displaySettings.starClusterView) {
+      return {
+        ...baseState,
+        key: `cluster:${activeSystem.id}`,
+        kind: 'star-cluster',
+        label: 'Star Cluster',
+        contextLabel: `Centered on ${activeSystem.shortLabel}`,
+      };
+    }
+
+    if (displaySettings.showVoyagerTrajectories && activeSystem.id === 'solar' && !focusedBodyId) {
+      const probe = VOYAGER_MISSIONS.find((p) => p.id === (selectedVoyagerId ?? 'voyager-1'));
+      return {
+        ...baseState,
+        key: `voyager:${selectedVoyagerId ?? 'voyager-1'}`,
+        kind: 'voyager',
+        label: probe ? probe.name : 'Voyager 1 & 2',
+        contextLabel: 'Interstellar Mission · Sol System',
+      };
+    }
+
+    if (focusedBodyId) {
+      const body =
+        activeSystem.star.id === focusedBodyId
+          ? activeSystem.star
+          : activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null;
+      if (body) {
+        return {
+          ...baseState,
+          key: `body:${activeSystem.id}:${body.id}`,
+          kind: 'body',
+          label: body.name,
+          contextLabel: activeSystem.shortLabel,
+        };
+      }
+    }
+
+    return {
+      ...baseState,
+      key: `system:${activeSystem.id}`,
+      kind: 'system',
+      label: activeSystem.shortLabel,
+      contextLabel: activeSystem.star.spectralOrClass,
+    };
+  }, [
+    activeSystem,
+    displaySettings.galaxyView,
+    displaySettings.showVoyagerTrajectories,
+    displaySettings.starClusterView,
+    focusedBodyId,
+    galaxyScaleMode,
+    selectedBlackHoleId,
+    selectedGalaxyId,
+    selectedLandmarkId,
+    selectedVoyagerId,
+  ]);
+
+  const [navigationHistory, setNavigationHistory] = useState<NavigationHistoryState>(() =>
+    createInitialNavigationHistory(currentNavigationEntry)
+  );
+  const suppressNextHistoryPushRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (suppressNextHistoryPushRef.current) {
+      suppressNextHistoryPushRef.current = false;
+      return;
+    }
+    setNavigationHistory((prev) => pushNavigationHistory(prev, currentNavigationEntry));
+  }, [currentNavigationEntry]);
+
+  const applyNavigationHistoryEntry = useCallback(
+    (entry: NavigationHistoryEntry) => {
+      suppressNextHistoryPushRef.current = true;
+      setCelestialVoyageActive(false);
+      setInterstellarTravelRequest(null);
+      setFastTravelTransit(null);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+
+      if (entry.galaxyView) {
+        const sameScale = displaySettings.galaxyView && galaxyScaleMode === entry.galaxyScaleMode;
+        setFocusedBodyId(null);
+        setGalaxyScaleMode(entry.galaxyScaleMode);
+        setSelectedGalaxyId(entry.selectedGalaxyId);
+        setSelectedLandmarkId(entry.selectedLandmarkId);
+        setSelectedBlackHoleId(entry.selectedBlackHoleId);
+        if (entry.selectedBlackHoleId) {
+          setGalaxyLayerOptions((prev) => ({ ...prev, showBlackHoles: true }));
+        }
+        setDisplaySettings((prev) => ({
+          ...prev,
+          galaxyView: true,
+          starClusterView: false,
+          parallaxView: false,
+          showVoyagerTrajectories: false,
+        }));
+        if (sameScale) {
+          setGalaxyFocusSignal((n) => n + 1);
+        } else {
+          window.setTimeout(() => setGalaxyFocusSignal((n) => n + 1), 160);
+        }
+        return;
+      }
+
+      const leavingGalaxy = displaySettings.galaxyView;
+      if (entry.systemId !== activeSystemId) {
+        const startDays = entry.systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const targetSys = STAR_SYSTEMS.find((s) => s.id === entry.systemId) ?? STAR_SYSTEMS[0];
+        setActiveSystemId(entry.systemId);
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(entry.systemId));
+        simDaysRef.current = startDays;
+        setDisplayDays(startDays);
+        setEventAnchorDays(startDays);
+        syncEclipsesForEpoch(targetSys, startDays);
+      }
+
+      setSelectedVoyagerId(entry.selectedVoyagerId);
+      setFocusedBodyId(entry.bodyId);
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: false,
+        starClusterView: entry.starClusterView,
+        showVoyagerTrajectories: entry.showVoyagerTrajectories,
+        showHeliopause: entry.showVoyagerTrajectories ? true : prev.showHeliopause,
+      }));
+
+      const triggerFocus = () => {
+        if (entry.showVoyagerTrajectories && !entry.bodyId) {
+          setVoyagerFocusSignal((n) => n + 1);
+        } else if (entry.bodyId) {
+          setFocusSignal((n) => n + 1);
+        } else {
+          setOverviewSignal((n) => n + 1);
+        }
+      };
+
+      if (leavingGalaxy) {
+        window.setTimeout(triggerFocus, 90);
+      } else {
+        triggerFocus();
+      }
+    },
+    [activeSystemId, displaySettings.galaxyView, galaxyScaleMode, syncEclipsesForEpoch]
+  );
+
+  const handleHistoryBack = useCallback(() => {
+    setNavigationHistory((prev) => {
+      const { nextState, target } = stepBackNavigation(prev);
+      if (target) {
+        window.setTimeout(() => applyNavigationHistoryEntry(target), 0);
+      }
+      return nextState;
+    });
+  }, [applyNavigationHistoryEntry]);
+
+  const handleHistoryForward = useCallback(() => {
+    setNavigationHistory((prev) => {
+      const { nextState, target } = stepForwardNavigation(prev);
+      if (target) {
+        window.setTimeout(() => applyNavigationHistoryEntry(target), 0);
+      }
+      return nextState;
+    });
+  }, [applyNavigationHistoryEntry]);
+
+  const handleHistoryJumpToIndex = useCallback(
+    (index: number) => {
+      setNavigationHistory((prev) => {
+        const { nextState, target } = jumpToNavigationIndex(prev, index);
+        if (target) {
+          window.setTimeout(() => applyNavigationHistoryEntry(target), 0);
+        }
+        return nextState;
+      });
+    },
+    [applyNavigationHistoryEntry]
+  );
+
+  const handleClearNavigationHistory = useCallback(() => {
+    setNavigationHistory((prev) => clearNavigationHistory(prev));
+  }, []);
 
   const handleUpdateClusterLayerOptions = useCallback(
     (patch: Partial<StarClusterLayerOptions>) => {
@@ -1371,6 +1844,7 @@ export default function App() {
         comparisonOpen ||
         shortcutsOpen ||
         notesOpen ||
+        glossaryOpen ||
         lightCurveOpen ||
         surfaceViewerOpen ||
         hzChartOpen ||
@@ -1567,6 +2041,7 @@ export default function App() {
     lagrangePotentialOpen,
     lightCurveOpen,
     notesOpen,
+    glossaryOpen,
     scaleComparisonOpen,
     shortcutsOpen,
     surfaceViewerOpen,
@@ -2030,26 +2505,6 @@ export default function App() {
 
                     <button
                       type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={displaySettings.showVoyagerTrajectories}
-                      onClick={() => {
-                        handleToggleVoyagerTracker();
-                        setToolsMenuOpen(false);
-                      }}
-                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                        displaySettings.showVoyagerTrajectories
-                          ? 'border-amber-400/65 bg-amber-500/20 text-amber-100'
-                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-amber-500/45 hover:text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <Rocket className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">Voyager 1 &amp; 2</span>
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
                       role="menuitem"
                       onClick={() => {
                         handleOpenBlackHolesView();
@@ -2074,11 +2529,11 @@ export default function App() {
                         setComparisonOpen(true);
                         setToolsMenuOpen(false);
                       }}
-                      className="col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border border-slate-800 bg-slate-900/70 text-xs font-medium text-cyan-200 hover:border-cyan-500/45 hover:text-white transition-colors cursor-pointer"
+                      className="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border border-slate-800 bg-slate-900/70 text-xs font-medium text-cyan-200 hover:border-cyan-500/45 hover:text-white transition-colors cursor-pointer"
                     >
-                      <span className="flex items-center gap-1.5">
+                      <span className="flex items-center gap-1.5 min-w-0">
                         <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span>Compare Star Systems</span>
+                        <span className="truncate">Compare</span>
                       </span>
                       <span className="font-mono-tabular text-[10px] text-slate-500">C</span>
                     </button>
@@ -2090,6 +2545,22 @@ export default function App() {
                   <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
                     Export &amp; Reference
                   </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleOpenGlossaryTerm();
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <BookMarked className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Astronomy Glossary &amp; Resources</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">Ref</span>
+                  </button>
 
                   <button
                     type="button"
@@ -2148,7 +2619,7 @@ export default function App() {
         <nav
           aria-label="Star Systems"
           aria-hidden={zenMode}
-          className={`pointer-events-auto flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 w-full lg:w-auto lg:flex-1 lg:max-w-[740px] lg:order-2 min-w-0 overflow-hidden zen-hud-layer ${
+          className={`pointer-events-auto flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 w-full lg:w-auto lg:flex-1 lg:max-w-[920px] lg:order-2 min-w-0 overflow-hidden zen-hud-layer ${
             zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
           }`}
         >
@@ -2204,15 +2675,18 @@ export default function App() {
 
           <div className="h-4 w-px bg-slate-800/90 shrink-0" aria-hidden="true" />
 
-          {/* Scrollable Galaxy + Filtered Star System Tabs */}
+          {/* Scrollable Galaxy, Sol System, Voyager 1 & 2, A Celestial Voyage + Exoplanet Tabs */}
           <div className="flex items-center gap-1 overflow-x-auto orrery-scroll min-w-0 flex-1">
             <button
               type="button"
-              aria-pressed={displaySettings.galaxyView}
-              onClick={handleToggleGalaxyView}
+              aria-pressed={displaySettings.galaxyView && !celestialVoyageActive}
+              onClick={() => {
+                setCelestialVoyageActive(false);
+                handleToggleGalaxyView();
+              }}
               title="Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\)"
               className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
-                displaySettings.galaxyView
+                displaySettings.galaxyView && !celestialVoyageActive
                   ? 'bg-violet-500/25 text-violet-100 border border-violet-400/70'
                   : 'text-violet-300 border border-transparent hover:text-violet-100 hover:bg-violet-500/15 hover:border-violet-500/40'
               }`}
@@ -2234,7 +2708,11 @@ export default function App() {
               </div>
             ) : (
               filteredStarSystems.map((sys) => {
-                const isSelected = sys.id === activeSystem.id && !displaySettings.galaxyView;
+                const isSelected =
+                  sys.id === activeSystem.id &&
+                  !displaySettings.galaxyView &&
+                  !celestialVoyageActive &&
+                  !(sys.id === 'solar' && displaySettings.showVoyagerTrajectories && !focusedBodyId);
                 const spectralCode = extractStarSpectralCode(sys);
                 const spectralLetter = extractStarSpectralLetter(sys);
                 const spectralColorClass = getSpectralCodeTextClass(spectralLetter);
@@ -2255,37 +2733,78 @@ export default function App() {
                     ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
                     : 'text-slate-300 border border-transparent hover:text-white hover:bg-slate-800/70';
                 return (
-                  <button
-                    key={sys.id}
-                    type="button"
-                    onClick={() => handleSelectSystem(sys.id)}
-                    title={
-                      discoveryMode
-                        ? hasMatches
-                          ? `${sys.name} (${sys.star.spectralOrClass}): ${matchCount} habitable-zone candidate${matchCount === 1 ? '' : 's'} matching filter`
-                          : `${sys.name} (${sys.star.spectralOrClass}): no candidates match current Discovery filter`
-                        : `${sys.name} · ${sys.star.spectralOrClass}`
-                    }
-                    className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${navBtnClass}`}
-                  >
-                    <span>{sys.shortLabel}</span>
-                    <span
-                      className={`font-mono-tabular text-[10px] font-normal ${
-                        isSelected ? 'text-cyan-300/90' : spectralColorClass
-                      }`}
+                  <div key={sys.id} className="contents">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCelestialVoyageActive(false);
+                        handleSelectSystem(sys.id);
+                      }}
+                      title={
+                        discoveryMode
+                          ? hasMatches
+                            ? `${sys.name} (${sys.star.spectralOrClass}): ${matchCount} habitable-zone candidate${matchCount === 1 ? '' : 's'} matching filter`
+                            : `${sys.name} (${sys.star.spectralOrClass}): no candidates match current Discovery filter`
+                          : `${sys.name} · ${sys.star.spectralOrClass}`
+                      }
+                      className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${navBtnClass}`}
                     >
-                      {spectralCode}
-                    </span>
-                    {discoveryMode && (
+                      <span>{sys.shortLabel}</span>
                       <span
-                        className={`font-mono-tabular text-[10px] ${
-                          hasMatches ? 'text-emerald-300' : 'text-slate-500'
+                        className={`font-mono-tabular text-[10px] font-normal ${
+                          isSelected ? 'text-cyan-300/90' : spectralColorClass
                         }`}
                       >
-                        · {matchCount}
+                        {spectralCode}
                       </span>
+                      {discoveryMode && (
+                        <span
+                          className={`font-mono-tabular text-[10px] ${
+                            hasMatches ? 'text-emerald-300' : 'text-slate-500'
+                          }`}
+                        >
+                          · {matchCount}
+                        </span>
+                      )}
+                    </button>
+
+                    {sys.id === 'solar' && (
+                      <>
+                        <button
+                          type="button"
+                          aria-pressed={displaySettings.showVoyagerTrajectories && !celestialVoyageActive}
+                          onClick={() => {
+                            setCelestialVoyageActive(false);
+                            handleToggleVoyagerTracker();
+                          }}
+                          title="Live NASA/JPL Voyager 1 & 2 Interstellar Trajectories & Telemetry"
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                            displaySettings.showVoyagerTrajectories && !celestialVoyageActive
+                              ? 'bg-amber-500/22 text-amber-100 border border-amber-400/65'
+                              : 'text-amber-300 border border-transparent hover:text-amber-100 hover:bg-amber-500/15 hover:border-amber-500/40'
+                          }`}
+                        >
+                          <Rocket className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>Voyager 1 &amp; 2</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-pressed={celestialVoyageActive}
+                          onClick={handleToggleCelestialVoyage}
+                          title="Start a guided journey from Earth across the Milky Way and neighboring galaxies"
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                            celestialVoyageActive
+                              ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/75'
+                              : 'text-cyan-300 border border-transparent hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-500/40'
+                          }`}
+                        >
+                          <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>A Celestial Voyage</span>
+                        </button>
+                      </>
                     )}
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -2293,10 +2812,26 @@ export default function App() {
         </nav>
       </header>
 
+      {/* Navigation History Breadcrumb Bar (Directly Below Top Header) */}
+      <div
+        aria-hidden={zenMode}
+        className={`pointer-events-none fixed top-[92px] lg:top-[54px] left-3 right-3 sm:left-6 sm:right-6 z-20 flex items-center zen-hud-layer ${
+          zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
+        }`}
+      >
+        <NavigationBreadcrumbBar
+          history={navigationHistory}
+          onStepBack={handleHistoryBack}
+          onStepForward={handleHistoryForward}
+          onJumpToIndex={handleHistoryJumpToIndex}
+          onClearHistory={handleClearNavigationHistory}
+        />
+      </div>
+
       {/* Orbital Telemetry Card (Top-Left, Collapsible) */}
       <div
         aria-hidden={zenMode}
-        className={`pointer-events-none fixed top-[96px] lg:top-[60px] left-3 sm:left-6 z-20 zen-hud-layer ${
+        className={`pointer-events-none fixed top-[132px] lg:top-[94px] left-3 sm:left-6 z-20 zen-hud-layer ${
           zenMode ? 'zen-hud-hidden zen-hud-offset-left' : 'zen-hud-visible'
         }`}
       >
@@ -2350,6 +2885,7 @@ export default function App() {
             ? activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null
             : null;
         const hasRightStackContent =
+          celestialVoyageActive ||
           Boolean(focusedPlanetData) ||
           displaySettings.showBiosignatures ||
           displaySettings.showPerturbationAnalysis ||
@@ -2366,11 +2902,26 @@ export default function App() {
         return (
           <div
             aria-hidden={zenMode}
-            className={`pointer-events-none fixed top-[96px] lg:top-[60px] right-3 sm:right-6 z-20 flex flex-col items-end gap-2.5 max-h-[calc(100dvh-205px)] lg:max-h-[calc(100vh-235px)] overflow-y-auto orrery-scroll zen-hud-layer ${
+            className={`pointer-events-none fixed top-[132px] lg:top-[94px] right-3 sm:right-6 z-20 flex flex-col items-end gap-2.5 max-h-[calc(100dvh-240px)] lg:max-h-[calc(100vh-268px)] overflow-y-auto orrery-scroll zen-hud-layer ${
               zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'
             }`}
           >
-            {focusedPlanetData && (
+            {celestialVoyageActive && (
+              <CelestialVoyageOverlay
+                currentStopIndex={voyageStopIndex}
+                isAutoPlaying={voyageAutoPlaying}
+                dwellProgress={voyageDwellProgress}
+                onToggleAutoPlay={() => setVoyageAutoPlaying((p) => !p)}
+                onPrevStop={handlePrevVoyageStop}
+                onNextStop={handleNextVoyageStop}
+                onSelectStop={handleSelectVoyageStop}
+                onRestartFromEarth={handleRestartVoyageFromEarth}
+                onOpenGlossaryTerm={(termId) => handleOpenGlossaryTerm(termId)}
+                onExploreCurrentView={() => setCelestialVoyageActive(false)}
+                onClose={() => setCelestialVoyageActive(false)}
+              />
+            )}
+            {!celestialVoyageActive && focusedPlanetData && (
               <PlanetInteriorOverlay
                 planet={focusedPlanetData}
                 showInterior={displaySettings.showPlanetInterior}
@@ -2459,7 +3010,8 @@ export default function App() {
               onClose={() => handleUpdateDisplaySettings({ starClusterView: false })}
             />
           )}
-          {displaySettings.showVoyagerTrajectories &&
+          {!celestialVoyageActive &&
+            displaySettings.showVoyagerTrajectories &&
             !displaySettings.galaxyView &&
             !displaySettings.starClusterView && (
               <VoyagerMissionPanel
@@ -2474,7 +3026,7 @@ export default function App() {
                 onClose={() => handleUpdateDisplaySettings({ showVoyagerTrajectories: false })}
               />
             )}
-          {displaySettings.galaxyView && (
+          {!celestialVoyageActive && displaySettings.galaxyView && (
             <GalaxyExplorerPanel
               scaleMode={galaxyScaleMode}
               onChangeScaleMode={handleChangeGalaxyScaleMode}
@@ -2491,6 +3043,7 @@ export default function App() {
               onSelectLandmark={handleSelectLandmark}
               onSelectBlackHole={handleSelectBlackHole}
               onFlyToTarget={handleFlyToGalaxyTarget}
+              onZoomOutOverview={handleZoomOutGalaxyOverview}
               onReturnToSolarSystem={handleReturnToSolarSystem}
               onJumpToSystem={handleSelectSystem}
               onClose={handleReturnToSolarSystem}
@@ -2733,6 +3286,13 @@ export default function App() {
           setHzChartOpen(false);
           handleInspectFromModal(sysId, bodyId);
         }}
+      />
+
+      {/* Astronomy & Astrophysics Glossary Modal */}
+      <GlossaryModal
+        isOpen={glossaryOpen}
+        initialTermId={glossaryInitialTermId}
+        onClose={() => setGlossaryOpen(false)}
       />
 
       {/* Keyboard Shortcuts Reference Modal */}
