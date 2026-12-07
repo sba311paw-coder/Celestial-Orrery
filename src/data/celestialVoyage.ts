@@ -11,7 +11,8 @@ export type VoyageChapterId =
   | 'solar-system'
   | 'exoplanets'
   | 'milky-way'
-  | 'extragalactic';
+  | 'local-group'
+  | 'deep-galaxies';
 
 export type VoyageTargetSpec =
   | {
@@ -37,6 +38,10 @@ export type VoyageTargetSpec =
       kind: 'galaxy';
       scaleMode: CosmicScaleMode;
       galaxyId: string;
+    }
+  | {
+      kind: 'galaxy-overview';
+      scaleMode: CosmicScaleMode;
     };
 
 export interface VoyageStopMetric {
@@ -63,12 +68,14 @@ export interface CelestialVoyageStop {
 export const VOYAGE_CHAPTERS: Array<{
   id: VoyageChapterId;
   label: string;
+  shortLabel: string;
   scaleRange: string;
 }> = [
-  { id: 'solar-system', label: 'Solar System', scaleRange: '0 – 172 AU' },
-  { id: 'exoplanets', label: 'Nearby Stars', scaleRange: '40 – 42 ly' },
-  { id: 'milky-way', label: 'Milky Way', scaleRange: '1.2 – 27 kly' },
-  { id: 'extragalactic', label: 'Local Group & Beyond', scaleRange: '0.16 – 53.5 Mly' },
+  { id: 'solar-system', label: 'Solar System', shortLabel: 'Solar', scaleRange: '0 – 172 AU' },
+  { id: 'exoplanets', label: 'Nearby Stars', shortLabel: 'Stars', scaleRange: '40 – 42 ly' },
+  { id: 'milky-way', label: 'Milky Way', shortLabel: 'Milky Way', scaleRange: '1.2 – 27 kly' },
+  { id: 'local-group', label: 'Local Group', shortLabel: 'Local Grp', scaleRange: '0.06 – 2.7 Mly' },
+  { id: 'deep-galaxies', label: 'Nearby Groups & Virgo', shortLabel: 'Deep Sky', scaleRange: '11 – 55 Mly' },
 ];
 
 export const CELESTIAL_VOYAGE_STOPS: CelestialVoyageStop[] = [
@@ -304,15 +311,36 @@ export const CELESTIAL_VOYAGE_STOPS: CelestialVoyageStop[] = [
     glossaryTermIds: ['supermassive-black-hole', 'schwarzschild-radius'],
   },
   {
-    id: 'stop-lmc',
+    id: 'stop-sgr-dsph',
     order: 12,
-    chapter: 'extragalactic',
-    chapterLabel: 'Local Group & Beyond',
+    chapter: 'local-group',
+    chapterLabel: 'Local Group',
+    title: 'Sagittarius Dwarf Spheroidal',
+    subtitle: 'Nearest Merging Satellite Galaxy',
+    distanceFromEarthLabel: '65,000 light-years',
+    brief:
+      'Stepping beyond the Milky Way disk, the Sagittarius Dwarf is actively colliding with our galaxy on a polar orbit, leaving a vast tidal stream of stripped stars looping completely around the Milky Way.',
+    factHighlight:
+      'Gaia astrometry suggests an earlier plunge of the Sagittarius Dwarf ~4.7 billion years ago may have helped trigger the wave of star formation that birthed our Sun.',
+    metrics: [
+      { label: 'Distance', value: '65 kly' },
+      { label: 'Type', value: 'dSph Satellite' },
+      { label: 'Status', value: 'Active Merger' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-sgr-dsph' },
+    glossaryTermIds: ['local-group', 'galaxy-morphology'],
+  },
+  {
+    id: 'stop-lmc',
+    order: 13,
+    chapter: 'local-group',
+    chapterLabel: 'Local Group',
     title: 'Large Magellanic Cloud (LMC)',
-    subtitle: 'Milky Way Satellite Galaxy',
+    subtitle: 'Milky Way Satellite Galaxy · Starburst Nursery',
     distanceFromEarthLabel: '163,000 light-years',
     brief:
-      'Leaving the Milky Way disk, our largest satellite galaxy is a disrupted barred spiral containing ~30 billion stars and the Tarantula Nebula, the most active starburst nursery in the Local Group.',
+      'Our largest satellite galaxy is a disrupted barred spiral containing ~30 billion stars and the Tarantula Nebula (30 Doradus), the most energetic star-forming complex in the entire Local Group.',
     factHighlight:
       'In 1987 the LMC hosted Supernova 1987A, the closest observed supernova since the invention of the telescope.',
     metrics: [
@@ -320,25 +348,46 @@ export const CELESTIAL_VOYAGE_STOPS: CelestialVoyageStop[] = [
       { label: 'Diameter', value: '32.2 kly' },
       { label: 'Stars', value: '~30B' },
     ],
-    dwellSeconds: 9,
+    dwellSeconds: 8,
     target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-lmc' },
-    glossaryTermIds: ['local-group', 'galaxy-morphology'],
+    glossaryTermIds: ['local-group', 'interstellar-medium'],
+  },
+  {
+    id: 'stop-smc',
+    order: 14,
+    chapter: 'local-group',
+    chapterLabel: 'Local Group',
+    title: 'Small Magellanic Cloud (SMC)',
+    subtitle: 'Low-Metallicity Dwarf & Planet-Forming Lab',
+    distanceFromEarthLabel: '204,000 light-years',
+    brief:
+      'Connected to the LMC by the Magellanic Bridge of hydrogen gas, the Small Magellanic Cloud has only ~20% of the Milky Way’s heavy-element abundance, resembling galaxies in the early universe.',
+    factHighlight:
+      'JWST observations of SMC cluster NGC 346 discovered planet-forming dust disks surviving far longer in metal-poor environments than models predicted.',
+    metrics: [
+      { label: 'Distance', value: '0.204 Mly' },
+      { label: 'Metallicity', value: '~20% Solar' },
+      { label: 'Planet Data', value: 'JWST Disks' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-smc' },
+    glossaryTermIds: ['exoplanet', 'interstellar-medium'],
   },
   {
     id: 'stop-andromeda',
-    order: 13,
-    chapter: 'extragalactic',
-    chapterLabel: 'Local Group & Beyond',
+    order: 15,
+    chapter: 'local-group',
+    chapterLabel: 'Local Group',
     title: 'Andromeda Galaxy (M31)',
     subtitle: 'Giant Spiral Neighbor · Local Group',
     distanceFromEarthLabel: '2.54 million light-years',
     brief:
-      'Spanning 152,000 light-years and roughly one trillion stars, Andromeda is the largest galaxy in the Local Group and is approaching the Milky Way at 110 km/s toward a merger in ~4.5 billion years.',
+      'Spanning 152,000 light-years and roughly one trillion stars, Andromeda is the largest galaxy in the Local Group and is approaching the Milky Way toward a gravitational merger in ~4.5 billion years.',
     factHighlight:
       'Microlensing event PA-99-N2 in Andromeda offered one of the earliest extragalactic exoplanet candidate signatures ever recorded.',
     metrics: [
       { label: 'Distance', value: '2.54 Mly' },
-      { label: 'Radial Vel', value: '-110 km/s' },
+      { label: 'Radial Vel', value: '-301 km/s' },
       { label: 'Stars', value: '~1 Trillion' },
     ],
     dwellSeconds: 9,
@@ -346,24 +395,213 @@ export const CELESTIAL_VOYAGE_STOPS: CelestialVoyageStop[] = [
     glossaryTermIds: ['local-group', 'redshift-blueshift'],
   },
   {
+    id: 'stop-triangulum',
+    order: 16,
+    chapter: 'local-group',
+    chapterLabel: 'Local Group',
+    title: 'Triangulum Galaxy (M33)',
+    subtitle: 'Third-Largest Local Group Spiral',
+    distanceFromEarthLabel: '2.73 million light-years',
+    brief:
+      'A classic face-on SA(s)cd spiral gravitationally bound to Andromeda, Triangulum lacks a central supermassive black hole yet hosts NGC 604—a giant star-forming nebula 40× larger than Orion.',
+    factHighlight:
+      'M33 is the most distant permanent cosmic object routinely visible to the unaided human eye under pristine dark skies.',
+    metrics: [
+      { label: 'Distance', value: '2.73 Mly' },
+      { label: 'Diameter', value: '61.1 kly' },
+      { label: 'Stars', value: '~40 Billion' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-triangulum' },
+    glossaryTermIds: ['galaxy-morphology', 'local-group'],
+  },
+  {
+    id: 'stop-sculptor',
+    order: 17,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Sculptor Galaxy (NGC 253)',
+    subtitle: 'Nearest Major Starburst Spiral · Sculptor Group',
+    distanceFromEarthLabel: '11.4 million light-years',
+    brief:
+      'Leaving the Local Group behind, we reach the Sculptor Group’s brightest member—a dusty, edge-on intermediate spiral experiencing a ferocious nuclear starburst fueled by dense molecular gas.',
+    factHighlight:
+      'ALMA millimeter spectroscopy detected over 50 complex molecular species—including methanol and water—streaming outward in NGC 253’s galactic wind.',
+    metrics: [
+      { label: 'Distance', value: '11.4 Mly' },
+      { label: 'Diameter', value: '90 kly' },
+      { label: 'Activity', value: 'Starburst' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-ngc253' },
+    glossaryTermIds: ['interstellar-medium', 'galaxy-morphology'],
+  },
+  {
+    id: 'stop-m81',
+    order: 18,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Bode’s Galaxy (M81)',
+    subtitle: 'Grand-Design Spiral · M81 Group Anchor',
+    distanceFromEarthLabel: '11.8 million light-years',
+    brief:
+      'Dominating the M81 Group in Ursa Major, Bode’s Galaxy showcases textbook sweeping logarithmic spiral arms wound tightly around a luminous golden bulge powered by a 70-million-solar-mass black hole.',
+    factHighlight:
+      'A close gravitational encounter with neighbor M82 roughly 300 million years ago amplified M81’s crisp two-arm grand-design density waves.',
+    metrics: [
+      { label: 'Distance', value: '11.8 Mly' },
+      { label: 'Diameter', value: '96 kly' },
+      { label: 'SMBH Mass', value: '70M M☉' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-m81' },
+    glossaryTermIds: ['galaxy-morphology', 'supermassive-black-hole'],
+  },
+  {
+    id: 'stop-m82',
+    order: 19,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Cigar Galaxy (M82)',
+    subtitle: 'Prototype Bipolar Starburst · M81 Group',
+    distanceFromEarthLabel: '11.9 million light-years',
+    brief:
+      'Torn by tidal forces from nearby M81, the edge-on Cigar Galaxy forms new stars ten times faster than the entire Milky Way, blasting twin rose-magenta superwinds thousands of light-years into intergalactic space.',
+    factHighlight:
+      'JWST NIRCam imagery resolved fine tendrils of polycyclic aromatic hydrocarbon (PAH) smoke riding M82’s supersonic bipolar outflows.',
+    metrics: [
+      { label: 'Distance', value: '11.9 Mly' },
+      { label: 'Star Formation', value: '10× Milky Way' },
+      { label: 'Outflow', value: 'Bipolar Wind' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-m82' },
+    glossaryTermIds: ['interstellar-medium', 'accretion-jet'],
+  },
+  {
+    id: 'stop-cena',
+    order: 20,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Centaurus A (NGC 5128)',
+    subtitle: 'Closest Active Radio Galaxy · Relativistic Jets',
+    distanceFromEarthLabel: '12.4 million light-years',
+    brief:
+      'Born from a colossal merger between an elliptical and a spiral galaxy, Centaurus A is bisected by a dramatic warped dust lane and houses a 55-million-solar-mass black hole firing twin relativistic jets.',
+    factHighlight:
+      'The Event Horizon Telescope zoomed 16× closer into Centaurus A’s jet launch region than ever before, confirming edge-brightened plasma collimation.',
+    metrics: [
+      { label: 'Distance', value: '12.4 Mly' },
+      { label: 'SMBH Mass', value: '55M M☉' },
+      { label: 'Jet Span', value: '>13,000 ly' },
+    ],
+    dwellSeconds: 9,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-cena' },
+    glossaryTermIds: ['accretion-jet', 'supermassive-black-hole'],
+  },
+  {
+    id: 'stop-m101',
+    order: 21,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Pinwheel Galaxy (M101)',
+    subtitle: 'Giant Face-On Spiral · M101 Group',
+    distanceFromEarthLabel: '21.0 million light-years',
+    brief:
+      'Nearly twice the diameter of the Milky Way, the Pinwheel Galaxy contains ~1 trillion stars and over 3,000 giant H II star-forming nebulae arrayed across asymmetrical arms stretched by satellite tides.',
+    factHighlight:
+      'In May 2023 M101 hosted Supernova SN 2023ixf—the brightest and closest core-collapse supernova seen in more than a decade.',
+    metrics: [
+      { label: 'Distance', value: '21.0 Mly' },
+      { label: 'Diameter', value: '170 kly' },
+      { label: 'Stars', value: '~1 Trillion' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-m101' },
+    glossaryTermIds: ['galaxy-morphology', 'light-year'],
+  },
+  {
+    id: 'stop-m51',
+    order: 22,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Whirlpool Galaxy (M51)',
+    subtitle: 'Interacting Grand-Design Spiral · Extragalactic Planet Candidate',
+    distanceFromEarthLabel: '28.0 million light-years',
+    brief:
+      'Locked in an iconic tidal dance with companion galaxy NGC 5195, the Whirlpool Galaxy’s luminous spiral arms trace massive dust lanes and intense chains of newborn star clusters.',
+    factHighlight:
+      'NASA’s Chandra X-ray Observatory detected a dramatic three-hour X-ray dip labeled M51-ULS-1b—the strongest candidate for a Saturn-sized planet outside the Milky Way.',
+    metrics: [
+      { label: 'Distance', value: '28.0 Mly' },
+      { label: 'Candidate', value: 'M51-ULS-1b' },
+      { label: 'Diameter', value: '76.9 kly' },
+    ],
+    dwellSeconds: 9,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-m51' },
+    glossaryTermIds: ['exoplanet', 'transit-photometry'],
+  },
+  {
+    id: 'stop-m104',
+    order: 23,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Sombrero Galaxy (M104)',
+    subtitle: 'Edge-On Dust Ring & Billion-Solar-Mass Core',
+    distanceFromEarthLabel: '31.1 million light-years',
+    brief:
+      'Viewed almost edge-on near the Virgo Southern Extension, the Sombrero Galaxy pairs an exceptionally bright, globular-cluster-rich spheroidal halo with a razor-sharp symmetric ring of cold dust.',
+    factHighlight:
+      'JWST MIRI mid-infrared imaging resolved clumpy star-forming knots hidden inside M104’s outer dust ring orbiting a 1-billion-solar-mass black hole.',
+    metrics: [
+      { label: 'Distance', value: '31.1 Mly' },
+      { label: 'SMBH Mass', value: '~1.0B M☉' },
+      { label: 'Globulars', value: '~2,000' },
+    ],
+    dwellSeconds: 8,
+    target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-m104' },
+    glossaryTermIds: ['supermassive-black-hole', 'globular-cluster-nebula'],
+  },
+  {
     id: 'stop-m87',
-    order: 14,
-    chapter: 'extragalactic',
-    chapterLabel: 'Local Group & Beyond',
+    order: 24,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
     title: 'Messier 87 & The Virgo Cluster',
     subtitle: 'Supergiant Elliptical · Relativistic Jet',
     distanceFromEarthLabel: '53.5 million light-years',
     brief:
-      'Our voyage culminates in the Virgo Cluster at supergiant elliptical galaxy M87, powered by a 6.5-billion-solar-mass black hole launching a collimated relativistic plasma jet 5,000 light-years long.',
+      'Reaching the gravitational heart of the Virgo Supercluster, supergiant elliptical galaxy M87 hosts ~12,000 globular clusters and a 6.5-billion-solar-mass black hole launching a 5,000-light-year relativistic jet.',
     factHighlight:
-      'In 2019 the Event Horizon Telescope released the first direct shadow image of a black hole by resolving M87*’s glowing photon ring.',
+      'In 2019 the Event Horizon Telescope released humanity’s first direct shadow image of a black hole by resolving M87*’s glowing photon ring.',
     metrics: [
       { label: 'Distance', value: '53.5 Mly' },
       { label: 'SMBH Mass', value: '6.5B M☉' },
       { label: 'Horizon Radius', value: '128 AU' },
     ],
-    dwellSeconds: 10,
+    dwellSeconds: 9,
     target: { kind: 'galaxy', scaleMode: 'local-group', galaxyId: 'gal-m87' },
     glossaryTermIds: ['accretion-jet', 'supermassive-black-hole'],
+  },
+  {
+    id: 'stop-cosmic-panorama',
+    order: 25,
+    chapter: 'deep-galaxies',
+    chapterLabel: 'Nearby Groups & Virgo',
+    title: 'Cosmic Neighborhood Panorama (24 Galaxies)',
+    subtitle: 'Local Group, Nearby Groups & Virgo Filament · 55 Mly Scale',
+    distanceFromEarthLabel: '0 – 55 million light-years',
+    brief:
+      'Pulling back to our widest extragalactic panorama reveals all 24 mapped galaxies simultaneously—from the Milky Way’s Magellanic satellites and Andromeda’s Local Group out across M81, Centaurus A, M51, and Virgo.',
+    factHighlight:
+      'Every position is anchored to Cosmicflows-4 and Gaia astrometric coordinates; click Explore Freely Here to zoom, toggle rotation, and inspect any galaxy’s planetary and spectroscopic data.',
+    metrics: [
+      { label: 'Mapped Galaxies', value: '24 Systems' },
+      { label: 'Span', value: '55 Mly' },
+      { label: 'Regions', value: '4 Cosmic Groups' },
+    ],
+    dwellSeconds: 10,
+    target: { kind: 'galaxy-overview', scaleMode: 'local-group' },
+    glossaryTermIds: ['local-group', 'redshift-blueshift'],
   },
 ];

@@ -359,6 +359,7 @@ import {
   CosmicScaleMode,
   DEFAULT_GALAXY_LAYER_OPTIONS,
   formatGalacticDistance,
+  GALAXY_ZOOM_BOUNDS,
   GalaxyLayerOptions,
   GalaxySceneNode,
   MILKY_WAY_LANDMARKS,
@@ -385,6 +386,15 @@ export interface LiveBodyTelemetry {
   activeEclipse?: ActiveEclipseTelemetry | null;
   apparentMotion?: ApparentMotionTelemetry | null;
   lightDelay?: LightDelayTelemetry | null;
+}
+
+export interface GalaxyZoomCommand {
+  id: number;
+  mode: 'step' | 'distance';
+  /** Multiplicative distance factor when mode === 'step' (<1 zooms in, >1 zooms out) */
+  factor?: number;
+  /** Target camera distance in scene units when mode === 'distance' */
+  distance?: number;
 }
 
 export interface OrreryViewportProps {
@@ -418,6 +428,8 @@ export interface OrreryViewportProps {
   selectedBlackHoleId?: string | null;
   galaxyLayerOptions?: GalaxyLayerOptions;
   galaxyFocusSignal?: number;
+  galaxyZoomCommand?: GalaxyZoomCommand | null;
+  onGalaxyCameraDistanceChange?: (distance: number) => void;
   onSelectGalaxy?: (galaxyId: string | null) => void;
   onSelectLandmark?: (landmarkId: string | null) => void;
   onSelectBlackHole?: (blackHoleId: string | null) => void;
@@ -616,6 +628,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   selectedBlackHoleId = null,
   galaxyLayerOptions = DEFAULT_GALAXY_LAYER_OPTIONS,
   galaxyFocusSignal = 0,
+  galaxyZoomCommand = null,
+  onGalaxyCameraDistanceChange,
   onSelectGalaxy,
   onSelectLandmark,
   onSelectBlackHole,
@@ -939,6 +953,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedLandmarkId,
     selectedBlackHoleId,
     galaxyLayerOptions,
+    onGalaxyCameraDistanceChange,
     onSelectGalaxy,
     onSelectLandmark,
     onSelectBlackHole,
@@ -985,6 +1000,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedLandmarkId,
     selectedBlackHoleId,
     galaxyLayerOptions,
+    onGalaxyCameraDistanceChange,
     onSelectGalaxy,
     onSelectLandmark,
     onSelectBlackHole,
@@ -1078,6 +1094,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     scaleMode: CosmicScaleMode;
     targetId: string | null;
   } | null>(null);
+  const pendingGalaxyZoomRef = useRef<GalaxyZoomCommand | null>(null);
+  const prevGalaxyZoomIdRef = useRef<number>(0);
 
   useEffect(() => {
     if (prevSystemIdRef.current !== system.id) {
@@ -1293,6 +1311,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedBlackHoleId,
     galaxyFocusSignal,
   ]);
+
+  useEffect(() => {
+    if (!galaxyView || !galaxyZoomCommand) return;
+    if (galaxyZoomCommand.id !== prevGalaxyZoomIdRef.current) {
+      prevGalaxyZoomIdRef.current = galaxyZoomCommand.id;
+      pendingGalaxyZoomRef.current = galaxyZoomCommand;
+    }
+  }, [galaxyView, galaxyZoomCommand]);
 
   useEffect(() => {
     const toggledOn = !prevShowVoyagerRef.current && showVoyagerTrajectories;
@@ -1665,6 +1691,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let smoothedClusterOpacity = 0;
     let galacticLayer: BuiltGalacticLayer | null = null;
     let smoothedGalaxyOpacity = 0;
+    let lastReportedGalaxyDist = -1;
+    let lastGalaxyDistReportTime = 0;
     const lagrangeOverlay: BuiltLagrangeOverlay = buildLagrangeOverlayGroup(textures);
     scene.add(lagrangeOverlay.root);
     const sunEarthLagrangeOverlay: BuiltSunEarthLagrangeOverlay = buildSunEarthLagrangeOverlay();
@@ -4542,6 +4570,60 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
 
+          // Resolve pending interactive Galaxy Zoom commands (slider or +/- step buttons)
+          if (curGalaxyView && pendingGalaxyZoomRef.current) {
+            const zoomCmd = pendingGalaxyZoomRef.current;
+            pendingGalaxyZoomRef.current = null;
+            const bounds = GALAXY_ZOOM_BOUNDS[curGalaxyScaleMode];
+            const usingFlightGoal =
+              zoomCmd.mode === 'step' &&
+              cameraFlightRef.current.useCustomGoal &&
+              (cameraFlightRef.current.active || cameraFlightRef.current.pendingInit);
+            const refTarget = usingFlightGoal
+              ? cameraFlightRef.current.customGoalTarget
+              : controls.target;
+            const refPos = usingFlightGoal
+              ? cameraFlightRef.current.customGoalPos
+              : camera.position;
+
+            _galaxyDirScratch.copy(refPos).sub(refTarget);
+            let curDist = _galaxyDirScratch.length();
+            if (curDist < 0.01) {
+              _galaxyDirScratch.set(0.14, 0.56, 0.82).normalize();
+              curDist = bounds.defaultDist;
+            } else {
+              _galaxyDirScratch.divideScalar(curDist);
+            }
+
+            const rawNextDist =
+              zoomCmd.mode === 'distance'
+                ? (zoomCmd.distance ?? curDist)
+                : curDist * (zoomCmd.factor ?? 1);
+            const clampedNextDist = THREE.MathUtils.clamp(
+              rawNextDist,
+              bounds.minDist,
+              bounds.maxDist
+            );
+
+            if (zoomCmd.mode === 'distance') {
+              cameraFlightRef.current.active = false;
+              cameraFlightRef.current.pendingInit = false;
+              cameraFlightRef.current.useCustomGoal = false;
+              camera.position
+                .copy(controls.target)
+                .addScaledVector(_galaxyDirScratch, clampedNextDist);
+              controls.update();
+              lastReportedGalaxyDist = Math.round(clampedNextDist);
+            } else {
+              cameraFlightRef.current.customGoalTarget.copy(refTarget);
+              cameraFlightRef.current.customGoalPos
+                .copy(refTarget)
+                .addScaledVector(_galaxyDirScratch, clampedNextDist);
+              cameraFlightRef.current.useCustomGoal = true;
+              cameraFlightRef.current.pendingInit = true;
+            }
+          }
+
           // Resolve pending Voyager 1 & 2 camera framing or spacecraft focus
           if (voyagerActive && voyagerOverlay && pendingVoyagerFocusRef.current) {
             const vReq = pendingVoyagerFocusRef.current;
@@ -5582,8 +5664,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           showGroupFilaments: curGalaxyLayerOptions.showGroupFilaments,
           showArmLabels: curGalaxyLayerOptions.showArmLabels,
           showBlackHoles: curGalaxyLayerOptions.showBlackHoles,
+          rotateGalaxies: curGalaxyLayerOptions.rotateGalaxies,
           starGlowIntensity: glowParams.clusterGlowGain,
         });
+      }
+      if (curGalaxyView && elapsed - lastGalaxyDistReportTime >= 0.1) {
+        const liveDist = Math.round(camera.position.distanceTo(controls.target));
+        if (Math.abs(liveDist - lastReportedGalaxyDist) >= 2) {
+          lastReportedGalaxyDist = liveDist;
+          lastGalaxyDistReportTime = elapsed;
+          propsRef.current.onGalaxyCameraDistanceChange?.(liveDist);
+        }
       }
       if (starClusterLayer) {
         starClusterLayer.setOriginSystem(curSys.id);
@@ -5680,10 +5771,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         safeDt
       );
       if (bloomPass) {
-        bloomPass.enabled = curBloomLensFlares || smoothedStressIntensity > 0.01;
-        bloomPass.strength = smoothedBloomStrength;
-        bloomPass.radius = smoothedBloomRadius;
-        bloomPass.threshold = smoothedBloomThreshold;
+        const galBloomBlend = THREE.MathUtils.clamp(smoothedGalaxyOpacity, 0, 1);
+        bloomPass.enabled = curBloomLensFlares || (smoothedStressIntensity > 0.01 && galBloomBlend < 0.05);
+        bloomPass.strength = THREE.MathUtils.lerp(
+          smoothedBloomStrength,
+          Math.min(smoothedBloomStrength, 0.16),
+          galBloomBlend
+        );
+        bloomPass.radius = THREE.MathUtils.lerp(smoothedBloomRadius, 0.24, galBloomBlend);
+        bloomPass.threshold = THREE.MathUtils.lerp(smoothedBloomThreshold, 0.94, galBloomBlend);
       }
 
       const useGpuStellarFlarePass = Boolean(composer && stellarFlarePass && !isXrPresenting);
@@ -5882,52 +5978,84 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       if (highSpeedStreaks) {
+        const suppressStreaks =
+          curGalaxyView ||
+          curStarClusterView ||
+          smoothedGalaxyOpacity > 0.02 ||
+          smoothedClusterOpacity > 0.02;
         const absSpeed = Math.abs(effectiveSpeed);
         const revPerSec = absSpeed / Math.max(0.2, minSystemPeriodDays);
         const sysSpeedNorm = THREE.MathUtils.smoothstep(revPerSec, 0.35, 3.2);
         const absSpeedNorm = THREE.MathUtils.smoothstep(absSpeed, 35, 320);
-        const targetStreak = absSpeed > 1e-3 ? Math.max(sysSpeedNorm, absSpeedNorm * 0.85) : 0;
-        smoothedStreakIntensity = THREE.MathUtils.damp(
-          smoothedStreakIntensity,
-          targetStreak,
-          9,
-          Math.max(0.001, dt)
-        );
+        const targetStreak =
+          !suppressStreaks && absSpeed > 1e-3 ? Math.max(sysSpeedNorm, absSpeedNorm * 0.85) : 0;
+        if (suppressStreaks) {
+          smoothedStreakIntensity = 0;
+          smoothedStressIntensity = 0;
+        } else {
+          smoothedStreakIntensity = THREE.MathUtils.damp(
+            smoothedStreakIntensity,
+            targetStreak,
+            9,
+            Math.max(0.001, dt)
+          );
 
-        // Temporal color-shifting stress bloom triggers specifically when playback speed exceeds 500x (500 d/s)
-        const targetStress =
-          absSpeed > 500
-            ? THREE.MathUtils.clamp(0.28 + 0.72 * THREE.MathUtils.smoothstep(absSpeed, 500, 700), 0, 1)
-            : 0;
-        smoothedStressIntensity = THREE.MathUtils.damp(
-          smoothedStressIntensity,
-          targetStress,
-          8,
-          Math.max(0.001, dt)
-        );
+          // Temporal color-shifting stress bloom triggers specifically when playback speed exceeds 500x (500 d/s)
+          const targetStress =
+            absSpeed > 500
+              ? THREE.MathUtils.clamp(0.28 + 0.72 * THREE.MathUtils.smoothstep(absSpeed, 500, 700), 0, 1)
+              : 0;
+          smoothedStressIntensity = THREE.MathUtils.damp(
+            smoothedStressIntensity,
+            targetStress,
+            8,
+            Math.max(0.001, dt)
+          );
+        }
 
-        const basisStep = Math.max(0.5, camera.position.distanceTo(controls.target) * 0.08);
-        _vec3D.copy(controls.target).project(camera);
-        _projAxisX
-          .set(controls.target.x + basisStep, controls.target.y, controls.target.z)
-          .project(camera);
-        _projAxisZ
-          .set(controls.target.x, controls.target.y, controls.target.z + basisStep)
-          .project(camera);
+        const streaksActive =
+          !suppressStreaks &&
+          (smoothedStreakIntensity > 0.004 || smoothedStressIntensity > 0.004);
+        highSpeedStreaks.pass.enabled = streaksActive;
 
-        highSpeedStreaks.update({
-          aspect: cw / ch,
-          starUvX: (_projVec.x + 1) * 0.5,
-          starUvY: (_projVec.y + 1) * 0.5,
-          axisX: (_projAxisX.x - _vec3D.x) * 0.5,
-          axisXy: (_projAxisX.y - _vec3D.y) * 0.5,
-          axisZ: (_projAxisZ.x - _vec3D.x) * 0.5,
-          axisZy: (_projAxisZ.y - _vec3D.y) * 0.5,
-          streakIntensity: smoothedStreakIntensity,
-          stressIntensity: smoothedStressIntensity,
-          directionSign: effectiveSpeed < 0 ? -1.0 : 1.0,
-          timeSec: elapsed,
-        });
+        if (streaksActive) {
+          const basisStep = Math.max(0.5, camera.position.distanceTo(controls.target) * 0.08);
+          _vec3D.copy(controls.target).project(camera);
+          _projAxisX
+            .set(controls.target.x + basisStep, controls.target.y, controls.target.z)
+            .project(camera);
+          _projAxisZ
+            .set(controls.target.x, controls.target.y, controls.target.z + basisStep)
+            .project(camera);
+
+          highSpeedStreaks.update({
+            aspect: cw / ch,
+            starUvX: (_projVec.x + 1) * 0.5,
+            starUvY: (_projVec.y + 1) * 0.5,
+            axisX: (_projAxisX.x - _vec3D.x) * 0.5,
+            axisXy: (_projAxisX.y - _vec3D.y) * 0.5,
+            axisZ: (_projAxisZ.x - _vec3D.x) * 0.5,
+            axisZy: (_projAxisZ.y - _vec3D.y) * 0.5,
+            streakIntensity: smoothedStreakIntensity,
+            stressIntensity: smoothedStressIntensity,
+            directionSign: effectiveSpeed < 0 ? -1.0 : 1.0,
+            timeSec: elapsed,
+          });
+        } else {
+          highSpeedStreaks.update({
+            aspect: cw / ch,
+            starUvX: 0.5,
+            starUvY: 0.5,
+            axisX: 0,
+            axisXy: 0,
+            axisZ: 0,
+            axisZy: 0,
+            streakIntensity: 0,
+            stressIntensity: 0,
+            directionSign: 1.0,
+            timeSec: elapsed,
+          });
+        }
       }
 
       // Update Velocity Vector Overlay for currently focused planetary body
@@ -7289,12 +7417,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           smoothedGalaxyOpacity > 0.1;
         const isMilkyWayMode = curGalaxyScaleMode === 'milky-way';
 
-        // Milky Way Landmarks
+        // Milky Way Landmarks (suppress landmark label when its linked black hole is actively selected)
+        const selectedBhLinkedLandmarkId =
+          curGalaxyLayerOptions.showBlackHoles && curSelectedBlackHoleId
+            ? MILKY_WAY_BLACK_HOLES.find((b) => b.id === curSelectedBlackHoleId)
+                ?.linkedLandmarkId ?? null
+            : null;
         for (let i = 0; i < MILKY_WAY_LANDMARKS.length; i++) {
           const lm = MILKY_WAY_LANDMARKS[i];
           const el = mwLandmarkLabelRefs.current[lm.id];
           if (!el) continue;
-          if (!showGalacticLabels || !isMilkyWayMode) {
+          if (
+            !showGalacticLabels ||
+            !isMilkyWayMode ||
+            selectedBhLinkedLandmarkId === lm.id
+          ) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;

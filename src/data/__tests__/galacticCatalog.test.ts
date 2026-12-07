@@ -2,14 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGalaxySceneNodes,
   DEFAULT_GALAXY_FILTERS,
+  DEFAULT_GALAXY_LAYER_OPTIONS,
   evaluateSpiralArmPoint,
   filterGalaxyNodes,
   formatAtmosphereStatusCompact,
   formatGalacticDistance,
+  formatGalaxyZoomMagnification,
   formatPlanetStatusCompact,
   formatRadialVelocity,
   GALAXY_GROUP_LINKS,
+  GALAXY_ZOOM_BOUNDS,
   galacticToCartesianMly,
+  galaxyDistanceToZoomSlider,
+  galaxyZoomSliderToDistance,
   hasPlanetEvidence,
   mapDistanceMlyToSceneRadius,
   mapMilkyWayKlyToScene,
@@ -202,5 +207,24 @@ describe('galacticCatalog', () => {
       query: 'M51-ULS-1b',
     });
     expect(candidateSearch.map((n) => n.galaxy.id)).toEqual(['gal-m51']);
+  });
+
+  it('enables galaxy rotation by default and maps logarithmic galaxy zoom slider accurately', () => {
+    expect(DEFAULT_GALAXY_LAYER_OPTIONS.rotateGalaxies).toBe(true);
+
+    for (const mode of ['milky-way', 'local-group'] as const) {
+      const bounds = GALAXY_ZOOM_BOUNDS[mode];
+      expect(galaxyDistanceToZoomSlider(bounds.maxDist, mode)).toBe(0);
+      expect(galaxyDistanceToZoomSlider(bounds.minDist, mode)).toBe(100);
+      expect(galaxyZoomSliderToDistance(0, mode)).toBeCloseTo(bounds.maxDist, 4);
+      expect(galaxyZoomSliderToDistance(100, mode)).toBeCloseTo(bounds.minDist, 4);
+
+      const midDist = galaxyZoomSliderToDistance(50, mode);
+      expect(midDist).toBeGreaterThan(bounds.minDist);
+      expect(midDist).toBeLessThan(bounds.maxDist);
+      expect(galaxyDistanceToZoomSlider(midDist, mode)).toBe(50);
+
+      expect(formatGalaxyZoomMagnification(bounds.defaultDist, mode)).toBe('1.0×');
+    }
   });
 });

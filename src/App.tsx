@@ -45,7 +45,12 @@ import { NavigationBreadcrumbBar } from './components/NavigationBreadcrumbBar';
 import { OrbitalEventTicker } from './components/OrbitalEventTicker';
 import { OrbitalExportModal } from './components/OrbitalExportModal';
 import { OrbitalPerturbationOverlay } from './components/OrbitalPerturbationOverlay';
-import { CameraViewMode, LiveBodyTelemetry, OrreryViewport } from './components/OrreryViewport';
+import {
+  CameraViewMode,
+  GalaxyZoomCommand,
+  LiveBodyTelemetry,
+  OrreryViewport,
+} from './components/OrreryViewport';
 import { ParallaxPanel } from './components/ParallaxPanel';
 import { PeriodHistogramOverlay } from './components/PeriodHistogramOverlay';
 import { PlanetInteriorOverlay } from './components/PlanetInteriorOverlay';
@@ -347,6 +352,9 @@ export default function App() {
     DEFAULT_GALAXY_LAYER_OPTIONS
   );
   const [galaxyFocusSignal, setGalaxyFocusSignal] = useState<number>(0);
+  const [galaxyZoomCommand, setGalaxyZoomCommand] = useState<GalaxyZoomCommand | null>(null);
+  const galaxyZoomIdRef = useRef<number>(0);
+  const [galaxyCameraDistance, setGalaxyCameraDistance] = useState<number>(712);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
   const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(true);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
@@ -813,6 +821,25 @@ export default function App() {
     setGalaxyFocusSignal((n) => n + 1);
   }, []);
 
+  const handleGalaxyZoomStep = useCallback((factor: number) => {
+    galaxyZoomIdRef.current += 1;
+    setGalaxyZoomCommand({
+      id: galaxyZoomIdRef.current,
+      mode: 'step',
+      factor,
+    });
+  }, []);
+
+  const handleGalaxyZoomSetDistance = useCallback((distance: number) => {
+    galaxyZoomIdRef.current += 1;
+    setGalaxyCameraDistance(Math.round(distance));
+    setGalaxyZoomCommand({
+      id: galaxyZoomIdRef.current,
+      mode: 'distance',
+      distance,
+    });
+  }, []);
+
   const handleUpdateGalaxyLayerOptions = useCallback(
     (patch: Partial<GalaxyLayerOptions>) => {
       setGalaxyLayerOptions((prev) => ({ ...prev, ...patch }));
@@ -1004,6 +1031,10 @@ export default function App() {
         setSelectedBlackHoleId(target.blackHoleId);
       } else if (target.kind === 'galaxy') {
         setSelectedGalaxyId(target.galaxyId);
+      } else if (target.kind === 'galaxy-overview') {
+        setSelectedGalaxyId(null);
+        setSelectedLandmarkId(null);
+        setSelectedBlackHoleId(null);
       }
 
       setDisplaySettings((prev) => ({
@@ -1014,7 +1045,7 @@ export default function App() {
         showVoyagerTrajectories: false,
       }));
 
-      if (sameScale) {
+      if (sameScale || target.kind === 'galaxy-overview') {
         setGalaxyFocusSignal((n) => n + 1);
       } else {
         // Allow brief establishing panorama when entering a new cosmic scale, then glide to target
@@ -2082,6 +2113,8 @@ export default function App() {
         selectedBlackHoleId={selectedBlackHoleId}
         galaxyLayerOptions={galaxyLayerOptions}
         galaxyFocusSignal={galaxyFocusSignal}
+        galaxyZoomCommand={galaxyZoomCommand}
+        onGalaxyCameraDistanceChange={setGalaxyCameraDistance}
         onSelectGalaxy={handleSelectGalaxy}
         onSelectLandmark={handleSelectLandmark}
         onSelectBlackHole={handleSelectBlackHole}
@@ -3044,6 +3077,9 @@ export default function App() {
               onSelectBlackHole={handleSelectBlackHole}
               onFlyToTarget={handleFlyToGalaxyTarget}
               onZoomOutOverview={handleZoomOutGalaxyOverview}
+              galaxyCameraDistance={galaxyCameraDistance}
+              onGalaxyZoomStep={handleGalaxyZoomStep}
+              onGalaxyZoomSetDistance={handleGalaxyZoomSetDistance}
               onReturnToSolarSystem={handleReturnToSolarSystem}
               onJumpToSystem={handleSelectSystem}
               onClose={handleReturnToSolarSystem}

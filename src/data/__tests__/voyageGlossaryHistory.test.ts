@@ -40,8 +40,8 @@ function makeEntry(key: string, label: string): NavigationHistoryEntry {
 }
 
 describe('A Celestial Voyage itinerary integrity', () => {
-  it('starts at Earth and traverses Solar System, exoplanets, Milky Way, and neighboring galaxies', () => {
-    expect(CELESTIAL_VOYAGE_STOPS.length).toBeGreaterThanOrEqual(12);
+  it('starts at Earth and traverses Solar System, exoplanets, Milky Way, Local Group, and deep galaxies', () => {
+    expect(CELESTIAL_VOYAGE_STOPS.length).toBeGreaterThanOrEqual(24);
     expect(CELESTIAL_VOYAGE_STOPS[0].target).toEqual({
       kind: 'body',
       systemId: 'solar',
@@ -52,6 +52,18 @@ describe('A Celestial Voyage itinerary integrity', () => {
     for (const ch of VOYAGE_CHAPTERS) {
       expect(chaptersVisited.has(ch.id)).toBe(true);
     }
+
+    // Covers at least 12 distinct extragalactic targets plus the full 24-galaxy overview finale
+    const visitedGalaxies = new Set(
+      CELESTIAL_VOYAGE_STOPS.filter((s) => s.target.kind === 'galaxy').map((s) =>
+        s.target.kind === 'galaxy' ? s.target.galaxyId : ''
+      )
+    );
+    expect(visitedGalaxies.size).toBeGreaterThanOrEqual(12);
+    expect(CELESTIAL_VOYAGE_STOPS[CELESTIAL_VOYAGE_STOPS.length - 1].target).toEqual({
+      kind: 'galaxy-overview',
+      scaleMode: 'local-group',
+    });
   });
 
   it('references valid catalog targets and valid glossary term IDs on every stop', () => {
@@ -61,7 +73,9 @@ describe('A Celestial Voyage itinerary integrity', () => {
     const galIds = new Set(NEIGHBOR_GALAXIES_CATALOG.map((g) => g.id));
     const voyagerIds = new Set(VOYAGER_MISSIONS.map((v) => v.id));
 
-    for (const stop of CELESTIAL_VOYAGE_STOPS) {
+    for (let i = 0; i < CELESTIAL_VOYAGE_STOPS.length; i++) {
+      const stop = CELESTIAL_VOYAGE_STOPS[i];
+      expect(stop.order).toBe(i + 1);
       expect(stop.brief.length).toBeGreaterThan(40);
       expect(stop.metrics).toHaveLength(3);
 
@@ -84,6 +98,8 @@ describe('A Celestial Voyage itinerary integrity', () => {
         expect(bhIds.has(t.blackHoleId)).toBe(true);
       } else if (t.kind === 'galaxy') {
         expect(galIds.has(t.galaxyId)).toBe(true);
+      } else if (t.kind === 'galaxy-overview') {
+        expect(t.scaleMode).toBe('local-group');
       }
     }
   });

@@ -170,6 +170,7 @@ export interface GalaxyLayerOptions {
   showGroupFilaments: boolean;
   showArmLabels: boolean;
   showBlackHoles: boolean;
+  rotateGalaxies: boolean;
 }
 
 export const DEFAULT_GALAXY_LAYER_OPTIONS: GalaxyLayerOptions = {
@@ -178,7 +179,43 @@ export const DEFAULT_GALAXY_LAYER_OPTIONS: GalaxyLayerOptions = {
   showGroupFilaments: true,
   showArmLabels: true,
   showBlackHoles: true,
+  rotateGalaxies: true,
 };
+
+export interface GalaxyZoomBounds {
+  minDist: number;
+  maxDist: number;
+  defaultDist: number;
+}
+
+export const GALAXY_ZOOM_BOUNDS: Record<CosmicScaleMode, GalaxyZoomBounds> = {
+  'milky-way': { minDist: 22, maxDist: 720, defaultDist: 247 },
+  'local-group': { minDist: 38, maxDist: 1450, defaultDist: 712 },
+};
+
+/** Maps a camera distance (scene units) to a 0–100 logarithmic zoom slider value (0 = widest, 100 = closest). */
+export function galaxyDistanceToZoomSlider(distance: number, mode: CosmicScaleMode): number {
+  const { minDist, maxDist } = GALAXY_ZOOM_BOUNDS[mode];
+  const clamped = Math.max(minDist, Math.min(maxDist, distance));
+  const ratio = Math.log(maxDist / clamped) / Math.log(maxDist / minDist);
+  return Math.round(Math.max(0, Math.min(100, ratio * 100)));
+}
+
+/** Maps a 0–100 logarithmic zoom slider value back to camera distance in scene units. */
+export function galaxyZoomSliderToDistance(sliderValue: number, mode: CosmicScaleMode): number {
+  const { minDist, maxDist } = GALAXY_ZOOM_BOUNDS[mode];
+  const t = Math.max(0, Math.min(1, sliderValue / 100));
+  return maxDist * Math.pow(minDist / maxDist, t);
+}
+
+/** Computes a human-readable relative zoom magnification vs the default overview distance (e.g. 1.0×). */
+export function formatGalaxyZoomMagnification(distance: number, mode: CosmicScaleMode): string {
+  const { minDist, maxDist, defaultDist } = GALAXY_ZOOM_BOUNDS[mode];
+  const clamped = Math.max(minDist, Math.min(maxDist, distance));
+  const mag = defaultDist / clamped;
+  if (mag >= 10) return `${mag.toFixed(0)}×`;
+  return `${mag.toFixed(1)}×`;
+}
 
 export interface GalaxyFilters {
   region: GalaxyRegionFilter;

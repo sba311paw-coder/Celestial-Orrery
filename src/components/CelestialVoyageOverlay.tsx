@@ -108,7 +108,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
 
       {/* Chapter Progress Rail */}
       <div className="px-4 pt-3 pb-2 border-b border-slate-800/80">
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-5 gap-1">
           {VOYAGE_CHAPTERS.map((chapter) => {
             const chapterStops = CELESTIAL_VOYAGE_STOPS.filter((s) => s.chapter === chapter.id);
             const firstIdx = CELESTIAL_VOYAGE_STOPS.findIndex((s) => s.chapter === chapter.id);
@@ -123,7 +123,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
                   if (firstIdx >= 0) onSelectStop(firstIdx);
                 }}
                 title={`${chapter.label} (${chapter.scaleRange})`}
-                className={`text-left px-1.5 py-1 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`text-left px-1 py-1 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   isActiveChapter
                     ? 'bg-cyan-500/15 text-cyan-200'
                     : isCompletedChapter
@@ -140,7 +140,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
                         : 'bg-slate-800'
                   }`}
                 />
-                <div className="text-[10px] font-medium truncate">{chapter.label}</div>
+                <div className="text-[10px] font-medium truncate">{chapter.shortLabel}</div>
               </button>
             );
           })}

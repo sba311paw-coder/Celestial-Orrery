@@ -9,12 +9,16 @@ import {
   Crosshair,
   Globe2,
   Orbit,
+  Pause,
   RotateCcw,
+  RotateCw,
   Search,
   ShieldCheck,
   Sparkles,
   Wind,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   BLACK_HOLE_PUBLIC_DOMAIN_ATTRIBUTION,
@@ -30,13 +34,17 @@ import {
   DEFAULT_GALAXY_FILTERS,
   formatAtmosphereStatusCompact,
   formatGalacticDistance,
+  formatGalaxyZoomMagnification,
   formatPlanetStatusCompact,
   formatRadialVelocity,
+  GALAXY_ZOOM_BOUNDS,
+  galaxyDistanceToZoomSlider,
   GalaxyFilters,
   GalaxyLayerOptions,
   GalaxyPlanetaryData,
   GalaxyRegionFilter,
   GalaxySceneNode,
+  galaxyZoomSliderToDistance,
   MILKY_WAY_LANDMARKS,
   MILKY_WAY_SPIRAL_ARMS,
   MILKY_WAY_SUMMARY,
@@ -59,6 +67,9 @@ interface GalaxyExplorerPanelProps {
   onSelectBlackHole?: (blackHoleId: string | null) => void;
   onFlyToTarget: () => void;
   onZoomOutOverview?: () => void;
+  galaxyCameraDistance?: number;
+  onGalaxyZoomStep?: (factor: number) => void;
+  onGalaxyZoomSetDistance?: (distance: number) => void;
   onReturnToSolarSystem: () => void;
   onJumpToSystem?: (systemId: string) => void;
   onClose: () => void;
@@ -221,6 +232,9 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   onSelectBlackHole,
   onFlyToTarget,
   onZoomOutOverview,
+  galaxyCameraDistance,
+  onGalaxyZoomStep,
+  onGalaxyZoomSetDistance,
   onReturnToSolarSystem,
   onJumpToSystem,
   onClose,
@@ -253,6 +267,10 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
     filters.region === DEFAULT_GALAXY_FILTERS.region &&
     filters.query.trim() === '' &&
     !filters.planetEvidenceOnly;
+
+  const activeCameraDistance = galaxyCameraDistance ?? GALAXY_ZOOM_BOUNDS[scaleMode].defaultDist;
+  const zoomSliderValue = galaxyDistanceToZoomSlider(activeCameraDistance, scaleMode);
+  const zoomMagLabel = formatGalaxyZoomMagnification(activeCameraDistance, scaleMode);
 
   return (
     <aside
@@ -376,8 +394,76 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               </button>
             </div>
 
+            {/* Interactive Galaxy Zoom Control */}
+            {(onGalaxyZoomStep || onGalaxyZoomSetDistance) && (
+              <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                    Galaxy Zoom
+                  </span>
+                  <span className="text-[11px] font-mono-tabular font-medium text-violet-300">
+                    {zoomMagLabel}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onGalaxyZoomStep?.(1.38)}
+                    title="Zoom out galaxy view"
+                    aria-label="Zoom out galaxy view"
+                    className="p-1.5 rounded-md border border-slate-800 bg-[#0b1222] text-slate-300 hover:text-white hover:border-violet-400/50 hover:bg-violet-500/15 transition-colors cursor-pointer shrink-0"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={zoomSliderValue}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      onGalaxyZoomSetDistance?.(galaxyZoomSliderToDistance(val, scaleMode));
+                    }}
+                    aria-label="Galaxy zoom level"
+                    title="Drag left to zoom out wide, right to zoom in close"
+                    className="flex-1 h-1.5 accent-violet-400 bg-slate-800 rounded-lg cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onGalaxyZoomStep?.(0.72)}
+                    title="Zoom in galaxy view"
+                    aria-label="Zoom in galaxy view"
+                    className="p-1.5 rounded-md border border-slate-800 bg-[#0b1222] text-slate-300 hover:text-white hover:border-violet-400/50 hover:bg-violet-500/15 transition-colors cursor-pointer shrink-0"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* 3D Visual Layer Sub-Toggles */}
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <button
+                type="button"
+                aria-pressed={layerOptions.rotateGalaxies}
+                onClick={() =>
+                  onChangeLayerOptions({ rotateGalaxies: !layerOptions.rotateGalaxies })
+                }
+                title="Toggle galaxy disk rotation on or off"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                  layerOptions.rotateGalaxies
+                    ? 'border-cyan-400/55 bg-cyan-500/16 text-cyan-100'
+                    : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {layerOptions.rotateGalaxies ? (
+                  <RotateCw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
+                )}
+                <span>Rotation: {layerOptions.rotateGalaxies ? 'On' : 'Off'}</span>
+              </button>
               <button
                 type="button"
                 aria-pressed={layerOptions.showDistanceRings}

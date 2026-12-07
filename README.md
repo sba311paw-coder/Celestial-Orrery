@@ -1,69 +1,68 @@
 # Google Celestial Orrery
 
-![Google Celestial Orrery — 3D Solar System Overview & Ecliptic Polar Grid](./celestial-orrery-solar-2026-12-13.png)
+![Google Celestial Orrery — All 24 Galaxies Cosmic Panorama (55 Mly)](./celestial-orrery-solar-2027-11-23.png)
 
 ## Introduction
 
-**Google Celestial Orrery** is an interactive 3D Solar System and exoplanet orbital simulator built with React, TypeScript, Tailwind CSS, and Three.js. It brings five real astronomical star systems—**Sol (Solar System)**, **TRAPPIST-1**, **Kepler-186**, **55 Cancri**, and **HD 189733**—to life directly in the browser using Newton-Raphson Keplerian orbital mechanics, procedural planetary surfaces, dynamic ray-traced lighting, and live astrophysical telemetry.
+**Google Celestial Orrery** is an interactive, multi-scale 3D astronomical simulator built with React, TypeScript, Tailwind CSS, and Three.js. Starting from the **Solar System (Sol)** and **Voyager 1 & 2** crossing the heliopause, it expands outward through nearby exoplanet systems (**TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**), the 50+ star local neighborhood, the **Milky Way Galaxy (100 kly)** with public-domain black holes, and **24 clickable neighboring galaxies spanning 55 million light-years** out to the Virgo Cluster.
 
-Whether you are inspecting the Earth–Moon eclipse geometry, exploring resonant exoplanet chains, visualizing L1–L5 Lagrange contours and Hill spheres, or using **Discovery Mode** to filter potentially Earth-like worlds inside each star's habitable zone, everything runs locally on the client with no external API keys required.
+Every orbital position, stellar coordinate, black hole record, spacecraft trajectory, and extragalactic map is grounded in publicly available scientific data (NASA/JPL Horizons, ESA Gaia DR3/DR4, Cosmicflows-4, Event Horizon Telescope, JWST, Hubble, and Chandra), running directly in the browser with Newton–Raphson Keplerian mechanics and no external API keys required for the 3D simulation.
 
-## Screenshots
+## Visual Tour: From the Solar System to All 24 Galaxies
 
-### TRAPPIST-1 (M8V Ultra-Cool Red Dwarf) — Spectral Halo & Tidally Locked Worlds
+### 1. Solar System & Inner Planetary Architecture
 
-![TRAPPIST-1 Red Dwarf Spectral Halo and Exoplanets](./celestial-orrery-trappist1-2000-02-09.png)
-*Close-up of TRAPPIST-1 displaying its crimson M8V spectral classification halo, convective photosphere, habitable-zone band, background zodiac constellations, and closely orbiting tidally locked exoplanets with 3D sidereal rotation axes and meridians.*
-
-### Exoplanet Systems, Spectral Halos & Hill Sphere Stability
-
-| TRAPPIST-1 Astrosphere & Habitable Zone | Neptune Hill Sphere & Roche Stability Heatmap |
+| Solar System Overview & 360° Ecliptic Orrery Dial | Inner Solar System, G2V Spectral Halo & Asteroid Belt |
 | :---: | :---: |
-| ![TRAPPIST-1 Astrosphere and Habitable Zone](./celestial-orrery-trappist1-2000-01-05.png) | ![Neptune Hill Sphere and Orbital Stability Heatmap](./celestial-orrery-solar-2033-01-03.png) |
-| *Full-system overview of TRAPPIST-1 inside its translucent astrosphere and termination shock, framing the green habitable-zone band and 360° orrery dial.* | *Close-up of Neptune's translucent 3D Hill sphere and multi-band orbital stability heatmap enclosing Triton along the outer orrery dial against the heliopause wall.* |
+| ![Solar System Overview and Ecliptic Polar Grid](./celestial-orrery-solar-2026-12-13.png) | ![Inner Solar System Spectral Halo and Asteroid Belt](./celestial-orrery-solar-2027-02-13.png) |
+| *Full Solar System overview with calibrated 360° ecliptic polar dial, instanced main asteroid belt, outer gas and ice giants, and solar diffraction flare.* | *Inner Solar System perspective highlighting the Sun's golden G2V spectral halo, green habitable zone with Earth and the Moon, Mars, and surrounding asteroid belt.* |
 
-| Inner Solar System, G2V Spectral Halo & Asteroid Belt | Sun Spectral Class Halo, Mercury & Venus |
+### 2. Heliopause, Spacetime Gravity Wells & Voyager 1 & 2
+
+| Spacetime Gravity Well, Heliopause & Constellations | Voyager 1 & 2 Interstellar Trajectories Piercing the Heliopause |
 | :---: | :---: |
-| ![Inner Solar System Spectral Halo and Asteroid Belt](./celestial-orrery-solar-2027-02-13.png) | ![Sun Spectral Halo with Mercury and Venus](./celestial-orrery-solar-2027-02-14.png) |
-| *Inner Solar System perspective showcasing the Sun's golden G2V spectral halo, green habitable zone with Earth and the Moon, Mars, and the instanced main asteroid belt.* | *Close-up solar portrait highlighting the golden G2V spectral classification reticle, inner rocky orbits of Mercury and Venus, and the surrounding asteroid belt.* |
+| ![Edge-On Gravity Well and Heliopause](./celestial-orrery-solar-2030-05-06.png) | ![Voyager 1 and 2 Interstellar Trajectories and Heliopause](./celestial-orrery-solar-2027-02-14-voyager.png) |
+| *Side-on view inside the translucent heliopause and termination shock revealing the 3D spacetime gravity well beneath the Sun and outer planets alongside zodiac constellations.* | *Live NASA/JPL Horizons trajectories of Voyager 1 (~172 AU) and Voyager 2 (~144 AU) piercing through the termination shock and heliopause into interstellar space.* |
 
-### Heliopause, Spacetime Curvature & Orbital Stability Heatmaps
+### 3. Exoplanet Systems & the Milky Way Galaxy
 
-| Solar System Stability Heatmaps & Orrery Dial | Full Heliopause Bubble & Outer Giant Resonance Fields |
+| TRAPPIST-1 (M8V Red Dwarf) & Tidally Locked Worlds | Milky Way & Magellanic Satellite System (LMC & SMC) |
 | :---: | :---: |
-| ![Solar System Stability Heatmaps and Orrery Dial](./celestial-orrery-solar-2027-02-18.png) | ![Full Heliopause Bubble and Resonance Fields](./celestial-orrery-solar-2027-02-19.png) |
-| *Wide panoramic view inside the termination shock balancing the central solar spectral halo, asteroid belt, and color-coded orbital stability heatmaps around Jupiter, Saturn, Uranus, and Neptune.* | *Elevated full-sphere view of the cyan heliopause and teal termination shock enclosing concentric planetary resonance rings and stability wave fields.* |
+| ![TRAPPIST-1 Red Dwarf Spectral Halo and Exoplanets](./celestial-orrery-trappist1-2000-02-09.png) | ![Milky Way and Magellanic Clouds Satellite System](./celestial-orrery-solar-2028-08-07.png) |
+| *Close-up of TRAPPIST-1 displaying its crimson M8V spectral halo, habitable-zone band, zodiac constellations, and closely orbiting tidally locked rocky exoplanets.* | *3D Milky Way barred spiral disk anchored at the Local Group origin, linked via gravitational filaments to the Large and Small Magellanic Clouds and nearby dwarf satellites.* |
 
-| Edge-On Gravity Well, Heliopause & Constellations | Nested Heliopause, Termination Shock & Motion Trails |
+### 4. Andromeda (M31) & Local Group Filaments
+
+| Andromeda Galaxy (M31) — 3D Spiral Structure | Local Group Structure & Milky Way–Andromeda Bridge |
 | :---: | :---: |
-| ![Edge-On Gravity Well and Heliopause](./celestial-orrery-solar-2030-05-06.png) | ![Nested Heliopause and Planetary Motion Trails](./celestial-orrery-solar-2032-07-25.png) |
-| *Side-on view inside the heliopause bubble revealing the warped 3D spacetime gravity well beneath the Sun and outer planets alongside zodiac constellation lines.* | *High-angle 3/4 view through the translucent heliopause and termination shock showing the 360° orrery dial, outer giants, and subtle orbital motion trails.* |
+| ![Andromeda Galaxy M31 3D Spiral Structure](./celestial-orrery-solar-2028-02-20.png) | ![Local Group Filaments and Andromeda Merger Bridge](./celestial-orrery-solar-2028-01-15.png) |
+| *Interactive 3D model of Andromeda (2.54 Mly, ~1 trillion stars) with authentic inclination, spiral arms, luminous core bulge, and clickable planetary/spectroscopic telemetry.* | *3D Local Group map showing the Milky Way, Magellanic satellites, Triangulum (M33), and the dashed gravitational approach bridge toward Andromeda.* |
 
-### Stellar Parallax, Constellations & Ecliptic Perspectives
+### 5. All 24 Galaxies — Local Group to the Virgo Cluster (55 Mly)
 
-| Stellar Parallax Ellipses & Solar Diffraction Flare | Heliopause, Resonance Rings, Constellations & Parallax |
-| :---: | :---: |
-| ![Stellar Parallax Ellipses and Solar Flare](./celestial-orrery-solar-2029-06-24.png) | ![Heliopause with Constellations and Parallax Stars](./celestial-orrery-solar-2027-02-26.png) |
-| *Wide deep-space view centered on the Solar System with anamorphic flare, surrounded by nearby benchmark stars tracing annual cyan parallax ellipses and displacement vectors.* | *Combined analytical view pairing the nested heliopause and planetary resonance rings with foreground zodiac constellations and spectrally coded parallax benchmark stars.* |
+![All 24 Galaxies and Virgo Cluster Superstructure](./celestial-orrery-solar-2028-01-30.png)
+*Wide 55-million-light-year panoramic view framing all 24 mapped galaxies across the Local Group, Sculptor Group, M81/M82 Group, Centaurus A, Pinwheel (M101), Whirlpool (M51), Sombrero (M104), and Virgo A (M87) with calibrated distance rings, vertical drop-stems, and relativistic AGN jets.*
 
-| Edge-On Ecliptic, Zodiac Constellations & Celestial Grid | Low-Angle Ecliptic Skim, Asteroid Belt & Jupiter |
-| :---: | :---: |
-| ![Edge-On Ecliptic and Zodiac Constellations](./celestial-orrery-solar-2028-10-17.png) | ![Low-Angle Ecliptic Skim with Jupiter and Asteroid Belt](./celestial-orrery-solar-2027-10-10.png) |
-| *Razor-thin edge-on profile of the Solar System framed against the celestial sphere coordinate meridians and surrounding zodiac constellations.* | *Dramatic grazing-angle perspective across the 360° orrery dial (`210°`) looking past the instanced asteroid belt and banded Jupiter toward nearby parallax ellipses.* |
+## Latest Application Updates
+
+- **24-Galaxy Extragalactic & Milky Way Explorer (`Shift+\`)**: Seamless scale switching between the **Milky Way (100 kly)** (BeSSeL spiral arms, Orion Spur Solar System beacon, Carina Nebula, Omega Centauri) and **All 24 Galaxies (55 Mly)** mapped in Cosmicflows-4 Galactic coordinates with clickable 3D selection, region/search filtering, gravitational filaments, and relativistic jets on M87 and Centaurus A.
+- **Interactive Galaxy Rotation Toggle & Galaxy Zoom Controls**: Pause or resume smooth disk rotation (`Rotation: On / Off`) across both the Milky Way and neighboring spiral galaxies without snapping, and zoom smoothly from close-up inspection out to the full 24-galaxy panorama via `−`/`+` buttons, a logarithmic zoom slider with live magnification readout, and one-click **Zoom Out All**.
+- **Planets, Atmospheric & ISM Spectroscopy Data per Galaxy**: Clicking any galaxy displays scientifically grounded planetary status (confirmed Milky Way exoplanets, peer-reviewed extragalactic planet candidates `M51-ULS-1b` and `PA-99-N2 b`, JWST metal-poor protoplanetary disks in the SMC/LMC) alongside metallicity and spectroscopic species data.
+- **Public-Domain Black Holes & Voyager 1 & 2 Interstellar Tracker**: Visualizes public-domain Milky Way and extragalactic black holes (**Sagittarius A\***, **Gaia BH21**, **Gaia BH3**, **Cygnus X-1**, **Omega Centauri IMBH**, **M87\***, **Centaurus A**) with high-resolution event-horizon shadows and Schwarzschild radius metrics, plus a dedicated **Voyager 1 & 2** tab tracking live heliocentric AU, velocity, and one-way light-time across the heliopause.
+- **A Celestial Voyage (25-Stop Guided Cosmic Tour)**: Launches an automated, narratively briefed journey from **Earth** across **5 cosmic chapters** (*Solar System → Nearby Stars → Milky Way → Local Group → Nearby Groups & Virgo*), visiting planets, Voyager 1, exoplanets, Milky Way black holes, and 13 extragalactic landmarks before concluding with a wide 24-galaxy cosmic panorama.
+- **Navigation History Breadcrumb Bar**: Tracks visited planets, star systems, Voyager probes, and galaxies directly below the top header for one-click backward/forward jumps.
+- **Astronomy Glossary & Public-Domain Resource Library**: Accessible under **Tools**, offering searchable, categorized terminology definitions with direct links to NASA, ESA, JPL, EHT, and JWST reference pages, plus cross-links from Celestial Voyage stops.
+- **Streamlined Top Navigation & Sharp Deep-Space Rendering**: Reordered top bar (`Galaxy` → `Sol System` → `Voyager 1 & 2` → `Star Cluster` → `Screenshot` → `A Celestial Voyage` → `Tools`) and refined galaxy shaders, close-range bloom damping, and post-processing controls for crisp, blur-free close-up inspection of Sagittarius A* and galactic cores.
 
 ## Key Features
 
-- **5 Curated Star Systems**: Solar System (Sol), TRAPPIST-1, Kepler-186, 55 Cancri, and HD 189733.
-- **Keplerian Orbital Simulation, Orbit Snap (`Shift+M`) & Automatic Planet Visit**: Real-time elliptical orbits, inclination, axial tilt, sidereal spin, moons, logarithmic time-scale playback (`FWD`/`REV`), **Orbit Snap** camera distance locking relative to semi-major axis, **Fast Travel** planet destination selector, and UTC epoch date jumping.
-- **3D Planetary Interior Cutaway (`Shift+Q`)**: Selecting any planet flies the camera into close inspection and smoothly opens an animated 90° octant cutaway revealing physically grounded concentric layers (core, mantle, metallic hydrogen, magma/ice oceans, crust) paired with an interactive interior legend overlay.
-- **Exoplanet Surface Viewer (`Shift+I`)**: Interactive 3D terrain inspection modal using procedurally generated heightmaps, selectable color/topography modes, geological landmarks, and hover elevation/slope probing.
-- **Discovery Mode (`/`), Mass–Orbit HZ Chart (`Shift+H`) & Atmospheric Bio-Signatures (`Shift+Z`)**: Highlights habitable-zone worlds with 3D candidate beacons, ESI filtering, a Recharts-powered Mass–Orbit Habitable Zone clustering chart modal, and an atmospheric bio-signature overlay visualizing CH₄/O₂/CO₂/H₂O disequilibrium ratios.
-- **N-Body Perturbations (`Shift+N`)**: Real-time line-chart overlay quantifying secular J₂ oblateness and inter-planetary gravitational perturbations against a pure Keplerian reference orbit.
-- **Star Cluster View (`\`)**: Renders a 3D navigational background layer of 50+ catalogued neighboring stars (Gaia DR3 / Hipparcos / Gliese astrometry) re-centered dynamically around the active star system, complete with light-year distance rings, vertical ecliptic drop-stems, interstellar neighborhood web, an interactive **D3 Spectral & Luminosity Bubble Chart**, bearing sightlines, and one-click jumping into simulatable star systems.
-- **Scale Comparison Overlay (`=`)**: Floating D3-powered scientific overlay comparing any two planets side-by-side or concentrically with true-scale silhouettes and a switchable logarithmic/linear AU orbital distance ruler.
-- **Analytical 3D Overlays**: Habitable zone band, spacetime gravity wells, Hill sphere & Roche limit stability heatmaps, L1–L5 Lagrange points and stability contours, heliopause/termination shock, clickable stellar parallax star zoom (`P`), **Light-Travel Delay (`.`)**, orbital resonance beams, live velocity vectors (`Shift+W`), constellations & night-sky star lines (`U`), spectral class halos, and day/night rotation cycles.
-- **Eclipse-Aware Playback, Live Telemetry & Spacecraft Audio**: Automatic slow-motion time dilation and live progress/obscuration banner during active solar & lunar eclipses, live vis-viva velocity, radial distance, apparent retrograde detection, theoretical transit light curves, moon phase tracking, orbital events ticker, PNG screenshot export, **Google Search Grounding** inside Review Notes (`N`), and authentic NASA/JPL & University of Iowa spacecraft audio recordings.
-- **Immersive WebXR VR & Cross-Platform AR**: Enter stereoscopic 6DoF **VR Mode** with switchable *Celestial Office* environments (Deep-Space Observatory, Deep-Space Station, Martian Surface Simulation) or launch **Augmented Reality** across Android XR / Google XR, Meta Quest Passthrough, and Apple Vision Pro (USDZ Quick Look).
+- **Multi-Scale Universe**: 5 simulatable star systems (**Sol**, **TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**), 50+ nearby stars in **Star Cluster View (`\`)**, the **Milky Way (100 kly)**, and **24 neighboring galaxies (55 Mly)**.
+- **Keplerian Orbital Simulation, Orbit Snap (`Shift+M`) & Fast Travel**: Real-time elliptical orbits, inclination, axial tilt, sidereal spin, moons, logarithmic time-scale playback (`FWD`/`REV`), UTC epoch jumping, and smooth interstellar transitions.
+- **3D Planetary Interior Cutaway (`Shift+Q`) & Exoplanet Surface Viewer (`Shift+I`)**: Animated 90° octant interior cross-sections (core, mantle, metallic hydrogen, oceans, crust) and interactive 3D procedural surface terrain probing.
+- **Discovery Mode (`/`), Mass–Orbit HZ Chart (`Shift+H`) & Bio-Signatures (`Shift+Z`)**: ESI habitable-zone filtering, Recharts Mass–Orbit clustering chart, and atmospheric disequilibrium spectroscopy overlays.
+- **Analytical 3D Overlays**: Habitable zone band, spacetime gravity wells, Hill sphere & Roche stability heatmaps, L1–L5 Lagrange contours, N-body perturbations (`Shift+N`), heliopause/termination shock, stellar parallax (`P`), light-travel delay (`.`), orbital resonance beams, velocity vectors (`Shift+W`), zodiac constellations (`U`), spectral halos, and scale comparison (`=`).
+- **Eclipse-Aware Playback, Live Telemetry & Real Spacecraft Audio**: Automatic eclipse slow-motion dilation, vis-viva telemetry, theoretical transit light curves, moon phase tracker, orbital events ticker, PNG screenshot export (`S`), Google Search grounded Review Notes (`N`), and authentic NASA/JPL & University of Iowa spacecraft recordings.
+- **Immersive WebXR VR & Cross-Platform AR**: Stereoscopic 6DoF VR Mode with switchable *Celestial Office* environments plus Augmented Reality support for Android XR / Google XR, Meta Quest Passthrough, and Apple Vision Pro (USDZ Quick Look).
 
 ## How to Download & Run This App
 
@@ -95,7 +94,7 @@ Whether you are inspecting the Earth–Moon eclipse geometry, exploring resonant
    ```bash
    npm install
    ```
-3. *(Optional)* Copy `.env.example` to `.env` and set `GEMINI_API_KEY` if you want live **Google Search Grounding** briefings inside the Review Notes modal (the 3D orrery simulation itself runs completely offline without any keys):
+3. *(Optional)* Copy `.env.example` to `.env` and set `GEMINI_API_KEY` if you want live **Google Search Grounding** briefings inside the Review Notes modal (the 3D simulation runs completely offline without any keys):
    ```bash
    cp .env.example .env
    ```
@@ -109,82 +108,63 @@ Whether you are inspecting the Earth–Moon eclipse geometry, exploring resonant
 
 | Command | Description |
 | :--- | :--- |
-| `npm run dev` | Starts the Vite development server on `http://localhost:3000` (`0.0.0.0:3000`). |
+| `npm run dev` | Starts the Vite + Express development server on `http://localhost:3000` (`0.0.0.0:3000`). |
 | `npm run build` | Builds the optimized production bundle into `dist/`. |
 | `npm run preview` | Serves the production build from `dist/` locally for verification. |
 | `npm run lint` | Runs TypeScript type-checking (`tsc --noEmit`). |
-| `npm test` | Runs the Vitest astrophysics unit test suite (`vitest run`). |
+| `npm test` | Runs the Vitest unit test suite (19 test files / 183 tests). |
 | `npm run clean` | Removes `dist/` build artifacts. |
 
 ## Project Structure & Key Components
 
 ```text
-server.ts                         # Express + Vite full-stack server exposing /api/astronomy/briefing (Gemini Google Search Grounding)
+server.ts                            # Express + Vite full-stack server exposing /api/astronomy/briefing
 src/
-├── App.tsx                       # Root state coordinator, header navigation, shortcuts, and HUD layout
-├── main.tsx                      # React 19 entry point
-├── index.css                     # Tailwind CSS v4 entry and custom scrollbar/slider styles
+├── App.tsx                          # Root state coordinator, top bar, Navigation History, Celestial Voyage & HUD
+├── main.tsx                         # React 19 entry point
+├── index.css                        # Tailwind CSS v4 entry and custom scrollbar/slider styles
 ├── types/
-│   └── displaySettings.ts        # Consolidated OrreryDisplaySettings state model and defaults
+│   └── displaySettings.ts           # Consolidated OrreryDisplaySettings state model and defaults
 ├── components/
-│   ├── OrreryViewport.tsx        # Three.js WebGLRenderer, EffectComposer, render loop & lazy overlays
-│   ├── BottomControlDock.tsx     # Collapsible unified bottom dock (body focus, camera views, time scale, overlays)
-│   ├── TelemetryCard.tsx         # System/planet/moon telemetry, transit light curve, retrograde status & real spacecraft audio
-│   ├── RealSpaceAudioPlayer.tsx  # Inline HTML5 player for verified NASA/JPL/UIowa spacecraft recordings
-│   ├── DiscoveryPanel.tsx        # Habitable Zone Discovery Mode filters and ESI-ranked candidate explorer
-│   ├── StarClusterPanel.tsx      # Star Cluster View neighboring-star catalogue navigator & bearing telemetry
-│   ├── StarClusterBubbleChart.tsx# Interactive D3 bubble chart (H-R plot & class pack) for spectral classes & luminosities
-│   ├── ScaleComparisonOverlay.tsx# D3-powered floating true-scale silhouette & orbital distance comparison overlay
-│   ├── OrbitalEventTicker.tsx    # Bottom bar tracking upcoming conjunctions, oppositions, and active eclipses
-│   ├── MoonPhasesPanel.tsx       # Satellite phase diagram, moon focus controls & mini D3 transit light curve
-│   ├── MiniTransitLightCurve.tsx # Interactive D3 transit photometry dip chart driven by orbital period & duration
-│   ├── ParallaxPanel.tsx         # Live stellar parallax baseline and arcsecond displacement readout
-│   ├── SystemComparisonModal.tsx # Side-by-side star system and planetary comparison modal
-│   ├── SolarSystemNotesModal.tsx # Reference catalog, editable field notes & live Google Search grounded updates
-│   ├── ChemicalCompositionModal.tsx # D3 bar chart modal of planetary chemical composition (Silicates, Metals, H2O, Gas)
-│   └── KeyboardShortcutsModal.tsx# Interactive reference for all keyboard shortcuts (?)
+│   ├── OrreryViewport.tsx           # Three.js WebGLRenderer, EffectComposer, camera flights, galaxy zoom & picking
+│   ├── GalaxyExplorerPanel.tsx      # Milky Way & 24-Galaxy explorer, rotation toggle, zoom slider & planetary/BH data
+│   ├── CelestialVoyageOverlay.tsx   # 25-stop, 5-chapter guided cosmic tour overlay with auto-play & itinerary
+│   ├── VoyagerMissionPanel.tsx      # Live NASA/JPL Voyager 1 & 2 interstellar mission tracker
+│   ├── NavigationBreadcrumbBar.tsx  # Persistent navigation history breadcrumb bar with back/forward traversal
+│   ├── GlossaryModal.tsx            # Searchable Astronomy Glossary with public-domain resource links
+│   ├── BottomControlDock.tsx        # Collapsible unified bottom dock (body focus, camera views, time scale, overlays)
+│   ├── TelemetryCard.tsx            # System/planet/moon telemetry, transit light curve, retrograde & spacecraft audio
+│   ├── DiscoveryPanel.tsx           # Habitable Zone Discovery Mode filters and ESI-ranked candidate explorer
+│   ├── StarClusterPanel.tsx         # Star Cluster View neighboring-star catalogue navigator & D3 bubble chart
+│   ├── ScaleComparisonOverlay.tsx   # D3-powered true-scale silhouette & orbital distance comparison overlay
+│   ├── OrbitalEventTicker.tsx       # Bottom bar tracking upcoming conjunctions, oppositions, and active eclipses
+│   ├── MoonPhasesPanel.tsx          # Satellite phase diagram, moon focus controls & mini D3 transit light curve
+│   ├── ParallaxPanel.tsx            # Live stellar parallax baseline and arcsecond displacement readout
+│   ├── SystemComparisonModal.tsx    # Side-by-side star system and planetary comparison modal
+│   ├── SolarSystemNotesModal.tsx    # Reference catalog, editable field notes & live Google Search grounded updates
+│   └── KeyboardShortcutsModal.tsx   # Interactive reference for all keyboard shortcuts (?)
 ├── data/
-│   ├── __tests__/
-│   │   └── astrophysics.test.ts  # Vitest benchmarks for orbits, ESI, resonances, Hill spheres, star cluster, scale & briefing
-│   ├── astronomyBriefing.ts      # Client API & safe parser for Google Search grounded astronomy briefings
-│   ├── systems.ts                # Star system catalog, Planckian star color profiles, Keplerian & retrograde solvers
-│   ├── habitability.ts           # Earth Similarity Index (ESI), insolation flux, and Discovery Mode filtering
-│   ├── starClusterCatalog.ts     # Gaia/Hipparcos neighboring star catalogue, J2000 ecliptic projection & nav web
-│   ├── starClusterChart.ts       # D3 bubble chart spectral bucketing, log-luminosity scaling & force/pack layouts
-│   ├── fastTravel.ts             # Fast Travel planet destination catalog, filtering & orbital formatters
-│   ├── scaleComparison.ts        # Cross-system planetary scale catalog, pairwise ratio math & comparison presets
-│   ├── orbitalEvents.ts          # Conjunction, opposition, periapsis, and eclipse prediction engine
-│   ├── hillSphereMetrics.ts      # Hill sphere, Roche limit, and sphere-of-influence (SOI) calculations
-│   ├── resonances.ts             # Mean-motion orbital resonance detection across planet pairs
-│   ├── telemetryFormatters.ts    # Pure orbital period, tidal, inclination, and axial-tilt formatters
-│   ├── transitLightCurve.ts      # Theoretical transit photometry flux curve generator
-│   ├── moonPhases.ts             # Lunar phase angle and illumination geometry
-│   ├── lightTravelDelay.ts       # Retarded light-emission epoch solver & physical light-time telemetry
-│   ├── parallax.ts               # Benchmark star catalog and parallax displacement math
-│   ├── realSpaceAudio.ts         # Verified NASA/JPL & Univ. of Iowa real spacecraft audio catalog
-│   ├── planetaryNotes.ts         # Reference descriptions and localStorage-backed user notes
-│   └── planetaryComposition.ts   # Bulk chemical composition dataset & D3 bar chart layout helpers
+│   ├── __tests__/                   # 19 Vitest suites (183 tests covering orbits, galaxies, voyage, glossary, XR, etc.)
+│   ├── galacticCatalog.ts           # Milky Way spiral arms, landmarks, 24-galaxy catalog & logarithmic zoom math
+│   ├── blackHoles.ts                # Public-domain Milky Way & extragalactic black hole catalog (Gaia/EHT/Chandra/HST)
+│   ├── voyagerMissions.ts           # NASA/JPL Horizons Voyager 1 & 2 ephemeris & heliopause trajectory solver
+│   ├── celestialVoyage.ts           # 25-stop, 5-chapter guided tour itinerary from Earth to the 24-galaxy panorama
+│   ├── navigationHistory.ts         # Immutable breadcrumb history stack with deduplication & back/forward steps
+│   ├── astronomyGlossary.ts         # Categorized astronomy terminology catalog & verified public-domain links
+│   ├── systems.ts                   # Star system catalog, Planckian star profiles, Keplerian & retrograde solvers
+│   ├── habitability.ts              # Earth Similarity Index (ESI), insolation flux, and Discovery Mode filtering
+│   ├── starClusterCatalog.ts        # Gaia/Hipparcos neighboring star catalogue & J2000 ecliptic projection
+│   └── ...                          # Perturbations, resonances, Hill spheres, light delay, audio, topography & XR
 └── three/
-    ├── cameraController.ts       # Quintic smootherstep camera flight & orbiting-body tracking controller
-    ├── webXrController.ts        # WebXR immersive-vr probing, horizon-level XR rig, laser rays & thumbstick flight
-    ├── pickingController.ts      # Layer-1 raycasting & screen-space proximity celestial target picker
-    ├── labelProjector.ts         # Zero-GC 3D-to-screen DOM label projection helper
-    ├── starClusterLayer.ts       # Lazy-initialized 3D Star Cluster navigational background, distance rings & reticle
-    ├── celestialModels.ts        # Procedural stars, planets, rings, moons, trails, beacons, dial & overlays
-    ├── proceduralTextures.ts     # Canvas-generated equirectangular albedo, bump, cloud, night & lazy false-color maps
-    ├── planetaryGeography.ts     # Procedural topographic and atmospheric feature synthesis
-    ├── gravityWell.ts            # 3D spacetime curvature mesh deformation overlay (lazy-initialized)
-    ├── lightDelayOverlay.ts      # 3D true-position ghost markers, photon lag arcs & starlight wavefronts (lazy-initialized)
-    ├── lagrangeContours.ts       # Rotating-frame L1–L5 effective potential contour plots (lazy-initialized)
-    ├── orbitalResonanceOverlay.ts# 3D resonance alignment arcs and conjunction pulses (lazy-initialized)
-    ├── rotationCycleOverlay.ts   # Sidereal spin axis, meridian, and day/night terminator visualizer
-    ├── spectralClassHalo.ts      # Color-coded stellar spectral classification halo (lazy-initialized)
-    ├── zodiacConstellations.ts   # Celestial sphere constellation star map (lazy-initialized)
-    ├── sunLensFlare.ts           # Procedural stellar lens flare rig
-    ├── anamorphicFlarePass.ts    # Custom post-processing anamorphic streak shader pass
-    └── highSpeedStreakPass.ts    # Warp/motion-streak post-processing pass at high time scales
+    ├── galacticLayer.ts             # 3D Milky Way & 24-galaxy procedural star clouds, toggleable rotation & BH shadows
+    ├── voyagerOverlay.ts            # 3D Voyager 1 & 2 spacecraft markers, trajectory arcs & heliopause intersection
+    ├── starClusterLayer.ts          # 3D Star Cluster navigational background, distance rings & reticle
+    ├── cameraController.ts          # Smooth camera flight & orbiting-body tracking controller
+    ├── celestialModels.ts           # Procedural stars, planets, rings, moons, trails, beacons, dial & overlays
+    ├── webXrController.ts           # WebXR VR/AR rig, laser pointers, thumbstick flight & USDZ Quick Look export
+    └── ...                          # Gravity well, Lagrange contours, light delay, constellations, flares & shaders
 ```
 
 ## Keyboard Shortcuts
 
-Press `?` inside the app to view all shortcuts, including `Space` (play/pause), `1`–`5` (switch star systems), `←`/`→` (cycle bodies), `Shift+Q` (Planetary Interior Cutaway), `Shift+I` (Exoplanet Surface Viewer), `Shift+H` (Mass–Orbit HZ Chart), `Shift+M` (Orbit Snap lock), `Shift+Z` (Bio-Signatures), `Shift+N` (N-Body Perturbations), `Shift+W` (All Velocity Vectors), `U` (Constellations), `/` (Discovery Mode), `\` (Star Cluster View), `=` (Scale Comparison), `.` (Light-Travel Delay), `Z` (habitable zone), `V` (camera perspective), `S` (PNG screenshot), and `H` (Zen mode).
+Press `?` inside the app to view all shortcuts, including `Space` (play/pause), `1`–`5` (switch star systems), `←`/`→` (cycle bodies), `Shift+\` (Galaxy & 24-Galaxy Explorer), `\` (Star Cluster View), `Shift+Q` (Planetary Interior Cutaway), `Shift+I` (Exoplanet Surface Viewer), `Shift+H` (Mass–Orbit HZ Chart), `Shift+M` (Orbit Snap lock), `Shift+Z` (Bio-Signatures), `Shift+N` (N-Body Perturbations), `Shift+W` (All Velocity Vectors), `U` (Constellations), `/` (Discovery Mode), `=` (Scale Comparison), `.` (Light-Travel Delay), `Z` (habitable zone), `V` (camera perspective), `S` (PNG screenshot), and `H` (Zen mode).
