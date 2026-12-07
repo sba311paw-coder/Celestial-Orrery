@@ -17,6 +17,8 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
     background-color: #05070d;
     font-family: var(--font-sans);
     color: #f1f5f9;

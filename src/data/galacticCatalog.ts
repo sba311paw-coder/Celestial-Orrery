@@ -164,6 +164,8 @@ export interface GalaxyGroupLink {
   label: string;
 }
 
+export const GALAXY_ROTATION_SPEED_PRESETS = [0.5, 1, 2, 4] as const;
+
 export interface GalaxyLayerOptions {
   showDistanceRings: boolean;
   showDropStems: boolean;
@@ -171,6 +173,8 @@ export interface GalaxyLayerOptions {
   showArmLabels: boolean;
   showBlackHoles: boolean;
   rotateGalaxies: boolean;
+  rotationSpeed: number;
+  turntableOrbit: boolean;
 }
 
 export const DEFAULT_GALAXY_LAYER_OPTIONS: GalaxyLayerOptions = {
@@ -180,6 +184,8 @@ export const DEFAULT_GALAXY_LAYER_OPTIONS: GalaxyLayerOptions = {
   showArmLabels: true,
   showBlackHoles: true,
   rotateGalaxies: true,
+  rotationSpeed: 1,
+  turntableOrbit: false,
 };
 
 export interface GalaxyZoomBounds {

@@ -18,6 +18,7 @@ import {
   Eye,
   EyeOff,
   FileJson,
+  Glasses,
   Keyboard,
   Mountain,
   Network,
@@ -66,8 +67,13 @@ import { StarClusterPanel } from './components/StarClusterPanel';
 import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { TelemetryCard } from './components/TelemetryCard';
+import { XrSetupGuideModal } from './components/XrSetupGuideModal';
 import { BLACK_HOLES_CATALOG } from './data/blackHoles';
-import { CELESTIAL_VOYAGE_STOPS, CelestialVoyageStop } from './data/celestialVoyage';
+import {
+  CELESTIAL_VOYAGE_STOPS,
+  CelestialVoyageStop,
+  parseVoyageShareParams,
+} from './data/celestialVoyage';
 import {
   clearNavigationHistory,
   createInitialNavigationHistory,
@@ -153,7 +159,9 @@ import { pickDefaultTidalFocusPlanet } from './data/tidalForces';
 import { getNextLightingEnvironmentPreset } from './data/lightingEnvironment';
 import {
   DEFAULT_WEBXR_STATUS,
+  exportGalaxyMapToUsdzBlob,
   exportSystemToUsdzBlob,
+  formatVisionOsQuickLookUrl,
   getArScalePreset,
   WebXrStatusSnapshot,
 } from './three/webXrController';
@@ -256,6 +264,7 @@ export default function App() {
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
   const [glossaryInitialTermId, setGlossaryInitialTermId] = useState<string | null>(null);
+  const [xrGuideOpen, setXrGuideOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
   const [celestialVoyageActive, setCelestialVoyageActive] = useState<boolean>(false);
@@ -936,6 +945,53 @@ export default function App() {
     setOverviewSignal((n) => n + 1);
   }, [activeSystemId]);
 
+  const handleFocusSun = useCallback(() => {
+    if (voyageFocusTimerRef.current !== null) {
+      window.clearTimeout(voyageFocusTimerRef.current);
+      voyageFocusTimerRef.current = null;
+    }
+    const needsSceneSwitch =
+      activeSystemId !== 'solar' ||
+      displaySettings.galaxyView ||
+      displaySettings.starClusterView ||
+      displaySettings.parallaxView;
+
+    setCelestialVoyageActive(false);
+    setInterstellarTravelRequest(null);
+    setFastTravelTransit(null);
+    setDisplaySettings((prev) => ({
+      ...prev,
+      galaxyView: false,
+      starClusterView: false,
+      parallaxView: false,
+      showVoyagerTrajectories: false,
+    }));
+
+    if (activeSystemId !== 'solar') {
+      setActiveSystemId('solar');
+      simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+      setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
+    }
+
+    setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
+    setFocusedBodyId('sol');
+
+    if (needsSceneSwitch) {
+      voyageFocusTimerRef.current = window.setTimeout(() => {
+        setFocusSignal((n) => n + 1);
+      }, 90);
+    } else {
+      setFocusSignal((n) => n + 1);
+    }
+  }, [
+    activeSystemId,
+    displaySettings.galaxyView,
+    displaySettings.parallaxView,
+    displaySettings.starClusterView,
+  ]);
+
   // ── Guided "A Celestial Voyage" Tour Controller ────────────────────────────
   const applyVoyageStop = useCallback(
     (stop: CelestialVoyageStop) => {
@@ -1108,6 +1164,41 @@ export default function App() {
     setGlossaryInitialTermId(termId ?? null);
     setGlossaryOpen(true);
   }, []);
+
+  const voyageDeepLinkHydratedRef = useRef(false);
+
+  // Hydrate shared Celestial Voyage deep links (?voyage=1&stop=...) on initial load
+  useEffect(() => {
+    if (voyageDeepLinkHydratedRef.current || typeof window === 'undefined') return;
+    voyageDeepLinkHydratedRef.current = true;
+    const parsed = parseVoyageShareParams(window.location.search);
+    if (!parsed.active) return;
+
+    setZenMode(false);
+    setDiscoveryMode(false);
+    setToolsMenuOpen(false);
+    setCelestialVoyageActive(true);
+    setVoyageAutoPlaying(true);
+    setVoyageStopIndex(parsed.stopIndex);
+    setVoyageDwellProgress(0);
+    applyVoyageStop(CELESTIAL_VOYAGE_STOPS[parsed.stopIndex]);
+  }, [applyVoyageStop]);
+
+  const prevVoyageActiveRef = useRef(false);
+
+  // Clear voyage share query params from URL only when exiting an active voyage
+  useEffect(() => {
+    const wasActive = prevVoyageActiveRef.current;
+    prevVoyageActiveRef.current = celestialVoyageActive;
+    if (!wasActive || celestialVoyageActive || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('voyage') && !params.has('stop')) return;
+    params.delete('voyage');
+    params.delete('stop');
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [celestialVoyageActive]);
 
   useEffect(() => {
     return () => {
@@ -1582,19 +1673,34 @@ export default function App() {
     setUsdzExporting(true);
     try {
       const preset = getArScalePreset(displaySettings.arScalePreset);
-      const blob = await exportSystemToUsdzBlob(
-        activeSystem,
-        simDaysRef.current,
-        preset.diameterMeters
-      );
+      const isGalaxy = displaySettings.galaxyView;
+      const blob = isGalaxy
+        ? await exportGalaxyMapToUsdzBlob(
+            galaxyScaleMode,
+            allGalaxyNodes,
+            preset.diameterMeters
+          )
+        : await exportSystemToUsdzBlob(
+            activeSystem,
+            simDaysRef.current,
+            preset.diameterMeters
+          );
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.rel = 'ar';
-      anchor.href = url;
-      anchor.download = `${activeSystem.id}-spatial-orrery.usdz`;
+      anchor.href = formatVisionOsQuickLookUrl(url, true);
+      anchor.download = isGalaxy
+        ? galaxyScaleMode === 'milky-way'
+          ? 'milky-way-spatial-map.usdz'
+          : 'local-group-24-galaxies-spatial-map.usdz'
+        : `${activeSystem.id}-spatial-orrery.usdz`;
       // Apple visionOS / iOS Safari requires an <img> child inside <a rel="ar"> to launch native AR Quick Look
       const previewImg = document.createElement('img');
-      previewImg.alt = `${activeSystem.name} Spatial AR Quick Look`;
+      previewImg.alt = isGalaxy
+        ? galaxyScaleMode === 'milky-way'
+          ? 'Milky Way Spatial AR Quick Look'
+          : '24-Galaxy Cosmic Map Spatial AR Quick Look'
+        : `${activeSystem.name} Spatial AR Quick Look`;
       previewImg.src =
         'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
       previewImg.style.width = '1px';
@@ -1615,7 +1721,14 @@ export default function App() {
     } finally {
       setUsdzExporting(false);
     }
-  }, [activeSystem, displaySettings.arScalePreset, usdzExporting]);
+  }, [
+    activeSystem,
+    allGalaxyNodes,
+    displaySettings.arScalePreset,
+    displaySettings.galaxyView,
+    galaxyScaleMode,
+    usdzExporting,
+  ]);
 
   const handleDismissVrNotice = useCallback(() => {
     setWebXrStatus((prev) => (prev.errorMessage ? { ...prev, errorMessage: null } : prev));
@@ -2185,33 +2298,38 @@ export default function App() {
 
       {/* WebXR AR DOM Overlay HUD (active during immersive-ar passthrough) */}
       <div
+        id="webxr-ar-dom-overlay"
         className={
           webXrStatus.isPresenting && webXrStatus.activeMode === 'ar'
-            ? 'fixed inset-x-0 top-4 z-50 flex justify-center px-4 pointer-events-none'
+            ? 'fixed inset-x-0 top-[max(1rem,env(safe-area-inset-top))] z-50 flex justify-center px-4 pointer-events-none'
             : 'hidden'
         }
       >
-        <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-cyan-500/45 bg-[#0a0f1c]/92 px-3 py-2 shadow-2xl">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-cyan-500/45 bg-[#0a0f1c]/92 px-3.5 py-2 shadow-2xl">
           <span className="text-xs font-medium text-cyan-200 whitespace-nowrap">
             AR ·{' '}
-            {focusedBodyId
-              ? activeSystem.planets.find((p) => p.id === focusedBodyId)?.name ??
-                activeSystem.star.name
-              : activeSystem.shortLabel}
+            {displaySettings.galaxyView
+              ? galaxyScaleMode === 'milky-way'
+                ? 'Milky Way (100 kly)'
+                : 'All 24 Galaxies (55 Mly)'
+              : focusedBodyId
+                ? activeSystem.planets.find((p) => p.id === focusedBodyId)?.name ??
+                  activeSystem.star.name
+                : activeSystem.shortLabel}
           </span>
           <button
             type="button"
             onClick={() => setIsPlaying((p) => !p)}
-            className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1 min-h-[34px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
           >
-            {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             <span>{isPlaying ? 'Pause' : 'Play'}</span>
           </button>
           {(focusedBodyId !== null || focusedParallaxStarId !== null) && (
             <button
               type="button"
               onClick={handleResetOverview}
-              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
+              className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:text-white cursor-pointer whitespace-nowrap"
             >
               Overview
             </button>
@@ -2219,9 +2337,9 @@ export default function App() {
           <button
             type="button"
             onClick={handleToggleArMode}
-            className="flex items-center gap-1 rounded-md border border-rose-500/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer whitespace-nowrap"
+            className="flex items-center gap-1 min-h-[34px] rounded-lg border border-rose-500/50 bg-rose-500/20 px-3 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer whitespace-nowrap"
           >
-            <X className="w-3 h-3" />
+            <X className="w-3.5 h-3.5" />
             <span>Exit AR</span>
           </button>
         </div>
@@ -2578,6 +2696,22 @@ export default function App() {
                   <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
                     Export &amp; Reference
                   </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setXrGuideOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Glasses className="w-3.5 h-3.5 text-violet-400" />
+                      <span>VR, AR &amp; visionOS Setup Guide</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">XR</span>
+                  </button>
 
                   <button
                     type="button"
@@ -3146,6 +3280,7 @@ export default function App() {
           onFastTravel={handleFastTravel}
           fastTravelTransit={fastTravelTransit}
           onResetOverview={handleResetOverview}
+          onFocusSun={handleFocusSun}
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           timeScaleDaysPerSec={timeScaleDaysPerSec}
@@ -3173,6 +3308,7 @@ export default function App() {
           onLaunchUsdzAr={handleLaunchUsdzAr}
           usdzExporting={usdzExporting}
           onDismissVrNotice={handleDismissVrNotice}
+          onOpenXrGuide={() => setXrGuideOpen(true)}
         />
       </div>
 
@@ -3329,6 +3465,18 @@ export default function App() {
         isOpen={glossaryOpen}
         initialTermId={glossaryInitialTermId}
         onClose={() => setGlossaryOpen(false)}
+      />
+
+      {/* WebXR VR, AR & Apple visionOS Setup Guide Modal */}
+      <XrSetupGuideModal
+        isOpen={xrGuideOpen}
+        webXrStatus={webXrStatus}
+        isGalaxyView={displaySettings.galaxyView}
+        usdzExporting={usdzExporting}
+        onToggleVrMode={handleToggleVrMode}
+        onToggleArMode={handleToggleArMode}
+        onLaunchUsdzAr={handleLaunchUsdzAr}
+        onClose={() => setXrGuideOpen(false)}
       />
 
       {/* Keyboard Shortcuts Reference Modal */}

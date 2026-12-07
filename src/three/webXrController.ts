@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
 import {
+  CosmicScaleMode,
+  evaluateSpiralArmPoint,
+  GalaxySceneNode,
+  mapMilkyWayKlyToScene,
+  MILKY_WAY_SCENE_RADIUS,
+  MILKY_WAY_SPIRAL_ARMS,
+} from '../data/galacticCatalog';
+import {
   evalPhysicalKeplerianPosAU,
   StarSystemData,
 } from '../data/systems';
@@ -305,6 +313,98 @@ export async function requestCrossPlatformArSession(
 }
 
 /**
+ * Requests a cross-platform WebXR `immersive-vr` session using progressive
+ * feature negotiation so Google Android XR, Meta Quest, and Apple visionOS Safari
+ * (which exposes transient-pointer hand-pinch and local/local-floor spaces)
+ * connect cleanly without failing on unsupported optional features.
+ */
+export async function requestCrossPlatformVrSession(
+  xr: NonNullable<WebXrNavigatorLike['xr']>
+): Promise<XRSession> {
+  if (typeof xr.requestSession !== 'function') {
+    throw new Error('WebXR requestSession API is unavailable.');
+  }
+
+  const attempts: Array<WebXrSessionInitOptions | undefined> = [
+    {
+      optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking', 'layers'],
+    },
+    {
+      optionalFeatures: ['local-floor', 'hand-tracking'],
+    },
+    {
+      optionalFeatures: ['local'],
+    },
+    undefined,
+  ];
+
+  let lastError: unknown = null;
+  for (const init of attempts) {
+    try {
+      return init
+        ? await xr.requestSession('immersive-vr', init)
+        : await xr.requestSession('immersive-vr');
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Unable to start WebXR immersive-vr session.');
+}
+
+/**
+ * Identifies Apple visionOS eye-gaze + pinch (`transient-pointer`) or gaze-only
+ * input sources so floating handheld VR laser sticks are suppressed in favor of
+ * native spatial eye-tracking interaction.
+ */
+export function isGazeOrTransientInputSource(
+  source: { targetRayMode?: string } | null | undefined
+): boolean {
+  const mode = source?.targetRayMode;
+  return mode === 'transient-pointer' || mode === 'gaze';
+}
+
+/**
+ * Computes the active 3D scene outer radius for AR tabletop/studio/room scaling
+ * across Solar/Exoplanet systems, the Milky Way (100 kly), and All 24 Galaxies (55 Mly).
+ */
+export function getActiveSpatialOuterRadius(
+  systemOuterRadius: number,
+  galaxyView: boolean,
+  galaxyScaleMode: CosmicScaleMode
+): number {
+  if (galaxyView) {
+    return galaxyScaleMode === 'local-group' ? 265 : Math.max(92, MILKY_WAY_SCENE_RADIUS);
+  }
+  return Math.max(8, Number.isFinite(systemOuterRadius) ? systemOuterRadius : 36);
+}
+
+/**
+ * Computes the VR thumbstick flight envelope radius matching the active scene scale.
+ */
+export function getXrVrMaxFlightRadius(
+  galaxyView: boolean,
+  galaxyScaleMode: CosmicScaleMode
+): number {
+  if (galaxyView) {
+    return galaxyScaleMode === 'local-group' ? 960 : 480;
+  }
+  return 310;
+}
+
+/**
+ * Appends Apple visionOS / iOS AR Quick Look hash parameters so exported `.usdz`
+ * holographic models allow intuitive two-handed pinch scaling in spatial space.
+ */
+export function formatVisionOsQuickLookUrl(
+  blobUrl: string,
+  allowsContentScaling = true
+): string {
+  return `${blobUrl}#allowsContentScaling=${allowsContentScaling ? '1' : '0'}`;
+}
+
+/**
  * Computes the WebXR rig inverse scale factor so that a star system spanning
  * `2 * orreryOuterRadius` scene units appears at `targetDiameterMeters` in
  * physical real-world meters inside AR passthrough without altering orbital physics.
@@ -367,9 +467,10 @@ export function computeVrRigYawRadians(
  * the host star so inspecting close moons and traversing outer gas-giant orbits
  * both feel responsive and comfortable.
  */
-export function computeVrFlightSpeed(distanceFromOrigin: number): number {
+export function computeVrFlightSpeed(distanceFromOrigin: number, maxSpeed = 48.0): number {
   const safeDist = Math.max(0, Number.isFinite(distanceFromOrigin) ? distanceFromOrigin : 0);
-  return THREE.MathUtils.clamp(4.5 + safeDist * 0.24, 4.5, 48.0);
+  const safeMax = Math.max(12.0, Number.isFinite(maxSpeed) ? maxSpeed : 48.0);
+  return THREE.MathUtils.clamp(4.5 + safeDist * 0.24, 4.5, safeMax);
 }
 
 export interface BuiltVrControllerRay {
@@ -597,6 +698,171 @@ export async function exportSystemToUsdzBlob(
   }
 }
 
+/**
+ * Exports either the 3D Milky Way Spiral Galaxy or the 24-Galaxy Local Group
+ * Cosmic Map as an Apple visionOS / iOS Spatial AR Quick Look (`.usdz`) package.
+ */
+export async function exportGalaxyMapToUsdzBlob(
+  scaleMode: CosmicScaleMode,
+  galaxyNodes: GalaxySceneNode[],
+  targetDiameterMeters = 0.85
+): Promise<Blob> {
+  const exportRoot = new THREE.Group();
+  exportRoot.name =
+    scaleMode === 'milky-way'
+      ? 'milky_way_spatial_map'
+      : 'local_group_24_galaxies_spatial_map';
+
+  const outerRadius = getActiveSpatialOuterRadius(36, true, scaleMode);
+  const scaleToMeters = targetDiameterMeters / Math.max(16, outerRadius * 2);
+
+  const disposableGeos: THREE.BufferGeometry[] = [];
+  const disposableMats: THREE.Material[] = [];
+
+  if (scaleMode === 'milky-way') {
+    // Galactic Core & Bar
+    const coreGeo = new THREE.SphereGeometry(Math.max(0.035, 9.5 * scaleToMeters), 28, 20);
+    coreGeo.scale(1.45, 0.55, 0.85);
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#fde68a'),
+      emissive: new THREE.Color('#f59e0b'),
+      emissiveIntensity: 0.9,
+      roughness: 0.35,
+    });
+    disposableGeos.push(coreGeo);
+    disposableMats.push(coreMat);
+    exportRoot.add(new THREE.Mesh(coreGeo, coreMat));
+
+    // Logarithmic spiral arms as sleek spatial tubes
+    for (const arm of MILKY_WAY_SPIRAL_ARMS) {
+      const pts: THREE.Vector3[] = [];
+      const steps = 26;
+      for (let i = 0; i <= steps; i++) {
+        const pt = evaluateSpiralArmPoint(arm, i / steps);
+        pts.push(new THREE.Vector3(pt.x * scaleToMeters, 0, pt.z * scaleToMeters));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tubeGeo = new THREE.TubeGeometry(
+        curve,
+        36,
+        Math.max(0.004, (arm.isMajor ? 2.4 : 1.5) * scaleToMeters),
+        8,
+        false
+      );
+      const armMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(arm.colorHex),
+        emissive: new THREE.Color(arm.colorHex),
+        emissiveIntensity: 0.45,
+        roughness: 0.45,
+      });
+      disposableGeos.push(tubeGeo);
+      disposableMats.push(armMat);
+      exportRoot.add(new THREE.Mesh(tubeGeo, armMat));
+    }
+
+    // Distance reference rings (25 kly & 50 kly)
+    for (const kly of [26.6, 50]) {
+      const r = mapMilkyWayKlyToScene(kly) * scaleToMeters;
+      const ringGeo = new THREE.TorusGeometry(r, Math.max(0.0014, r * 0.005), 8, 72);
+      ringGeo.rotateX(Math.PI / 2);
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(kly < 30 ? '#22d3ee' : '#64748b'),
+        roughness: 0.65,
+      });
+      disposableGeos.push(ringGeo);
+      disposableMats.push(ringMat);
+      exportRoot.add(new THREE.Mesh(ringGeo, ringMat));
+    }
+
+    // Solar System cyan marker at 26.6 kly on Orion Spur
+    const solR = mapMilkyWayKlyToScene(26.6) * scaleToMeters;
+    const solGeo = new THREE.SphereGeometry(Math.max(0.012, 2.8 * scaleToMeters), 18, 14);
+    const solMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#22d3ee'),
+      emissive: new THREE.Color('#06b6d4'),
+      emissiveIntensity: 0.9,
+      roughness: 0.3,
+    });
+    const solMesh = new THREE.Mesh(solGeo, solMat);
+    solMesh.position.set(0, 0.004, solR);
+    disposableGeos.push(solGeo);
+    disposableMats.push(solMat);
+    exportRoot.add(solMesh);
+  } else {
+    // 24-Galaxy 3D Cosmic Web
+    for (const rScene of [75, 145, 225]) {
+      const r = rScene * scaleToMeters;
+      const ringGeo = new THREE.TorusGeometry(r, Math.max(0.0012, r * 0.004), 8, 72);
+      ringGeo.rotateX(Math.PI / 2);
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#334155'),
+        roughness: 0.7,
+      });
+      disposableGeos.push(ringGeo);
+      disposableMats.push(ringMat);
+      exportRoot.add(new THREE.Mesh(ringGeo, ringMat));
+    }
+
+    const stemMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#475569'),
+      roughness: 0.8,
+    });
+    disposableMats.push(stemMat);
+
+    for (const node of galaxyNodes) {
+      const gx = node.sceneX * scaleToMeters;
+      const gy = node.sceneY * scaleToMeters;
+      const gz = node.sceneZ * scaleToMeters;
+      const radius = Math.max(0.01, node.visualRadius * scaleToMeters * 0.75);
+
+      const isDisk =
+        node.isMilkyWay ||
+        node.galaxy.morphologyCategory === 'spiral' ||
+        node.galaxy.morphologyCategory === 'barred-spiral' ||
+        node.galaxy.morphologyCategory === 'lenticular';
+
+      const gGeo = new THREE.SphereGeometry(radius, 18, 14);
+      if (isDisk) {
+        gGeo.scale(1.4, 0.28, 1.4);
+      }
+      const gMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(node.galaxy.colorHex),
+        emissive: new THREE.Color(node.galaxy.coreColorHex || node.galaxy.colorHex),
+        emissiveIntensity: node.isMilkyWay ? 0.9 : 0.55,
+        roughness: 0.4,
+      });
+      const gMesh = new THREE.Mesh(gGeo, gMat);
+      gMesh.position.set(gx, gy, gz);
+      if (isDisk) {
+        gMesh.rotation.x = THREE.MathUtils.degToRad(node.galaxy.inclinationDeg * 0.6);
+        gMesh.rotation.y = THREE.MathUtils.degToRad(node.galaxy.positionAngleDeg);
+      }
+      disposableGeos.push(gGeo);
+      disposableMats.push(gMat);
+      exportRoot.add(gMesh);
+
+      // Vertical coordinate drop-stem to Galactic midplane
+      if (!node.isMilkyWay && Math.abs(gy) > 0.008) {
+        const stemGeo = new THREE.CylinderGeometry(0.0012, 0.0012, Math.abs(gy), 6);
+        const stemMesh = new THREE.Mesh(stemGeo, stemMat);
+        stemMesh.position.set(gx, gy * 0.5, gz);
+        disposableGeos.push(stemGeo);
+        exportRoot.add(stemMesh);
+      }
+    }
+  }
+
+  exportRoot.updateMatrixWorld(true);
+  try {
+    const exporter = new USDZExporter();
+    const arraybuffer = await exporter.parseAsync(exportRoot);
+    return new Blob([arraybuffer], { type: 'model/vnd.usdz+zip' });
+  } finally {
+    disposableGeos.forEach((g) => g.dispose());
+    disposableMats.forEach((m) => m.dispose());
+  }
+}
+
 const _vrForward = new THREE.Vector3();
 const _vrRight = new THREE.Vector3();
 const _vrWorldUp = new THREE.Vector3(0, 1, 0);
@@ -604,15 +870,16 @@ const _vrMoveDelta = new THREE.Vector3();
 
 /**
  * Reads active WebXR tracked-pointer gamepad thumbsticks to fly smoothly through
- * the 3D star system in VR or adjust spatial offset in AR (left stick: forward/strafe
- * along head gaze; right stick: vertical elevation + smooth yaw turning).
+ * the 3D star system or cosmic galaxy web in VR, or adjust spatial offset in AR
+ * (left stick: forward/strafe along head gaze; right stick: vertical elevation + smooth yaw turning).
  * Returns true if the user applied locomotion input this frame.
  */
 export function applyXrThumbstickLocomotion(
   session: XRSession | null,
   xrRig: THREE.Group,
   xrCamera: THREE.Camera,
-  dt: number
+  dt: number,
+  maxRadius = 310
 ): boolean {
   if (!session || dt <= 0) return false;
   const sources = session.inputSources;
@@ -652,7 +919,8 @@ export function applyXrThumbstickLocomotion(
     xrRig.rotation.y -= yawInput * 1.35 * dt;
   }
 
-  const speed = computeVrFlightSpeed(xrRig.position.length());
+  const maxSpeed = maxRadius > 400 ? 160.0 : 48.0;
+  const speed = computeVrFlightSpeed(xrRig.position.length(), maxSpeed);
   xrCamera.getWorldDirection(_vrForward);
   if (_vrForward.lengthSq() < 1e-6) {
     _vrForward.set(0, 0, -1);
@@ -679,11 +947,11 @@ export function applyXrThumbstickLocomotion(
 
   xrRig.position.add(_vrMoveDelta);
 
-  // Keep user within the surrounding star cluster / heliosphere envelope
-  const maxRadius = 310;
+  // Keep user within the active cosmic scale envelope (solar system, Milky Way, or 24-galaxy web)
+  const safeMaxRadius = Math.max(120, Number.isFinite(maxRadius) ? maxRadius : 310);
   const curLenSq = xrRig.position.lengthSq();
-  if (curLenSq > maxRadius * maxRadius) {
-    xrRig.position.multiplyScalar(maxRadius / Math.sqrt(curLenSq));
+  if (curLenSq > safeMaxRadius * safeMaxRadius) {
+    xrRig.position.multiplyScalar(safeMaxRadius / Math.sqrt(curLenSq));
   }
   return true;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { buildGalaxySceneNodes } from '../galacticCatalog';
 import { STAR_SYSTEMS } from '../systems';
 import {
   AR_SCALE_PRESETS,
@@ -7,11 +8,17 @@ import {
   computeArTabletopRigPose,
   DEFAULT_WEBXR_STATUS,
   detectXrPlatform,
+  exportGalaxyMapToUsdzBlob,
   exportSystemToUsdzBlob,
+  formatVisionOsQuickLookUrl,
+  getActiveSpatialOuterRadius,
   getArScalePreset,
   getArUnavailableReason,
   getXrPlatformLabel,
+  getXrVrMaxFlightRadius,
+  isGazeOrTransientInputSource,
   requestCrossPlatformArSession,
+  requestCrossPlatformVrSession,
 } from '../../three/webXrController';
 
 describe('Cross-Platform WebXR Augmented Reality (Google XR, Meta Quest, Apple visionOS)', () => {
@@ -83,7 +90,31 @@ describe('Cross-Platform WebXR Augmented Reality (Google XR, Meta Quest, Apple v
     expect(localPose.rigPos[2]).toBeGreaterThan(0);
   });
 
-  it('negotiates immersive-ar sessions progressively when strict runtimes reject optional features', async () => {
+  it('scales spatial outer radius and VR flight bounds dynamically for Solar System, Milky Way, and All 24 Galaxies', () => {
+    expect(getActiveSpatialOuterRadius(36, false, 'milky-way')).toBe(36);
+    expect(getActiveSpatialOuterRadius(36, true, 'milky-way')).toBeGreaterThanOrEqual(92);
+    expect(getActiveSpatialOuterRadius(36, true, 'local-group')).toBe(265);
+
+    expect(getXrVrMaxFlightRadius(false, 'milky-way')).toBe(310);
+    expect(getXrVrMaxFlightRadius(true, 'milky-way')).toBe(480);
+    expect(getXrVrMaxFlightRadius(true, 'local-group')).toBe(960);
+  });
+
+  it('detects Apple visionOS gaze / transient-pointer input sources and formats Quick Look scaling URLs', () => {
+    expect(isGazeOrTransientInputSource({ targetRayMode: 'transient-pointer' })).toBe(true);
+    expect(isGazeOrTransientInputSource({ targetRayMode: 'gaze' })).toBe(true);
+    expect(isGazeOrTransientInputSource({ targetRayMode: 'tracked-pointer' })).toBe(false);
+    expect(isGazeOrTransientInputSource(null)).toBe(false);
+
+    expect(formatVisionOsQuickLookUrl('blob:https://example.test/123', true)).toBe(
+      'blob:https://example.test/123#allowsContentScaling=1'
+    );
+    expect(formatVisionOsQuickLookUrl('blob:https://example.test/123', false)).toBe(
+      'blob:https://example.test/123#allowsContentScaling=0'
+    );
+  });
+
+  it('negotiates immersive-ar and immersive-vr sessions progressively when strict runtimes reject optional features', async () => {
     const mockSession = { end: vi.fn() } as unknown as XRSession;
     const requestSession = vi
       .fn()
@@ -104,6 +135,19 @@ describe('Cross-Platform WebXR Augmented Reality (Google XR, Meta Quest, Apple v
     expect(requestSession).toHaveBeenNthCalledWith(3, 'immersive-ar', {
       optionalFeatures: ['local'],
     });
+
+    const mockVrSession = { end: vi.fn() } as unknown as XRSession;
+    const requestVrSession = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('layers unsupported'))
+      .mockResolvedValueOnce(mockVrSession);
+
+    const vrSession = await requestCrossPlatformVrSession({ requestSession: requestVrSession });
+    expect(vrSession).toBe(mockVrSession);
+    expect(requestVrSession).toHaveBeenCalledTimes(2);
+    expect(requestVrSession).toHaveBeenNthCalledWith(2, 'immersive-vr', {
+      optionalFeatures: ['local-floor', 'hand-tracking'],
+    });
   });
 
   it('constructs and disposes the 3D AR hit-test surface placement reticle cleanly', () => {
@@ -115,10 +159,21 @@ describe('Cross-Platform WebXR Augmented Reality (Google XR, Meta Quest, Apple v
     expect(() => reticle.dispose()).not.toThrow();
   });
 
-  it('exports a valid Spatial AR Quick Look (.usdz) Blob for Apple visionOS', async () => {
-    const blob = await exportSystemToUsdzBlob(STAR_SYSTEMS[0], 0, 0.85);
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.type).toBe('model/vnd.usdz+zip');
-    expect(blob.size).toBeGreaterThan(1000);
+  it('exports valid Spatial AR Quick Look (.usdz) Blobs for Solar System, Milky Way, and 24-Galaxy Cosmic Web on Apple visionOS', async () => {
+    const solarBlob = await exportSystemToUsdzBlob(STAR_SYSTEMS[0], 0, 0.85);
+    expect(solarBlob).toBeInstanceOf(Blob);
+    expect(solarBlob.type).toBe('model/vnd.usdz+zip');
+    expect(solarBlob.size).toBeGreaterThan(1000);
+
+    const galaxyNodes = buildGalaxySceneNodes();
+    const mwBlob = await exportGalaxyMapToUsdzBlob('milky-way', galaxyNodes, 0.85);
+    expect(mwBlob).toBeInstanceOf(Blob);
+    expect(mwBlob.type).toBe('model/vnd.usdz+zip');
+    expect(mwBlob.size).toBeGreaterThan(1000);
+
+    const lgBlob = await exportGalaxyMapToUsdzBlob('local-group', galaxyNodes, 0.85);
+    expect(lgBlob).toBeInstanceOf(Blob);
+    expect(lgBlob.type).toBe('model/vnd.usdz+zip');
+    expect(lgBlob.size).toBeGreaterThan(1000);
   });
 });

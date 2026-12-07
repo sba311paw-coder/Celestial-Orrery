@@ -5,7 +5,13 @@ import {
   GLOSSARY_CATEGORIES,
 } from '../astronomyGlossary';
 import { BLACK_HOLES_CATALOG } from '../blackHoles';
-import { CELESTIAL_VOYAGE_STOPS, VOYAGE_CHAPTERS } from '../celestialVoyage';
+import {
+  buildVoyageShareSummary,
+  buildVoyageShareUrl,
+  CELESTIAL_VOYAGE_STOPS,
+  parseVoyageShareParams,
+  VOYAGE_CHAPTERS,
+} from '../celestialVoyage';
 import { MILKY_WAY_LANDMARKS, NEIGHBOR_GALAXIES_CATALOG } from '../galacticCatalog';
 import {
   canStepBack,
@@ -102,6 +108,59 @@ describe('A Celestial Voyage itinerary integrity', () => {
         expect(t.scaleMode).toBe('local-group');
       }
     }
+  });
+
+  it('builds and parses shareable deep-link URLs and summaries for both current stop and full voyage', () => {
+    const m87Stop = CELESTIAL_VOYAGE_STOPS.find((s) => s.id === 'stop-m87');
+    expect(m87Stop).toBeDefined();
+
+    const stopUrl = buildVoyageShareUrl('https://orrery.example/app?foo=bar', m87Stop!.id);
+    expect(stopUrl).toBe('https://orrery.example/app?foo=bar&voyage=1&stop=stop-m87');
+
+    const parsedStop = parseVoyageShareParams(new URL(stopUrl).search);
+    expect(parsedStop.active).toBe(true);
+    expect(parsedStop.stopId).toBe('stop-m87');
+    expect(parsedStop.stopIndex).toBe(m87Stop!.order - 1);
+
+    const fullUrl = buildVoyageShareUrl(stopUrl, null);
+    expect(fullUrl).toBe('https://orrery.example/app?foo=bar&voyage=1');
+
+    const parsedFull = parseVoyageShareParams(new URL(fullUrl).search);
+    expect(parsedFull.active).toBe(true);
+    expect(parsedFull.stopIndex).toBe(0);
+    expect(parsedFull.stopId).toBe('stop-earth');
+
+    // Numeric 1-based stop parameter also resolves cleanly
+    const parsedNumeric = parseVoyageShareParams('?voyage=1&stop=2');
+    expect(parsedNumeric.active).toBe(true);
+    expect(parsedNumeric.stopIndex).toBe(1);
+
+    // Empty search does not launch voyage
+    expect(parseVoyageShareParams('')).toEqual({
+      active: false,
+      stopIndex: 0,
+      stopId: null,
+    });
+
+    const stopSummary = buildVoyageShareSummary(
+      m87Stop!,
+      CELESTIAL_VOYAGE_STOPS.length,
+      stopUrl,
+      'stop'
+    );
+    expect(stopSummary.title).toContain(m87Stop!.title);
+    expect(stopSummary.text).toContain(`Stop ${m87Stop!.order} of ${CELESTIAL_VOYAGE_STOPS.length}`);
+    expect(stopSummary.url).toBe(stopUrl);
+
+    const fullSummary = buildVoyageShareSummary(
+      m87Stop!,
+      CELESTIAL_VOYAGE_STOPS.length,
+      fullUrl,
+      'full'
+    );
+    expect(fullSummary.title).toContain('Earth to the Virgo Cluster');
+    expect(fullSummary.text).toContain(`${CELESTIAL_VOYAGE_STOPS.length} stops`);
+    expect(fullSummary.url).toBe(fullUrl);
   });
 });
 

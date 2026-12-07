@@ -41,6 +41,8 @@ export interface GalacticLayerFrameUpdate {
   showArmLabels: boolean;
   showBlackHoles?: boolean;
   rotateGalaxies?: boolean;
+  rotationSpeed?: number;
+  turntableOrbit?: boolean;
   starGlowIntensity?: number;
 }
 
@@ -1027,6 +1029,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   let lgBlend = 0;
   let mwSpinAngle = 0;
   let lgSpinAngle = 0;
+  let lgTurntableAngle = 0;
   let lastStemFilterSig = '';
   let lastStemSelectedId: string | null = null;
 
@@ -1105,6 +1108,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       const n = galaxyNodeById.get(id);
       if (!n) return false;
       out.set(n.sceneX, n.sceneY, n.sceneZ);
+      if (localGroupGroup.rotation.y !== 0) {
+        out.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
+      }
       return true;
     },
     getVisualRadiusForTarget: (scaleMode: CosmicScaleMode, id: string | null) => {
@@ -1140,6 +1146,8 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       showArmLabels,
       showBlackHoles = true,
       rotateGalaxies = true,
+      rotationSpeed = 1.0,
+      turntableOrbit = false,
       starGlowIntensity = 1.0,
     }) => {
       const clampedOpacity = THREE.MathUtils.clamp(opacity, 0, 1);
@@ -1147,6 +1155,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       if (!root.visible) return;
 
       const safeDt = Math.max(0.001, Math.min(dt, 0.1));
+      const speedMult = THREE.MathUtils.clamp(
+        Number.isFinite(rotationSpeed) ? rotationSpeed : 1.0,
+        0.25,
+        6.0
+      );
       const targetMw = scaleMode === 'milky-way' ? 1 : 0;
       const targetLg = scaleMode === 'local-group' ? 1 : 0;
       mwBlend = THREE.MathUtils.damp(mwBlend, targetMw, 6.5, safeDt);
@@ -1159,9 +1172,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       // Update Milky Way Scale Sub-Scene
       milkyWayGroup.visible = mwAlpha > 0.01;
       if (milkyWayGroup.visible) {
-        // Gentle galactic rotation (clockwise as viewed from North Galactic Pole)
+        // Galactic rotation (clockwise as viewed from North Galactic Pole)
         if (rotateGalaxies) {
-          mwSpinAngle -= safeDt * 0.022;
+          mwSpinAngle -= safeDt * 0.048 * speedMult;
         }
         mwDiskGroup.rotation.y = mwSpinAngle;
         const mwScale = THREE.MathUtils.lerp(0.24, 1.0, mwBlend);
@@ -1229,8 +1242,12 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         const isMwHovered = hoveredGalaxyId === 'gal-milky-way';
         const isMwSelected = selectedGalaxyId === 'gal-milky-way';
         if (rotateGalaxies) {
-          lgSpinAngle -= safeDt * 0.036;
+          lgSpinAngle -= safeDt * 0.072 * speedMult;
+          if (turntableOrbit) {
+            lgTurntableAngle += safeDt * 0.045 * speedMult;
+          }
         }
+        localGroupGroup.rotation.y = lgTurntableAngle;
         lgMilkyWayDisk.points.rotation.y = lgSpinAngle;
         lgMilkyWayDisk.material.uniforms.uOpacity.value = lgAlpha;
         lgMilkyWayDisk.material.uniforms.uGlowIntensity.value =
@@ -1244,8 +1261,12 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           const isMatch = visibleGalaxyIds === null || visibleGalaxyIds.has(nb.node.galaxy.id);
           const visGain = isSel || isHov ? 1.0 : isMatch ? 0.95 : 0.25;
 
-          if (rotateGalaxies && nb.isSpinningDisk) {
-            nb.diskPoints.rotation.y -= safeDt * nb.spinRate;
+          if (rotateGalaxies) {
+            if (nb.isSpinningDisk) {
+              nb.diskPoints.rotation.y -= safeDt * nb.spinRate * 1.85 * speedMult;
+            } else {
+              nb.diskPoints.rotation.y -= safeDt * 0.018 * speedMult;
+            }
           }
           nb.starMaterial.uniforms.uOpacity.value = lgAlpha * visGain;
           nb.starMaterial.uniforms.uGlowIntensity.value =
@@ -1331,7 +1352,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       } else if (scaleMode === 'local-group' && selectedGalaxyId && lgAlpha > 0.2) {
         const node = galaxyNodeById.get(selectedGalaxyId);
         if (node) {
-          reticleGroup.position.set(node.sceneX, node.sceneY, node.sceneZ);
+          _tmpVec.set(node.sceneX, node.sceneY, node.sceneZ);
+          if (localGroupGroup.rotation.y !== 0) {
+            _tmpVec.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
+          }
+          reticleGroup.position.copy(_tmpVec);
           reticleRadius = Math.max(7.2, node.visualRadius * 1.12);
           showReticle = true;
         }
@@ -1396,7 +1421,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       ) {
         const node = galaxyNodeById.get(hoveredGalaxyId);
         if (node) {
-          hoverReticleGroup.position.set(node.sceneX, node.sceneY, node.sceneZ);
+          _tmpVec.set(node.sceneX, node.sceneY, node.sceneZ);
+          if (localGroupGroup.rotation.y !== 0) {
+            _tmpVec.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
+          }
+          hoverReticleGroup.position.copy(_tmpVec);
           hoverRadius = Math.max(8.2, node.visualRadius * 1.22);
           showHoverReticle = true;
         }

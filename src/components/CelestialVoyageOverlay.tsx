@@ -1,21 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Compass,
+  Copy,
+  Link2,
   List,
   Pause,
   Play,
   RotateCcw,
+  Share2,
   X,
 } from 'lucide-react';
 import {
+  buildVoyageShareSummary,
+  buildVoyageShareUrl,
   CELESTIAL_VOYAGE_STOPS,
   CelestialVoyageStop,
   VOYAGE_CHAPTERS,
+  VoyageShareScope,
 } from '../data/celestialVoyage';
 
 interface CelestialVoyageOverlayProps {
@@ -33,6 +40,34 @@ interface CelestialVoyageOverlayProps {
   onClose: () => void;
 }
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below when Clipboard API is restricted in sandboxed iframes
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
   currentStopIndex,
   isAutoPlaying,
@@ -47,6 +82,10 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
   onClose,
 }) => {
   const [itineraryOpen, setItineraryOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareScope, setShareScope] = useState<VoyageShareScope>('stop');
+  const [copiedMode, setCopiedMode] = useState<'link' | 'summary' | 'native' | null>(null);
+  const copyFeedbackTimerRef = useRef<number | null>(null);
 
   const safeIndex = Math.max(0, Math.min(CELESTIAL_VOYAGE_STOPS.length - 1, currentStopIndex));
   const stop: CelestialVoyageStop = CELESTIAL_VOYAGE_STOPS[safeIndex];
@@ -54,6 +93,66 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
   const isFirst = safeIndex === 0;
   const isLast = safeIndex === totalStops - 1;
   const overallPercent = Math.round(((safeIndex + 1) / totalStops) * 100);
+
+  const canUseNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const shareUrl = useMemo(() => {
+    const baseHref =
+      typeof window !== 'undefined' ? window.location.href : 'https://celestial-orrery.local/';
+    return buildVoyageShareUrl(baseHref, shareScope === 'stop' ? stop.id : null);
+  }, [shareScope, stop.id]);
+
+  const sharePayload = useMemo(
+    () => buildVoyageShareSummary(stop, totalStops, shareUrl, shareScope),
+    [shareScope, shareUrl, stop, totalStops]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (copyFeedbackTimerRef.current !== null) {
+        window.clearTimeout(copyFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashCopiedState = (mode: 'link' | 'summary' | 'native') => {
+    setCopiedMode(mode);
+    if (copyFeedbackTimerRef.current !== null) {
+      window.clearTimeout(copyFeedbackTimerRef.current);
+    }
+    copyFeedbackTimerRef.current = window.setTimeout(() => {
+      setCopiedMode(null);
+    }, 2400);
+  };
+
+  const handleCopyLink = async () => {
+    const ok = await copyTextToClipboard(sharePayload.url);
+    if (ok) flashCopiedState('link');
+  };
+
+  const handleCopySummary = async () => {
+    const ok = await copyTextToClipboard(`${sharePayload.text}\n${sharePayload.url}`);
+    if (ok) flashCopiedState('summary');
+  };
+
+  const handleNativeShare = async () => {
+    if (!canUseNativeShare) {
+      await handleCopyLink();
+      return;
+    }
+    try {
+      await navigator.share({
+        title: sharePayload.title,
+        text: sharePayload.text,
+        url: sharePayload.url,
+      });
+      flashCopiedState('native');
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      await handleCopyLink();
+    }
+  };
 
   return (
     <aside
@@ -75,6 +174,25 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShareOpen((o) => !o)}
+            aria-expanded={shareOpen}
+            title="Share this Celestial Voyage link"
+            aria-label="Share Celestial Voyage"
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+              shareOpen || copiedMode !== null
+                ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                : 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:text-white hover:border-cyan-400/45'
+            }`}
+          >
+            {copiedMode !== null ? (
+              <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+            ) : (
+              <Share2 className="w-3 h-3 text-cyan-400 shrink-0" />
+            )}
+            <span>{copiedMode !== null ? 'Shared' : 'Share'}</span>
+          </button>
           <button
             type="button"
             onClick={onRestartFromEarth}
@@ -105,6 +223,106 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
           }}
         />
       </div>
+
+      {/* Collapsible Share Voyage Drawer */}
+      {shareOpen && (
+        <div className="px-4 py-3 border-b border-slate-800/90 bg-[#060a13] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-300">Share Voyage Deep Link</span>
+            <div className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5 text-[10px]">
+              <button
+                type="button"
+                onClick={() => setShareScope('stop')}
+                className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                  shareScope === 'stop'
+                    ? 'bg-cyan-500/20 text-cyan-200 font-medium'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Stop #{stop.order}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareScope('full')}
+                className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                  shareScope === 'full'
+                    ? 'bg-cyan-500/20 text-cyan-200 font-medium'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                From Earth
+              </button>
+            </div>
+          </div>
+
+          <input
+            type="text"
+            readOnly
+            aria-label="Shareable Celestial Voyage URL"
+            value={sharePayload.url}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full rounded-md border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 font-mono-tabular text-[11px] text-slate-300 focus:outline-none focus:border-cyan-400/60"
+          />
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                copiedMode === 'link'
+                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                  : 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25'
+              }`}
+            >
+              {copiedMode === 'link' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Link Copied</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopySummary}
+              className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                copiedMode === 'summary'
+                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                  : 'border-slate-700/90 bg-slate-900/80 text-slate-200 hover:text-white hover:border-slate-600'
+              }`}
+            >
+              {copiedMode === 'summary' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Summary Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Copy Note</span>
+                </>
+              )}
+            </button>
+
+            {canUseNativeShare && (
+              <button
+                type="button"
+                onClick={handleNativeShare}
+                title="Share via system share sheet"
+                aria-label="Share via system share sheet"
+                className="flex items-center justify-center px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-slate-900/80 text-slate-200 hover:text-white hover:border-cyan-400/50 text-[11px] font-medium transition-colors cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5 text-cyan-300" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Chapter Progress Rail */}
       <div className="px-4 pt-3 pb-2 border-b border-slate-800/80">

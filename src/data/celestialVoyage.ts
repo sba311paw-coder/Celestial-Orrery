@@ -605,3 +605,100 @@ export const CELESTIAL_VOYAGE_STOPS: CelestialVoyageStop[] = [
     glossaryTermIds: ['local-group', 'redshift-blueshift'],
   },
 ];
+
+export type VoyageShareScope = 'stop' | 'full';
+
+export interface VoyageSharePayload {
+  title: string;
+  text: string;
+  url: string;
+}
+
+export interface ParsedVoyageShareParams {
+  active: boolean;
+  stopIndex: number;
+  stopId: string | null;
+}
+
+/**
+ * Builds a clean shareable deep-link URL for A Celestial Voyage.
+ * Pass a valid stopId to link directly to that stop, or null/undefined to start from Earth.
+ */
+export function buildVoyageShareUrl(baseHref: string, stopId?: string | null): string {
+  const validStop = stopId
+    ? CELESTIAL_VOYAGE_STOPS.find((s) => s.id === stopId) ?? null
+    : null;
+
+  try {
+    const parsed = new URL(baseHref, 'https://celestial-orrery.local');
+    parsed.searchParams.set('voyage', '1');
+    if (validStop) {
+      parsed.searchParams.set('stop', validStop.id);
+    } else {
+      parsed.searchParams.delete('stop');
+    }
+    return parsed.toString();
+  } catch {
+    const query = validStop
+      ? `?voyage=1&stop=${encodeURIComponent(validStop.id)}`
+      : '?voyage=1';
+    return `${baseHref.split('?')[0]}${query}`;
+  }
+}
+
+/**
+ * Parses URL search parameters (`?voyage=1&stop=stop-andromeda` or `?voyage=1&stop=14`)
+ * to determine whether a shared Celestial Voyage link should auto-launch and at which stop.
+ */
+export function parseVoyageShareParams(search: string): ParsedVoyageShareParams {
+  const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+  const rawVoyage = (params.get('voyage') ?? '').trim().toLowerCase();
+  const rawStop = (params.get('stop') ?? '').trim();
+
+  let matchedIndex = -1;
+  if (rawStop) {
+    matchedIndex = CELESTIAL_VOYAGE_STOPS.findIndex(
+      (s) => s.id.toLowerCase() === rawStop.toLowerCase()
+    );
+    if (matchedIndex < 0 && /^\d+$/.test(rawStop)) {
+      const orderNum = Number.parseInt(rawStop, 10);
+      if (orderNum >= 1 && orderNum <= CELESTIAL_VOYAGE_STOPS.length) {
+        matchedIndex = orderNum - 1;
+      }
+    }
+  }
+
+  const voyageExplicit = rawVoyage === '1' || rawVoyage === 'true' || rawVoyage === 'yes';
+  const active = voyageExplicit || matchedIndex >= 0;
+  const stopIndex = matchedIndex >= 0 ? matchedIndex : 0;
+
+  return {
+    active,
+    stopIndex,
+    stopId: active ? CELESTIAL_VOYAGE_STOPS[stopIndex].id : null,
+  };
+}
+
+/**
+ * Builds a concise, informative share title and summary for clipboard or Web Share API.
+ */
+export function buildVoyageShareSummary(
+  stop: CelestialVoyageStop,
+  totalStops: number,
+  shareUrl: string,
+  scope: VoyageShareScope = 'stop'
+): VoyageSharePayload {
+  if (scope === 'full') {
+    return {
+      title: 'A Celestial Voyage — Earth to the Virgo Cluster',
+      text: `Join A Celestial Voyage across ${totalStops} stops from Earth through our Solar System, Voyager 1, Milky Way black holes, and 24 neighboring galaxies:`,
+      url: shareUrl,
+    };
+  }
+  return {
+    title: `A Celestial Voyage — ${stop.title}`,
+    text: `A Celestial Voyage · Stop ${stop.order} of ${totalStops}: ${stop.title} (${stop.distanceFromEarthLabel}) — ${stop.subtitle}.`,
+    url: shareUrl,
+  };
+}
+

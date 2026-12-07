@@ -1,10 +1,10 @@
-# Google Celestial Orrery
+# Celestial-Orrery
 
-![Google Celestial Orrery — All 24 Galaxies Cosmic Panorama (55 Mly)](./celestial-orrery-solar-2027-11-23.png)
+![Celestial-Orrery — All 24 Galaxies Cosmic Panorama (55 Mly)](./celestial-orrery-solar-2027-11-23.png)
 
 ## Introduction
 
-**Google Celestial Orrery** is an interactive, multi-scale 3D astronomical simulator built with React, TypeScript, Tailwind CSS, and Three.js. Starting from the **Solar System (Sol)** and **Voyager 1 & 2** crossing the heliopause, it expands outward through nearby exoplanet systems (**TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**), the 50+ star local neighborhood, the **Milky Way Galaxy (100 kly)** with public-domain black holes, and **24 clickable neighboring galaxies spanning 55 million light-years** out to the Virgo Cluster.
+**Celestial-Orrery** is an interactive, multi-scale 3D astronomical simulator built with React, TypeScript, Tailwind CSS, and Three.js. Starting from the **Solar System (Sol)** and **Voyager 1 & 2** crossing the heliopause, it expands outward through nearby exoplanet systems (**TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**), the 50+ star local neighborhood, the **Milky Way Galaxy (100 kly)** with public-domain black holes, and **24 clickable neighboring galaxies spanning 55 million light-years** out to the Virgo Cluster.
 
 Every orbital position, stellar coordinate, black hole record, spacecraft trajectory, and extragalactic map is grounded in publicly available scientific data (NASA/JPL Horizons, ESA Gaia DR3/DR4, Cosmicflows-4, Event Horizon Telescope, JWST, Hubble, and Chandra), running directly in the browser with Newton–Raphson Keplerian mechanics and no external API keys required for the 3D simulation.
 
@@ -46,11 +46,12 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 ## Latest Application Updates
 
 - **24-Galaxy Extragalactic & Milky Way Explorer (`Shift+\`)**: Seamless scale switching between the **Milky Way (100 kly)** (BeSSeL spiral arms, Orion Spur Solar System beacon, Carina Nebula, Omega Centauri) and **All 24 Galaxies (55 Mly)** mapped in Cosmicflows-4 Galactic coordinates with clickable 3D selection, region/search filtering, gravitational filaments, and relativistic jets on M87 and Centaurus A.
-- **Interactive Galaxy Rotation Toggle & Galaxy Zoom Controls**: Pause or resume smooth disk rotation (`Rotation: On / Off`) across both the Milky Way and neighboring spiral galaxies without snapping, and zoom smoothly from close-up inspection out to the full 24-galaxy panorama via `−`/`+` buttons, a logarithmic zoom slider with live magnification readout, and one-click **Zoom Out All**.
+- **Interactive Galaxy Rotation, 3D Spin & Refined Zoom Gestures**: Toggle disk rotation (`Rotation: On / Off`), adjust rotation speed (`0.5×–4×`), enable 3D turntable spin, and zoom smoothly across scales via wheel/pinch gestures, `−`/`+` controls, logarithmic zoom slider, and one-click **Zoom Out All**.
 - **Planets, Atmospheric & ISM Spectroscopy Data per Galaxy**: Clicking any galaxy displays scientifically grounded planetary status (confirmed Milky Way exoplanets, peer-reviewed extragalactic planet candidates `M51-ULS-1b` and `PA-99-N2 b`, JWST metal-poor protoplanetary disks in the SMC/LMC) alongside metallicity and spectroscopic species data.
 - **Public-Domain Black Holes & Voyager 1 & 2 Interstellar Tracker**: Visualizes public-domain Milky Way and extragalactic black holes (**Sagittarius A\***, **Gaia BH21**, **Gaia BH3**, **Cygnus X-1**, **Omega Centauri IMBH**, **M87\***, **Centaurus A**) with high-resolution event-horizon shadows and Schwarzschild radius metrics, plus a dedicated **Voyager 1 & 2** tab tracking live heliocentric AU, velocity, and one-way light-time across the heliopause.
-- **A Celestial Voyage (25-Stop Guided Cosmic Tour)**: Launches an automated, narratively briefed journey from **Earth** across **5 cosmic chapters** (*Solar System → Nearby Stars → Milky Way → Local Group → Nearby Groups & Virgo*), visiting planets, Voyager 1, exoplanets, Milky Way black holes, and 13 extragalactic landmarks before concluding with a wide 24-galaxy cosmic panorama.
-- **Navigation History Breadcrumb Bar**: Tracks visited planets, star systems, Voyager probes, and galaxies directly below the top header for one-click backward/forward jumps.
+- **A Celestial Voyage (25-Stop Guided Tour) & Shareable Deep Links**: Launches an automated, narratively briefed journey from **Earth** across **5 cosmic chapters** (*Solar System → Nearby Stars → Milky Way → Local Group → Nearby Groups & Virgo*), complete with a built-in **Share** drawer to copy deep links or summaries for the current stop or full journey and auto-launch shared URLs.
+- **Focus Sun Quick Action & Navigation History Breadcrumb Bar**: Includes a dedicated **Focus Sun** button in the bottom dock to return directly to the Sun from any star system, cluster, or galaxy view, alongside a persistent breadcrumb bar below the top header for one-click backward/forward jumps.
+- **WebXR VR/AR & Apple visionOS Compliance + Setup Guide**: Full WebXR stereoscopic VR/AR and Apple Vision Pro USDZ Quick Look support with a built-in **VR / visionOS Setup Guide** modal detailing compatible hardware, Safari/WebXR flags, and spatial gestures.
 - **Astronomy Glossary & Public-Domain Resource Library**: Accessible under **Tools**, offering searchable, categorized terminology definitions with direct links to NASA, ESA, JPL, EHT, and JWST reference pages, plus cross-links from Celestial Voyage stops.
 - **Streamlined Top Navigation & Sharp Deep-Space Rendering**: Reordered top bar (`Galaxy` → `Sol System` → `Voyager 1 & 2` → `Star Cluster` → `Screenshot` → `A Celestial Voyage` → `Tools`) and refined galaxy shaders, close-range bloom damping, and post-processing controls for crisp, blur-free close-up inspection of Sagittarius A* and galactic cores.
 
@@ -73,10 +74,10 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 
 ### Option 1: Download as a ZIP (No Git Required)
 
-1. Open the repository on GitHub: `https://github.com/sba311paw-coder/Google-Celestial-Orrery`.
+1. Open the repository on GitHub: `https://github.com/sba311paw-coder/Celestial-Orrery`.
 2. Click the green **`<> Code`** button near the top right of the repository page.
 3. Select **Download ZIP** and extract the archive to a folder on your computer.
-4. Open a terminal in the extracted `Google-Celestial-Orrery` folder, install dependencies, and start the app:
+4. Open a terminal in the extracted `Celestial-Orrery` folder, install dependencies, and start the app:
    ```bash
    npm install
    npm run dev
@@ -87,8 +88,8 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 
 1. Clone the repository and enter the project directory:
    ```bash
-   git clone https://github.com/sba311paw-coder/Google-Celestial-Orrery.git
-   cd Google-Celestial-Orrery
+   git clone https://github.com/sba311paw-coder/Celestial-Orrery.git
+   cd Celestial-Orrery
    ```
 2. Install dependencies:
    ```bash
@@ -112,7 +113,7 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 | `npm run build` | Builds the optimized production bundle into `dist/`. |
 | `npm run preview` | Serves the production build from `dist/` locally for verification. |
 | `npm run lint` | Runs TypeScript type-checking (`tsc --noEmit`). |
-| `npm test` | Runs the Vitest unit test suite (19 test files / 183 tests). |
+| `npm test` | Runs the Vitest unit test suite (19 test files / 186 tests). |
 | `npm run clean` | Removes `dist/` build artifacts. |
 
 ## Project Structure & Key Components
@@ -144,7 +145,7 @@ src/
 │   ├── SolarSystemNotesModal.tsx    # Reference catalog, editable field notes & live Google Search grounded updates
 │   └── KeyboardShortcutsModal.tsx   # Interactive reference for all keyboard shortcuts (?)
 ├── data/
-│   ├── __tests__/                   # 19 Vitest suites (183 tests covering orbits, galaxies, voyage, glossary, XR, etc.)
+│   ├── __tests__/                   # 19 Vitest suites (186 tests covering orbits, galaxies, voyage, glossary, XR, etc.)
 │   ├── galacticCatalog.ts           # Milky Way spiral arms, landmarks, 24-galaxy catalog & logarithmic zoom math
 │   ├── blackHoles.ts                # Public-domain Milky Way & extragalactic black hole catalog (Gaia/EHT/Chandra/HST)
 │   ├── voyagerMissions.ts           # NASA/JPL Horizons Voyager 1 & 2 ephemeris & heliopause trajectory solver

@@ -37,6 +37,7 @@ import {
   formatGalaxyZoomMagnification,
   formatPlanetStatusCompact,
   formatRadialVelocity,
+  GALAXY_ROTATION_SPEED_PRESETS,
   GALAXY_ZOOM_BOUNDS,
   galaxyDistanceToZoomSlider,
   GalaxyFilters,
@@ -442,28 +443,78 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               </div>
             )}
 
+            {/* Galaxy Rotation & Speed Control */}
+            <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-2.5 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  aria-pressed={layerOptions.rotateGalaxies}
+                  onClick={() =>
+                    onChangeLayerOptions({ rotateGalaxies: !layerOptions.rotateGalaxies })
+                  }
+                  title="Toggle galaxy disk rotation on or off"
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-[10.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                    layerOptions.rotateGalaxies
+                      ? 'border-cyan-400/55 bg-cyan-500/16 text-cyan-100'
+                      : 'border-slate-800 bg-[#0b1222] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {layerOptions.rotateGalaxies ? (
+                    <RotateCw className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>Galaxy Rotation: {layerOptions.rotateGalaxies ? 'On' : 'Off'}</span>
+                </button>
+                {scaleMode === 'local-group' && (
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.turntableOrbit}
+                    disabled={!layerOptions.rotateGalaxies}
+                    onClick={() =>
+                      onChangeLayerOptions({ turntableOrbit: !layerOptions.turntableOrbit })
+                    }
+                    title="Gently rotate the 3D 24-galaxy cosmic web like a spatial observatory turntable"
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                      layerOptions.turntableOrbit && layerOptions.rotateGalaxies
+                        ? 'border-violet-400/55 bg-violet-500/20 text-violet-100'
+                        : 'border-slate-800 bg-[#0b1222] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Orbit className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>3D Spin</span>
+                  </button>
+                )}
+              </div>
+              {layerOptions.rotateGalaxies && (
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[10px] text-slate-500">Spin Speed</span>
+                  <div className="flex items-center gap-1" role="group" aria-label="Galaxy rotation speed">
+                    {GALAXY_ROTATION_SPEED_PRESETS.map((spd) => {
+                      const active = Math.abs(layerOptions.rotationSpeed - spd) < 0.05;
+                      return (
+                        <button
+                          key={spd}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onChangeLayerOptions({ rotationSpeed: spd })}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border transition-colors cursor-pointer ${
+                            active
+                              ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                              : 'border-slate-800 bg-[#0b1222] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {spd}×
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* 3D Visual Layer Sub-Toggles */}
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <button
-                type="button"
-                aria-pressed={layerOptions.rotateGalaxies}
-                onClick={() =>
-                  onChangeLayerOptions({ rotateGalaxies: !layerOptions.rotateGalaxies })
-                }
-                title="Toggle galaxy disk rotation on or off"
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                  layerOptions.rotateGalaxies
-                    ? 'border-cyan-400/55 bg-cyan-500/16 text-cyan-100'
-                    : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {layerOptions.rotateGalaxies ? (
-                  <RotateCw className="w-3 h-3 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Pause className="w-3 h-3 shrink-0" aria-hidden="true" />
-                )}
-                <span>Rotation: {layerOptions.rotateGalaxies ? 'On' : 'Off'}</span>
-              </button>
               <button
                 type="button"
                 aria-pressed={layerOptions.showDistanceRings}

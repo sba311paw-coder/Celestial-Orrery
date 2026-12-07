@@ -15,13 +15,17 @@ import {
   computeArTabletopRigPose,
   computeVrRigYawRadians,
   DEFAULT_WEBXR_STATUS,
+  getActiveSpatialOuterRadius,
   getArScalePreset,
   getArUnavailableReason,
   getNavigatorXr,
   getVrUnavailableReason,
+  getXrVrMaxFlightRadius,
+  isGazeOrTransientInputSource,
   probeAllWebXrCapabilities,
   probeWebXrSupport,
   requestCrossPlatformArSession,
+  requestCrossPlatformVrSession,
   WebXrStatusSnapshot,
   XrSessionMode,
 } from '../three/webXrController';
@@ -1518,6 +1522,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let arHitTestSource: XRHitTestSource | null = null;
     let arHitTestRequested = false;
     let lastArScalePreset = propsRef.current.displaySettings.arScalePreset;
+    let lastArSpatialRadius = getActiveSpatialOuterRadius(
+      propsRef.current.system.orreryOuterRadius,
+      propsRef.current.displaySettings.galaxyView,
+      propsRef.current.galaxyScaleMode ?? 'milky-way'
+    );
     let xrManualOffset = false;
     let webXrStatus: WebXrStatusSnapshot = { ...DEFAULT_WEBXR_STATUS };
 
@@ -1576,15 +1585,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       composer.addPass(outputPass);
     }
 
-    // 4. OrbitControls with smooth exponential damping
+    // 4. OrbitControls with smooth exponential damping & multi-touch / visionOS gesture support
+    renderer.domElement.style.touchAction = 'none';
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
+    controls.rotateSpeed = 0.85;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_ROTATE,
+    };
     controls.minDistance = 1.5;
     controls.maxDistance = 270;
     controls.maxPolarAngle = Math.PI * 0.92;
     controls.minPolarAngle = 0.01;
     controls.target.set(0, 0, 0);
+
+    const _zoomOffset = new THREE.Vector3();
+    let wheelZoomLogImpulse = 0;
+    let lastSafariGestureScale = 1;
 
     const cancelTransitionOnUserDrag = () => {
       const wasFastTravel = cameraFlightRef.current.isFastTravel;
@@ -1603,6 +1624,76 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     };
     controls.addEventListener('start', cancelTransitionOnUserDrag);
+
+    // Refined logarithmic wheel + trackpad pinch-to-zoom handler (capture phase overrides coarse linear wheel jumps
+    // while keeping native two-finger touch DOLLY_ROTATE on touchscreens & Apple visionOS Safari)
+    const onCanvasWheel = (e: WheelEvent) => {
+      if (renderer.xr.isPresenting || !controls.enabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (
+        cameraFlightRef.current.active ||
+        cameraFlightRef.current.pendingInit ||
+        interstellarStateRef.current.active
+      ) {
+        cancelTransitionOnUserDrag();
+      }
+
+      // Normalize across pixel (trackpad), line (mouse wheel), and page delta modes
+      let deltaPx = e.deltaY;
+      if (e.deltaMode === 1) {
+        deltaPx *= 26;
+      } else if (e.deltaMode === 2) {
+        deltaPx *= 260;
+      }
+      if (!Number.isFinite(deltaPx) || Math.abs(deltaPx) < 1e-4) return;
+      const clampedDelta = THREE.MathUtils.clamp(deltaPx, -180, 180);
+
+      // Trackpad pinch gestures emit wheel events with ctrlKey=true and finer pixel deltas
+      const gain = e.ctrlKey ? 0.0052 : 0.00165;
+      const scaleBoost = propsRef.current.displaySettings.galaxyView ? 1.2 : 1.0;
+      wheelZoomLogImpulse = THREE.MathUtils.clamp(
+        wheelZoomLogImpulse + clampedDelta * gain * scaleBoost,
+        -1.15,
+        1.15
+      );
+    };
+
+    // Prevent Safari / iPadOS / Apple visionOS browser-level page zoom on trackpad/touch pinch gestures
+    const onSafariGestureStart = (e: Event) => {
+      if (renderer.xr.isPresenting) return;
+      e.preventDefault();
+      const ge = e as Event & { scale?: number };
+      lastSafariGestureScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
+      if (cameraFlightRef.current.active || cameraFlightRef.current.pendingInit) {
+        cancelTransitionOnUserDrag();
+      }
+    };
+
+    const onSafariGestureChange = (e: Event) => {
+      if (renderer.xr.isPresenting || !controls.enabled) return;
+      e.preventDefault();
+      const ge = e as Event & { scale?: number };
+      const curScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
+      const ratio = curScale / Math.max(1e-3, lastSafariGestureScale);
+      lastSafariGestureScale = curScale;
+      if (Math.abs(ratio - 1) > 1e-4) {
+        // Pinch out (ratio > 1) zooms in (negative log distance impulse)
+        const logStep = -Math.log(ratio) * 1.15;
+        wheelZoomLogImpulse = THREE.MathUtils.clamp(wheelZoomLogImpulse + logStep, -1.15, 1.15);
+      }
+    };
+
+    const onSafariGestureEnd = (e: Event) => {
+      e.preventDefault();
+      lastSafariGestureScale = 1;
+    };
+
+    renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: false, capture: true });
+    renderer.domElement.addEventListener('gesturestart', onSafariGestureStart, { passive: false });
+    renderer.domElement.addEventListener('gesturechange', onSafariGestureChange, { passive: false });
+    renderer.domElement.addEventListener('gestureend', onSafariGestureEnd, { passive: false });
 
     // 5. Studio + Astrophysical Lighting Rig
     const initialLighting = resolveLightingRigTargets(
@@ -4246,13 +4337,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       if (isXrPresenting) {
         const xrCam = renderer.xr.getCamera();
+        const activeSpatialRadius = getActiveSpatialOuterRadius(
+          curSys.orreryOuterRadius,
+          curGalaxyView,
+          curGalaxyScaleMode
+        );
+        const xrMaxFlightRadius = getXrVrMaxFlightRadius(curGalaxyView, curGalaxyScaleMode);
+
+        // Suppress floating controller laser rays on Apple visionOS eye-gaze / transient-pointer sessions
+        if (activeXrSession) {
+          const inputSrcs = activeXrSession.inputSources;
+          const src0 = inputSrcs && inputSrcs.length > 0 ? inputSrcs[0] : null;
+          const src1 = inputSrcs && inputSrcs.length > 1 ? inputSrcs[1] : null;
+          xrRay0.root.visible = Boolean(src0) && !isGazeOrTransientInputSource(src0);
+          xrRay1.root.visible = Boolean(src1) && !isGazeOrTransientInputSource(src1);
+        }
+
         if (activeXrMode === 'ar') {
-          // Live AR tabletop/studio/room scale adjustment
-          if (curDisplay.arScalePreset !== lastArScalePreset) {
+          // Live AR tabletop/studio/room scale adjustment (syncs across Solar System, Milky Way, and 24 Galaxies)
+          if (
+            curDisplay.arScalePreset !== lastArScalePreset ||
+            Math.abs(activeSpatialRadius - lastArSpatialRadius) > 0.5
+          ) {
             lastArScalePreset = curDisplay.arScalePreset;
+            lastArSpatialRadius = activeSpatialRadius;
             const targetDiam = getArScalePreset(curDisplay.arScalePreset).diameterMeters;
             const nextInvScale = computeArRigInverseScale(
-              curSys.orreryOuterRadius,
+              activeSpatialRadius,
               targetDiam
             );
             const prevInvScale = Math.max(1e-3, xrRig.scale.x);
@@ -4314,7 +4425,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             renderer.xr.getSession(),
             xrRig,
             xrCam,
-            dt * 0.45
+            dt * 0.45,
+            xrMaxFlightRadius
           );
         } else {
           // In immersive VR, headset 6DoF controls the local camera while xrRig moves smoothly
@@ -4324,11 +4436,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             renderer.xr.getSession(),
             xrRig,
             xrCam,
-            dt
+            dt,
+            xrMaxFlightRadius
           );
           if (userFlew) {
             xrManualOffset = true;
-          } else if (focusedPlanet && !xrManualOffset) {
+          } else if (focusedPlanet && !xrManualOffset && !curGalaxyView) {
             const prevP = prevPlanetPos.get(focusedPlanet.data.id);
             if (prevP) {
               xrRig.position.x += focusedPlanet.root.position.x - prevP.x;
@@ -4481,6 +4594,38 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             : curStarClusterView
               ? 1.2
               : 1.0;
+
+          // Apply smooth, inertia-damped logarithmic wheel & trackpad/Safari pinch zoom
+          if (
+            Math.abs(wheelZoomLogImpulse) > 1e-4 &&
+            !cameraFlightRef.current.active &&
+            !cameraFlightRef.current.pendingInit &&
+            controls.enabled
+          ) {
+            const safeZoomDt = Math.max(0.001, Math.min(dt, 0.05));
+            const dampStep = isSoftwareGl ? 1.0 : 1 - Math.exp(-15.0 * safeZoomDt);
+            const logDelta = wheelZoomLogImpulse * dampStep;
+            wheelZoomLogImpulse -= logDelta;
+            if (Math.abs(wheelZoomLogImpulse) < 1e-4) {
+              wheelZoomLogImpulse = 0;
+            }
+            _zoomOffset.copy(camera.position).sub(controls.target);
+            const curZoomDist = _zoomOffset.length();
+            if (curZoomDist > 1e-4) {
+              const minZoomDist = curGalaxyView
+                ? curGalaxyScaleMode === 'local-group'
+                  ? 38
+                  : 22
+                : controls.minDistance;
+              const nextZoomDist = THREE.MathUtils.clamp(
+                curZoomDist * Math.exp(logDelta),
+                minZoomDist,
+                controls.maxDistance
+              );
+              _zoomOffset.multiplyScalar(nextZoomDist / curZoomDist);
+              camera.position.copy(controls.target).add(_zoomOffset);
+            }
+          }
 
           // Lazily construct Galactic & Local Group layer before camera flight so targets resolve immediately
           if (curGalaxyView && !galacticLayer) {
@@ -5665,6 +5810,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           showArmLabels: curGalaxyLayerOptions.showArmLabels,
           showBlackHoles: curGalaxyLayerOptions.showBlackHoles,
           rotateGalaxies: curGalaxyLayerOptions.rotateGalaxies,
+          rotationSpeed: curGalaxyLayerOptions.rotationSpeed,
+          turntableOrbit: curGalaxyLayerOptions.turntableOrbit,
           starGlowIntensity: glowParams.clusterGlowGain,
         });
       }
@@ -7934,6 +8081,29 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       xrRaycaster.ray.origin.copy(_xrRayOrigin);
       xrRaycaster.ray.direction.copy(_xrRayDir);
 
+      // In Galaxy / Local Group view, support direct XR gaze-pinch & controller picking of galaxies, landmarks, and black holes
+      if (propsRef.current.displaySettings.galaxyView && galacticLayer) {
+        const curScale = propsRef.current.galaxyScaleMode ?? 'milky-way';
+        const showBh = propsRef.current.galaxyLayerOptions?.showBlackHoles ?? true;
+        const galTargets = galacticLayer.getPickTargets(curScale, showBh);
+        xrRaycaster.layers.enableAll();
+        const galHits = xrRaycaster.intersectObjects(galTargets, false);
+        xrRaycaster.layers.set(1);
+        if (galHits.length > 0) {
+          const ud = galHits[0].object.userData as { kind?: string; id?: string } | undefined;
+          if (ud?.id) {
+            if (ud.kind === 'galaxy') {
+              propsRef.current.onSelectGalaxy?.(ud.id);
+            } else if (ud.kind === 'black-hole') {
+              propsRef.current.onSelectBlackHole?.(ud.id);
+            } else if (ud.kind === 'landmark') {
+              propsRef.current.onSelectLandmark?.(ud.id);
+            }
+            return;
+          }
+        }
+      }
+
       const hits = xrRaycaster.intersectObjects(rayTargets, false);
       if (hits.length > 0) {
         const bodyId = hits[0].object.userData?.bodyId as string | undefined;
@@ -7968,11 +8138,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         return;
       }
 
-      // In AR passthrough, selecting while surface reticle is visible anchors the star system onto the detected plane
+      // In AR passthrough, selecting while surface reticle is visible anchors the star system or galaxy map onto the detected plane
       if (activeXrMode === 'ar' && arReticle.root.visible) {
         _arHitPos.setFromMatrixPosition(arReticle.root.matrix);
         const invScale = Math.max(1e-3, xrRig.scale.x);
-        // Lift the host star 0.22m above the detected tabletop/floor surface so planets and rings clear cleanly
+        // Lift the host star / galactic core 0.22m above the detected tabletop/floor surface so planets and disks clear cleanly
         _arAnchorVec
           .set(_arHitPos.x, _arHitPos.y + 0.22, _arHitPos.z)
           .multiplyScalar(invScale)
@@ -7986,12 +8156,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const onXrControllerSqueeze = () => {
       if (!renderer.xr.isPresenting) return;
       propsRef.current.onSelectBody(null);
+      const isGalView = propsRef.current.displaySettings.galaxyView;
+      const galScale = propsRef.current.galaxyScaleMode ?? 'milky-way';
       if (activeXrMode === 'ar') {
-        const arPose = computeArTabletopRigPose(
+        const activeRadius = getActiveSpatialOuterRadius(
           propsRef.current.system.orreryOuterRadius,
+          isGalView,
+          galScale
+        );
+        const arPose = computeArTabletopRigPose(
+          activeRadius,
           propsRef.current.displaySettings.arScalePreset,
           activeXrRefSpaceType
         );
+        lastArSpatialRadius = activeRadius;
         xrRig.scale.setScalar(arPose.invScale);
         xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
         xrRig.rotation.set(0, 0, 0);
@@ -7999,8 +8177,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         xrManualOffset = false;
         return;
       }
-      const defPos = propsRef.current.system.defaultCameraPos;
-      xrRig.position.set(defPos[0], defPos[1], defPos[2]);
+      if (isGalView) {
+        if (galScale === 'milky-way') {
+          xrRig.position.set(0, 148, 198);
+        } else {
+          xrRig.position.set(62, 415, 575);
+        }
+      } else {
+        const defPos = propsRef.current.system.defaultCameraPos;
+        xrRig.position.set(defPos[0], defPos[1], defPos[2]);
+      }
       xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }), 0);
       xrManualOffset = false;
     };
@@ -8140,14 +8326,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       emitWebXrStatus({ support: 'supported', isTransitioning: true, errorMessage: null });
       try {
-        let session: XRSession;
-        try {
-          session = await xr.requestSession('immersive-vr', {
-            optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'],
-          });
-        } catch {
-          session = await xr.requestSession('immersive-vr');
-        }
+        const session = await requestCrossPlatformVrSession(xr);
 
         if (disposed) {
           await session.end();
@@ -8184,10 +8363,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         activeXrSession = session;
         activeXrMode = 'vr';
         session.addEventListener('end', handleXrSessionEnd);
+        try {
+          renderer.xr.setFoveation?.(0.5);
+        } catch {
+          // Foveation optional across runtimes
+        }
         activeXrRefSpaceType = await bindXrSessionWithFallback(session);
 
-        xrRay0.root.visible = true;
-        xrRay1.root.visible = true;
+        xrRay0.root.visible = false;
+        xrRay1.root.visible = false;
         arReticle.root.visible = false;
         emitWebXrStatus({
           support: 'supported',
@@ -8275,7 +8459,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       });
 
       try {
-        const session = await requestCrossPlatformArSession(xr);
+        const arDomOverlayRoot =
+          typeof document !== 'undefined'
+            ? document.getElementById('webxr-ar-dom-overlay')
+            : null;
+        const session = await requestCrossPlatformArSession(xr, arDomOverlayRoot);
 
         if (disposed) {
           await session.end();
@@ -8301,18 +8489,29 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         arHitTestSource = null;
         arHitTestRequested = false;
         session.addEventListener('end', handleXrSessionEnd);
+        try {
+          renderer.xr.setFoveation?.(0.5);
+        } catch {
+          // Foveation optional across runtimes
+        }
 
         // Bind XR session with graceful local-floor -> local fallback (Apple visionOS compatibility)
         activeXrRefSpaceType = await bindXrSessionWithFallback(session);
 
-        // Transparent passthrough backdrop & tabletop inverse rig scaling
+        // Transparent passthrough backdrop & tabletop inverse rig scaling (works for Solar System & Galaxy views)
         applyTransparentArBackdrop();
-        const arPose = computeArTabletopRigPose(
+        const activeSpatialRadius = getActiveSpatialOuterRadius(
           propsRef.current.system.orreryOuterRadius,
+          propsRef.current.displaySettings.galaxyView,
+          propsRef.current.galaxyScaleMode ?? 'milky-way'
+        );
+        const arPose = computeArTabletopRigPose(
+          activeSpatialRadius,
           propsRef.current.displaySettings.arScalePreset,
           activeXrRefSpaceType
         );
         lastArScalePreset = propsRef.current.displaySettings.arScalePreset;
+        lastArSpatialRadius = activeSpatialRadius;
         xrRig.scale.setScalar(arPose.invScale);
         xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
         xrRig.rotation.set(0, 0, 0);
@@ -8320,8 +8519,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         camera.quaternion.identity();
         xrManualOffset = false;
 
-        xrRay0.root.visible = true;
-        xrRay1.root.visible = true;
+        xrRay0.root.visible = false;
+        xrRay1.root.visible = false;
         arReticle.root.visible = false;
 
         emitWebXrStatus({
@@ -8435,6 +8634,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);
       controls.dispose();
+      renderer.domElement.removeEventListener('wheel', onCanvasWheel, { capture: true });
+      renderer.domElement.removeEventListener('gesturestart', onSafariGestureStart);
+      renderer.domElement.removeEventListener('gesturechange', onSafariGestureChange);
+      renderer.domElement.removeEventListener('gestureend', onSafariGestureEnd);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);

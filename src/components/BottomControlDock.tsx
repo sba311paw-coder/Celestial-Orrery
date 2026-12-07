@@ -81,6 +81,7 @@ interface BottomControlDockProps {
   onFastTravel: (systemId: string, planetId: string | null) => void;
   fastTravelTransit: FastTravelTransitState | null;
   onResetOverview: () => void;
+  onFocusSun?: () => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
   timeScaleDaysPerSec: number;
@@ -108,6 +109,7 @@ interface BottomControlDockProps {
   onLaunchUsdzAr: () => void;
   usdzExporting?: boolean;
   onDismissVrNotice: () => void;
+  onOpenXrGuide?: () => void;
 }
 
 const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
@@ -133,6 +135,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onFastTravel,
   fastTravelTransit,
   onResetOverview,
+  onFocusSun,
   isPlaying,
   onTogglePlay,
   timeScaleDaysPerSec,
@@ -160,6 +163,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onLaunchUsdzAr,
   usdzExporting = false,
   onDismissVrNotice,
+  onOpenXrGuide,
 }) => {
   const [fastTravelOpen, setFastTravelOpen] = useState(false);
   const [fastTravelScope, setFastTravelScope] = useState<'current' | 'all'>('current');
@@ -935,6 +939,18 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           >
             <Glasses className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
             <span className="leading-snug">{webXrStatus.errorMessage}</span>
+            {onOpenXrGuide && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDismissVrNotice();
+                  onOpenXrGuide();
+                }}
+                className="px-2 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/22 text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Setup Guide
+              </button>
+            )}
             <button
               type="button"
               onClick={onDismissVrNotice}
@@ -990,6 +1006,30 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             >
               <Compass className="w-3.5 h-3.5" />
               <span>Overview</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (onFocusSun) {
+                  onFocusSun();
+                } else {
+                  onSelectBody(system.star.id);
+                }
+              }}
+              title="Focus camera directly on the Sun (Sol)"
+              aria-label="Focus camera on the Sun"
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                system.id === 'solar' &&
+                focusedBodyId === 'sol' &&
+                !displaySettings.galaxyView &&
+                !displaySettings.starClusterView
+                  ? 'bg-amber-500/22 text-amber-100 border border-amber-400/65'
+                  : 'bg-amber-500/10 text-amber-200 border border-amber-500/35 hover:bg-amber-500/20 hover:border-amber-400/55'
+              }`}
+            >
+              <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              <span>Focus Sun</span>
             </button>
 
             <button
@@ -1398,7 +1438,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                         onToggleArMode();
                       }}
                       disabled={webXrStatus.isTransitioning}
-                      className={`w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
+                      className={`w-full min-h-[38px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
                         isArActive
                           ? 'bg-rose-500/18 border-rose-400/60 text-rose-100 hover:bg-rose-500/25'
                           : 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100 hover:bg-emerald-500/30'
@@ -1408,7 +1448,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       <span>
                         {isArActive
                           ? 'Exit AR Passthrough Session'
-                          : `Enter WebXR AR (${system.shortLabel})`}
+                          : displaySettings.galaxyView
+                            ? 'Enter WebXR AR (Galaxy Map)'
+                            : `Enter WebXR AR (${system.shortLabel})`}
                       </span>
                     </button>
 
@@ -1416,16 +1458,32 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       type="button"
                       onClick={onLaunchUsdzAr}
                       disabled={usdzExporting}
-                      title="Export and open an Apple visionOS / iOS Spatial AR Quick Look (.usdz) package of the current system epoch"
-                      className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/18 text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                      title="Export and open an Apple visionOS / iOS Spatial AR Quick Look (.usdz) package of the active star system or galaxy map"
+                      className="w-full min-h-[36px] flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/18 text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>
                         {usdzExporting
                           ? 'Packaging Apple visionOS .USDZ...'
-                          : 'Open Apple visionOS Quick Look (.USDZ)'}
+                          : displaySettings.galaxyView
+                            ? 'Open Galaxy Map in visionOS (.USDZ)'
+                            : 'Open Apple visionOS Quick Look (.USDZ)'}
                       </span>
                     </button>
+
+                    {onOpenXrGuide && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setArHubOpen(false);
+                          onOpenXrGuide();
+                        }}
+                        className="w-full min-h-[34px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900/80 hover:border-slate-700 hover:text-white text-[11px] font-medium text-slate-300 transition-colors cursor-pointer"
+                      >
+                        <Glasses className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                        <span>VR, AR &amp; visionOS Setup Guide</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
