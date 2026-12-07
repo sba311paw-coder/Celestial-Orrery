@@ -1,6 +1,6 @@
 # Google Celestial Orrery
 
-![Google Celestial Orrery — Angled 3D Solar System Overview](./celestial-orrery-solar-2026-12-30.png)
+![Google Celestial Orrery — 3D Solar System Overview & Ecliptic Polar Grid](./celestial-orrery-solar-2026-12-13.png)
 
 ## Introduction
 
@@ -10,44 +10,46 @@ Whether you are inspecting the Earth–Moon eclipse geometry, exploring resonant
 
 ## Screenshots
 
-### 3D Planetary Interior Cutaway (Saturn Close-Up Visit)
+### TRAPPIST-1 (M8V Ultra-Cool Red Dwarf) — Spectral Halo & Tidally Locked Worlds
 
-![Saturn 3D Planetary Interior Cutaway](./celestial-orrery-solar-2029-04-12.png)
-*Selecting any planet flies the camera into close orbit and opens a 90° octant cutaway revealing its concentric internal structure—shown here on ringed Saturn with its fuzzy rock/ice core, electric-blue liquid metallic hydrogen mantle, molecular hydrogen envelope, cloud deck, rings, and Titan.*
+![TRAPPIST-1 Red Dwarf Spectral Halo and Exoplanets](./celestial-orrery-trappist1-2000-02-09.png)
+*Close-up of TRAPPIST-1 displaying its crimson M8V spectral classification halo, convective photosphere, habitable-zone band, background zodiac constellations, and closely orbiting tidally locked exoplanets with 3D sidereal rotation axes and meridians.*
 
-### Heliopause, Spacetime Curvature & Lagrange Dynamics
+### Exoplanet Systems, Spectral Halos & Hill Sphere Stability
 
-| Lagrange L4/L5 Trojan Points & Gravity Well Underside | Heliopause, Gravity Well & Trojan Panorama |
+| TRAPPIST-1 Astrosphere & Habitable Zone | Neptune Hill Sphere & Roche Stability Heatmap |
 | :---: | :---: |
-| ![Lagrange L4/L5 Trojan Points & Gravity Well Underside](./celestial-orrery-solar-2031-12-19.png) | ![Heliopause, Gravity Well & Trojan Panorama](./celestial-orrery-solar-2028-10-06.png) |
-| *Low-angle view through the translucent Heliopause showing solar rays, deep planetary gravity funnels, labeled `L4 +60°` / `L5 -60°` Trojan markers, and outer constellations.* | *Angled panorama inside the nested Heliopause and Termination Shock spheres highlighting warped spacetime contours and Trojan stability points.* |
+| ![TRAPPIST-1 Astrosphere and Habitable Zone](./celestial-orrery-trappist1-2000-01-05.png) | ![Neptune Hill Sphere and Orbital Stability Heatmap](./celestial-orrery-solar-2033-01-03.png) |
+| *Full-system overview of TRAPPIST-1 inside its translucent astrosphere and termination shock, framing the green habitable-zone band and 360° orrery dial.* | *Close-up of Neptune's translucent 3D Hill sphere and multi-band orbital stability heatmap enclosing Triton along the outer orrery dial against the heliopause wall.* |
 
-| Edge-On Spacetime Gravity Well & Heliopause Profile | Heliopause, Spacetime Curvature & Constellations |
+| Inner Solar System, G2V Spectral Halo & Asteroid Belt | Sun Spectral Class Halo, Mercury & Venus |
 | :---: | :---: |
-| ![Edge-On Spacetime Gravity Well & Heliopause Profile](./celestial-orrery-solar-2029-01-27.png) | ![Heliopause, Spacetime Curvature & Constellations](./celestial-orrery-solar-2029-09-24.png) |
-| *Side-on cross-section inside the Heliopause bubble visualizing the gravitational potential funnel of the Sun and outer planets.* | *3/4 view inside the Termination Shock showcasing individual gravity-well dimples for Jupiter, Saturn, Uranus, and Neptune alongside constellation lines.* |
+| ![Inner Solar System Spectral Halo and Asteroid Belt](./celestial-orrery-solar-2027-02-13.png) | ![Sun Spectral Halo with Mercury and Venus](./celestial-orrery-solar-2027-02-14.png) |
+| *Inner Solar System perspective showcasing the Sun's golden G2V spectral halo, green habitable zone with Earth and the Moon, Mars, and the instanced main asteroid belt.* | *Close-up solar portrait highlighting the golden G2V spectral classification reticle, inner rocky orbits of Mercury and Venus, and the surrounding asteroid belt.* |
 
-| Nested Heliopause & Concentric Gravity Wells | Full Heliopause Sphere & Edge-On Funnel |
+### Heliopause, Spacetime Curvature & Orbital Stability Heatmaps
+
+| Solar System Stability Heatmaps & Orrery Dial | Full Heliopause Bubble & Outer Giant Resonance Fields |
 | :---: | :---: |
-| ![Nested Heliopause & Concentric Gravity Wells](./celestial-orrery-solar-2031-11-18.png) | ![Full Heliopause Sphere & Edge-On Funnel](./celestial-orrery-solar-2032-02-13.png) |
-| *Elevated overview of the complete cyan/teal Heliopause and Termination Shock shells with concentric gravity-well contour rings across the Solar System.* | *Symmetrical side-on portrait of the full Heliopause bubble framing the razor-thin ecliptic plane and central solar spacetime funnel.* |
+| ![Solar System Stability Heatmaps and Orrery Dial](./celestial-orrery-solar-2027-02-18.png) | ![Full Heliopause Bubble and Resonance Fields](./celestial-orrery-solar-2027-02-19.png) |
+| *Wide panoramic view inside the termination shock balancing the central solar spectral halo, asteroid belt, and color-coded orbital stability heatmaps around Jupiter, Saturn, Uranus, and Neptune.* | *Elevated full-sphere view of the cyan heliopause and teal termination shock enclosing concentric planetary resonance rings and stability wave fields.* |
 
-| Heliopause Horizon & Multi-Planet Gravity Dimples | Star Cluster View & Neighboring-Star Flares |
+| Edge-On Gravity Well, Heliopause & Constellations | Nested Heliopause, Termination Shock & Motion Trails |
 | :---: | :---: |
-| ![Heliopause Horizon & Multi-Planet Gravity Dimples](./celestial-orrery-solar-2033-08-30.png) | ![Star Cluster View & Neighboring-Star Flares](./celestial-orrery-solar-2027-06-02.png) |
-| *Full-sphere deep-space view balancing the central solar corona rings with distinct gravitational wells along the outer-planet ecliptic.* | *Tilted Solar System overview with neighboring-star diffraction flares, vertical ecliptic drop-stems, asteroid belt, habitable zone, and 360° orrery dial.* |
+| ![Edge-On Gravity Well and Heliopause](./celestial-orrery-solar-2030-05-06.png) | ![Nested Heliopause and Planetary Motion Trails](./celestial-orrery-solar-2032-07-25.png) |
+| *Side-on view inside the heliopause bubble revealing the warped 3D spacetime gravity well beneath the Sun and outer planets alongside zodiac constellation lines.* | *High-angle 3/4 view through the translucent heliopause and termination shock showing the 360° orrery dial, outer giants, and subtle orbital motion trails.* |
 
-### Ecliptic Views, Orrery Dial & Moon Trails
+### Stellar Parallax, Constellations & Ecliptic Perspectives
 
-| Edge-On Ecliptic & Solar Corona | Top-Down 360° Orrery Dial |
+| Stellar Parallax Ellipses & Solar Diffraction Flare | Heliopause, Resonance Rings, Constellations & Parallax |
 | :---: | :---: |
-| ![Edge-On Ecliptic & Solar Corona View](./celestial-orrery-solar-2034-04-09.png) | ![Top-Down Full Orrery Dial](./celestial-orrery-solar-2035-02-04.png) |
-| *Edge-on perspective highlighting orbital inclinations, solar corona, and anamorphic lens flare.* | *Overhead view of the 360° ecliptic dial, habitable zone band, and outer planet motion streaks.* |
+| ![Stellar Parallax Ellipses and Solar Flare](./celestial-orrery-solar-2029-06-24.png) | ![Heliopause with Constellations and Parallax Stars](./celestial-orrery-solar-2027-02-26.png) |
+| *Wide deep-space view centered on the Solar System with anamorphic flare, surrounded by nearby benchmark stars tracing annual cyan parallax ellipses and displacement vectors.* | *Combined analytical view pairing the nested heliopause and planetary resonance rings with foreground zodiac constellations and spectrally coded parallax benchmark stars.* |
 
-| Wide Tilted Orrery Panorama | Zenith Helical Moon Trails & Habitable Zone |
+| Edge-On Ecliptic, Zodiac Constellations & Celestial Grid | Low-Angle Ecliptic Skim, Asteroid Belt & Jupiter |
 | :---: | :---: |
-| ![Wide Tilted Orrery Panorama](./celestial-orrery-solar-2027-04-10.png) | ![Zenith Helical Moon Trails & Habitable Zone](./celestial-orrery-solar-2027-06-19.png) |
-| *Wide 3D panorama spanning the inner rocky worlds, main asteroid belt, and ringed outer giants.* | *Top-down close-up showcasing Earth–Moon helical trails inside the habitable zone and Jovian/Saturnian systems.* |
+| ![Edge-On Ecliptic and Zodiac Constellations](./celestial-orrery-solar-2028-10-17.png) | ![Low-Angle Ecliptic Skim with Jupiter and Asteroid Belt](./celestial-orrery-solar-2027-10-10.png) |
+| *Razor-thin edge-on profile of the Solar System framed against the celestial sphere coordinate meridians and surrounding zodiac constellations.* | *Dramatic grazing-angle perspective across the 360° orrery dial (`210°`) looking past the instanced asteroid belt and banded Jupiter toward nearby parallax ellipses.* |
 
 ## Key Features
 
