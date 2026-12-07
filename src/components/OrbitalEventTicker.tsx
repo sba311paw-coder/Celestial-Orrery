@@ -426,32 +426,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               <span className="font-mono-tabular text-[10px] px-1 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-slate-200">
                 +{latchedEclipseState.extraCount}
               </span>
-              <span className={`font-semibold ${isSolar ? 'text-amber-300' : 'text-rose-300'}`}>
-                {primaryEclipse.label}
-              </span>
-              <span className="text-slate-500" aria-hidden="true">
-                ·
-              </span>
-              <span className="font-medium text-slate-100 truncate">
-                {primaryEclipse.shortPlanetName} · {primaryEclipse.moonName}
-              </span>
-              <span className="hidden sm:inline font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-slate-200">
-                {formatEclipsePhaseLabel(primaryEclipse.phase)} · {obscurationPct}% · T-
-                {formatRemainingDuration(remainingDays)}
-              </span>
-              {eclipseDilatedSpeed !== null && (
-                <span className="hidden lg:inline font-mono-tabular text-[9.5px] font-semibold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200">
-                  Slow-Mo
-                </span>
-              )}
-              {sortedActiveEclipses.length > 1 && (
-                <span className="font-mono-tabular text-[10px] px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">
-                  +{sortedActiveEclipses.length - 1}
-                </span>
-              )}
-            </button>
-          );
-        })()}
+            )}
+          </button>
+        )}
       </div>
 
       {/* Continuous Timeline Ticker Track (relaxed speed; pauses on hover/focus/toggle) */}

@@ -381,7 +381,6 @@ export interface OrreryViewportProps {
   onJumpToSystem?: (systemId: string) => void;
   cameraViewMode: CameraViewMode;
   orbitSnap?: boolean;
-  focusedParallaxStarId?: string | null;
   cameraViewSignal: number;
   overviewSignal: number;
   focusSignal?: number;
@@ -396,7 +395,6 @@ export interface OrreryViewportProps {
     telemetry: Record<string, LiveBodyTelemetry>,
     activeEclipses: ActiveEclipseTelemetry[]
   ) => void;
-  onEclipseDilationChange?: (dilatedDaysPerSec: number | null) => void;
   onParallaxUpdate?: (telemetry: ParallaxLiveTelemetry) => void;
   onWebXrStatusChange?: (status: WebXrStatusSnapshot) => void;
   onFastTravelComplete?: () => void;
@@ -538,7 +536,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   onJumpToSystem,
   cameraViewMode,
   orbitSnap = false,
-  focusedParallaxStarId = null,
   cameraViewSignal,
   overviewSignal,
   focusSignal = 0,
@@ -549,7 +546,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   toggleVrSessionRef,
   toggleArSessionRef,
   onTelemetryUpdate,
-  onEclipseDilationChange,
   onParallaxUpdate,
   onWebXrStatusChange,
   onFastTravelComplete,
@@ -575,6 +571,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showHillSphere,
     showStabilityHeatmap,
     showHeliopause,
+    parallaxView,
     showVelocityVectors,
     showAllVelocityVectors,
     showTidalForces,
@@ -599,7 +596,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lightDelayBadgeRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const moonLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const parallaxLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const parallaxLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const lagrangeLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const sunEarthLagrangeLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const heliopauseLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -834,10 +831,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     starClusterOptions,
     cameraViewMode,
     orbitSnap,
-    focusedParallaxStarId,
     onEclipseDilationChange,
     onTelemetryUpdate,
-    onEclipseDilationChange,
     onParallaxUpdate,
     onWebXrStatusChange,
     onFastTravelComplete,
@@ -868,10 +863,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     starClusterOptions,
     cameraViewMode,
     orbitSnap,
-    focusedParallaxStarId,
     onEclipseDilationChange,
     onTelemetryUpdate,
-    onEclipseDilationChange,
     onParallaxUpdate,
     onWebXrStatusChange,
     onFastTravelComplete,
@@ -985,6 +978,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (starChanged || toggledWhileFocused) {
       prevFocusedParallaxStarIdRef.current = focusedParallaxStarId;
       prevParallaxViewRef.current = parallaxView;
+      cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
     } else {
       prevParallaxViewRef.current = parallaxView;
@@ -1021,15 +1015,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     }
   }, [orbitSnap]);
-
-  const prevFocusedParallaxStarIdRef = useRef<string | null>(focusedParallaxStarId);
-  useEffect(() => {
-    if (prevFocusedParallaxStarIdRef.current !== focusedParallaxStarId) {
-      prevFocusedParallaxStarIdRef.current = focusedParallaxStarId;
-      cameraFlightRef.current.useCustomGoal = false;
-      cameraFlightRef.current.pendingInit = true;
-    }
-  }, [focusedParallaxStarId]);
 
   useEffect(() => {
     if (prevAimClusterSignalRef.current !== aimClusterStarSignal) {
@@ -1164,7 +1149,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       antialias: !isSoftwareGl,
       alpha: true,
       powerPreference: 'high-performance',
-      alpha: true,
     });
     renderer.setClearColor(0x05070d, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1257,22 +1241,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         emitWebXrStatus({ support: vrSupport, arSupport, platform });
       }
     });
-
-    // 3a. WebXR Rig & Controller Rays (keeps camera in rig at identity when non-XR)
-    const xrControllerRig = createXrControllerRig(scene, camera, renderer);
-    const xrNav: XrNavigationState = {
-      activeMode: null,
-      isLocalFloor: true,
-      rigScale: 1,
-      yawRad: 0,
-      localOffset: new THREE.Vector3(),
-      lastFocusKey: '',
-    };
-    let activeXrSession: XRSession | null = null;
-    const savedDesktopCamPos = new THREE.Vector3();
-    const savedDesktopCamQuat = new THREE.Quaternion();
-    const savedDesktopTarget = new THREE.Vector3();
-    const xrPickCandidates: XrBodyPickTarget[] = [];
 
     // 3b. HDR Bloom Post-Processing Pipeline (bypassed on software WebGL or if half-float FBO unsupported)
     const initW = Math.max(1, container.clientWidth);
@@ -2079,9 +2047,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const hit = pickCelestialObjectAtPointer(e);
       if (hit) {
-        if (hit.parallaxStarId && propsRef.current.onSelectParallaxStar) {
-          propsRef.current.onSelectParallaxStar(hit.parallaxStarId);
-        } else if (hit.moonId && hit.bodyId && propsRef.current.onSelectMoon) {
+        if (hit.moonId && hit.bodyId && propsRef.current.onSelectMoon) {
           propsRef.current.onSelectMoon(hit.bodyId, hit.moonId);
         } else if (hit.bodyId) {
           propsRef.current.onSelectBody(hit.bodyId);
@@ -2605,7 +2571,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         starClusterOptions: curClusterOptions,
         cameraViewMode: viewMode,
         orbitSnap: curOrbitSnap,
-        focusedParallaxStarId: curFocusedParallaxStarId,
         onEclipseDilationChange: pushEclipseDilation,
         onTelemetryUpdate: pushTelemetry,
         onParallaxUpdate: pushParallax,
@@ -2984,20 +2949,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Resolve world-space observer position (accounts for xr-camera-rig offset in XR)
-      if (isXrFrame) {
-        xrControllerRig.rig.updateMatrixWorld(true);
+      if (isXrPresenting) {
+        xrRig.updateMatrixWorld(true);
         camera.getWorldPosition(_camWorldPos);
       } else {
         _camWorldPos.copy(camera.position);
       }
 
       // Observer sightline unit vector in XZ plane (defaults to +Z when top-down)
-      const sightAnchorX = isXrFrame
+      const sightAnchorX = isXrPresenting
         ? (curFocus && curFocus !== builtStar?.data.id
             ? builtPlanets.find((bp) => bp.data.id === curFocus)?.root.position.x ?? 0
             : 0)
         : controls.target.x;
-      const sightAnchorZ = isXrFrame
+      const sightAnchorZ = isXrPresenting
         ? (curFocus && curFocus !== builtStar?.data.id
             ? builtPlanets.find((bp) => bp.data.id === curFocus)?.root.position.z ?? 0
             : 0)
@@ -3625,9 +3590,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       } else {
         let focusedParallaxStarPos: THREE.Vector3 | null = null;
-        if (curParallaxView && curFocusedParallaxStarId) {
+        if (curParallaxView && curParallaxStarFocus) {
           const bm = parallaxOverlay.benchmarks.find(
-            (b) => b.spec.id === curFocusedParallaxStarId
+            (b) => b.spec.id === curParallaxStarFocus
           );
           if (bm) {
             focusedParallaxStarPos = bm.apparentMarker.position;
@@ -3869,460 +3834,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           fieldPosAttr.setXYZ(i, _vec3D.x, _vec3D.y, _vec3D.z);
         }
         fieldPosAttr.needsUpdate = true;
-      }
-
-      // Compute Orbit Snap fixed distance relative to focused body's semi-major axis
-      let activeSnapDist = 0;
-      if (curOrbitSnap && !focusedParallaxBenchmark) {
-        let snapLabelText = '';
-        if (focusedPlanet && focusedMoon && !curShowHillSphere) {
-          activeSnapDist = computeOrbitSnapDistance({
-            kind: 'moon',
-            system: curSys,
-            planet: focusedPlanet.data,
-            moon: focusedMoon.spec,
-          });
-          snapLabelText = `${focusedMoon.spec.name} · a = ${focusedMoon.spec.orbitRadiusScene.toFixed(2)}u · ${activeSnapDist.toFixed(1)}u`;
-        } else if (focusedPlanet) {
-          const rCurSnap = Math.hypot(
-            focusedPlanet.root.position.x,
-            focusedPlanet.root.position.y,
-            focusedPlanet.root.position.z
-          );
-          const hillRSnap =
-            curShowHillSphere && rCurSnap > 0.2
-              ? computeVisualHillRadius(
-                  focusedPlanet.data,
-                  curSys.starMassSolar,
-                  rCurSnap,
-                  starVisR
-                )
-              : 0;
-          const velDistMinSnap = curShowVelocityVectors
-            ? focusedPlanet.data.visualRadius * 3.2 + 5.8
-            : 0;
-          activeSnapDist = computeOrbitSnapDistance({
-            kind: 'planet',
-            system: curSys,
-            planet: focusedPlanet.data,
-            showRings: ringsVis,
-            hillRadiusScene: hillRSnap,
-            velocityMinDist: velDistMinSnap,
-          });
-          const aVal = focusedPlanet.data.semiMajorAxisAU;
-          const aStr = aVal < 0.1 ? `${aVal.toFixed(4)} AU` : aVal < 1 ? `${aVal.toFixed(3)} AU` : `${aVal.toFixed(2)} AU`;
-          snapLabelText = `${focusedPlanet.data.name} · a = ${aStr} · ${activeSnapDist.toFixed(1)}u`;
-        } else if (curFocus && builtStar && curFocus === builtStar.data.id) {
-          activeSnapDist = computeOrbitSnapDistance({
-            kind: 'star',
-            system: curSys,
-          });
-          snapLabelText = `${builtStar.data.name} · Inner a · ${activeSnapDist.toFixed(1)}u`;
-        } else {
-          activeSnapDist = computeOrbitSnapDistance({
-            kind: 'overview',
-            system: curSys,
-            showHeliopause: curShowHeliopause,
-          });
-          const outerAU = curSys.planets[curSys.planets.length - 1]?.semiMajorAxisAU ?? 1;
-          const outerStr = outerAU < 1 ? `${outerAU.toFixed(3)} AU` : `${outerAU.toFixed(2)} AU`;
-          snapLabelText = `${curSys.shortLabel} · Outer a = ${outerStr} · ${activeSnapDist.toFixed(1)}u`;
-        }
-        if (orbitSnapTextRef.current && orbitSnapTextRef.current.textContent !== snapLabelText) {
-          orbitSnapTextRef.current.textContent = snapLabelText;
-        }
-      }
-
-      // Helper to compute live destination target & camera framing position
-      const computeGoalPose = () => {
-        if (focusedParallaxBenchmark && observerPlanet) {
-          _goalTarget.copy(focusedParallaxBenchmark.apparentPos);
-          const ellipseSpan =
-            (PARALLAX_VISUAL_GAIN / focusedParallaxBenchmark.spec.distancePc) *
-            parallaxBaselineFactor *
-            PARALLAX_SKY_RADIUS;
-          const viewDist = THREE.MathUtils.clamp(Math.max(18, ellipseSpan * 2.15), 18, 95);
-
-          _vec3A.copy(focusedParallaxBenchmark.baseDir).negate();
-          _vec3B.set(
-            -focusedParallaxBenchmark.baseDir.z,
-            0,
-            focusedParallaxBenchmark.baseDir.x
-          );
-          if (_vec3B.lengthSq() < 1e-4) {
-            _vec3B.set(1, 0, 0);
-          } else {
-            _vec3B.normalize();
-          }
-          _vec3C.copy(_vec3B).cross(focusedParallaxBenchmark.baseDir).normalize();
-
-          if (viewMode === 'top-down') {
-            _vec3D.copy(_vec3A).multiplyScalar(0.86).addScaledVector(_vec3C, 0.5).normalize();
-          } else if (viewMode === 'isometric') {
-            _vec3D
-              .copy(_vec3A)
-              .multiplyScalar(0.82)
-              .addScaledVector(_vec3B, 0.42)
-              .addScaledVector(_vec3C, 0.38)
-              .normalize();
-          } else {
-            _vec3D
-              .copy(_vec3A)
-              .multiplyScalar(0.94)
-              .addScaledVector(_vec3B, 0.24)
-              .addScaledVector(_vec3C, 0.18)
-              .normalize();
-          }
-          _goalPos.copy(_goalTarget).addScaledVector(_vec3D, viewDist);
-        } else if (focusedPlanet && focusedMoon && !curShowHillSphere) {
-          focusedMoon.mesh.getWorldPosition(_goalTarget);
-          const mDist =
-            curOrbitSnap && activeSnapDist > 0
-              ? activeSnapDist
-              : Math.max(focusedMoon.spec.radiusScene * 9.5, 2.15);
-          if (curOrbitSnap && activeSnapDist > 0) {
-            if (viewMode === 'top-down') {
-              _vec3D.set(0, 1, 0.008).normalize();
-            } else if (viewMode === 'isometric') {
-              _vec3D.set(0.82, 0.68, 0.82).normalize();
-            } else {
-              _vec3A.copy(_goalTarget).normalize();
-              if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
-              _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
-              _vec3D
-                .set(
-                  _vec3A.x * 0.62 + _vec3B.x * 0.72,
-                  0.34,
-                  _vec3A.z * 0.62 + _vec3B.z * 0.72
-                )
-                .normalize();
-            }
-            _goalPos.copy(_goalTarget).addScaledVector(_vec3D, mDist);
-          } else if (viewMode === 'top-down') {
-            _goalPos.set(_goalTarget.x, _goalTarget.y + mDist * 1.45, _goalTarget.z + 0.01);
-          } else if (viewMode === 'isometric') {
-            _goalPos.set(
-              _goalTarget.x + mDist * 0.82,
-              _goalTarget.y + mDist * 0.68,
-              _goalTarget.z + mDist * 0.82
-            );
-          } else {
-            _vec3A.copy(_goalTarget).normalize();
-            if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
-            _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
-            _goalPos
-              .copy(_goalTarget)
-              .addScaledVector(_vec3A, mDist * 0.62)
-              .addScaledVector(_vec3B, mDist * 0.72);
-            _goalPos.y += mDist * 0.34;
-          }
-        } else if (focusedPlanet) {
-          const curPos = focusedPlanet.root.position;
-          _goalTarget.copy(curPos);
-
-          const ringFactor =
-            focusedPlanet.data.rings && ringsVis
-              ? focusedPlanet.data.rings.outerScale * 1.15
-              : 1.0;
-          const baseDist = Math.max(focusedPlanet.data.visualRadius * 3.8 * ringFactor, 3.1);
-          const rCur = Math.hypot(curPos.x, curPos.y, curPos.z);
-          const hillR =
-            curShowHillSphere && rCur > 0.2
-              ? computeVisualHillRadius(
-                  focusedPlanet.data,
-                  curSys.starMassSolar,
-                  rCur,
-                  starVisR
-                )
-              : 0;
-          const velDistMin = curShowVelocityVectors
-            ? focusedPlanet.data.visualRadius * 3.2 + 5.8
-            : 0;
-          const dist =
-            curOrbitSnap && activeSnapDist > 0
-              ? activeSnapDist
-              : Math.max(baseDist, hillR * 2.85, velDistMin);
-
-          if (curOrbitSnap && activeSnapDist > 0) {
-            if (viewMode === 'top-down') {
-              _vec3D.set(0, 1, 0.008).normalize();
-            } else if (viewMode === 'isometric') {
-              _vec3D.set(0.82, 0.72, 0.82).normalize();
-            } else {
-              _vec3A.copy(curPos).normalize();
-              if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
-              _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
-              _vec3D
-                .set(
-                  _vec3A.x * 0.65 + _vec3B.x * 0.72,
-                  0.36,
-                  _vec3A.z * 0.65 + _vec3B.z * 0.72
-                )
-                .normalize();
-            }
-            _goalPos.copy(curPos).addScaledVector(_vec3D, dist);
-          } else if (viewMode === 'top-down') {
-            _goalPos.set(curPos.x, curPos.y + dist * 1.45, curPos.z + 0.01);
-          } else if (viewMode === 'isometric') {
-            _goalPos.set(
-              curPos.x + dist * 0.82,
-              curPos.y + dist * 0.72,
-              curPos.z + dist * 0.82
-            );
-          } else {
-            _vec3A.copy(curPos).normalize();
-            if (_vec3A.lengthSq() < 0.001) _vec3A.set(0, 0, 1);
-            // Tangent offset for dramatic terminator/crescent illumination from host star
-            _vec3B.set(-_vec3A.z, 0, _vec3A.x).normalize();
-
-            _goalPos
-              .copy(curPos)
-              .addScaledVector(_vec3A, dist * 0.65)
-              .addScaledVector(_vec3B, dist * 0.72);
-            _goalPos.y += dist * 0.36;
-          }
-        } else if (curFocus && builtStar && curFocus === builtStar.data.id) {
-          _goalTarget.set(0, 0, 0);
-          const starDist =
-            curOrbitSnap && activeSnapDist > 0
-              ? activeSnapDist
-              : builtStar.data.visualRadius * 4.6;
-          if (curOrbitSnap && activeSnapDist > 0) {
-            if (viewMode === 'top-down') {
-              _vec3D.set(0, 1, 0.008).normalize();
-            } else if (viewMode === 'isometric') {
-              _vec3D.set(0.74, 0.64, 0.74).normalize();
-            } else {
-              _vec3D.set(0, 0.42, 1).normalize();
-            }
-            _goalPos.copy(_vec3D).multiplyScalar(starDist);
-          } else if (viewMode === 'top-down') {
-            _goalPos.set(0, starDist * 1.35, 0.01);
-          } else if (viewMode === 'isometric') {
-            _goalPos.set(starDist * 0.74, starDist * 0.64, starDist * 0.74);
-          } else {
-            _goalPos.set(0, starDist * 0.42, starDist);
-          }
-        } else {
-          _goalTarget.set(0, 0, 0);
-          if (curOrbitSnap && activeSnapDist > 0) {
-            if (viewMode === 'top-down') {
-              _vec3D.set(0, 1, 0.008).normalize();
-            } else if (viewMode === 'isometric') {
-              _vec3D.set(1, 0.82, 1).normalize();
-            } else {
-              const [dx, dy, dz] = curSys.defaultCameraPos;
-              _vec3D.set(dx, dy, dz).normalize();
-            }
-            _goalPos.copy(_vec3D).multiplyScalar(activeSnapDist);
-          } else {
-            const hpR = curSys.heliosphere.heliopauseScene;
-            if (viewMode === 'top-down') {
-              const topY = curShowHeliopause
-                ? Math.max(curSys.orreryOuterRadius * 1.85, hpR * 2.95)
-                : curSys.orreryOuterRadius * 1.85;
-              _goalPos.set(0, topY, 0.01);
-            } else if (viewMode === 'isometric') {
-              const isoDist = curShowHeliopause
-                ? Math.max(curSys.orreryOuterRadius * 0.98, hpR * 1.68)
-                : curSys.orreryOuterRadius * 0.98;
-              _goalPos.set(isoDist, isoDist * 0.82, isoDist);
-            } else {
-              const [dx, dy, dz] = curSys.defaultCameraPos;
-              if (curShowHeliopause) {
-                const baseLen = Math.max(1, Math.hypot(dx, dy, dz));
-                const scale = Math.max(1.25, (hpR * 2.85) / baseLen);
-                _goalPos.set(dx * scale, dy * scale, dz * scale);
-              } else {
-                _goalPos.set(dx, dy, dz);
-              }
-            }
-          }
-        }
-      };
-
-      // Eased Quintic Lerp Flight & Moving-Planet Tracking (desktop) vs WebXR Rig Anchor/Navigation
-      const flight = cameraFlightRef.current;
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-      if (isXrFrame) {
-        flight.pendingInit = false;
-        flight.active = false;
-
-        if (focusedPlanet) {
-          _xrFocusWorldPos.copy(focusedPlanet.root.position);
-        }
-        if (focusedMoon && focusedPlanet) {
-          focusedMoon.mesh.getWorldPosition(_xrMoonWorldPos);
-        }
-        if (focusedParallaxBenchmark) {
-          _xrParallaxWorldPos.copy(focusedParallaxBenchmark.apparentPos);
-        }
-        const focusedStarData =
-          builtStar && curFocus === builtStar.data.id ? builtStar.data : null;
-
-        updateXrRigTransform(
-          xrControllerRig.rig,
-          xrNav,
-          {
-            system: curSys,
-            mode: xrNav.activeMode ?? 'immersive-vr',
-            isLocalFloor: xrNav.isLocalFloor,
-            focusedPlanet: focusedPlanet
-              ? {
-                  data: focusedPlanet.data,
-                  worldPos: _xrFocusWorldPos,
-                  hasRings: Boolean(focusedPlanet.data.rings && ringsVis),
-                }
-              : null,
-            focusedMoon: focusedMoon
-              ? {
-                  spec: focusedMoon.spec,
-                  worldPos: _xrMoonWorldPos,
-                }
-              : null,
-            focusedStar: focusedStarData,
-            focusedParallaxStar: focusedParallaxBenchmark
-              ? {
-                  id: focusedParallaxBenchmark.spec.id,
-                  worldPos: _xrParallaxWorldPos,
-                }
-              : null,
-          },
-          activeXrSession,
-          dt
-        );
-        xrControllerRig.rig.updateMatrixWorld(true);
-        camera.getWorldPosition(_camWorldPos);
-      } else {
-        controls.enableZoom = !curOrbitSnap || Boolean(focusedParallaxBenchmark);
-
-        if (flight.pendingInit) {
-          flight.pendingInit = false;
-          computeGoalPose();
-          flight.startPos.copy(camera.position);
-          flight.startTarget.copy(controls.target);
-          const travelDist = flight.startPos.distanceTo(_goalPos);
-          const targetShift = flight.startTarget.distanceTo(_goalTarget);
-
-          if (travelDist < 0.05 && targetShift < 0.05) {
-            flight.active = false;
-          } else {
-            flight.active = true;
-            flight.progress = 0;
-            flight.duration = prefersReducedMotion
-              ? 0.25
-              : THREE.MathUtils.clamp(0.85 + travelDist * 0.011, 0.95, 1.75);
-            // Gentle elevation arc when flying across distant targets so camera glides clear of the star
-            flight.arcHeight =
-              prefersReducedMotion || targetShift < 4 ? 0 : Math.min(travelDist * 0.14, 14);
-          }
-        }
-
-        if (flight.active) {
-          computeGoalPose();
-          controls.minDistance = focusedParallaxBenchmark ? 4 : 1.5;
-          controls.maxDistance = 270;
-          controls.maxPolarAngle = focusedParallaxBenchmark ? Math.PI * 0.985 : Math.PI * 0.92;
-          flight.progress = Math.min(1, flight.progress + dt / flight.duration);
-          const t = flight.progress;
-          // C2-continuous quintic smootherstep easing
-          const eased = t * t * t * (t * (t * 6 - 15) + 10);
-
-          controls.target.lerpVectors(flight.startTarget, _goalTarget, eased);
-          camera.position.lerpVectors(flight.startPos, _goalPos, eased);
-          if (flight.arcHeight > 0) {
-            camera.position.y += Math.sin(Math.PI * eased) * flight.arcHeight;
-          }
-
-          // Suspend OrbitControls inertia during scripted flight so it never fights the lerp
-          controls.enableDamping = false;
-          controls.update();
-
-          if (t >= 1) {
-            flight.active = false;
-            controls.enableDamping = !isSoftwareGl;
-          }
-        } else {
-          if (focusedParallaxBenchmark) {
-            const prevPx = prevParallaxStarPos.get(focusedParallaxBenchmark.spec.id);
-            if (prevPx) {
-              _vec3A.copy(focusedParallaxBenchmark.apparentPos).sub(prevPx);
-              controls.target.add(_vec3A);
-              camera.position.add(_vec3A);
-            }
-          } else if (focusedMoon && focusedPlanet && !curShowHillSphere) {
-            focusedMoon.mesh.getWorldPosition(_vec3B);
-            const prevM = prevMoonPos.get(focusedMoon.spec.id);
-            if (prevM) {
-              _vec3A.copy(_vec3B).sub(prevM);
-              controls.target.add(_vec3A);
-              camera.position.add(_vec3A);
-            }
-          } else if (focusedPlanet) {
-            const curPos = focusedPlanet.root.position;
-            const prev = prevPlanetPos.get(focusedPlanet.data.id);
-            if (prev) {
-              // Track orbiting planet smoothly by applying its orbital displacement delta
-              _vec3A.copy(curPos).sub(prev);
-              controls.target.add(_vec3A);
-              camera.position.add(_vec3A);
-            }
-          }
-          if (focusedParallaxBenchmark) {
-            controls.minDistance = 4;
-            controls.maxDistance = 270;
-            controls.maxPolarAngle = Math.PI * 0.985;
-          } else if (curOrbitSnap && activeSnapDist > 0) {
-            controls.minDistance = activeSnapDist;
-            controls.maxDistance = activeSnapDist;
-            controls.maxPolarAngle = Math.PI * 0.92;
-          } else {
-            controls.minDistance = 1.5;
-            controls.maxDistance = 270;
-            controls.maxPolarAngle = Math.PI * 0.92;
-          }
-          controls.enableDamping = !isSoftwareGl;
-          controls.update();
-        }
-        _camWorldPos.copy(camera.position);
-      }
-
-      // Sync previous planet, moon & parallax star positions after camera delta
-      for (let i = 0; i < builtPlanets.length; i++) {
-        const bp = builtPlanets[i];
-        const prev = prevPlanetPos.get(bp.data.id);
-        if (prev) prev.copy(bp.root.position);
-        if (bp.moons.length > 0) {
-          bp.root.updateMatrixWorld(true);
-          for (let m = 0; m < bp.moons.length; m++) {
-            const bm = bp.moons[m];
-            const pm = prevMoonPos.get(bm.spec.id);
-            if (pm) {
-              bm.mesh.getWorldPosition(_vec3C);
-              pm.copy(_vec3C);
-            }
-          }
-        }
-      }
-      if (curParallaxView && observerPlanet) {
-        for (let b = 0; b < parallaxOverlay.benchmarks.length; b++) {
-          const bm = parallaxOverlay.benchmarks[b];
-          const prevPx = prevParallaxStarPos.get(bm.spec.id);
-          if (prevPx) prevPx.copy(bm.apparentPos);
-          bm.spectralClassRing.visible = spectralClassesVis;
-          if (spectralClassesVis) {
-            bm.spectralClassRing.position.copy(bm.apparentPos);
-            if (isXrFrame) {
-              camera.getWorldQuaternion(_quatA);
-              bm.spectralClassRing.quaternion.copy(_quatA);
-            } else {
-              bm.spectralClassRing.quaternion.copy(camera.quaternion);
-            }
-          }
-        }
       }
 
       // Update L1-L5 Lagrange Points Overlay (for focused planet or system reference planet)
@@ -5575,37 +5086,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         composer.render();
       } else {
         renderer.render(scene, camera);
-      } else {
-        composer.render();
-      }
-
-      if (isXrFrame) {
-        // Skip 2D DOM label projection in WebXR; throttle telemetry push directly
-        if (frameEclipses.length > 1) {
-          frameEclipses.sort((a, b) => {
-            const aFocused = curFocus === a.planetId ? 0 : 1;
-            const bFocused = curFocus === b.planetId ? 0 : 1;
-            if (aFocused !== bFocused) return aFocused - bFocused;
-            const aActive = a.status === 'active' ? 0 : 1;
-            const bActive = b.status === 'active' ? 0 : 1;
-            if (aActive !== bActive) return aActive - bActive;
-            return a.impactParam - b.impactParam;
-          });
-        }
-        const xrEclipseSig =
-          frameEclipses.length > 0 ? frameEclipses.map((e) => e.id).join('|') : '';
-        const xrNowMs = performance.now();
-        if (
-          lastTelemetryPush === 0 ||
-          shouldResetTrails ||
-          xrEclipseSig !== lastEclipseSignature ||
-          xrNowMs - lastTelemetryPush >= 120
-        ) {
-          lastTelemetryPush = xrNowMs;
-          lastEclipseSignature = xrEclipseSig;
-          pushTelemetry(simDays, { ...liveTelemetry }, frameEclipses);
-        }
-        return;
       }
 
       // Update projected 3D DOM labels directly via style.transform (zero React re-renders!)
@@ -7520,9 +7000,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     if (isSoftwareGl) {
       renderer.render(scene, camera);
-      afterDraw(desktopTick);
+      afterDraw(tick);
     } else {
-      frameId = requestAnimationFrame(desktopTick);
+      frameId = requestAnimationFrame(tick);
     }
 
     return () => {

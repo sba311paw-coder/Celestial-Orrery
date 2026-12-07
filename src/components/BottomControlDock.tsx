@@ -93,6 +93,8 @@ interface BottomControlDockProps {
   onChangeCameraViewMode: (mode: CameraViewMode) => void;
   orbitSnap?: boolean;
   onToggleOrbitSnap?: () => void;
+  eclipseAutoSlow?: boolean;
+  onToggleEclipseAutoSlow?: () => void;
   eclipseDilatedSpeed?: number | null;
   discoveryMode?: boolean;
   discoveryMatchIds?: Record<string, HabitabilityTier>;
@@ -143,6 +145,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onChangeCameraViewMode,
   orbitSnap = false,
   onToggleOrbitSnap,
+  eclipseAutoSlow = true,
+  onToggleEclipseAutoSlow,
   eclipseDilatedSpeed = null,
   discoveryMode = false,
   discoveryMatchIds,

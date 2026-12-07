@@ -1324,10 +1324,6 @@ export function buildPlanetGroup(
   root.add(rotationOverlay.sunLockedGroup);
   tiltGroup.add(rotationOverlay.spinFrameGroup);
 
-  const rotationOverlay = buildPlanetRotationOverlay(body);
-  root.add(rotationOverlay.sunLockedGroup);
-  tiltGroup.add(rotationOverlay.spinFrameGroup);
-
   return {
     data: body,
     root,

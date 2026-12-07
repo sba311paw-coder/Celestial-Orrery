@@ -17,6 +17,8 @@ import {
   Keyboard,
   Mountain,
   Network,
+  Pause,
+  Play,
   Radar,
   Ruler,
   Search,
@@ -205,7 +207,6 @@ export default function App() {
   const [surfaceViewerOpen, setSurfaceViewerOpen] = useState<boolean>(false);
   const [hzChartOpen, setHzChartOpen] = useState<boolean>(false);
   const [orbitSnap, setOrbitSnap] = useState<boolean>(false);
-  const [focusedParallaxStarId, setFocusedParallaxStarId] = useState<string | null>(null);
   const [eclipseDilatedSpeed, setEclipseDilatedSpeed] = useState<number | null>(null);
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
@@ -242,9 +243,7 @@ export default function App() {
   );
   const [aimClusterStarSignal, setAimClusterStarSignal] = useState<number>(0);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
-  const [orbitSnap, setOrbitSnap] = useState<boolean>(false);
   const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(true);
-  const [eclipseDilatedSpeed, setEclipseDilatedSpeed] = useState<number | null>(null);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
   const [overviewSignal, setOverviewSignal] = useState<number>(0);
   const [focusSignal, setFocusSignal] = useState<number>(0);
@@ -606,6 +605,13 @@ export default function App() {
     setFocusedMoonId(moonId);
     setFocusedParallaxStarId(null);
     setFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectParallaxStar = useCallback((starId: string | null) => {
+    setFocusedParallaxStarId(starId);
+    if (starId) {
+      setFocusedMoonId(null);
+    }
   }, []);
 
   const handleResetOverview = useCallback(() => {
@@ -1274,7 +1280,6 @@ export default function App() {
     shortcutsOpen,
     surfaceViewerOpen,
     hzChartOpen,
-    focusedParallaxStarId,
   ]);
 
   return (
@@ -1305,7 +1310,6 @@ export default function App() {
         onJumpToSystem={handleSelectSystem}
         cameraViewMode={cameraViewMode}
         orbitSnap={orbitSnap}
-        focusedParallaxStarId={focusedParallaxStarId}
         cameraViewSignal={cameraViewSignal}
         overviewSignal={overviewSignal}
         focusSignal={focusSignal}
@@ -1316,7 +1320,6 @@ export default function App() {
         toggleVrSessionRef={toggleVrSessionRef}
         toggleArSessionRef={toggleArSessionRef}
         onTelemetryUpdate={handleTelemetryUpdate}
-        onEclipseDilationChange={setEclipseDilatedSpeed}
         onParallaxUpdate={setParallaxTelemetry}
         onWebXrStatusChange={setWebXrStatus}
         onFastTravelComplete={handleFastTravelComplete}
@@ -1365,16 +1368,19 @@ export default function App() {
 
       {/* WebXR AR DOM Overlay HUD (active during immersive-ar passthrough) */}
       <div
-        ref={xrDomOverlayRef}
         className={
-          xrActiveMode === 'immersive-ar'
+          webXrStatus.isPresenting && webXrStatus.activeMode === 'ar'
             ? 'fixed inset-x-0 top-4 z-50 flex justify-center px-4 pointer-events-none'
             : 'hidden'
         }
       >
         <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-cyan-500/45 bg-[#0a0f1c]/92 px-3 py-2 shadow-2xl">
           <span className="text-xs font-medium text-cyan-200 whitespace-nowrap">
-            AR · {focusedTargetLabel}
+            AR ·{' '}
+            {focusedBodyId
+              ? activeSystem.planets.find((p) => p.id === focusedBodyId)?.name ??
+                activeSystem.star.name
+              : activeSystem.shortLabel}
           </span>
           <button
             type="button"
@@ -1395,7 +1401,7 @@ export default function App() {
           )}
           <button
             type="button"
-            onClick={() => xrControlRef.current?.exitXr()}
+            onClick={handleToggleArMode}
             className="flex items-center gap-1 rounded-md border border-rose-500/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/30 cursor-pointer whitespace-nowrap"
           >
             <X className="w-3 h-3" />
@@ -1589,16 +1595,6 @@ export default function App() {
               >
                 <ArrowLeftRight className="w-3.5 h-3.5" />
                 <span>Compare</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setHzChartOpen(true)}
-                title="Open Mass vs. Semi-Major Axis Habitable Zone clustering chart (/)"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:border-emerald-500/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <ScatterChart className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">HZ Clustering</span>
               </button>
 
               <button
@@ -2058,6 +2054,8 @@ export default function App() {
           onChangeCameraViewMode={handleChangeCameraViewMode}
           orbitSnap={orbitSnap}
           onToggleOrbitSnap={() => setOrbitSnap((v) => !v)}
+          eclipseAutoSlow={eclipseAutoSlow}
+          onToggleEclipseAutoSlow={() => setEclipseAutoSlow((v) => !v)}
           eclipseDilatedSpeed={eclipseDilatedSpeed}
           discoveryMode={discoveryMode}
           discoveryMatchIds={activeDiscoveryMatchIds}
