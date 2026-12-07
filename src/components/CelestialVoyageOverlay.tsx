@@ -12,10 +12,12 @@ import {
   List,
   Pause,
   Play,
+  QrCode,
   RotateCcw,
   Share2,
   X,
 } from 'lucide-react';
+import { QrCodeCanvas } from './QrCodeCanvas';
 import {
   buildVoyageShareSummary,
   buildVoyageShareUrl,
@@ -83,6 +85,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
 }) => {
   const [itineraryOpen, setItineraryOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [shareScope, setShareScope] = useState<VoyageShareScope>('stop');
   const [copiedMode, setCopiedMode] = useState<'link' | 'summary' | 'native' | null>(null);
   const copyFeedbackTimerRef = useRef<number | null>(null);
@@ -309,6 +312,22 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
               )}
             </button>
 
+            <button
+              type="button"
+              onClick={() => setShowQr((q) => !q)}
+              aria-expanded={showQr}
+              title={showQr ? 'Hide QR code' : 'Show scannable QR code'}
+              aria-label={showQr ? 'Hide QR code' : 'Show scannable QR code'}
+              className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                showQr
+                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                  : 'border-slate-700/90 bg-slate-900/80 text-slate-200 hover:text-white hover:border-cyan-400/50'
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5 text-cyan-300" />
+              <span>QR</span>
+            </button>
+
             {canUseNativeShare && (
               <button
                 type="button"
@@ -321,6 +340,18 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
               </button>
             )}
           </div>
+
+          {showQr && (
+            <div className="pt-2 border-t border-slate-800/80 flex flex-col items-center">
+              <QrCodeCanvas
+                value={sharePayload.url}
+                size={152}
+                compact
+                label={`QR code for ${sharePayload.title}`}
+                downloadFilename={`celestial-voyage-${shareScope === 'stop' ? stop.id : 'from-earth'}-qr.png`}
+              />
+            </div>
+          )}
         </div>
       )}
 

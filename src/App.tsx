@@ -25,6 +25,7 @@ import {
   Orbit,
   Pause,
   Play,
+  QrCode,
   Radar,
   Rocket,
   Ruler,
@@ -60,6 +61,7 @@ import { VoyagerMissionPanel } from './components/VoyagerMissionPanel';
 import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
 import { ResonanceNotificationPanel } from './components/ResonanceNotificationPanel';
 import { ScaleComparisonOverlay } from './components/ScaleComparisonOverlay';
+import { ShareQrModal } from './components/ShareQrModal';
 import { LagrangePotentialOverlay } from './components/LagrangePotentialOverlay';
 import { LagrangePotentialSparklineOverlay } from './components/LagrangePotentialSparklineOverlay';
 import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
@@ -67,13 +69,18 @@ import { StarClusterPanel } from './components/StarClusterPanel';
 import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { TelemetryCard } from './components/TelemetryCard';
+import { VoiceCommandControl } from './components/VoiceCommandControl';
 import { XrSetupGuideModal } from './components/XrSetupGuideModal';
 import { BLACK_HOLES_CATALOG } from './data/blackHoles';
 import {
   CELESTIAL_VOYAGE_STOPS,
   CelestialVoyageStop,
-  parseVoyageShareParams,
 } from './data/celestialVoyage';
+import {
+  parseSharedViewParams,
+  ShareableViewSnapshot,
+} from './data/shareView';
+import { VoiceCommandAction } from './data/voiceCommands';
 import {
   clearNavigationHistory,
   createInitialNavigationHistory,
@@ -265,6 +272,7 @@ export default function App() {
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
   const [glossaryInitialTermId, setGlossaryInitialTermId] = useState<string | null>(null);
   const [xrGuideOpen, setXrGuideOpen] = useState<boolean>(false);
+  const [shareQrOpen, setShareQrOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
   const [celestialVoyageActive, setCelestialVoyageActive] = useState<boolean>(false);
@@ -1167,21 +1175,87 @@ export default function App() {
 
   const voyageDeepLinkHydratedRef = useRef(false);
 
-  // Hydrate shared Celestial Voyage deep links (?voyage=1&stop=...) on initial load
+  // Hydrate shared deep links (Celestial Voyage, Galaxy View, Voyager, Cluster, or System/Body) on load
   useEffect(() => {
     if (voyageDeepLinkHydratedRef.current || typeof window === 'undefined') return;
     voyageDeepLinkHydratedRef.current = true;
-    const parsed = parseVoyageShareParams(window.location.search);
-    if (!parsed.active) return;
+    const parsed = parseSharedViewParams(window.location.search);
+    if (parsed.kind === 'none') return;
 
     setZenMode(false);
     setDiscoveryMode(false);
     setToolsMenuOpen(false);
-    setCelestialVoyageActive(true);
-    setVoyageAutoPlaying(true);
-    setVoyageStopIndex(parsed.stopIndex);
-    setVoyageDwellProgress(0);
-    applyVoyageStop(CELESTIAL_VOYAGE_STOPS[parsed.stopIndex]);
+
+    if (parsed.kind === 'voyage') {
+      setCelestialVoyageActive(true);
+      setVoyageAutoPlaying(true);
+      setVoyageStopIndex(parsed.stopIndex);
+      setVoyageDwellProgress(0);
+      applyVoyageStop(CELESTIAL_VOYAGE_STOPS[parsed.stopIndex]);
+      return;
+    }
+
+    if (parsed.kind === 'galaxy') {
+      setGalaxyScaleMode(parsed.scaleMode);
+      if (parsed.blackHoleId) {
+        setGalaxyLayerOptions((prev) => ({ ...prev, showBlackHoles: true }));
+        setSelectedLandmarkId(null);
+        setSelectedBlackHoleId(parsed.blackHoleId);
+      } else if (parsed.landmarkId) {
+        setSelectedBlackHoleId(null);
+        setSelectedLandmarkId(parsed.landmarkId);
+      } else {
+        setSelectedGalaxyId(parsed.galaxyId);
+      }
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: true,
+        starClusterView: false,
+        parallaxView: false,
+        showVoyagerTrajectories: false,
+      }));
+      voyageFocusTimerRef.current = window.setTimeout(() => {
+        setGalaxyFocusSignal((n) => n + 1);
+      }, 220);
+      return;
+    }
+
+    if (parsed.kind === 'voyager') {
+      setActiveSystemId('solar');
+      setSelectedVoyagerId(parsed.voyagerId);
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: false,
+        starClusterView: false,
+        showVoyagerTrajectories: true,
+        showHeliopause: true,
+      }));
+      voyageFocusTimerRef.current = window.setTimeout(() => {
+        setVoyagerFocusSignal((n) => n + 1);
+      }, 150);
+      return;
+    }
+
+    if (parsed.kind === 'cluster') {
+      setActiveSystemId(parsed.systemId);
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: false,
+        starClusterView: true,
+      }));
+      return;
+    }
+
+    if (parsed.kind === 'system') {
+      setActiveSystemId(parsed.systemId);
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(parsed.systemId));
+      setFocusedBodyId(parsed.bodyId);
+      if (parsed.bodyId) {
+        voyageFocusTimerRef.current = window.setTimeout(() => {
+          setFocusSignal((n) => n + 1);
+        }, 120);
+      }
+    }
   }, [applyVoyageStop]);
 
   const prevVoyageActiveRef = useRef(false);
@@ -1199,6 +1273,37 @@ export default function App() {
     const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
     window.history.replaceState(null, '', nextUrl);
   }, [celestialVoyageActive]);
+
+  const shareViewSnapshot = useMemo<ShareableViewSnapshot>(
+    () => ({
+      celestialVoyageActive,
+      voyageStopIndex,
+      activeSystemId,
+      focusedBodyId,
+      galaxyView: displaySettings.galaxyView,
+      galaxyScaleMode,
+      selectedGalaxyId,
+      selectedLandmarkId,
+      selectedBlackHoleId,
+      showVoyagerTrajectories: displaySettings.showVoyagerTrajectories,
+      selectedVoyagerId,
+      starClusterView: displaySettings.starClusterView,
+    }),
+    [
+      activeSystemId,
+      celestialVoyageActive,
+      displaySettings.galaxyView,
+      displaySettings.showVoyagerTrajectories,
+      displaySettings.starClusterView,
+      focusedBodyId,
+      galaxyScaleMode,
+      selectedBlackHoleId,
+      selectedGalaxyId,
+      selectedLandmarkId,
+      selectedVoyagerId,
+      voyageStopIndex,
+    ]
+  );
 
   useEffect(() => {
     return () => {
@@ -1647,6 +1752,235 @@ export default function App() {
       }, 1500);
     }
   }, [activeSystem.id, formattedEpoch]);
+
+  const handleExecuteVoiceCommand = useCallback(
+    (action: VoiceCommandAction) => {
+      switch (action.type) {
+        case 'focus-sun':
+          handleFocusSun();
+          return;
+        case 'reset-overview':
+          handleResetOverview();
+          return;
+        case 'select-system':
+          setCelestialVoyageActive(false);
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: false,
+            starClusterView: false,
+          }));
+          handleSelectSystem(action.systemId);
+          return;
+        case 'focus-body':
+          setCelestialVoyageActive(false);
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: false,
+            starClusterView: false,
+          }));
+          if (activeSystemId !== action.systemId) {
+            handleFastTravel(action.systemId, action.bodyId);
+          } else {
+            handleSelectBody(action.bodyId);
+          }
+          return;
+        case 'open-galaxy-view':
+          setCelestialVoyageActive(false);
+          setGalaxyScaleMode(action.scaleMode);
+          if (action.zoomOutAll) {
+            setSelectedGalaxyId(null);
+            setSelectedLandmarkId(null);
+            setSelectedBlackHoleId(null);
+          }
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: true,
+            starClusterView: false,
+            parallaxView: false,
+            showVoyagerTrajectories: false,
+          }));
+          setGalaxyFocusSignal((n) => n + 1);
+          return;
+        case 'focus-galaxy':
+          setCelestialVoyageActive(false);
+          setGalaxyScaleMode('local-group');
+          setSelectedLandmarkId(null);
+          setSelectedBlackHoleId(null);
+          setSelectedGalaxyId(action.galaxyId);
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: true,
+            starClusterView: false,
+            parallaxView: false,
+          }));
+          voyageFocusTimerRef.current = window.setTimeout(() => {
+            setGalaxyFocusSignal((n) => n + 1);
+          }, 120);
+          return;
+        case 'focus-landmark':
+          setCelestialVoyageActive(false);
+          setGalaxyScaleMode('milky-way');
+          setSelectedBlackHoleId(null);
+          setSelectedLandmarkId(action.landmarkId);
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: true,
+            starClusterView: false,
+            parallaxView: false,
+          }));
+          voyageFocusTimerRef.current = window.setTimeout(() => {
+            setGalaxyFocusSignal((n) => n + 1);
+          }, 120);
+          return;
+        case 'focus-black-hole':
+          setCelestialVoyageActive(false);
+          setGalaxyScaleMode('milky-way');
+          setGalaxyLayerOptions((prev) => ({ ...prev, showBlackHoles: true }));
+          setSelectedLandmarkId(null);
+          setSelectedBlackHoleId(action.blackHoleId);
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: true,
+            starClusterView: false,
+            parallaxView: false,
+          }));
+          voyageFocusTimerRef.current = window.setTimeout(() => {
+            setGalaxyFocusSignal((n) => n + 1);
+          }, 120);
+          return;
+        case 'set-galaxy-rotation':
+          setGalaxyLayerOptions((prev) => ({ ...prev, rotateGalaxies: action.rotating }));
+          return;
+        case 'galaxy-zoom':
+          if (displaySettings.galaxyView) {
+            handleGalaxyZoomStep(action.direction === 'in' ? 0.65 : 1.5);
+          } else if (action.direction === 'out') {
+            handleResetOverview();
+          }
+          return;
+        case 'focus-voyager':
+          setCelestialVoyageActive(false);
+          if (activeSystemId !== 'solar') {
+            setActiveSystemId('solar');
+            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
+          }
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: false,
+            starClusterView: false,
+            showVoyagerTrajectories: true,
+            showHeliopause: true,
+          }));
+          handleFocusVoyager(action.voyagerId);
+          return;
+        case 'toggle-star-cluster':
+          if (typeof action.enabled === 'boolean') {
+            setDisplaySettings((prev) => ({
+              ...prev,
+              starClusterView: action.enabled ?? !prev.starClusterView,
+              galaxyView: action.enabled ? false : prev.galaxyView,
+            }));
+          } else {
+            handleToggleStarClusterView();
+          }
+          return;
+        case 'voyage-start':
+          if (!celestialVoyageActive) handleToggleCelestialVoyage();
+          return;
+        case 'voyage-stop':
+          setCelestialVoyageActive(false);
+          return;
+        case 'voyage-next':
+          if (celestialVoyageActive) handleNextVoyageStop();
+          return;
+        case 'voyage-prev':
+          if (celestialVoyageActive) handlePrevVoyageStop();
+          return;
+        case 'voyage-restart':
+          if (!celestialVoyageActive) {
+            handleToggleCelestialVoyage();
+          } else {
+            handleRestartVoyageFromEarth();
+          }
+          return;
+        case 'voyage-pause':
+          setVoyageAutoPlaying(false);
+          return;
+        case 'voyage-resume':
+          if (!celestialVoyageActive) {
+            handleToggleCelestialVoyage();
+          } else {
+            setVoyageAutoPlaying(true);
+          }
+          return;
+        case 'playback-set':
+          setIsPlaying(action.playing);
+          return;
+        case 'playback-speed':
+          setTimeScaleDaysPerSec((prev) => {
+            if (action.direction === 'reverse') return -Math.abs(prev || 1);
+            if (action.direction === 'forward') return Math.abs(prev || 1);
+            const sign = prev < 0 ? -1 : 1;
+            const mag = Math.max(0.05, Math.abs(prev || 1));
+            const nextMag =
+              action.direction === 'faster'
+                ? Math.min(365.25, mag * 2.5)
+                : Math.max(0.05, mag / 2.5);
+            return sign * nextMag;
+          });
+          return;
+        case 'reset-epoch':
+          handleResetEpoch();
+          return;
+        case 'toggle-overlay':
+          if (typeof action.enabled === 'boolean') {
+            handleUpdateDisplaySettings({ [action.key]: action.enabled });
+          } else {
+            handleToggleDisplaySetting(action.key);
+          }
+          return;
+        case 'open-share-qr':
+          setShareQrOpen(true);
+          return;
+        case 'open-glossary':
+          handleOpenGlossaryTerm();
+          return;
+        case 'open-xr-guide':
+          setXrGuideOpen(true);
+          return;
+        case 'export-screenshot':
+          handleExportScreenshot();
+          return;
+        case 'set-zen-mode':
+          setZenMode(action.enabled);
+          return;
+      }
+    },
+    [
+      activeSystemId,
+      celestialVoyageActive,
+      displaySettings.galaxyView,
+      handleExportScreenshot,
+      handleFastTravel,
+      handleFocusSun,
+      handleFocusVoyager,
+      handleGalaxyZoomStep,
+      handleNextVoyageStop,
+      handleOpenGlossaryTerm,
+      handlePrevVoyageStop,
+      handleResetEpoch,
+      handleResetOverview,
+      handleRestartVoyageFromEarth,
+      handleSelectBody,
+      handleSelectSystem,
+      handleToggleCelestialVoyage,
+      handleToggleDisplaySetting,
+      handleToggleStarClusterView,
+      handleUpdateDisplaySettings,
+    ]
+  );
 
   useEffect(() => {
     return () => {
@@ -2439,6 +2773,23 @@ export default function App() {
                 </span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => setShareQrOpen(true)}
+                title="Share current view via scannable QR code"
+                aria-label="Share current view via QR code"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                  shareQrOpen
+                    ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
+                    : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="hidden xl:inline">Share QR</span>
+              </button>
+
+              <VoiceCommandControl onExecuteAction={handleExecuteVoiceCommand} />
+
               {/* Observatory Tools Dropdown Trigger */}
               <button
                 ref={toolsBtnRef}
@@ -2727,6 +3078,22 @@ export default function App() {
                       <span>Astronomy Glossary &amp; Resources</span>
                     </span>
                     <span className="font-mono-tabular text-[10px] text-slate-500">Ref</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShareQrOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <QrCode className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Share View via QR Code</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">QR</span>
                   </button>
 
                   <button
@@ -3477,6 +3844,13 @@ export default function App() {
         onToggleArMode={handleToggleArMode}
         onLaunchUsdzAr={handleLaunchUsdzAr}
         onClose={() => setXrGuideOpen(false)}
+      />
+
+      {/* Share View via QR Code Modal */}
+      <ShareQrModal
+        isOpen={shareQrOpen}
+        snapshot={shareViewSnapshot}
+        onClose={() => setShareQrOpen(false)}
       />
 
       {/* Keyboard Shortcuts Reference Modal */}
