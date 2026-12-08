@@ -149,6 +149,101 @@ export function computeFadeOrbitTrailWeight(tNorm: number, fadeOrbit: boolean): 
   return Math.pow(t, 3.8);
 }
 
+export const DEFAULT_TRAIL_FADE_STRENGTH = 0.72;
+export const DEFAULT_TRAIL_LENGTH_FRACTION = 0.85;
+export const MIN_TRAIL_LENGTH_FRACTION = 0.25;
+export const MAX_TRAIL_LENGTH_FRACTION = 1.0;
+
+export type OrbitTrailFadePresetId = 'uniform' | 'subtle' | 'balanced' | 'comet';
+
+export interface OrbitTrailFadePreset {
+  id: OrbitTrailFadePresetId;
+  label: string;
+  description: string;
+  fadeOrbit: boolean;
+  fadeStrength: number;
+  lengthFraction: number;
+}
+
+export const ORBIT_TRAIL_FADE_PRESETS: readonly OrbitTrailFadePreset[] = [
+  {
+    id: 'uniform',
+    label: 'Uniform',
+    description: 'Full-length trail with minimal tail attenuation',
+    fadeOrbit: false,
+    fadeStrength: 0.0,
+    lengthFraction: 1.0,
+  },
+  {
+    id: 'subtle',
+    label: 'Subtle',
+    description: 'Gentle exponential fade across the full swept arc',
+    fadeOrbit: true,
+    fadeStrength: 0.35,
+    lengthFraction: 1.0,
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    description: 'Smooth observatory fade tail with bright leading wake',
+    fadeOrbit: true,
+    fadeStrength: DEFAULT_TRAIL_FADE_STRENGTH,
+    lengthFraction: DEFAULT_TRAIL_LENGTH_FRACTION,
+  },
+  {
+    id: 'comet',
+    label: 'Comet',
+    description: 'High-contrast luminous head tapering rapidly into space',
+    fadeOrbit: true,
+    fadeStrength: 0.95,
+    lengthFraction: 0.58,
+  },
+];
+
+/**
+ * Computes per-vertex alpha (0..1) along a swept orbital motion trail where
+ * `tNorm = 0` is the oldest visible trail sample and `tNorm = 1` is the planet's
+ * current position.
+ */
+export function computeTrailFadeAlpha(
+  tNorm: number,
+  fadeStrength: number,
+  fadeOrbit: boolean
+): number {
+  const t = Math.max(0, Math.min(1, tNorm));
+  const s = Math.max(0, Math.min(1, Number.isFinite(fadeStrength) ? fadeStrength : DEFAULT_TRAIL_FADE_STRENGTH));
+
+  if (!fadeOrbit && s <= 0.001) {
+    return 0.25 + 0.75 * Math.pow(t, 0.9);
+  }
+
+  const exponent = 1.15 + s * 4.2 + (fadeOrbit ? 0.65 : 0);
+  const tailFloor = fadeOrbit ? 0.0 : (1 - s) * 0.22;
+  return Math.max(0, Math.min(1, tailFloor + (1 - tailFloor) * Math.pow(t, exponent)));
+}
+
+/**
+ * Computes the active slice `[startIndex, startIndex + drawCount)` of a trail's
+ * ring buffer for a requested `lengthFraction` (0.25..1.0) without reallocating GPU buffers.
+ */
+export function computeEffectiveTrailWindow(
+  totalCount: number,
+  maxPoints: number,
+  lengthFraction: number
+): { startIndex: number; drawCount: number } {
+  if (totalCount <= 0 || maxPoints <= 0) {
+    return { startIndex: 0, drawCount: 0 };
+  }
+  const clampedFrac = Math.max(
+    MIN_TRAIL_LENGTH_FRACTION,
+    Math.min(MAX_TRAIL_LENGTH_FRACTION, Number.isFinite(lengthFraction) ? lengthFraction : DEFAULT_TRAIL_LENGTH_FRACTION)
+  );
+  const visibleCap = Math.max(2, Math.round(maxPoints * clampedFrac));
+  const drawCount = Math.min(totalCount, visibleCap);
+  const startIndex = Math.max(0, totalCount - drawCount);
+  return { startIndex, drawCount };
+}
+
 export interface TrailDepthDecayRange {
   near: number;
   far: number;

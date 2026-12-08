@@ -13,6 +13,8 @@ export interface OrreryDisplaySettings {
   showCircularOrbits: boolean;
   showTrails: boolean;
   fadeOrbit: boolean;
+  trailFadeStrength: number;
+  trailLengthFraction: number;
   depthFadeTrails: boolean;
   orbitColors: Record<string, string>;
   showLabels: boolean;
@@ -31,6 +33,9 @@ export interface OrreryDisplaySettings {
   showStabilityHeatmap: boolean;
   showHeliopause: boolean;
   showVoyagerTrajectories: boolean;
+  showSolarEjecta: boolean;
+  showGravityAssist: boolean;
+  showDopplerShift: boolean;
   parallaxView: boolean;
   sunIntensity: number;
   starGlowIntensity: number;
@@ -75,7 +80,9 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   showOrbits: true,
   showCircularOrbits: false,
   showTrails: true,
-  fadeOrbit: false,
+  fadeOrbit: true,
+  trailFadeStrength: 0.72,
+  trailLengthFraction: 0.85,
   depthFadeTrails: true,
   orbitColors: {},
   showLabels: true,
@@ -94,6 +101,9 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   showStabilityHeatmap: false,
   showHeliopause: false,
   showVoyagerTrajectories: false,
+  showSolarEjecta: true,
+  showGravityAssist: true,
+  showDopplerShift: false,
   parallaxView: false,
   sunIntensity: 1.0,
   starGlowIntensity: 1.0,

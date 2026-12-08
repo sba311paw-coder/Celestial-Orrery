@@ -13,11 +13,15 @@ import {
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleDot,
   Compass,
   Eye,
   EyeOff,
+  FastForward,
   FileJson,
+  FileText,
   Glasses,
   Keyboard,
   Mountain,
@@ -29,15 +33,23 @@ import {
   Radar,
   Rocket,
   Ruler,
+  ScrollText,
   Search,
   SlidersHorizontal,
+  Sparkles,
+  Waves,
   X,
 } from 'lucide-react';
 import { BiosignatureOverlay } from './components/BiosignatureOverlay';
 import { BottomControlDock } from './components/BottomControlDock';
 import { CelestialVoyageOverlay } from './components/CelestialVoyageOverlay';
 import { DiscoveryPanel } from './components/DiscoveryPanel';
+import { DopplerSpectrographBar } from './components/DopplerSpectrographBar';
 import { ExoplanetSurfaceModal } from './components/ExoplanetSurfaceModal';
+import {
+  FastForwardEventPanel,
+  FastForwardWarpHud,
+} from './components/FastForwardEventPanel';
 import { GlossaryModal } from './components/GlossaryModal';
 import { HabitableZoneChartModal } from './components/HabitableZoneChartModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
@@ -61,7 +73,8 @@ import { VoyagerMissionPanel } from './components/VoyagerMissionPanel';
 import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
 import { ResonanceNotificationPanel } from './components/ResonanceNotificationPanel';
 import { ScaleComparisonOverlay } from './components/ScaleComparisonOverlay';
-import { ShareQrModal } from './components/ShareQrModal';
+import { copyShareText, ShareQrModal } from './components/ShareQrModal';
+import { SoundscapeControl } from './components/SoundscapeControl';
 import { LagrangePotentialOverlay } from './components/LagrangePotentialOverlay';
 import { LagrangePotentialSparklineOverlay } from './components/LagrangePotentialSparklineOverlay';
 import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
@@ -69,6 +82,7 @@ import { StarClusterPanel } from './components/StarClusterPanel';
 import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { TelemetryCard } from './components/TelemetryCard';
+import { TransitEventLogModal } from './components/TransitEventLogModal';
 import { VoiceCommandControl } from './components/VoiceCommandControl';
 import { XrSetupGuideModal } from './components/XrSetupGuideModal';
 import { BLACK_HOLES_CATALOG } from './data/blackHoles';
@@ -77,9 +91,41 @@ import {
   CelestialVoyageStop,
 } from './data/celestialVoyage';
 import {
+  buildOrbitPathShareUrl,
+  OrbitPathShareState,
+} from './data/orbitPathShare';
+import {
   parseSharedViewParams,
   ShareableViewSnapshot,
 } from './data/shareView';
+import {
+  DEFAULT_SOUNDSCAPE_SETTINGS,
+  SoundscapeLayerKey,
+  SoundscapeSettings,
+  SpaceSoundscapeEngine,
+} from './data/soundscapeEngine';
+import {
+  AUTO_TRANSITION_DWELL_PRESETS_SEC,
+  AutoTransitionDwellSec,
+  buildOrbitalTransitionSequence,
+  computeWaypointDwellMs,
+  OrbitalTransitionWaypoint,
+  stepOrbitalTransitionIndex,
+} from './data/orbitalAutoTransition';
+import { buildOrbitalSystemExportPayload } from './data/orbitalExport';
+import {
+  buildOrbitalPdfFilename,
+  triggerOrbitalPdfDownload,
+} from './data/orbitalPdfExport';
+import { SystemDopplerSummary } from './data/dopplerShift';
+import {
+  ActiveFastForwardState,
+  evaluateFastForwardProgress,
+  FastForwardEventCategory,
+  FastForwardWarpSpeedId,
+  findNextEventForFastForward,
+  getWarpPresetById,
+} from './data/fastForwardEvent';
 import { VoiceCommandAction } from './data/voiceCommands';
 import {
   clearNavigationHistory,
@@ -124,6 +170,13 @@ import {
   getEventLookaheadDays,
   OrbitalEvent,
 } from './data/orbitalEvents';
+import {
+  appendObservedTransitEntry,
+  createObservedTransitEntry,
+  loadObservedTransitLog,
+  saveObservedTransitLog,
+  TransitLogEntry,
+} from './data/transitEventLog';
 import { ParallaxLiveTelemetry } from './data/parallax';
 import {
   createRecentSearchEntry,
@@ -147,6 +200,17 @@ import {
   MAX_VISIBLE_RESONANCE_NOTIFICATIONS,
   selectNewResonanceNotifications,
 } from './data/resonanceNotifications';
+import { ORBIT_TRAIL_FADE_PRESETS } from './data/orbitAppearance';
+import {
+  ActiveTransitOrbitAlert,
+  createTransitAlertTracker,
+  DEFAULT_TRANSIT_ALERT_SETTINGS,
+  evaluateTransitOrbitAlerts,
+  findNextAlertableTransitEvent,
+  MAX_VISIBLE_TRANSIT_ALERTS,
+  selectNewTransitOrbitAlerts,
+  TransitAlertSettings,
+} from './data/transitOrbitAlerts';
 import {
   ActiveLagrangeNotification,
   createLagrangeNotificationTracker,
@@ -273,8 +337,36 @@ export default function App() {
   const [glossaryInitialTermId, setGlossaryInitialTermId] = useState<string | null>(null);
   const [xrGuideOpen, setXrGuideOpen] = useState<boolean>(false);
   const [shareQrOpen, setShareQrOpen] = useState<boolean>(false);
+  const [shareQrIncludeOrbitPath, setShareQrIncludeOrbitPath] = useState<boolean>(true);
+  const [soundscapeSettings, setSoundscapeSettings] = useState<SoundscapeSettings>(
+    DEFAULT_SOUNDSCAPE_SETTINGS
+  );
+  const soundscapeEngineRef = useRef<SpaceSoundscapeEngine | null>(null);
+  const prevSoundscapeFocusRef = useRef<{ systemId: string; bodyId: string | null } | null>(null);
+  const [transitLogOpen, setTransitLogOpen] = useState<boolean>(false);
+  const [observedTransitLog, setObservedTransitLog] = useState<TransitLogEntry[]>(() =>
+    loadObservedTransitLog()
+  );
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [autoAnimateTransitions, setAutoAnimateTransitions] = useState<boolean>(false);
+  const [autoTransitionIndex, setAutoTransitionIndex] = useState<number>(0);
+  const [autoTransitionDwellSec, setAutoTransitionDwellSec] = useState<AutoTransitionDwellSec>(8);
+  const [autoTransitionProgress, setAutoTransitionProgress] = useState<number>(0);
+  const [dopplerSummary, setDopplerSummary] = useState<SystemDopplerSummary | null>(null);
+  const [fastForwardOpen, setFastForwardOpen] = useState<boolean>(false);
+  const [fastForwardCategory, setFastForwardCategory] =
+    useState<FastForwardEventCategory>('any');
+  const [fastForwardWarpSpeed, setFastForwardWarpSpeed] =
+    useState<FastForwardWarpSpeedId>('rapid');
+  const [fastForwardAutoFocus, setFastForwardAutoFocus] = useState<boolean>(true);
+  const [activeFastForward, setActiveFastForward] = useState<ActiveFastForwardState | null>(null);
+  const [fastForwardHud, setFastForwardHud] = useState<{
+    progress: number;
+    remainingDays: number;
+    rate: number;
+  }>({ progress: 0, remainingDays: 0, rate: 0 });
+  const wasPlayingBeforeWarpRef = useRef<boolean>(true);
   const [celestialVoyageActive, setCelestialVoyageActive] = useState<boolean>(false);
   const [voyageStopIndex, setVoyageStopIndex] = useState<number>(0);
   const [voyageAutoPlaying, setVoyageAutoPlaying] = useState<boolean>(true);
@@ -340,6 +432,9 @@ export default function App() {
     (surfaceViewerOpen ? 1 : 0) +
     (hzChartOpen ? 1 : 0) +
     (comparisonOpen ? 1 : 0) +
+    (transitLogOpen ? 1 : 0) +
+    (fastForwardOpen ? 1 : 0) +
+    (displaySettings.showDopplerShift ? 1 : 0) +
     (notesOpen ? 1 : 0) +
     (glossaryOpen ? 1 : 0) +
     (exportModalOpen ? 1 : 0);
@@ -372,6 +467,8 @@ export default function App() {
   const [galaxyZoomCommand, setGalaxyZoomCommand] = useState<GalaxyZoomCommand | null>(null);
   const galaxyZoomIdRef = useRef<number>(0);
   const [galaxyCameraDistance, setGalaxyCameraDistance] = useState<number>(712);
+  const [galaxyScreenPos, setGalaxyScreenPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [galaxyPositionMode, setGalaxyPositionMode] = useState<boolean>(false);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
   const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(true);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
@@ -389,6 +486,9 @@ export default function App() {
 
   const simDaysRef = useRef<number>(INITIAL_SOLAR_OFFSET_DAYS);
   const screenshotCaptureRef = useRef<((filename?: string) => boolean) | null>(null);
+  const snapshotDataUrlRef = useRef<
+    (() => { dataUrl: string; aspectRatio: number } | null) | null
+  >(null);
   const toggleVrSessionRef = useRef<(() => Promise<void>) | null>(null);
   const toggleArSessionRef = useRef<(() => Promise<void>) | null>(null);
   const screenshotTimerRef = useRef<number | null>(null);
@@ -417,6 +517,12 @@ export default function App() {
     ActiveLagrangeNotification[]
   >([]);
   const lagrangeTrackerRef = useRef(createLagrangeNotificationTracker());
+  const [transitAlertSettings, setTransitAlertSettings] = useState<TransitAlertSettings>(
+    DEFAULT_TRANSIT_ALERT_SETTINGS
+  );
+  const [transitAlerts, setTransitAlerts] = useState<ActiveTransitOrbitAlert[]>([]);
+  const [recentTransitAlerts, setRecentTransitAlerts] = useState<ActiveTransitOrbitAlert[]>([]);
+  const transitAlertTrackerRef = useRef(createTransitAlertTracker());
   const zenModeRef = useRef(zenMode);
   zenModeRef.current = zenMode;
 
@@ -510,16 +616,97 @@ export default function App() {
     setActiveEclipses(detectActiveEclipses(system, simDays));
   }, []);
 
-  // Reset resonance & Lagrange threshold notification state cleanly when switching star systems
+  // Automatically record live-detected eclipses into the persistent Transit & Eclipse Event Log
+  useEffect(() => {
+    const liveEclipses = activeEclipses.filter((ae) => ae.status !== 'imminent');
+    if (liveEclipses.length === 0) return;
+    setObservedTransitLog((prev) => {
+      let next = prev;
+      for (const eclipse of liveEclipses) {
+        const entry = createObservedTransitEntry(activeSystem, eclipse);
+        next = appendObservedTransitEntry(next, entry);
+      }
+      if (next !== prev) {
+        saveObservedTransitLog(next);
+      }
+      return next;
+    });
+  }, [activeEclipses, activeSystem]);
+
+  // Turn off direct galaxy drag-to-position mode when leaving Galaxy View
+  useEffect(() => {
+    if (!displaySettings.galaxyView && galaxyPositionMode) {
+      setGalaxyPositionMode(false);
+    }
+  }, [displaySettings.galaxyView, galaxyPositionMode]);
+
+  // Reset resonance, Lagrange & transit orbit alert state cleanly when switching star systems
   useEffect(() => {
     resonanceTrackerRef.current = createResonanceNotificationTracker();
     prevResonanceDaysRef.current = null;
     setResonanceNotifications([]);
     lagrangeTrackerRef.current = createLagrangeNotificationTracker();
     setLagrangeNotifications([]);
+    transitAlertTrackerRef.current = createTransitAlertTracker();
+    setTransitAlerts([]);
+    setRecentTransitAlerts([]);
     setSelectedResonanceChainLinkId(null);
     setHoveredResonanceChainLinkId(null);
   }, [activeSystem.id]);
+
+  // Monitor live & approaching Transit Orbit Alerts (eclipses, primary transits & occultations)
+  useEffect(() => {
+    if (!transitAlertSettings.enabled) {
+      setTransitAlerts([]);
+      return;
+    }
+    const candidates = evaluateTransitOrbitAlerts(
+      activeSystem,
+      displayDays,
+      activeEclipses,
+      upcomingEvents,
+      transitAlertSettings
+    );
+    const newlyTriggered = selectNewTransitOrbitAlerts(
+      candidates,
+      transitAlertTrackerRef.current,
+      performance.now()
+    );
+    if (newlyTriggered.length > 0 && !zenMode) {
+      setTransitAlerts((prev) => {
+        const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
+        const kept = prev.filter((item) => !incomingKeys.has(item.key));
+        return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_TRANSIT_ALERTS);
+      });
+      setRecentTransitAlerts((prev) => {
+        const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
+        const kept = prev.filter((item) => !incomingKeys.has(item.key));
+        return [...newlyTriggered, ...kept].slice(0, 6);
+      });
+      if (
+        transitAlertSettings.playChimeOnAlert &&
+        soundscapeSettings.enabled &&
+        soundscapeSettings.eventChimes
+      ) {
+        if (!soundscapeEngineRef.current) {
+          soundscapeEngineRef.current = new SpaceSoundscapeEngine();
+        }
+        const hasLive = newlyTriggered.some((a) => a.phase === 'in-transit');
+        soundscapeEngineRef.current.playEventChime(
+          soundscapeSettings,
+          hasLive ? 659.25 : 523.25
+        );
+      }
+    }
+  }, [
+    activeEclipses,
+    activeSystem,
+    displayDays,
+    soundscapeSettings,
+    transitAlertSettings,
+    upcomingEvents,
+    zenMode,
+  ]);
 
   // Monitor approaching orbital resonance points in the currently viewed system
   useEffect(() => {
@@ -593,6 +780,17 @@ export default function App() {
 
   const handleDismissLagrangeNotification = useCallback((toastId: string) => {
     setLagrangeNotifications((prev) => prev.filter((n) => n.toastId !== toastId));
+  }, []);
+
+  const handleUpdateTransitAlertSettings = useCallback(
+    (patch: Partial<TransitAlertSettings>) => {
+      setTransitAlertSettings((prev) => ({ ...prev, ...patch }));
+    },
+    []
+  );
+
+  const handleDismissTransitAlert = useCallback((toastId: string) => {
+    setTransitAlerts((prev) => prev.filter((a) => a.toastId !== toastId));
   }, []);
 
   const handleSelectSystem = useCallback(
@@ -835,7 +1033,19 @@ export default function App() {
     setSelectedGalaxyId(null);
     setSelectedLandmarkId(null);
     setSelectedBlackHoleId(null);
+    setGalaxyScreenPos({ x: 0, y: 0 });
     setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleChangeGalaxyScreenPos = useCallback((pos: { x: number; y: number }) => {
+    setGalaxyScreenPos({
+      x: Math.max(-1, Math.min(1, pos.x)),
+      y: Math.max(-1, Math.min(1, pos.y)),
+    });
+  }, []);
+
+  const handleToggleGalaxyPositionMode = useCallback((enabled?: boolean) => {
+    setGalaxyPositionMode((prev) => (typeof enabled === 'boolean' ? enabled : !prev));
   }, []);
 
   const handleGalaxyZoomStep = useCallback((factor: number) => {
@@ -1248,8 +1458,35 @@ export default function App() {
 
     if (parsed.kind === 'system') {
       setActiveSystemId(parsed.systemId);
-      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(parsed.systemId));
       setFocusedBodyId(parsed.bodyId);
+      const orbitOverlay = parsed.orbitPath;
+      if (orbitOverlay?.hasOrbitShareData) {
+        if (typeof orbitOverlay.simDays === 'number') {
+          simDaysRef.current = orbitOverlay.simDays;
+          setDisplayDays(orbitOverlay.simDays);
+          setEventAnchorDays(orbitOverlay.simDays);
+        }
+        setTimeScaleDaysPerSec(
+          typeof orbitOverlay.timeScaleDaysPerSec === 'number'
+            ? orbitOverlay.timeScaleDaysPerSec
+            : getDefaultTimeScaleForSystem(parsed.systemId)
+        );
+        if (orbitOverlay.cameraViewMode) {
+          setCameraViewMode(orbitOverlay.cameraViewMode);
+        }
+        if (Object.keys(orbitOverlay.displayPatch).length > 0) {
+          setDisplaySettings((prev) => ({
+            ...prev,
+            ...orbitOverlay.displayPatch,
+            orbitColors: {
+              ...prev.orbitColors,
+              ...orbitOverlay.orbitColors,
+            },
+          }));
+        }
+      } else {
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(parsed.systemId));
+      }
       if (parsed.bodyId) {
         voyageFocusTimerRef.current = window.setTimeout(() => {
           setFocusSignal((n) => n + 1);
@@ -1257,6 +1494,86 @@ export default function App() {
       }
     }
   }, [applyVoyageStop]);
+
+  // Procedural Web Audio Space Soundscape Engine lifecycle & live parameter sync
+  useEffect(() => {
+    return () => {
+      soundscapeEngineRef.current?.dispose();
+      soundscapeEngineRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!soundscapeSettings.enabled && !soundscapeEngineRef.current) return;
+    if (!soundscapeEngineRef.current) {
+      soundscapeEngineRef.current = new SpaceSoundscapeEngine();
+    }
+    soundscapeEngineRef.current.applyState(
+      soundscapeSettings,
+      activeSystem,
+      Math.abs(timeScaleDaysPerSec)
+    );
+  }, [soundscapeSettings, activeSystem, timeScaleDaysPerSec]);
+
+  useEffect(() => {
+    const prev = prevSoundscapeFocusRef.current;
+    prevSoundscapeFocusRef.current = { systemId: activeSystemId, bodyId: focusedBodyId };
+    if (!prev) return;
+    if (!soundscapeSettings.enabled || !soundscapeSettings.eventChimes) return;
+    if (prev.systemId !== activeSystemId || (focusedBodyId && prev.bodyId !== focusedBodyId)) {
+      if (!soundscapeEngineRef.current) {
+        soundscapeEngineRef.current = new SpaceSoundscapeEngine();
+      }
+      const pitch = prev.systemId !== activeSystemId ? 440 : 587.33;
+      soundscapeEngineRef.current.playEventChime(soundscapeSettings, pitch);
+    }
+  }, [activeSystemId, focusedBodyId, soundscapeSettings]);
+
+  const handleToggleSoundscapeMaster = useCallback(() => {
+    setSoundscapeSettings((prev) => ({ ...prev, enabled: !prev.enabled }));
+  }, []);
+
+  const handleChangeSoundscapeVolume = useCallback((volume: number) => {
+    const clamped = Math.max(0, Math.min(1, volume));
+    setSoundscapeSettings((prev) => ({ ...prev, masterVolume: clamped }));
+  }, []);
+
+  const handleToggleSoundscapeLayer = useCallback((layer: SoundscapeLayerKey) => {
+    setSoundscapeSettings((prev) => ({ ...prev, [layer]: !prev[layer] }));
+  }, []);
+
+  const handleEnableAllSoundscapeLayers = useCallback(() => {
+    setSoundscapeSettings((prev) => ({
+      ...prev,
+      enabled: true,
+      deepSpaceDrone: true,
+      orbitalHarmonics: true,
+      solarWind: true,
+      eventChimes: true,
+    }));
+  }, []);
+
+  const handleMuteSoundscape = useCallback(() => {
+    setSoundscapeSettings((prev) => ({ ...prev, enabled: false }));
+  }, []);
+
+  const handleTestSoundscapeChime = useCallback(() => {
+    if (!soundscapeEngineRef.current) {
+      soundscapeEngineRef.current = new SpaceSoundscapeEngine();
+    }
+    const nextSettings: SoundscapeSettings = {
+      ...soundscapeSettings,
+      enabled: true,
+      eventChimes: true,
+    };
+    setSoundscapeSettings(nextSettings);
+    soundscapeEngineRef.current.applyState(
+      nextSettings,
+      activeSystem,
+      Math.abs(timeScaleDaysPerSec)
+    );
+    soundscapeEngineRef.current.playEventChime(nextSettings, 528);
+  }, [activeSystem, soundscapeSettings, timeScaleDaysPerSec]);
 
   const prevVoyageActiveRef = useRef(false);
 
@@ -1274,6 +1591,55 @@ export default function App() {
     window.history.replaceState(null, '', nextUrl);
   }, [celestialVoyageActive]);
 
+  const orbitPathShareState = useMemo<OrbitPathShareState>(
+    () => ({
+      systemId: activeSystemId,
+      focusedBodyId,
+      simDays: displayDays,
+      timeScaleDaysPerSec,
+      cameraViewMode,
+      showOrbits: displaySettings.showOrbits,
+      showTrails: displaySettings.showTrails,
+      fadeOrbit: displaySettings.fadeOrbit,
+      depthFadeTrails: displaySettings.depthFadeTrails,
+      showCircularOrbits: displaySettings.showCircularOrbits,
+      showHabitableZone: displaySettings.showHabitableZone,
+      showDopplerShift: displaySettings.showDopplerShift,
+      showGravityAssist: displaySettings.showGravityAssist,
+      showSolarEjecta: displaySettings.showSolarEjecta,
+      orbitColors: displaySettings.orbitColors,
+    }),
+    [
+      activeSystemId,
+      cameraViewMode,
+      displayDays,
+      displaySettings.depthFadeTrails,
+      displaySettings.fadeOrbit,
+      displaySettings.orbitColors,
+      displaySettings.showCircularOrbits,
+      displaySettings.showDopplerShift,
+      displaySettings.showGravityAssist,
+      displaySettings.showHabitableZone,
+      displaySettings.showOrbits,
+      displaySettings.showSolarEjecta,
+      displaySettings.showTrails,
+      focusedBodyId,
+      timeScaleDaysPerSec,
+    ]
+  );
+
+  const handleCopyOrbitPathUrl = useCallback(async () => {
+    const baseHref =
+      typeof window !== 'undefined' ? window.location.href : 'https://celestial-orrery.local/';
+    const url = buildOrbitPathShareUrl(baseHref, orbitPathShareState);
+    return copyShareText(url);
+  }, [orbitPathShareState]);
+
+  const handleOpenOrbitPathShareQr = useCallback(() => {
+    setShareQrIncludeOrbitPath(true);
+    setShareQrOpen(true);
+  }, []);
+
   const shareViewSnapshot = useMemo<ShareableViewSnapshot>(
     () => ({
       celestialVoyageActive,
@@ -1288,6 +1654,7 @@ export default function App() {
       showVoyagerTrajectories: displaySettings.showVoyagerTrajectories,
       selectedVoyagerId,
       starClusterView: displaySettings.starClusterView,
+      orbitPathState: orbitPathShareState,
     }),
     [
       activeSystemId,
@@ -1297,6 +1664,7 @@ export default function App() {
       displaySettings.starClusterView,
       focusedBodyId,
       galaxyScaleMode,
+      orbitPathShareState,
       selectedBlackHoleId,
       selectedGalaxyId,
       selectedLandmarkId,
@@ -1634,6 +2002,7 @@ export default function App() {
 
   const handleJumpToEvent = useCallback(
     (ev: OrbitalEvent) => {
+      setActiveFastForward(null);
       simDaysRef.current = ev.simDays;
       setDisplayDays(ev.simDays);
       setEventAnchorDays(ev.simDays);
@@ -1666,6 +2035,176 @@ export default function App() {
     [activeSystem, syncEclipsesForEpoch]
   );
 
+  const handleStartFastForward = useCallback(
+    (ev: OrbitalEvent) => {
+      const startDays = simDaysRef.current;
+      const deltaDays = ev.simDays - startDays;
+      if (!Number.isFinite(deltaDays) || deltaDays <= 0.02) {
+        handleJumpToEvent(ev);
+        setFastForwardOpen(false);
+        return;
+      }
+
+      setCelestialVoyageActive(false);
+      setAutoAnimateTransitions(false);
+      setAutoTransitionProgress(0);
+      setIsEditingDate(false);
+      setDisplaySettings((prev) =>
+        prev.galaxyView || prev.starClusterView || prev.parallaxView
+          ? { ...prev, galaxyView: false, starClusterView: false, parallaxView: false }
+          : prev
+      );
+
+      if (!activeFastForward) {
+        wasPlayingBeforeWarpRef.current = isPlayingRef.current;
+      }
+      setIsPlaying(false);
+
+      if (fastForwardAutoFocus) {
+        const focusTargetId =
+          ev.category === 'solar-transit'
+            ? ev.secondaryBodyId ?? ev.primaryBodyId
+            : ev.primaryBodyId;
+        if (focusTargetId) {
+          setFocusedBodyId(focusTargetId);
+          setFocusedMoonId(null);
+          setFocusedParallaxStarId(null);
+          setFastTravelSignal((n) => n + 1);
+        }
+      }
+
+      const preset = getWarpPresetById(fastForwardWarpSpeed);
+      const scaleFactor = Math.max(0.55, Math.min(1.45, Math.log10(Math.max(1.5, deltaDays)) * 0.55));
+      const durationMs = Math.round(preset.targetDurationSec * 1000 * scaleFactor);
+
+      setFastForwardOpen(false);
+      setFastForwardHud({ progress: 0, remainingDays: deltaDays, rate: 0 });
+      setActiveFastForward({
+        event: ev,
+        startSimDays: startDays,
+        targetSimDays: ev.simDays,
+        totalDeltaDays: deltaDays,
+        warpPresetId: fastForwardWarpSpeed,
+        startedAtMs: performance.now(),
+        durationMs,
+        autoFocusBody: fastForwardAutoFocus,
+      });
+    },
+    [activeFastForward, fastForwardAutoFocus, fastForwardWarpSpeed, handleJumpToEvent]
+  );
+
+  const handleSnapFastForward = useCallback(() => {
+    if (!activeFastForward) return;
+    const targetEvent = activeFastForward.event;
+    setActiveFastForward(null);
+    simDaysRef.current = targetEvent.simDays;
+    setDisplayDays(targetEvent.simDays);
+    setEventAnchorDays(targetEvent.simDays);
+    syncEclipsesForEpoch(activeSystem, targetEvent.simDays);
+    if (
+      targetEvent.category === 'solar-eclipse' ||
+      targetEvent.category === 'lunar-eclipse'
+    ) {
+      setTimeScaleDaysPerSec((prev) => {
+        const dir = prev < 0 ? -1 : 1;
+        return Math.abs(prev) > 0.2 ? dir * 0.08 : prev;
+      });
+    } else if (targetEvent.category === 'solar-transit') {
+      setTimeScaleDaysPerSec((prev) => {
+        const dir = prev < 0 ? -1 : 1;
+        return Math.abs(prev) > 0.5 ? dir * 0.25 : prev;
+      });
+    }
+    setIsPlaying(wasPlayingBeforeWarpRef.current);
+  }, [activeFastForward, activeSystem, syncEclipsesForEpoch]);
+
+  const handleCancelFastForward = useCallback(() => {
+    if (!activeFastForward) return;
+    setActiveFastForward(null);
+    setDisplayDays(simDaysRef.current);
+    setEventAnchorDays(simDaysRef.current);
+    syncEclipsesForEpoch(activeSystem, simDaysRef.current);
+    setIsPlaying(wasPlayingBeforeWarpRef.current);
+  }, [activeFastForward, activeSystem, syncEclipsesForEpoch]);
+
+  // Cancel fast-forward warp cleanly if system changes or user enters Galaxy / Star Cluster / Voyage view
+  useEffect(() => {
+    if (!activeFastForward) return;
+    if (
+      celestialVoyageActive ||
+      displaySettings.galaxyView ||
+      displaySettings.starClusterView
+    ) {
+      setActiveFastForward(null);
+    }
+  }, [
+    activeFastForward,
+    celestialVoyageActive,
+    displaySettings.galaxyView,
+    displaySettings.starClusterView,
+  ]);
+
+  useEffect(() => {
+    setActiveFastForward(null);
+    setDopplerSummary(null);
+  }, [activeSystem.id]);
+
+  // Smooth quintic ease-in-out time-warp loop driving simDaysRef toward the selected orbital event
+  useEffect(() => {
+    if (!activeFastForward) return;
+    let rafId = 0;
+    let lastHudSyncMs = 0;
+
+    const step = (now: number) => {
+      const evalRes = evaluateFastForwardProgress(
+        now - activeFastForward.startedAtMs,
+        activeFastForward.durationMs,
+        activeFastForward.startSimDays,
+        activeFastForward.targetSimDays
+      );
+      simDaysRef.current = evalRes.simDays;
+
+      if (evalRes.completed) {
+        const targetEvent = activeFastForward.event;
+        setDisplayDays(targetEvent.simDays);
+        setEventAnchorDays(targetEvent.simDays);
+        syncEclipsesForEpoch(activeSystem, targetEvent.simDays);
+        if (
+          targetEvent.category === 'solar-eclipse' ||
+          targetEvent.category === 'lunar-eclipse'
+        ) {
+          setTimeScaleDaysPerSec((prev) => {
+            const dir = prev < 0 ? -1 : 1;
+            return Math.abs(prev) > 0.2 ? dir * 0.08 : prev;
+          });
+        } else if (targetEvent.category === 'solar-transit') {
+          setTimeScaleDaysPerSec((prev) => {
+            const dir = prev < 0 ? -1 : 1;
+            return Math.abs(prev) > 0.5 ? dir * 0.25 : prev;
+          });
+        }
+        setActiveFastForward(null);
+        setIsPlaying(wasPlayingBeforeWarpRef.current);
+        return;
+      }
+
+      if (now - lastHudSyncMs >= 40) {
+        lastHudSyncMs = now;
+        setDisplayDays(evalRes.simDays);
+        setFastForwardHud({
+          progress: evalRes.progress,
+          remainingDays: evalRes.remainingDays,
+          rate: evalRes.instantaneousRateDaysPerSec,
+        });
+      }
+
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeFastForward, activeSystem, syncEclipsesForEpoch]);
+
   const handleSeekSimDays = useCallback(
     (targetSimDays: number, autoPlay?: boolean) => {
       if (!Number.isFinite(targetSimDays)) return;
@@ -1687,6 +2226,36 @@ export default function App() {
     setFocusedMoonId(null);
     setFocusSignal((n) => n + 1);
   }, []);
+
+  const handleJumpToTransitLogEntry = useCallback(
+    (entry: TransitLogEntry) => {
+      if (entry.systemId !== activeSystem.id) {
+        handleSelectSystem(entry.systemId);
+      }
+      handleJumpToEvent({
+        id: entry.id,
+        kind: entry.kind,
+        category: entry.category,
+        label: entry.label,
+        title: entry.title,
+        detail: entry.detail,
+        primaryBodyId: entry.primaryBodyId,
+        secondaryBodyId: entry.secondaryBodyId,
+        moonId: entry.moonId,
+        simDays: entry.simDays,
+        impactParam: entry.impactParam,
+      });
+    },
+    [activeSystem.id, handleJumpToEvent, handleSelectSystem]
+  );
+
+  const handleClearObservedTransitLog = useCallback(() => {
+    setObservedTransitLog((prev) => {
+      const remaining = prev.filter((item) => item.systemId !== activeSystem.id);
+      saveObservedTransitLog(remaining);
+      return remaining;
+    });
+  }, [activeSystem.id]);
 
   const handleHalfOrbitJump = useCallback(
     (halfPeriodDays: number) => {
@@ -1736,11 +2305,168 @@ export default function App() {
     setCameraViewSignal((n) => n + 1);
   }, []);
 
+  const autoTransitionSequence = useMemo(
+    () => buildOrbitalTransitionSequence(activeSystem),
+    [activeSystem]
+  );
+
+  const applyAutoTransitionWaypoint = useCallback((waypoint: OrbitalTransitionWaypoint) => {
+    setFocusedMoonId(null);
+    setFocusedParallaxStarId(null);
+    setDisplaySettings((prev) =>
+      prev.galaxyView || prev.starClusterView || prev.parallaxView
+        ? { ...prev, galaxyView: false, starClusterView: false, parallaxView: false }
+        : prev
+    );
+    setCameraViewMode(waypoint.cameraMode);
+    if (waypoint.bodyId === null) {
+      setFocusedBodyId(null);
+      setOverviewSignal((n) => n + 1);
+      setCameraViewSignal((n) => n + 1);
+    } else {
+      setFocusedBodyId(waypoint.bodyId);
+      setFastTravelSignal((n) => n + 1);
+    }
+  }, []);
+
+  const handleToggleAutoAnimateTransitions = useCallback(
+    (explicitEnabled?: boolean) => {
+      const nextEnabled =
+        typeof explicitEnabled === 'boolean' ? explicitEnabled : !autoAnimateTransitions;
+      if (!nextEnabled) {
+        setAutoAnimateTransitions(false);
+        setAutoTransitionProgress(0);
+        return;
+      }
+      setCelestialVoyageActive(false);
+      setIsPlaying(true);
+      const seq = buildOrbitalTransitionSequence(activeSystem);
+      if (seq.length === 0) return;
+      // If a body is already focused, glide smoothly to the next body in sequence; otherwise start at index 1 (host star / first planet) or 0
+      const currentMatchIdx = focusedBodyId
+        ? seq.findIndex((wp) => wp.bodyId === focusedBodyId)
+        : -1;
+      const startIdx =
+        currentMatchIdx >= 0
+          ? stepOrbitalTransitionIndex(currentMatchIdx, seq.length, 1)
+          : seq.length > 2
+            ? 2
+            : 0;
+      setAutoTransitionIndex(startIdx);
+      setAutoTransitionProgress(0);
+      setAutoAnimateTransitions(true);
+      applyAutoTransitionWaypoint(seq[startIdx]);
+    },
+    [activeSystem, applyAutoTransitionWaypoint, autoAnimateTransitions, focusedBodyId]
+  );
+
+  const handleStepAutoTransition = useCallback(
+    (delta: 1 | -1) => {
+      if (autoTransitionSequence.length === 0) return;
+      const nextIdx = stepOrbitalTransitionIndex(
+        autoTransitionIndex,
+        autoTransitionSequence.length,
+        delta
+      );
+      setAutoTransitionIndex(nextIdx);
+      setAutoTransitionProgress(0);
+      applyAutoTransitionWaypoint(autoTransitionSequence[nextIdx]);
+    },
+    [applyAutoTransitionWaypoint, autoTransitionIndex, autoTransitionSequence]
+  );
+
+  // Stop auto orbital transitions if user switches into Celestial Voyage, Galaxy View, or Star Cluster View
+  useEffect(() => {
+    if (
+      autoAnimateTransitions &&
+      (celestialVoyageActive || displaySettings.galaxyView || displaySettings.starClusterView)
+    ) {
+      setAutoAnimateTransitions(false);
+      setAutoTransitionProgress(0);
+    }
+  }, [
+    autoAnimateTransitions,
+    celestialVoyageActive,
+    displaySettings.galaxyView,
+    displaySettings.starClusterView,
+  ]);
+
+  // Reset waypoint index cleanly if the user switches star systems while Auto Orbit is running
+  useEffect(() => {
+    if (!autoAnimateTransitions) return;
+    const seq = buildOrbitalTransitionSequence(activeSystem);
+    if (seq.length === 0) return;
+    setAutoTransitionIndex(0);
+    setAutoTransitionProgress(0);
+    applyAutoTransitionWaypoint(seq[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSystem.id]);
+
+  // Auto-advance orbital transition timer with smooth progress feedback
+  useEffect(() => {
+    if (
+      !autoAnimateTransitions ||
+      autoTransitionSequence.length === 0 ||
+      exportModalOpen ||
+      transitLogOpen ||
+      glossaryOpen ||
+      comparisonOpen ||
+      notesOpen ||
+      shareQrOpen ||
+      xrGuideOpen
+    ) {
+      return;
+    }
+    const safeIdx = Math.min(autoTransitionIndex, autoTransitionSequence.length - 1);
+    const currentWp = autoTransitionSequence[safeIdx];
+    const dwellMs = computeWaypointDwellMs(autoTransitionDwellSec, currentWp);
+    const startedAt = performance.now();
+
+    const intervalId = window.setInterval(() => {
+      const elapsed = performance.now() - startedAt;
+      const ratio = Math.min(1, elapsed / dwellMs);
+      setAutoTransitionProgress(ratio);
+      if (elapsed >= dwellMs) {
+        window.clearInterval(intervalId);
+        const nextIdx = stepOrbitalTransitionIndex(
+          safeIdx,
+          autoTransitionSequence.length,
+          1
+        );
+        setAutoTransitionIndex(nextIdx);
+        setAutoTransitionProgress(0);
+        applyAutoTransitionWaypoint(autoTransitionSequence[nextIdx]);
+      }
+    }, 100);
+
+    return () => window.clearInterval(intervalId);
+  }, [
+    applyAutoTransitionWaypoint,
+    autoAnimateTransitions,
+    autoTransitionDwellSec,
+    autoTransitionIndex,
+    autoTransitionSequence,
+    comparisonOpen,
+    exportModalOpen,
+    glossaryOpen,
+    notesOpen,
+    shareQrOpen,
+    transitLogOpen,
+    xrGuideOpen,
+  ]);
+
   const handleExportScreenshot = useCallback(() => {
     const capture = screenshotCaptureRef.current;
     if (!capture) return;
     const epochPart = formattedEpoch || 'snapshot';
-    const filename = `celestial-orrery-${activeSystem.id}-${epochPart}.png`;
+    const scopeSlug = displaySettings.galaxyView
+      ? galaxyScaleMode === 'local-group'
+        ? '24-galaxies'
+        : 'milky-way'
+      : displaySettings.starClusterView
+        ? 'star-cluster'
+        : activeSystem.id;
+    const filename = `celestial-orrery-${scopeSlug}-${epochPart}.png`;
     if (capture(filename)) {
       setScreenshotSaved(true);
       if (screenshotTimerRef.current !== null) {
@@ -1751,7 +2477,48 @@ export default function App() {
         screenshotTimerRef.current = null;
       }, 1500);
     }
-  }, [activeSystem.id, formattedEpoch]);
+  }, [
+    activeSystem.id,
+    displaySettings.galaxyView,
+    displaySettings.starClusterView,
+    formattedEpoch,
+    galaxyScaleMode,
+  ]);
+
+  const handleQuickExportPdf = useCallback(() => {
+    const payload = buildOrbitalSystemExportPayload({
+      system: activeSystem,
+      simDays: simDaysRef.current,
+      isPlaying,
+      targetTimeScaleDaysPerSec: timeScaleDaysPerSec,
+      effectiveTimeScaleDaysPerSec: effectiveTimeScaleState.speed,
+      focusedBodyId,
+      focusedMoonId,
+      liveTelemetry,
+    });
+    const epochLabel = payload.simulation.epochUtc
+      ? payload.simulation.epochUtc.slice(0, 10)
+      : formattedEpoch || 'snapshot';
+    const pdfFilename = buildOrbitalPdfFilename(activeSystem.id, epochLabel, null, 'system');
+    const snap = snapshotDataUrlRef.current?.() ?? null;
+    const sysTransits = observedTransitLog.filter((item) => item.systemId === activeSystem.id);
+    triggerOrbitalPdfDownload(payload, pdfFilename, {
+      snapshotDataUrl: snap?.dataUrl ?? null,
+      snapshotAspectRatio: snap?.aspectRatio,
+      transitEntries: sysTransits,
+      formatEpochDate: formatSimEpoch,
+    });
+  }, [
+    activeSystem,
+    effectiveTimeScaleState.speed,
+    focusedBodyId,
+    focusedMoonId,
+    formattedEpoch,
+    isPlaying,
+    liveTelemetry,
+    observedTransitLog,
+    timeScaleDaysPerSec,
+  ]);
 
   const handleExecuteVoiceCommand = useCallback(
     (action: VoiceCommandAction) => {
@@ -1926,10 +2693,14 @@ export default function App() {
             const mag = Math.max(0.05, Math.abs(prev || 1));
             const nextMag =
               action.direction === 'faster'
-                ? Math.min(365.25, mag * 2.5)
+                ? Math.min(730, mag * 2.5)
                 : Math.max(0.05, mag / 2.5);
             return sign * nextMag;
           });
+          return;
+        case 'set-orbit-speed':
+          setTimeScaleDaysPerSec((prev) => (prev < 0 ? -action.daysPerSec : action.daysPerSec));
+          setIsPlaying(true);
           return;
         case 'reset-epoch':
           handleResetEpoch();
@@ -1942,7 +2713,66 @@ export default function App() {
           }
           return;
         case 'open-share-qr':
+          setShareQrIncludeOrbitPath(true);
           setShareQrOpen(true);
+          return;
+        case 'share-orbit-path':
+          setShareQrIncludeOrbitPath(true);
+          setShareQrOpen(true);
+          return;
+        case 'soundscape-toggle':
+          setSoundscapeSettings((prev) => {
+            if (action.layer) {
+              const nextLayerVal =
+                typeof action.enabled === 'boolean' ? action.enabled : !prev[action.layer];
+              return {
+                ...prev,
+                enabled: nextLayerVal ? true : prev.enabled,
+                [action.layer]: nextLayerVal,
+              };
+            }
+            return {
+              ...prev,
+              enabled: typeof action.enabled === 'boolean' ? action.enabled : !prev.enabled,
+            };
+          });
+          return;
+        case 'transit-alerts-toggle':
+          setTransitAlertSettings((prev) => ({
+            ...prev,
+            enabled: typeof action.enabled === 'boolean' ? action.enabled : !prev.enabled,
+          }));
+          return;
+        case 'trail-fade-preset': {
+          const preset = ORBIT_TRAIL_FADE_PRESETS.find((p) => p.id === action.preset);
+          if (preset) {
+            handleUpdateDisplaySettings({
+              showTrails: true,
+              fadeOrbit: preset.fadeOrbit,
+              trailFadeStrength: preset.fadeStrength,
+              trailLengthFraction: preset.lengthFraction,
+            });
+          }
+          return;
+        }
+        case 'open-transit-log':
+          setTransitLogOpen(true);
+          return;
+        case 'toggle-galaxy-position-mode':
+          if (!displaySettings.galaxyView) {
+            setDisplaySettings((prev) => ({
+              ...prev,
+              galaxyView: true,
+              starClusterView: false,
+              parallaxView: false,
+              showVoyagerTrajectories: false,
+            }));
+          }
+          handleToggleGalaxyPositionMode(action.enabled);
+          return;
+        case 'center-galaxy-position':
+          setGalaxyScreenPos({ x: 0, y: 0 });
+          setGalaxyPositionMode(false);
           return;
         case 'open-glossary':
           handleOpenGlossaryTerm();
@@ -1953,6 +2783,30 @@ export default function App() {
         case 'export-screenshot':
           handleExportScreenshot();
           return;
+        case 'export-pdf':
+          handleQuickExportPdf();
+          return;
+        case 'toggle-auto-transitions':
+          handleToggleAutoAnimateTransitions(action.enabled);
+          return;
+        case 'fast-forward-event': {
+          setFastForwardCategory(action.category);
+          const nextEv = findNextEventForFastForward(
+            visibleUpcomingEvents,
+            simDaysRef.current,
+            action.category,
+            focusedBodyId
+          );
+          if (nextEv) {
+            handleStartFastForward(nextEv);
+          } else {
+            setFastForwardOpen(true);
+          }
+          return;
+        }
+        case 'cancel-fast-forward':
+          handleCancelFastForward();
+          return;
         case 'set-zen-mode':
           setZenMode(action.enabled);
           return;
@@ -1962,6 +2816,8 @@ export default function App() {
       activeSystemId,
       celestialVoyageActive,
       displaySettings.galaxyView,
+      focusedBodyId,
+      handleCancelFastForward,
       handleExportScreenshot,
       handleFastTravel,
       handleFocusSun,
@@ -1970,15 +2826,20 @@ export default function App() {
       handleNextVoyageStop,
       handleOpenGlossaryTerm,
       handlePrevVoyageStop,
+      handleQuickExportPdf,
       handleResetEpoch,
       handleResetOverview,
       handleRestartVoyageFromEarth,
       handleSelectBody,
       handleSelectSystem,
+      handleStartFastForward,
+      handleToggleAutoAnimateTransitions,
       handleToggleCelestialVoyage,
       handleToggleDisplaySetting,
+      handleToggleGalaxyPositionMode,
       handleToggleStarClusterView,
       handleUpdateDisplaySettings,
+      visibleUpcomingEvents,
     ]
   );
 
@@ -2219,6 +3080,8 @@ export default function App() {
           setLightCurveOpen(false);
         } else if (notesOpen) {
           setNotesOpen(false);
+        } else if (transitLogOpen) {
+          setTransitLogOpen(false);
         } else if (comparisonOpen) {
           setComparisonOpen(false);
         } else if (scaleComparisonOpen) {
@@ -2320,6 +3183,7 @@ export default function App() {
 
       if (
         comparisonOpen ||
+        transitLogOpen ||
         shortcutsOpen ||
         notesOpen ||
         glossaryOpen ||
@@ -2523,6 +3387,7 @@ export default function App() {
     scaleComparisonOpen,
     shortcutsOpen,
     surfaceViewerOpen,
+    transitLogOpen,
     hzChartOpen,
   ]);
 
@@ -2561,6 +3426,10 @@ export default function App() {
         galaxyLayerOptions={galaxyLayerOptions}
         galaxyFocusSignal={galaxyFocusSignal}
         galaxyZoomCommand={galaxyZoomCommand}
+        galaxyScreenPos={galaxyScreenPos}
+        galaxyPositionMode={galaxyPositionMode}
+        onChangeGalaxyScreenPos={handleChangeGalaxyScreenPos}
+        onToggleGalaxyPositionMode={handleToggleGalaxyPositionMode}
         onGalaxyCameraDistanceChange={setGalaxyCameraDistance}
         onSelectGalaxy={handleSelectGalaxy}
         onSelectLandmark={handleSelectLandmark}
@@ -2581,10 +3450,12 @@ export default function App() {
         onCommitInterstellarSystem={handleCommitInterstellarSystem}
         resetTrailsSignal={resetTrailsSignal}
         captureScreenshotRef={screenshotCaptureRef}
+        captureSnapshotDataUrlRef={snapshotDataUrlRef}
         toggleVrSessionRef={toggleVrSessionRef}
         toggleArSessionRef={toggleArSessionRef}
         onTelemetryUpdate={handleTelemetryUpdate}
         onParallaxUpdate={setParallaxTelemetry}
+        onDopplerUpdate={setDopplerSummary}
         onWebXrStatusChange={setWebXrStatus}
         onFastTravelComplete={handleFastTravelComplete}
         highlightedInteriorLayerId={highlightedInteriorLayerId}
@@ -2787,6 +3658,18 @@ export default function App() {
                 <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                 <span className="hidden xl:inline">Share QR</span>
               </button>
+
+              <SoundscapeControl
+                settings={soundscapeSettings}
+                systemLabel={activeSystem.shortLabel}
+                starTempK={activeSystem.starTempK}
+                onToggleMaster={handleToggleSoundscapeMaster}
+                onChangeVolume={handleChangeSoundscapeVolume}
+                onToggleLayer={handleToggleSoundscapeLayer}
+                onEnableAllLayers={handleEnableAllSoundscapeLayers}
+                onMuteAll={handleMuteSoundscape}
+                onTestChime={handleTestSoundscapeChime}
+              />
 
               <VoiceCommandControl onExecuteAction={handleExecuteVoiceCommand} />
 
@@ -3039,6 +3922,69 @@ export default function App() {
                       </span>
                       <span className="font-mono-tabular text-[10px] text-slate-500">C</span>
                     </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={displaySettings.showDopplerShift}
+                      onClick={() => {
+                        handleToggleDisplaySetting('showDopplerShift');
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        displaySettings.showDopplerShift
+                          ? 'border-sky-400/65 bg-sky-500/20 text-sky-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-sky-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Waves className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <span className="truncate">Doppler Shift</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={fastForwardOpen || Boolean(activeFastForward)}
+                      onClick={() => {
+                        setFastForwardOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        fastForwardOpen || activeFastForward
+                          ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-cyan-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <FastForward className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">Fast Forward</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={transitLogOpen}
+                      onClick={() => {
+                        setTransitLogOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        transitLogOpen
+                          ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-cyan-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <ScrollText className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">Transit &amp; Eclipse Event Log</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-cyan-300/90">
+                        CSV
+                      </span>
+                    </button>
                   </div>
                 </div>
 
@@ -3084,6 +4030,7 @@ export default function App() {
                     type="button"
                     role="menuitem"
                     onClick={() => {
+                      setShareQrIncludeOrbitPath(true);
                       setShareQrOpen(true);
                       setToolsMenuOpen(false);
                     }}
@@ -3091,9 +4038,31 @@ export default function App() {
                   >
                     <span className="flex items-center gap-2">
                       <QrCode className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Share View via QR Code</span>
+                      <span>Share Orbit Path &amp; QR Code</span>
                     </span>
                     <span className="font-mono-tabular text-[10px] text-slate-500">QR</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleToggleAutoAnimateTransitions();
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>
+                        {autoAnimateTransitions
+                          ? 'Stop Auto-Animate Orbit'
+                          : 'Auto-Animate Orbital Transitions'}
+                      </span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">
+                      {autoAnimateTransitions ? 'On' : 'Auto'}
+                    </span>
                   </button>
 
                   <button
@@ -3107,9 +4076,25 @@ export default function App() {
                   >
                     <span className="flex items-center gap-2">
                       <FileJson className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Export Orbital Data (JSON)</span>
+                      <span>Export Orbital Data (JSON / PDF)</span>
                     </span>
                     <span className="font-mono-tabular text-[10px] text-slate-500">Shift+S</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleQuickExportPdf();
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Download PDF Data Report</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">PDF</span>
                   </button>
 
                   <button
@@ -3412,6 +4397,117 @@ export default function App() {
         />
       </div>
 
+      {/* Fast Forward Event Active Time-Warp HUD */}
+      {activeFastForward && !zenMode && (
+        <FastForwardWarpHud
+          activeFastForward={activeFastForward}
+          progress={fastForwardHud.progress}
+          remainingDays={fastForwardHud.remainingDays}
+          instantaneousRateDaysPerSec={fastForwardHud.rate}
+          onSnapNow={handleSnapFastForward}
+          onCancel={handleCancelFastForward}
+        />
+      )}
+
+      {/* Auto-Animate Orbital Transitions Floating Control Pill */}
+      {autoAnimateTransitions &&
+        !activeFastForward &&
+        !celestialVoyageActive &&
+        !zenMode &&
+        autoTransitionSequence.length > 0 && (() => {
+        const safeIdx = Math.min(autoTransitionIndex, autoTransitionSequence.length - 1);
+        const activeWp = autoTransitionSequence[safeIdx];
+        return (
+          <div
+            role="status"
+            aria-label="Auto-Animate Orbital Transitions active"
+            className="pointer-events-auto fixed top-[132px] lg:top-[92px] left-1/2 -translate-x-1/2 z-20 max-w-[94vw] rounded-xl border border-indigo-400/55 bg-[#0a0f1c]/95 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center gap-2 px-3 py-1.5">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: activeWp.swatchColor }}
+                aria-hidden="true"
+              />
+              <span className="text-[10px] uppercase tracking-wider font-semibold text-indigo-300 whitespace-nowrap">
+                Auto Orbit
+              </span>
+              <span className="font-mono-tabular text-[10.5px] text-slate-400 whitespace-nowrap">
+                {safeIdx + 1}/{autoTransitionSequence.length}
+              </span>
+              <span className="text-xs font-semibold text-white whitespace-nowrap truncate max-w-[140px] sm:max-w-[200px]">
+                {activeWp.label}
+              </span>
+              <span className="hidden md:inline text-[11px] text-slate-400 whitespace-nowrap truncate max-w-[220px]">
+                · {activeWp.subtitle}
+              </span>
+
+              <div className="w-px h-4 bg-slate-800 mx-0.5 shrink-0" />
+
+              <div
+                role="group"
+                aria-label="Transition dwell interval"
+                className="hidden sm:flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#070b14] p-0.5 shrink-0"
+              >
+                {AUTO_TRANSITION_DWELL_PRESETS_SEC.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => {
+                      setAutoTransitionDwellSec(sec);
+                      setAutoTransitionProgress(0);
+                    }}
+                    aria-pressed={autoTransitionDwellSec === sec}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular transition-colors cursor-pointer ${
+                      autoTransitionDwellSec === sec
+                        ? 'bg-indigo-500/30 text-indigo-100'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleStepAutoTransition(-1)}
+                title="Previous orbital waypoint"
+                aria-label="Previous orbital waypoint"
+                className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStepAutoTransition(1)}
+                title="Next orbital waypoint"
+                aria-label="Next orbital waypoint"
+                className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleAutoAnimateTransitions(false)}
+                title="Stop Auto-Animate Orbital Transitions"
+                aria-label="Stop Auto-Animate Orbital Transitions"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-500/45 bg-rose-500/14 hover:bg-rose-500/24 text-[10.5px] font-medium text-rose-100 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <X className="w-3 h-3" />
+                <span>Stop</span>
+              </button>
+            </div>
+            <div className="h-[2px] w-full bg-slate-800/90">
+              <div
+                className="h-full bg-indigo-400 transition-[width] duration-100 ease-linear"
+                style={{ width: `${Math.round(autoTransitionProgress * 100)}%` }}
+              />
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Top-Right Telemetry Stack: Planetary Interior Cutaway, Bio-Signatures, Perturbations, L1–L5 Sparklines, Resonance Chains, Period Histogram, Star Cluster View, Discovery Mode, Parallax Measurement & Moon Phases */}
       {(() => {
         const focusedPlanetData =
@@ -3581,6 +4677,10 @@ export default function App() {
               galaxyCameraDistance={galaxyCameraDistance}
               onGalaxyZoomStep={handleGalaxyZoomStep}
               onGalaxyZoomSetDistance={handleGalaxyZoomSetDistance}
+              galaxyScreenPos={galaxyScreenPos}
+              galaxyPositionMode={galaxyPositionMode}
+              onChangeGalaxyScreenPos={handleChangeGalaxyScreenPos}
+              onToggleGalaxyPositionMode={handleToggleGalaxyPositionMode}
               onReturnToSolarSystem={handleReturnToSolarSystem}
               onJumpToSystem={handleSelectSystem}
               onClose={handleReturnToSolarSystem}
@@ -3662,6 +4762,8 @@ export default function App() {
           onChangeCameraViewMode={handleChangeCameraViewMode}
           orbitSnap={orbitSnap}
           onToggleOrbitSnap={() => setOrbitSnap((v) => !v)}
+          autoAnimateTransitions={autoAnimateTransitions}
+          onToggleAutoAnimateTransitions={() => handleToggleAutoAnimateTransitions()}
           eclipseAutoSlow={eclipseAutoSlow}
           onToggleEclipseAutoSlow={() => setEclipseAutoSlow((v) => !v)}
           eclipseDilatedSpeed={eclipseDilatedSpeed}
@@ -3676,6 +4778,8 @@ export default function App() {
           usdzExporting={usdzExporting}
           onDismissVrNotice={handleDismissVrNotice}
           onOpenXrGuide={() => setXrGuideOpen(true)}
+          onCopyOrbitPathUrl={handleCopyOrbitPathUrl}
+          onOpenOrbitPathShareQr={handleOpenOrbitPathShareQr}
         />
       </div>
 
@@ -3693,16 +4797,84 @@ export default function App() {
           focusedBodyId={focusedBodyId}
           currentSimDays={displayDays}
           isPlaying={isPlaying}
+          observedTransitCount={
+            observedTransitLog.filter((item) => item.systemId === activeSystem.id).length
+          }
+          fastForwardOpen={fastForwardOpen}
+          fastForwardActive={Boolean(activeFastForward)}
+          transitAlertSettings={transitAlertSettings}
+          activeTransitAlertCount={transitAlerts.length}
+          recentTransitAlerts={recentTransitAlerts}
           formatEpochDate={formatSimEpoch}
           onJumpToEvent={handleJumpToEvent}
           onSelectActiveEclipse={handleSelectActiveEclipse}
+          onOpenTransitLog={() => setTransitLogOpen(true)}
+          onToggleFastForwardPanel={() => setFastForwardOpen((o) => !o)}
+          onUpdateTransitAlertSettings={handleUpdateTransitAlertSettings}
+          onJumpToNextTransit={() => {
+            const nextEv = findNextAlertableTransitEvent(
+              visibleUpcomingEvents,
+              simDaysRef.current,
+              transitAlertSettings.includeSecondaryEclipses
+            );
+            if (nextEv) {
+              if (!transitAlertSettings.enabled) {
+                setTransitAlertSettings((prev) => ({ ...prev, enabled: true }));
+              }
+              handleJumpToEvent(nextEv);
+            }
+          }}
+          onSelectTransitAlert={(alert) => {
+            if (alert.moonId) {
+              handleSelectMoon(alert.primaryBodyId, alert.moonId);
+            } else {
+              handleSelectBody(alert.primaryBodyId);
+            }
+          }}
         />
       </div>
 
-      {/* Bottom-Right Orbital Resonance & Lagrange Stability Threshold Notification Stack */}
+      {/* Fast Forward Event Floating Planner Panel */}
+      {!zenMode && (
+        <FastForwardEventPanel
+          isOpen={fastForwardOpen}
+          systemName={activeSystem.shortLabel}
+          events={visibleUpcomingEvents}
+          currentSimDays={displayDays}
+          focusedBodyId={focusedBodyId}
+          category={fastForwardCategory}
+          warpSpeedId={fastForwardWarpSpeed}
+          autoFocusBody={fastForwardAutoFocus}
+          activeFastForward={activeFastForward}
+          formatEpochDate={formatSimEpoch}
+          onChangeCategory={setFastForwardCategory}
+          onChangeWarpSpeed={setFastForwardWarpSpeed}
+          onToggleAutoFocusBody={() => setFastForwardAutoFocus((v) => !v)}
+          onStartFastForward={handleStartFastForward}
+          onJumpToEvent={handleJumpToEvent}
+          onClose={() => setFastForwardOpen(false)}
+        />
+      )}
+
+      {/* Live Doppler Shift H-alpha Spectrograph HUD Bar */}
+      {displaySettings.showDopplerShift &&
+        !displaySettings.galaxyView &&
+        !displaySettings.starClusterView &&
+        !zenMode &&
+        !fastForwardOpen && (
+          <DopplerSpectrographBar
+            summary={dopplerSummary}
+            starName={activeSystem.star.name}
+            dockCollapsed={dockCollapsed}
+            onClose={() => handleUpdateDisplaySettings({ showDopplerShift: false })}
+          />
+        )}
+
+      {/* Bottom-Right Transit Orbit Alerts, Orbital Resonance & Lagrange Stability Stack */}
       <ResonanceNotificationPanel
         notifications={resonanceNotifications}
         lagrangeNotifications={lagrangeNotifications}
+        transitAlerts={transitAlerts}
         dockCollapsed={dockCollapsed}
         zenMode={zenMode}
         onDismiss={handleDismissResonanceNotification}
@@ -3722,6 +4894,18 @@ export default function App() {
           } else {
             handleSelectBody(item.secondaryBodyId);
           }
+        }}
+        onDismissTransitAlert={handleDismissTransitAlert}
+        onFocusTransitAlert={(alert) => {
+          if (alert.moonId) {
+            handleSelectMoon(alert.primaryBodyId, alert.moonId);
+          } else {
+            handleSelectBody(alert.primaryBodyId);
+          }
+        }}
+        onOpenTransitLightCurve={(alert) => {
+          handleSelectBody(alert.primaryBodyId);
+          setLightCurveOpen(true);
         }}
       />
 
@@ -3790,7 +4974,7 @@ export default function App() {
         onClose={() => setLightCurveOpen(false)}
       />
 
-      {/* Keplerian Orbital Paths & Telemetry JSON Export Modal */}
+      {/* Keplerian Orbital Paths & Telemetry JSON / PDF Export Modal */}
       <OrbitalExportModal
         isOpen={exportModalOpen}
         system={activeSystem}
@@ -3803,6 +4987,9 @@ export default function App() {
         focusedBodyId={focusedBodyId}
         focusedMoonId={focusedMoonId}
         liveTelemetry={liveTelemetry}
+        onCaptureViewportSnapshot={() => snapshotDataUrlRef.current?.() ?? null}
+        transitEntries={observedTransitLog.filter((item) => item.systemId === activeSystem.id)}
+        formatEpochDate={formatSimEpoch}
         onClose={() => setExportModalOpen(false)}
       />
 
@@ -3846,11 +5033,26 @@ export default function App() {
         onClose={() => setXrGuideOpen(false)}
       />
 
-      {/* Share View via QR Code Modal */}
+      {/* Share View & Orbit Path via QR Code Modal */}
       <ShareQrModal
         isOpen={shareQrOpen}
         snapshot={shareViewSnapshot}
+        formattedEpoch={formattedEpoch}
+        initialIncludeOrbitPath={shareQrIncludeOrbitPath}
         onClose={() => setShareQrOpen(false)}
+      />
+
+      {/* Transit & Eclipse Event Log Modal */}
+      <TransitEventLogModal
+        isOpen={transitLogOpen}
+        system={activeSystem}
+        currentSimDays={displayDays}
+        observedEntries={observedTransitLog}
+        formatEpochDate={formatSimEpoch}
+        onCaptureViewportSnapshot={() => snapshotDataUrlRef.current?.() ?? null}
+        onJumpToEntry={handleJumpToTransitLogEntry}
+        onClearObserved={handleClearObservedTransitLog}
+        onClose={() => setTransitLogOpen(false)}
       />
 
       {/* Keyboard Shortcuts Reference Modal */}

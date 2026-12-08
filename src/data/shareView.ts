@@ -15,6 +15,13 @@ import {
   MILKY_WAY_LANDMARKS,
   NEIGHBOR_GALAXIES_CATALOG,
 } from './galacticCatalog';
+import {
+  appendOrbitPathParams,
+  ORBIT_SHARE_QUERY_KEYS,
+  OrbitPathShareState,
+  ParsedOrbitPathOverlay,
+  parseOrbitPathParams,
+} from './orbitPathShare';
 import { STAR_SYSTEMS } from './systems';
 import { VOYAGER_MISSIONS, VoyagerId } from './voyagerMissions';
 
@@ -31,6 +38,7 @@ export interface ShareableViewSnapshot {
   showVoyagerTrajectories: boolean;
   selectedVoyagerId: VoyagerId | null;
   starClusterView: boolean;
+  orbitPathState?: OrbitPathShareState;
 }
 
 export type ParsedSharedView =
@@ -45,7 +53,12 @@ export type ParsedSharedView =
     }
   | { kind: 'voyager'; voyagerId: VoyagerId }
   | { kind: 'cluster'; systemId: string }
-  | { kind: 'system'; systemId: string; bodyId: string | null };
+  | {
+      kind: 'system';
+      systemId: string;
+      bodyId: string | null;
+      orbitPath?: ParsedOrbitPathOverlay;
+    };
 
 const SHARE_QUERY_KEYS = [
   'voyage',
@@ -58,6 +71,7 @@ const SHARE_QUERY_KEYS = [
   'probe',
   'system',
   'body',
+  ...ORBIT_SHARE_QUERY_KEYS,
 ] as const;
 
 export function clearShareQueryParamsFromUrl(href: string): string {
@@ -177,7 +191,11 @@ export function describeSharedView(snapshot: ShareableViewSnapshot): {
   };
 }
 
-export function buildViewShareUrl(baseHref: string, snapshot: ShareableViewSnapshot): string {
+export function buildViewShareUrl(
+  baseHref: string,
+  snapshot: ShareableViewSnapshot,
+  options?: { includeOrbitPath?: boolean }
+): string {
   const cleanHref = clearShareQueryParamsFromUrl(baseHref);
 
   if (snapshot.celestialVoyageActive) {
@@ -217,6 +235,11 @@ export function buildViewShareUrl(baseHref: string, snapshot: ShareableViewSnaps
       if (snapshot.activeSystemId && snapshot.activeSystemId !== 'solar') {
         parsed.searchParams.set('system', snapshot.activeSystemId);
       }
+      return parsed.toString();
+    }
+
+    if (options?.includeOrbitPath && snapshot.orbitPathState) {
+      appendOrbitPathParams(parsed.searchParams, snapshot.orbitPathState);
       return parsed.toString();
     }
 
@@ -281,7 +304,8 @@ export function parseSharedViewParams(search: string): ParsedSharedView {
 
   const rawSystem = (params.get('system') ?? '').trim();
   const rawBody = (params.get('body') ?? '').trim();
-  if (rawSystem || rawBody) {
+  const hasOrbitParams = ORBIT_SHARE_QUERY_KEYS.some((key) => params.has(key));
+  if (rawSystem || rawBody || hasOrbitParams) {
     const sys = STAR_SYSTEMS.find((s) => s.id === rawSystem) ?? STAR_SYSTEMS[0];
     let bodyId: string | null = null;
     if (rawBody) {
@@ -292,10 +316,12 @@ export function parseSharedViewParams(search: string): ParsedSharedView {
         if (matchedPlanet) bodyId = matchedPlanet.id;
       }
     }
+    const orbitPath = parseOrbitPathParams(search, sys.id);
     return {
       kind: 'system',
       systemId: sys.id,
       bodyId,
+      ...(orbitPath.hasOrbitShareData ? { orbitPath } : {}),
     };
   }
 

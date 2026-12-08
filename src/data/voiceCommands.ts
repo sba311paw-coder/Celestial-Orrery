@@ -11,6 +11,7 @@ import {
   MILKY_WAY_LANDMARKS,
   NEIGHBOR_GALAXIES_CATALOG,
 } from './galacticCatalog';
+import { SoundscapeLayerKey } from './soundscapeEngine';
 import { STAR_SYSTEMS } from './systems';
 import { VoyagerId } from './voyagerMissions';
 
@@ -36,6 +37,7 @@ export type VoiceCommandAction =
   | { type: 'voyage-resume' }
   | { type: 'playback-set'; playing: boolean }
   | { type: 'playback-speed'; direction: 'faster' | 'slower' | 'reverse' | 'forward' }
+  | { type: 'set-orbit-speed'; daysPerSec: number; label: string }
   | { type: 'reset-epoch' }
   | {
       type: 'toggle-overlay';
@@ -44,14 +46,31 @@ export type VoiceCommandAction =
         | 'showLabels'
         | 'showHabitableZone'
         | 'showGravityWell'
-        | 'showConstellations';
+        | 'showConstellations'
+        | 'showSolarEjecta'
+        | 'showGravityAssist'
+        | 'showDopplerShift';
       enabled?: boolean;
       label: string;
     }
   | { type: 'open-share-qr' }
+  | { type: 'share-orbit-path' }
+  | { type: 'soundscape-toggle'; enabled?: boolean; layer?: SoundscapeLayerKey }
+  | { type: 'transit-alerts-toggle'; enabled?: boolean }
+  | { type: 'trail-fade-preset'; preset: 'uniform' | 'subtle' | 'balanced' | 'comet' }
+  | { type: 'open-transit-log' }
+  | {
+      type: 'fast-forward-event';
+      category: 'any' | 'transit-eclipse' | 'conjunction' | 'opposition' | 'periapsis';
+    }
+  | { type: 'cancel-fast-forward' }
+  | { type: 'toggle-galaxy-position-mode'; enabled?: boolean }
+  | { type: 'center-galaxy-position' }
   | { type: 'open-glossary' }
   | { type: 'open-xr-guide' }
   | { type: 'export-screenshot' }
+  | { type: 'export-pdf' }
+  | { type: 'toggle-auto-transitions'; enabled?: boolean }
   | { type: 'set-zen-mode'; enabled: boolean };
 
 export type VoiceCommandResult =
@@ -86,8 +105,8 @@ export const VOICE_COMMAND_EXAMPLES: VoiceCommandExampleGroup[] = [
     commands: ['All Galaxies', 'Focus Andromeda', 'Sagittarius A', 'Stop Galaxy Rotation'],
   },
   {
-    category: 'Voyage, Time & Tools',
-    commands: ['Start Celestial Voyage', 'Next Stop', 'Pause', 'Share QR Code'],
+    category: 'Voyage, Audio & Tools',
+    commands: ['Soundscape On', 'Share Orbit Path', 'Transit Event Log', 'Share QR Code'],
   },
 ];
 
@@ -286,7 +305,166 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
     };
   }
 
-  // 1. Share QR / Screenshot / Modals / Zen Mode
+  // 1. Share Orbit Path / Transit Alerts / Trail Fading / Share QR / Soundscape / Screenshot / Modals / Zen Mode
+  if (
+    containsPhrase(text, 'transit alert') ||
+    containsPhrase(text, 'transit alerts') ||
+    containsPhrase(text, 'transit orbit alert') ||
+    containsPhrase(text, 'transit orbit alerts')
+  ) {
+    const disable =
+      containsPhrase(text, 'mute') ||
+      containsPhrase(text, 'off') ||
+      containsPhrase(text, 'disable') ||
+      containsPhrase(text, 'stop');
+    const enable =
+      containsPhrase(text, 'on') ||
+      containsPhrase(text, 'enable') ||
+      containsPhrase(text, 'unmute');
+    const explicit = disable ? false : enable ? true : undefined;
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary:
+        explicit === false
+          ? 'Muted Transit Orbit Alerts'
+          : explicit === true
+            ? 'Enabled Transit Orbit Alerts'
+            : 'Toggled Transit Orbit Alerts',
+      action: { type: 'transit-alerts-toggle', enabled: explicit },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'comet trails') ||
+    containsPhrase(text, 'comet trail') ||
+    containsPhrase(text, 'comet fade')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Set orbit trail fading to Comet preset',
+      action: { type: 'trail-fade-preset', preset: 'comet' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'subtle trails') ||
+    containsPhrase(text, 'subtle trail fade')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Set orbit trail fading to Subtle preset',
+      action: { type: 'trail-fade-preset', preset: 'subtle' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'trail fading') ||
+    containsPhrase(text, 'orbit trail fading') ||
+    containsPhrase(text, 'fade trails')
+  ) {
+    const disable =
+      containsPhrase(text, 'off') ||
+      containsPhrase(text, 'disable') ||
+      containsPhrase(text, 'uniform');
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: disable
+        ? 'Set orbit trails to Uniform (no fade)'
+        : 'Enabled Balanced Orbit Trail Fading',
+      action: { type: 'trail-fade-preset', preset: disable ? 'uniform' : 'balanced' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'share orbit path') ||
+    containsPhrase(text, 'share orbits') ||
+    containsPhrase(text, 'share orbit') ||
+    containsPhrase(text, 'orbit share')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Opened Share Orbit Path & QR Code',
+      action: { type: 'share-orbit-path' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'soundscape') ||
+    containsPhrase(text, 'space drone') ||
+    containsPhrase(text, 'deep space drone') ||
+    containsPhrase(text, 'orbital harmonics') ||
+    containsPhrase(text, 'solar wind') ||
+    containsPhrase(text, 'event chimes') ||
+    containsPhrase(text, 'space audio') ||
+    containsPhrase(text, 'ambient audio')
+  ) {
+    const muteExplicit =
+      containsPhrase(text, 'mute') ||
+      containsPhrase(text, 'off') ||
+      containsPhrase(text, 'disable') ||
+      containsPhrase(text, 'stop') ||
+      containsPhrase(text, 'silence');
+    const enableExplicit =
+      containsPhrase(text, 'on') ||
+      containsPhrase(text, 'enable') ||
+      containsPhrase(text, 'unmute') ||
+      containsPhrase(text, 'start') ||
+      containsPhrase(text, 'play');
+    const explicitEnabled = muteExplicit ? false : enableExplicit ? true : undefined;
+
+    if (containsPhrase(text, 'space drone') || containsPhrase(text, 'deep space drone')) {
+      return {
+        matched: true,
+        transcript: trimmed,
+        summary:
+          explicitEnabled === false ? 'Muted Deep Space Drone' : 'Toggled Deep Space Drone',
+        action: { type: 'soundscape-toggle', layer: 'deepSpaceDrone', enabled: explicitEnabled },
+      };
+    }
+    if (containsPhrase(text, 'orbital harmonics')) {
+      return {
+        matched: true,
+        transcript: trimmed,
+        summary:
+          explicitEnabled === false ? 'Muted Orbital Harmonics' : 'Toggled Orbital Harmonics',
+        action: { type: 'soundscape-toggle', layer: 'orbitalHarmonics', enabled: explicitEnabled },
+      };
+    }
+    if (containsPhrase(text, 'solar wind')) {
+      return {
+        matched: true,
+        transcript: trimmed,
+        summary: explicitEnabled === false ? 'Muted Solar Wind' : 'Toggled Solar Wind',
+        action: { type: 'soundscape-toggle', layer: 'solarWind', enabled: explicitEnabled },
+      };
+    }
+    if (containsPhrase(text, 'event chimes')) {
+      return {
+        matched: true,
+        transcript: trimmed,
+        summary: explicitEnabled === false ? 'Muted Event Chimes' : 'Toggled Event Chimes',
+        action: { type: 'soundscape-toggle', layer: 'eventChimes', enabled: explicitEnabled },
+      };
+    }
+
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary:
+        explicitEnabled === false
+          ? 'Muted Space Soundscape'
+          : explicitEnabled === true
+            ? 'Enabled Space Soundscape'
+            : 'Toggled Space Soundscape',
+      action: { type: 'soundscape-toggle', enabled: explicitEnabled },
+    };
+  }
+
   if (
     containsPhrase(text, 'qr') ||
     containsPhrase(text, 'qr code') ||
@@ -307,8 +485,107 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
     return {
       matched: true,
       transcript: trimmed,
-      summary: 'Exported PNG screenshot',
+      summary: 'Exported labeled PNG screenshot',
       action: { type: 'export-screenshot' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'export pdf') ||
+    containsPhrase(text, 'download pdf') ||
+    containsPhrase(text, 'pdf report') ||
+    containsPhrase(text, 'pdf export') ||
+    containsPhrase(text, 'save pdf')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Exported Keplerian orbital report (PDF)',
+      action: { type: 'export-pdf' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'auto animate') ||
+    containsPhrase(text, 'auto orbit') ||
+    containsPhrase(text, 'orbital transitions') ||
+    containsPhrase(text, 'auto transitions') ||
+    containsPhrase(text, 'animate transitions')
+  ) {
+    const disable =
+      containsPhrase(text, 'stop') ||
+      containsPhrase(text, 'pause') ||
+      containsPhrase(text, 'off') ||
+      containsPhrase(text, 'disable') ||
+      containsPhrase(text, 'exit');
+    const enable =
+      containsPhrase(text, 'start') ||
+      containsPhrase(text, 'begin') ||
+      containsPhrase(text, 'on') ||
+      containsPhrase(text, 'enable');
+    const explicit = disable ? false : enable ? true : undefined;
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary:
+        explicit === false
+          ? 'Stopped Auto-Animate Orbital Transitions'
+          : 'Started Auto-Animate Orbital Transitions',
+      action: { type: 'toggle-auto-transitions', enabled: explicit },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'stop fast forward') ||
+    containsPhrase(text, 'cancel fast forward') ||
+    containsPhrase(text, 'stop warp')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Stopped event fast forward',
+      action: { type: 'cancel-fast-forward' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'fast forward') ||
+    containsPhrase(text, 'next eclipse') ||
+    containsPhrase(text, 'next transit') ||
+    containsPhrase(text, 'next conjunction') ||
+    containsPhrase(text, 'next opposition') ||
+    containsPhrase(text, 'next periapsis') ||
+    containsPhrase(text, 'next event')
+  ) {
+    const category =
+      containsPhrase(text, 'eclipse') || containsPhrase(text, 'transit')
+        ? 'transit-eclipse'
+        : containsPhrase(text, 'conjunction')
+          ? 'conjunction'
+          : containsPhrase(text, 'opposition')
+            ? 'opposition'
+            : containsPhrase(text, 'periapsis')
+              ? 'periapsis'
+              : 'any';
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: `Fast forwarding to next ${category === 'any' ? 'orbital event' : category.replace('-', ' / ')}`,
+      action: { type: 'fast-forward-event', category },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'transit event log') ||
+    containsPhrase(text, 'transit log') ||
+    containsPhrase(text, 'eclipse log') ||
+    containsPhrase(text, 'event log')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Opened Transit & Eclipse Event Log',
+      action: { type: 'open-transit-log' },
     };
   }
 
@@ -468,6 +745,33 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
       transcript: trimmed,
       summary: 'Resumed galaxy rotation',
       action: { type: 'set-galaxy-rotation', rotating: true },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'center galaxy') ||
+    containsPhrase(text, 'reset galaxy position') ||
+    containsPhrase(text, 'recenter galaxy')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Recentered galaxy on screen',
+      action: { type: 'center-galaxy-position' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'position galaxy') ||
+    containsPhrase(text, 'move galaxy') ||
+    containsPhrase(text, 'drag galaxy')
+  ) {
+    const disable = containsPhrase(text, 'stop') || containsPhrase(text, 'off') || containsPhrase(text, 'done');
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: disable ? 'Disabled Galaxy Position Mode' : 'Enabled Galaxy Position Mode',
+      action: { type: 'toggle-galaxy-position-mode', enabled: !disable },
     };
   }
 
@@ -648,6 +952,76 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
     }
   }
 
+  // 8b. Solar Ejecta & Gravity Assist overlays (checked before Star Systems so "solar" system alias doesn't hijack "solar ejecta")
+  const enableExplicit = containsPhrase(text, 'show') || containsPhrase(text, 'enable') || containsPhrase(text, 'turn on');
+  const disableExplicit = containsPhrase(text, 'hide') || containsPhrase(text, 'disable') || containsPhrase(text, 'turn off');
+  const explicitToggle = enableExplicit ? true : disableExplicit ? false : undefined;
+
+  if (
+    containsPhrase(text, 'solar ejecta') ||
+    containsPhrase(text, 'solar eject') ||
+    containsPhrase(text, 'solar flare') ||
+    containsPhrase(text, 'solar flares') ||
+    containsPhrase(text, 'coronal mass ejection') ||
+    containsPhrase(text, 'cme')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: explicitToggle === false ? 'Hidden Solar Ejecta Visuals' : 'Toggled Solar Ejecta Visuals',
+      action: {
+        type: 'toggle-overlay',
+        key: 'showSolarEjecta',
+        enabled: explicitToggle,
+        label: 'Solar Ejecta',
+      },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'gravity assist') ||
+    containsPhrase(text, 'slingshot') ||
+    containsPhrase(text, 'gravitational slingshot')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary:
+        explicitToggle === false
+          ? 'Hidden Gravity Assist Indicator'
+          : 'Toggled Gravity Assist Indicator',
+      action: {
+        type: 'toggle-overlay',
+        key: 'showGravityAssist',
+        enabled: explicitToggle,
+        label: 'Gravity Assist',
+      },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'doppler') ||
+    containsPhrase(text, 'doppler shift') ||
+    containsPhrase(text, 'redshift') ||
+    containsPhrase(text, 'blueshift') ||
+    containsPhrase(text, 'radial velocity')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary:
+        explicitToggle === false
+          ? 'Hidden Doppler Shift Visuals'
+          : 'Toggled Doppler Shift Visuals',
+      action: {
+        type: 'toggle-overlay',
+        key: 'showDopplerShift',
+        enabled: explicitToggle,
+        label: 'Doppler Shift',
+      },
+    };
+  }
+
   // 9. Star Systems
   for (const item of SYSTEM_ALIASES) {
     if (containsPhrase(text, item.alias)) {
@@ -680,10 +1054,6 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
   }
 
   // 11. Display Overlays
-  const enableExplicit = containsPhrase(text, 'show') || containsPhrase(text, 'enable') || containsPhrase(text, 'turn on');
-  const disableExplicit = containsPhrase(text, 'hide') || containsPhrase(text, 'disable') || containsPhrase(text, 'turn off');
-  const explicitToggle = enableExplicit ? true : disableExplicit ? false : undefined;
-
   if (containsPhrase(text, 'habitable zone') || containsPhrase(text, 'goldilocks')) {
     return {
       matched: true,
@@ -754,13 +1124,76 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
     };
   }
 
-  // 12. Time & Playback Controls
+  // 12. Time & Playback Controls (including named Orbit Speed Presets)
   if (containsPhrase(text, 'reset time') || containsPhrase(text, 'today') || containsPhrase(text, 'current date')) {
     return {
       matched: true,
       transcript: trimmed,
       summary: 'Reset simulation epoch to today',
       action: { type: 'reset-epoch' },
+    };
+  }
+
+  if (containsPhrase(text, 'real time') || containsPhrase(text, 'realtime')) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Orbit speed set to Real-Time (1×)',
+      action: { type: 'set-orbit-speed', daysPerSec: 1 / 86400, label: 'Real-Time (1×)' },
+    };
+  }
+
+  if (containsPhrase(text, 'slow motion') || containsPhrase(text, 'slow mo') || containsPhrase(text, 'eclipse speed')) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Orbit speed set to Eclipse Slow-Mo (0.05 d/s)',
+      action: { type: 'set-orbit-speed', daysPerSec: 0.05, label: 'Eclipse Slow-Mo' },
+    };
+  }
+
+  if (containsPhrase(text, '1 day per second') || containsPhrase(text, 'one day per second') || containsPhrase(text, 'daily speed')) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Orbit speed set to 1 Day / sec',
+      action: { type: 'set-orbit-speed', daysPerSec: 1, label: '1 Day / sec' },
+    };
+  }
+
+  if (containsPhrase(text, '1 week per second') || containsPhrase(text, 'one week per second') || containsPhrase(text, 'weekly speed')) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Orbit speed set to 1 Week / sec',
+      action: { type: 'set-orbit-speed', daysPerSec: 7, label: '1 Week / sec' },
+    };
+  }
+
+  if (containsPhrase(text, '1 month per second') || containsPhrase(text, 'one month per second') || containsPhrase(text, 'monthly speed')) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Orbit speed set to 1 Month / sec',
+      action: { type: 'set-orbit-speed', daysPerSec: 30.4375, label: '1 Month / sec' },
+    };
+  }
+
+  if (containsPhrase(text, '2 years per second') || containsPhrase(text, 'two years per second')) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Orbit speed set to 2 Years / sec',
+      action: { type: 'set-orbit-speed', daysPerSec: 730, label: '2 Years / sec' },
+    };
+  }
+
+  if (containsPhrase(text, '1 year per second') || containsPhrase(text, 'one year per second') || containsPhrase(text, 'yearly speed')) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Orbit speed set to 1 Year / sec',
+      action: { type: 'set-orbit-speed', daysPerSec: 365.25, label: '1 Year / sec' },
     };
   }
 

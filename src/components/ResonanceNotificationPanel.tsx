@@ -1,18 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { Crosshair, Orbit, X } from 'lucide-react';
+import { BellRing, Crosshair, LineChart, Orbit, X } from 'lucide-react';
 import { ActiveResonanceNotification } from '../data/resonanceNotifications';
 import { ActiveLagrangeNotification } from '../data/lagrangeNotifications';
+import {
+  ActiveTransitOrbitAlert,
+  formatTransitAlertTiming,
+} from '../data/transitOrbitAlerts';
 import { formatLagrangeDistanceKm } from '../data/lagrangePath';
 
 interface ResonanceNotificationPanelProps {
   notifications: ActiveResonanceNotification[];
   lagrangeNotifications?: ActiveLagrangeNotification[];
+  transitAlerts?: ActiveTransitOrbitAlert[];
   dockCollapsed: boolean;
   zenMode: boolean;
   onDismiss: (toastId: string) => void;
   onFocusBody: (bodyId: string) => void;
   onDismissLagrange?: (toastId: string) => void;
   onFocusLagrangeNotification?: (item: ActiveLagrangeNotification) => void;
+  onDismissTransitAlert?: (toastId: string) => void;
+  onFocusTransitAlert?: (item: ActiveTransitOrbitAlert) => void;
+  onOpenTransitLightCurve?: (item: ActiveTransitOrbitAlert) => void;
 }
 
 interface NotificationToastItemProps {
@@ -285,26 +293,186 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
   );
 };
 
+interface TransitAlertToastItemProps {
+  item: ActiveTransitOrbitAlert;
+  onDismiss: (toastId: string) => void;
+  onFocus: (item: ActiveTransitOrbitAlert) => void;
+  onOpenLightCurve?: (item: ActiveTransitOrbitAlert) => void;
+}
+
+const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
+  item,
+  onDismiss,
+  onFocus,
+  onOpenLightCurve,
+}) => {
+  const [hovered, setHovered] = useState(false);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (hovered || closing) return;
+    const timer = window.setTimeout(() => {
+      setClosing(true);
+    }, item.durationMs);
+    return () => window.clearTimeout(timer);
+  }, [hovered, closing, item.durationMs]);
+
+  useEffect(() => {
+    if (!closing) return;
+    const removeTimer = window.setTimeout(() => {
+      onDismiss(item.toastId);
+    }, 210);
+    return () => window.clearTimeout(removeTimer);
+  }, [closing, item.toastId, onDismiss]);
+
+  const handleDismissClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setClosing(true);
+  };
+
+  const timingLabel = formatTransitAlertTiming(item);
+  const isLive = item.phase === 'in-transit';
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      className={`pointer-events-auto relative overflow-hidden rounded-lg border bg-[#0a0f1c]/98 shadow-xl transition-all duration-200 ${
+        isLive ? 'border-amber-400/55' : 'border-cyan-400/45'
+      } ${
+        closing
+          ? 'opacity-0 translate-y-1.5 pointer-events-none'
+          : 'resonance-toast-enter opacity-100 translate-y-0'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => onFocus(item)}
+          title={`Focus ${item.title} to inspect ${item.badgeLabel}`}
+          className="flex-1 min-w-0 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/60 rounded"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <BellRing
+                className="w-3.5 h-3.5 shrink-0"
+                style={{ color: item.accentHex }}
+                aria-hidden="true"
+              />
+              <span
+                className="text-[11px] font-semibold tracking-tight truncate"
+                style={{ color: item.accentHex }}
+              >
+                {item.badgeLabel}
+              </span>
+            </div>
+            <span
+              className={`font-mono-tabular text-[10px] font-medium shrink-0 ${
+                isLive ? 'text-amber-300' : 'text-cyan-300'
+              }`}
+            >
+              {timingLabel}
+            </span>
+          </div>
+
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-200 min-w-0">
+            <span className="font-medium text-white group-hover:text-cyan-200 truncate transition-colors">
+              {item.title}
+            </span>
+            <span className="text-slate-600 shrink-0" aria-hidden="true">
+              ·
+            </span>
+            <span className="font-mono-tabular text-[10px] text-slate-300 truncate">
+              {item.detail}
+            </span>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {onOpenLightCurve &&
+            (item.kind === 'exoplanet-transit' || item.kind === 'solar-transit') && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenLightCurve(item);
+                }}
+                title="Open Transit Photometry Light Curve"
+                aria-label={`Open light curve for ${item.title}`}
+                className="p-1 rounded border border-cyan-500/35 bg-cyan-500/12 text-cyan-300 hover:bg-cyan-500/25 hover:text-white transition-colors cursor-pointer"
+              >
+                <LineChart className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+          <button
+            type="button"
+            onClick={handleDismissClick}
+            aria-label={`Dismiss ${item.badgeLabel} alert for ${item.title}`}
+            className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div className="h-[2px] w-full bg-slate-800/80 overflow-hidden" aria-hidden="true">
+        <div
+          className={`h-full w-full origin-left resonance-toast-progress ${
+            hovered ? 'resonance-toast-progress-paused' : ''
+          }`}
+          style={{
+            backgroundColor: item.accentHex,
+            animationDuration: `${item.durationMs}ms`,
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
 export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProps> = ({
   notifications,
   lagrangeNotifications = [],
+  transitAlerts = [],
   dockCollapsed,
   zenMode,
   onDismiss,
   onFocusBody,
   onDismissLagrange,
   onFocusLagrangeNotification,
+  onDismissTransitAlert,
+  onFocusTransitAlert,
+  onOpenTransitLightCurve,
 }) => {
-  if (notifications.length === 0 && lagrangeNotifications.length === 0) return null;
+  if (
+    notifications.length === 0 &&
+    lagrangeNotifications.length === 0 &&
+    transitAlerts.length === 0
+  ) {
+    return null;
+  }
 
   return (
     <section
-      aria-label="Orbital resonance and Lagrange stability notifications"
+      aria-label="Transit orbit alerts, orbital resonance, and Lagrange stability notifications"
       aria-hidden={zenMode}
-      className={`pointer-events-none fixed right-3 sm:right-6 z-30 flex flex-col gap-1.5 w-[min(320px,calc(100vw-1.5rem))] zen-hud-layer ${
+      className={`pointer-events-none fixed right-3 sm:right-6 z-30 flex flex-col gap-1.5 w-[min(332px,calc(100vw-1.5rem))] zen-hud-layer ${
         dockCollapsed ? 'bottom-12' : 'bottom-[196px] sm:bottom-[192px]'
       } ${zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'}`}
     >
+      {transitAlerts.map((item) => (
+        <TransitAlertToastItem
+          key={item.toastId}
+          item={item}
+          onDismiss={(toastId) => onDismissTransitAlert?.(toastId)}
+          onFocus={(alert) =>
+            onFocusTransitAlert ? onFocusTransitAlert(alert) : onFocusBody(alert.primaryBodyId)
+          }
+          onOpenLightCurve={onOpenTransitLightCurve}
+        />
+      ))}
       {lagrangeNotifications.map((item) => (
         <LagrangeNotificationToastItem
           key={item.toastId}

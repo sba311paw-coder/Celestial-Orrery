@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   Compass,
   Crosshair,
   Globe2,
+  Move,
   Orbit,
   Pause,
   RotateCcw,
@@ -71,6 +72,10 @@ interface GalaxyExplorerPanelProps {
   galaxyCameraDistance?: number;
   onGalaxyZoomStep?: (factor: number) => void;
   onGalaxyZoomSetDistance?: (distance: number) => void;
+  galaxyScreenPos?: { x: number; y: number };
+  galaxyPositionMode?: boolean;
+  onChangeGalaxyScreenPos?: (pos: { x: number; y: number }) => void;
+  onToggleGalaxyPositionMode?: (enabled?: boolean) => void;
   onReturnToSolarSystem: () => void;
   onJumpToSystem?: (systemId: string) => void;
   onClose: () => void;
@@ -236,11 +241,33 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   galaxyCameraDistance,
   onGalaxyZoomStep,
   onGalaxyZoomSetDistance,
+  galaxyScreenPos = { x: 0, y: 0 },
+  galaxyPositionMode = false,
+  onChangeGalaxyScreenPos,
+  onToggleGalaxyPositionMode,
   onReturnToSolarSystem,
   onJumpToSystem,
   onClose,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const padDraggingRef = useRef<boolean>(false);
+
+  const updatePosFromPadEvent = (clientX: number, clientY: number) => {
+    const pad = padRef.current;
+    if (!pad || !onChangeGalaxyScreenPos) return;
+    const rect = pad.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height) * 2 - 1));
+    onChangeGalaxyScreenPos({
+      x: Math.round(nx * 100) / 100,
+      y: Math.round(ny * 100) / 100,
+    });
+  };
+
+  const isGalaxyCentered =
+    Math.abs(galaxyScreenPos.x) < 0.015 && Math.abs(galaxyScreenPos.y) < 0.015;
 
   // Auto-expand when user clicks a galaxy, landmark, or black hole in the 3D canvas
   useEffect(() => {
@@ -512,6 +539,125 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Interactive Galaxy Screen Position Pad & Drag-to-Position Toggle */}
+            {onChangeGalaxyScreenPos && (
+              <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-2.5 py-2 space-y-2">
+                <div className="flex items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={galaxyPositionMode}
+                    onClick={() => onToggleGalaxyPositionMode?.(!galaxyPositionMode)}
+                    title="Enable direct canvas dragging to position the galaxy anywhere on screen (or hold Shift + Drag anytime)"
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-[10.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                      galaxyPositionMode
+                        ? 'border-violet-400/65 bg-violet-500/24 text-violet-100'
+                        : 'border-slate-800 bg-[#0b1222] text-slate-300 hover:text-white hover:border-violet-400/45'
+                    }`}
+                  >
+                    <Move className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Move on Screen: {galaxyPositionMode ? 'On' : 'Off'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isGalaxyCentered}
+                    onClick={() => onChangeGalaxyScreenPos({ x: 0, y: 0 })}
+                    title="Recenter galaxy to middle of screen"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border border-slate-800 bg-[#0b1222] text-slate-300 hover:text-white hover:border-cyan-400/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Crosshair className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Center</span>
+                  </button>
+                </div>
+
+                {/* 2D Mini-Screen Placement Pad */}
+                <div className="flex items-center gap-2.5">
+                  <div
+                    ref={padRef}
+                    role="application"
+                    aria-label="Galaxy screen placement pad. Click or drag to position the galaxy anywhere on screen."
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      padDraggingRef.current = true;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      updatePosFromPadEvent(e.clientX, e.clientY);
+                    }}
+                    onPointerMove={(e) => {
+                      if (!padDraggingRef.current) return;
+                      updatePosFromPadEvent(e.clientX, e.clientY);
+                    }}
+                    onPointerUp={(e) => {
+                      padDraggingRef.current = false;
+                      try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    onPointerCancel={() => {
+                      padDraggingRef.current = false;
+                    }}
+                    className="relative w-[132px] h-[74px] shrink-0 rounded-md border border-slate-700/80 bg-[#04070f] overflow-hidden cursor-crosshair select-none touch-none"
+                  >
+                    {/* Subtle crosshair guides */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-y-0 left-1/2 w-px bg-slate-800/80 pointer-events-none"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-1/2 h-px bg-slate-800/80 pointer-events-none"
+                    />
+                    {/* 3x3 subtle snap guide dots */}
+                    {[-0.65, 0, 0.65].map((sy) =>
+                      [-0.65, 0, 0.65].map((sx) => (
+                        <span
+                          key={`${sx},${sy}`}
+                          aria-hidden="true"
+                          style={{
+                            left: `${((sx + 1) * 0.5) * 100}%`,
+                            top: `${((sy + 1) * 0.5) * 100}%`,
+                          }}
+                          className="absolute w-1 h-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-700/90 pointer-events-none"
+                        />
+                      ))
+                    )}
+                    {/* Active Galaxy Reticle Marker */}
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        left: `${((galaxyScreenPos.x + 1) * 0.5) * 100}%`,
+                        top: `${((galaxyScreenPos.y + 1) * 0.5) * 100}%`,
+                      }}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border border-violet-300 bg-violet-400/35 shadow-[0_0_8px_rgba(167,139,250,0.85)] pointer-events-none"
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-[10px] text-slate-400 leading-snug">
+                      Drag pad, toggle <span className="text-violet-200">Move</span>, or hold{' '}
+                      <span className="font-mono-tabular text-slate-300">Shift+Drag</span>.
+                    </div>
+                    <div className="font-mono-tabular text-[10px] text-slate-300 flex items-center gap-2">
+                      <span>
+                        X:{' '}
+                        <span className="text-cyan-300">
+                          {galaxyScreenPos.x >= 0 ? '+' : ''}
+                          {Math.round(galaxyScreenPos.x * 100)}%
+                        </span>
+                      </span>
+                      <span>
+                        Y:{' '}
+                        <span className="text-violet-300">
+                          {galaxyScreenPos.y >= 0 ? '+' : ''}
+                          {Math.round(galaxyScreenPos.y * 100)}%
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* 3D Visual Layer Sub-Toggles */}
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">

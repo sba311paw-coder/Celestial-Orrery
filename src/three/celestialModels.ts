@@ -12,8 +12,11 @@ import {
   StarGlowPalette,
 } from '../data/starGlow';
 import {
-  computeFadeOrbitTrailWeight,
+  computeEffectiveTrailWindow,
+  computeTrailFadeAlpha,
   DEFAULT_TRAIL_DEPTH_MIN_FACTOR,
+  DEFAULT_TRAIL_FADE_STRENGTH,
+  DEFAULT_TRAIL_LENGTH_FRACTION,
   getDefaultOrbitColorHex,
   normalizeHexColor,
 } from '../data/orbitAppearance';
@@ -33,11 +36,14 @@ export interface OrbitalTrail {
   material: THREE.ShaderMaterial;
   positions: Float32Array;
   colors: Float32Array;
+  alphas: Float32Array;
   maxPoints: number;
   count: number;
   baseColor: THREE.Color;
   appliedColorHex: string;
   fadeOrbit: boolean;
+  fadeStrength: number;
+  lengthFraction: number;
   lastX: number;
   lastY: number;
   lastZ: number;
@@ -46,10 +52,13 @@ export interface OrbitalTrail {
 
 const ORBITAL_TRAIL_VERTEX_SHADER = /* glsl */ `
   attribute vec3 aColor;
+  attribute float aAlpha;
   varying vec3 vColor;
+  varying float vAlpha;
   varying float vViewDist;
   void main() {
     vColor = aColor;
+    vAlpha = aAlpha;
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     vViewDist = length(mvPosition.xyz);
     gl_Position = projectionMatrix * mvPosition;
@@ -63,6 +72,7 @@ const ORBITAL_TRAIL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uDepthFar;
   uniform float uDepthMinFactor;
   varying vec3 vColor;
+  varying float vAlpha;
   varying float vViewDist;
   void main() {
     float depthAtten = 1.0;
@@ -71,7 +81,7 @@ const ORBITAL_TRAIL_FRAGMENT_SHADER = /* glsl */ `
       float s = t * t * (3.0 - 2.0 * t);
       depthAtten = mix(1.12, uDepthMinFactor, pow(s, 0.85));
     }
-    float finalAlpha = clamp(uOpacity * depthAtten, 0.0, 1.0);
+    float finalAlpha = clamp(uOpacity * vAlpha * depthAtten, 0.0, 1.0);
     gl_FragColor = vec4(vColor, finalAlpha);
   }
 `;
@@ -85,13 +95,17 @@ export function createOrbitalTrail(
   const normalizedHex = normalizeHexColor(hexColor);
   const positions = new Float32Array(maxPoints * 3);
   const colors = new Float32Array(maxPoints * 3);
+  const alphas = new Float32Array(maxPoints);
   const geo = new THREE.BufferGeometry();
   const posAttr = new THREE.BufferAttribute(positions, 3);
   posAttr.setUsage(THREE.DynamicDrawUsage);
   const colAttr = new THREE.BufferAttribute(colors, 3);
   colAttr.setUsage(THREE.DynamicDrawUsage);
+  const alphaAttr = new THREE.BufferAttribute(alphas, 1);
+  alphaAttr.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', posAttr);
   geo.setAttribute('aColor', colAttr);
+  geo.setAttribute('aAlpha', alphaAttr);
   geo.setDrawRange(0, 0);
 
   const mat = new THREE.ShaderMaterial({
@@ -117,11 +131,14 @@ export function createOrbitalTrail(
     material: mat,
     positions,
     colors,
+    alphas,
     maxPoints,
     count: 0,
     baseColor: new THREE.Color(normalizedHex),
     appliedColorHex: normalizedHex,
-    fadeOrbit: false,
+    fadeOrbit: true,
+    fadeStrength: DEFAULT_TRAIL_FADE_STRENGTH,
+    lengthFraction: DEFAULT_TRAIL_LENGTH_FRACTION,
     lastX: 0,
     lastY: 0,
     lastZ: 0,
@@ -150,37 +167,63 @@ export function syncOrbitalTrailDepthUniforms(
 
 function recomputeTrailVertexColors(trail: OrbitalTrail): void {
   const n = trail.count;
-  if (n <= 0) return;
+  if (n <= 0) {
+    trail.line.geometry.setDrawRange(0, 0);
+    return;
+  }
+  const { startIndex, drawCount } = computeEffectiveTrailWindow(
+    n,
+    trail.maxPoints,
+    trail.lengthFraction
+  );
   const r = trail.baseColor.r;
   const g = trail.baseColor.g;
   const b = trail.baseColor.b;
   const fadeOrbit = trail.fadeOrbit;
-  for (let i = 0; i < n; i++) {
-    const t = n > 1 ? i / (n - 1) : 1;
-    const fade = computeFadeOrbitTrailWeight(t, fadeOrbit);
+  const fadeStrength = trail.fadeStrength;
+
+  for (let i = startIndex; i < n; i++) {
+    const t = drawCount > 1 ? (i - startIndex) / (drawCount - 1) : 1;
+    const alpha = computeTrailFadeAlpha(t, fadeStrength, fadeOrbit);
+    // Crisp luminous wake at the leading edge (last ~12% of the trail)
+    const headGlow = 1.0 + 0.28 * Math.pow(t, 6.0);
+    const colorScale = (0.2 + 0.8 * alpha) * headGlow;
     const cIdx = i * 3;
-    trail.colors[cIdx] = r * fade;
-    trail.colors[cIdx + 1] = g * fade;
-    trail.colors[cIdx + 2] = b * fade;
+    trail.colors[cIdx] = Math.min(1.0, r * colorScale);
+    trail.colors[cIdx + 1] = Math.min(1.0, g * colorScale);
+    trail.colors[cIdx + 2] = Math.min(1.0, b * colorScale);
+    trail.alphas[i] = alpha;
   }
+
+  trail.line.geometry.setDrawRange(startIndex, drawCount);
   (trail.line.geometry.getAttribute('aColor') as THREE.BufferAttribute).needsUpdate = true;
+  (trail.line.geometry.getAttribute('aAlpha') as THREE.BufferAttribute).needsUpdate = true;
 }
 
 /**
- * Updates a trail's base color and fade-orbit decay curve on demand (dirty-checked).
- * Immediately refreshes existing trail vertices so changes appear even while paused.
+ * Updates a trail's base color, fade-orbit decay strength, and visible length window
+ * on demand (dirty-checked). Immediately refreshes existing vertices even while paused.
  */
 export function syncOrbitalTrailAppearance(
   trail: OrbitalTrail,
   hexColor: string,
-  fadeOrbit: boolean
+  fadeOrbit: boolean,
+  fadeStrength = DEFAULT_TRAIL_FADE_STRENGTH,
+  lengthFraction = DEFAULT_TRAIL_LENGTH_FRACTION
 ): void {
   const normalizedHex = normalizeHexColor(hexColor);
-  if (trail.appliedColorHex === normalizedHex && trail.fadeOrbit === fadeOrbit) {
+  if (
+    trail.appliedColorHex === normalizedHex &&
+    trail.fadeOrbit === fadeOrbit &&
+    Math.abs(trail.fadeStrength - fadeStrength) < 1e-4 &&
+    Math.abs(trail.lengthFraction - lengthFraction) < 1e-4
+  ) {
     return;
   }
   trail.appliedColorHex = normalizedHex;
   trail.fadeOrbit = fadeOrbit;
+  trail.fadeStrength = fadeStrength;
+  trail.lengthFraction = lengthFraction;
   trail.baseColor.set(normalizedHex);
   recomputeTrailVertexColors(trail);
 }
@@ -193,12 +236,14 @@ export function resetOrbitalTrail(trail: OrbitalTrail, x: number, y: number, z: 
   trail.colors[0] = trail.baseColor.r;
   trail.colors[1] = trail.baseColor.g;
   trail.colors[2] = trail.baseColor.b;
+  trail.alphas[0] = 1.0;
   trail.lastX = x;
   trail.lastY = y;
   trail.lastZ = z;
   trail.line.geometry.setDrawRange(0, 1);
   (trail.line.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   (trail.line.geometry.getAttribute('aColor') as THREE.BufferAttribute).needsUpdate = true;
+  (trail.line.geometry.getAttribute('aAlpha') as THREE.BufferAttribute).needsUpdate = true;
 }
 
 export function appendOrbitalTrailPoint(trail: OrbitalTrail, x: number, y: number, z: number): void {
@@ -229,7 +274,6 @@ export function appendOrbitalTrailPoint(trail: OrbitalTrail, x: number, y: numbe
 
   recomputeTrailVertexColors(trail);
 
-  trail.line.geometry.setDrawRange(0, trail.count);
   (trail.line.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
 }
 

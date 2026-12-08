@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   FileJson,
+  FileText,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -20,6 +21,11 @@ import {
   serializeOrbitalExport,
   triggerJsonFileDownload,
 } from '../data/orbitalExport';
+import {
+  buildOrbitalPdfFilename,
+  triggerOrbitalPdfDownload,
+} from '../data/orbitalPdfExport';
+import { TransitLogEntry } from '../data/transitEventLog';
 import type { LiveBodyTelemetry } from './OrreryViewport';
 
 interface OrbitalExportModalProps {
@@ -34,6 +40,9 @@ interface OrbitalExportModalProps {
   focusedBodyId: string | null;
   focusedMoonId: string | null;
   liveTelemetry: Record<string, LiveBodyTelemetry>;
+  onCaptureViewportSnapshot?: () => { dataUrl: string; aspectRatio: number } | null;
+  transitEntries?: TransitLogEntry[];
+  formatEpochDate?: (simDays: number) => string;
   onClose: () => void;
 }
 
@@ -60,6 +69,9 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
   focusedBodyId,
   focusedMoonId,
   liveTelemetry,
+  onCaptureViewportSnapshot,
+  transitEntries,
+  formatEpochDate,
   onClose,
 }) => {
   const [options, setOptions] = useState<OrbitalExportOptions>(DEFAULT_ORBITAL_EXPORT_OPTIONS);
@@ -67,7 +79,9 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
   const [snapshotTelemetry, setSnapshotTelemetry] =
     useState<Record<string, LiveBodyTelemetry>>(liveTelemetry);
   const [showPreview, setShowPreview] = useState<boolean>(true);
+  const [includePdfSnapshot, setIncludePdfSnapshot] = useState<boolean>(true);
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
+  const [pdfSuccess, setPdfSuccess] = useState<boolean>(false);
   const [copySuccess, setCopySuccess] = useState<boolean>(false);
 
   const focusedPlanet = useMemo(
@@ -81,6 +95,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
     setSnapshotSimDays(simDaysRef.current);
     setSnapshotTelemetry(liveTelemetry);
     setDownloadSuccess(false);
+    setPdfSuccess(false);
     setCopySuccess(false);
     // Reset focused scope back to full system if no planet is focused
     if (!focusedPlanet) {
@@ -168,6 +183,17 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
     [system.id, snapshotEpochLabel, focusedPlanet?.id, payload?.simulation.exportScope, options.scope]
   );
 
+  const pdfFilename = useMemo(
+    () =>
+      buildOrbitalPdfFilename(
+        system.id,
+        snapshotEpochLabel,
+        focusedPlanet?.id ?? null,
+        payload?.simulation.exportScope ?? options.scope
+      ),
+    [system.id, snapshotEpochLabel, focusedPlanet?.id, payload?.simulation.exportScope, options.scope]
+  );
+
   if (!isOpen || !payload) return null;
 
   const handleSyncLiveEpoch = () => {
@@ -181,6 +207,20 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
     if (ok) {
       setDownloadSuccess(true);
       window.setTimeout(() => setDownloadSuccess(false), 2000);
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    const snap = includePdfSnapshot ? onCaptureViewportSnapshot?.() ?? null : null;
+    const ok = triggerOrbitalPdfDownload(payload, pdfFilename, {
+      snapshotDataUrl: snap?.dataUrl ?? null,
+      snapshotAspectRatio: snap?.aspectRatio,
+      transitEntries,
+      formatEpochDate,
+    });
+    if (ok) {
+      setPdfSuccess(true);
+      window.setTimeout(() => setPdfSuccess(false), 2000);
     }
   };
 
@@ -219,7 +259,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                 id="orbital-export-modal-title"
                 className="font-display text-base font-semibold text-white truncate"
               >
-                Export Keplerian Orbital Data
+                Export Orbital Data (JSON &amp; PDF)
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
                 {system.name} · Epoch{' '}
@@ -437,17 +477,31 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
               </label>
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 pt-0.5 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={options.prettyPrint}
-                onChange={(e) =>
-                  setOptions((prev) => ({ ...prev, prettyPrint: e.target.checked }))
-                }
-                className="accent-cyan-400 cursor-pointer"
-              />
-              <span>Pretty-print JSON (2-space indentation)</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={options.prettyPrint}
+                  onChange={(e) =>
+                    setOptions((prev) => ({ ...prev, prettyPrint: e.target.checked }))
+                  }
+                  className="accent-cyan-400 cursor-pointer"
+                />
+                <span>Pretty-print JSON (2-space indentation)</span>
+              </label>
+
+              {onCaptureViewportSnapshot && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includePdfSnapshot}
+                    onChange={(e) => setIncludePdfSnapshot(e.target.checked)}
+                    className="accent-cyan-400 cursor-pointer"
+                  />
+                  <span>Embed labeled 3D viewport snapshot in PDF</span>
+                </label>
+              )}
+            </div>
           </div>
 
           {/* Collapsible Raw JSON Preview */}
@@ -503,8 +557,30 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
 
             <button
               type="button"
+              onClick={handleDownloadPdf}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                pdfSuccess
+                  ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
+                  : 'border-amber-400/65 bg-amber-500/20 hover:bg-amber-500/30 text-amber-50'
+              }`}
+            >
+              {pdfSuccess ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>PDF Saved</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Download .pdf</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleDownload}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 downloadSuccess
                   ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
                   : 'border-cyan-400/70 bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-50'

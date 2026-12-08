@@ -379,6 +379,26 @@ import {
   buildVoyagerOverlay,
   BuiltVoyagerOverlay,
 } from '../three/voyagerOverlay';
+import {
+  buildSolarEjectaOverlay,
+  BuiltSolarEjectaOverlay,
+} from '../three/solarEjectaOverlay';
+import {
+  buildGravityAssistOverlay,
+  BuiltGravityAssistOverlay,
+  GravityAssistWorldAnchor,
+} from '../three/gravityAssistOverlay';
+import { getGravityAssistPathsForSystem } from '../data/gravityAssist';
+import {
+  formatRadialVelocityKmS,
+  SystemDopplerSummary,
+} from '../data/dopplerShift';
+import {
+  buildDopplerShiftOverlay,
+  BuiltDopplerShiftOverlay,
+  DopplerBodyFrameInput,
+} from '../three/dopplerShiftOverlay';
+import { compositeWebGlAndLabelsToDataUrl } from '../three/screenshotCompositor';
 
 export type { CameraViewMode };
 
@@ -433,6 +453,10 @@ export interface OrreryViewportProps {
   galaxyLayerOptions?: GalaxyLayerOptions;
   galaxyFocusSignal?: number;
   galaxyZoomCommand?: GalaxyZoomCommand | null;
+  galaxyScreenPos?: { x: number; y: number };
+  galaxyPositionMode?: boolean;
+  onChangeGalaxyScreenPos?: (pos: { x: number; y: number }) => void;
+  onToggleGalaxyPositionMode?: (enabled?: boolean) => void;
   onGalaxyCameraDistanceChange?: (distance: number) => void;
   onSelectGalaxy?: (galaxyId: string | null) => void;
   onSelectLandmark?: (landmarkId: string | null) => void;
@@ -453,6 +477,9 @@ export interface OrreryViewportProps {
   onCommitInterstellarSystem?: (systemId: string, planetId: string | null) => void;
   resetTrailsSignal: number;
   captureScreenshotRef?: React.MutableRefObject<((filename?: string) => boolean) | null>;
+  captureSnapshotDataUrlRef?: React.MutableRefObject<
+    (() => { dataUrl: string; aspectRatio: number } | null) | null
+  >;
   toggleVrSessionRef?: React.MutableRefObject<(() => Promise<void>) | null>;
   toggleArSessionRef?: React.MutableRefObject<(() => Promise<void>) | null>;
   onTelemetryUpdate: (
@@ -461,6 +488,7 @@ export interface OrreryViewportProps {
     activeEclipses: ActiveEclipseTelemetry[]
   ) => void;
   onParallaxUpdate?: (telemetry: ParallaxLiveTelemetry) => void;
+  onDopplerUpdate?: (summary: SystemDopplerSummary | null) => void;
   onWebXrStatusChange?: (status: WebXrStatusSnapshot) => void;
   onFastTravelComplete?: () => void;
   highlightedInteriorLayerId?: string | null;
@@ -633,6 +661,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   galaxyLayerOptions = DEFAULT_GALAXY_LAYER_OPTIONS,
   galaxyFocusSignal = 0,
   galaxyZoomCommand = null,
+  galaxyScreenPos = { x: 0, y: 0 },
+  galaxyPositionMode = false,
+  onChangeGalaxyScreenPos,
+  onToggleGalaxyPositionMode,
   onGalaxyCameraDistanceChange,
   onSelectGalaxy,
   onSelectLandmark,
@@ -653,10 +685,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   onCommitInterstellarSystem,
   resetTrailsSignal,
   captureScreenshotRef,
+  captureSnapshotDataUrlRef,
   toggleVrSessionRef,
   toggleArSessionRef,
   onTelemetryUpdate,
   onParallaxUpdate,
+  onDopplerUpdate,
   onWebXrStatusChange,
   onFastTravelComplete,
   onLagrangeThresholdEntries,
@@ -682,6 +716,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     showStabilityHeatmap,
     showHeliopause,
     showVoyagerTrajectories,
+    showSolarEjecta,
+    showGravityAssist,
+    showDopplerShift,
     parallaxView,
     showVelocityVectors,
     showAllVelocityVectors,
@@ -705,8 +742,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     vrEnvironmentDesktopPreview,
   } = displaySettings;
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const labelsLayerRef = useRef<HTMLDivElement | null>(null);
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const gravityAssistBadgeRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const gravityAssistTitleRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const gravityAssistMetricsRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const gravityAssistTargetIdsRef = useRef<Array<string | null>>([null, null]);
   const lightDelayBadgeRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const dopplerBadgeRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const moonLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const parallaxLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lagrangeLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -900,6 +943,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const labelPointerHandledRef = useRef<boolean>(false);
   const captureHandlerRef = useRef(captureScreenshotRef);
   captureHandlerRef.current = captureScreenshotRef;
+  const snapshotDataUrlHandlerRef = useRef(captureSnapshotDataUrlRef);
+  snapshotDataUrlHandlerRef.current = captureSnapshotDataUrlRef;
   const vrToggleHandlerRef = useRef(toggleVrSessionRef);
   vrToggleHandlerRef.current = toggleVrSessionRef;
   const arToggleHandlerRef = useRef(toggleArSessionRef);
@@ -932,6 +977,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   haloPlanetOverrideIdRef.current = haloPlanetOverrideId;
   const haloLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
+  const gravityAssistPaths = useMemo(
+    () => getGravityAssistPathsForSystem(system),
+    [system]
+  );
+  const [selectedGravityAssistPathId, setSelectedGravityAssistPathId] = useState<string | null>(
+    () => getGravityAssistPathsForSystem(system)[0]?.id ?? null
+  );
+  const selectedGravityAssistPathIdRef = useRef<string | null>(selectedGravityAssistPathId);
+  selectedGravityAssistPathIdRef.current = selectedGravityAssistPathId;
+
+  useEffect(() => {
+    setSelectedGravityAssistPathId((prev) => {
+      if (prev && gravityAssistPaths.some((p) => p.id === prev)) return prev;
+      return gravityAssistPaths[0]?.id ?? null;
+    });
+  }, [gravityAssistPaths]);
+
   // Latest props mirrored in refs so WebGL scene never tears down on UI state changes
   const propsRef = useRef({
     system,
@@ -957,6 +1019,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedLandmarkId,
     selectedBlackHoleId,
     galaxyLayerOptions,
+    galaxyScreenPos,
+    galaxyPositionMode,
+    onChangeGalaxyScreenPos,
     onGalaxyCameraDistanceChange,
     onSelectGalaxy,
     onSelectLandmark,
@@ -970,6 +1035,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onEclipseDilationChange,
     onTelemetryUpdate,
     onParallaxUpdate,
+    onDopplerUpdate,
     onWebXrStatusChange,
     onFastTravelComplete,
     onCommitInterstellarSystem,
@@ -1004,6 +1070,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedLandmarkId,
     selectedBlackHoleId,
     galaxyLayerOptions,
+    galaxyScreenPos,
+    galaxyPositionMode,
+    onChangeGalaxyScreenPos,
     onGalaxyCameraDistanceChange,
     onSelectGalaxy,
     onSelectLandmark,
@@ -1017,6 +1086,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onEclipseDilationChange,
     onTelemetryUpdate,
     onParallaxUpdate,
+    onDopplerUpdate,
     onWebXrStatusChange,
     onFastTravelComplete,
     onCommitInterstellarSystem,
@@ -1890,6 +1960,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let builtBelt: BuiltAsteroidBelt | null = null;
     let builtHeliosphere: BuiltHeliosphereBoundary | null = null;
     let voyagerOverlay: BuiltVoyagerOverlay | null = null;
+    let solarEjectaOverlay: BuiltSolarEjectaOverlay | null = null;
+    let gravityAssistOverlay: BuiltGravityAssistOverlay | null = null;
+    let dopplerShiftOverlay: BuiltDopplerShiftOverlay | null = null;
+    const dopplerInputsScratch: DopplerBodyFrameInput[] = [];
+    let lastDopplerEmitMs = 0;
+    let lastDopplerActive = false;
+    const gravityAssistPosMap = new Map<string, THREE.Vector3>();
+    const gravityAssistVelMap = new Map<string, THREE.Vector3>();
+    let latestGravityAssistAnchors: GravityAssistWorldAnchor[] = [];
     const voyagerEpochDate = new Date(J2000_EPOCH_UTC_MS + SOLAR_INITIAL_EPOCH_DAYS * 86_400_000);
     const _voyagerPickVec = new THREE.Vector3();
     const _voyagerFocusPos = new THREE.Vector3();
@@ -1970,6 +2049,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       builtHeliosphere = null;
       voyagerOverlay?.dispose();
       voyagerOverlay = null;
+      solarEjectaOverlay?.dispose();
+      solarEjectaOverlay = null;
+      gravityAssistOverlay?.dispose();
+      gravityAssistOverlay = null;
+      dopplerShiftOverlay?.dispose();
+      dopplerShiftOverlay = null;
+      dopplerInputsScratch.length = 0;
+      gravityAssistPosMap.clear();
+      gravityAssistVelMap.clear();
+      latestGravityAssistAnchors = [];
       overviewStabilityDiscs = [];
       Object.keys(liveTelemetry).forEach((key) => {
         delete liveTelemetry[key];
@@ -2491,6 +2580,36 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       return false;
     };
 
+    const galaxyScreenDrag = {
+      active: false,
+      pointerId: -1,
+      startX: 0,
+      startY: 0,
+      baseScreenX: 0,
+      baseScreenY: 0,
+      lastCommitMs: 0,
+    };
+    let smoothedGalScreenX = 0;
+    let smoothedGalScreenY = 0;
+    let hasGalaxyViewOffset = false;
+
+    const finishGalaxyScreenDrag = (e?: PointerEvent) => {
+      if (!galaxyScreenDrag.active) return;
+      galaxyScreenDrag.active = false;
+      controls.enabled = true;
+      if (e) {
+        try {
+          if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+            renderer.domElement.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
+      galaxyScreenDrag.pointerId = -1;
+      renderer.domElement.style.cursor = propsRef.current.galaxyPositionMode ? 'move' : 'grab';
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       pointerDownActive = true;
@@ -2499,6 +2618,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const downRect = renderer.domElement.getBoundingClientRect();
       if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
+        if (propsRef.current.galaxyPositionMode || e.shiftKey) {
+          galaxyScreenDrag.active = true;
+          galaxyScreenDrag.pointerId = e.pointerId;
+          galaxyScreenDrag.startX = e.clientX;
+          galaxyScreenDrag.startY = e.clientY;
+          galaxyScreenDrag.baseScreenX = propsRef.current.galaxyScreenPos.x;
+          galaxyScreenDrag.baseScreenY = propsRef.current.galaxyScreenPos.y;
+          galaxyScreenDrag.lastCommitMs = 0;
+          controls.enabled = false;
+          try {
+            renderer.domElement.setPointerCapture(e.pointerId);
+          } catch {
+            // Non-fatal
+          }
+          renderer.domElement.style.cursor = 'grabbing';
+        }
         return;
       }
       const downLagrangeHit = pickLagrangeMarkerAtPointer(
@@ -2574,6 +2709,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const onPointerUp = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      if (galaxyScreenDrag.active) {
+        pointerDownActive = false;
+        finishGalaxyScreenDrag(e);
+        return;
+      }
       if (orbitDrag.active) {
         pointerDownActive = false;
         finishOrbitDrag(e, true);
@@ -2681,6 +2821,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const onPointerCancel = (e: PointerEvent) => {
       pointerDownActive = false;
+      if (galaxyScreenDrag.active) {
+        finishGalaxyScreenDrag(e);
+      }
       if (orbitDrag.active) {
         finishOrbitDrag(e, false);
       }
@@ -2695,6 +2838,34 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastGhostPathHovered = false;
 
     const onPointerMove = (e: PointerEvent) => {
+      if (galaxyScreenDrag.active) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        const spanX = Math.max(120, rect.width * 0.44);
+        const spanY = Math.max(120, rect.height * 0.44);
+        const nextX = THREE.MathUtils.clamp(
+          galaxyScreenDrag.baseScreenX + (e.clientX - galaxyScreenDrag.startX) / spanX,
+          -1,
+          1
+        );
+        const nextY = THREE.MathUtils.clamp(
+          galaxyScreenDrag.baseScreenY + (e.clientY - galaxyScreenDrag.startY) / spanY,
+          -1,
+          1
+        );
+        smoothedGalScreenX = nextX;
+        smoothedGalScreenY = nextY;
+        const now = performance.now();
+        if (now - galaxyScreenDrag.lastCommitMs >= 16) {
+          galaxyScreenDrag.lastCommitMs = now;
+          propsRef.current.onChangeGalaxyScreenPos?.({
+            x: Math.round(nextX * 1000) / 1000,
+            y: Math.round(nextY * 1000) / 1000,
+          });
+        }
+        renderer.domElement.style.cursor = 'grabbing';
+        return;
+      }
+
       if (orbitDrag.active) {
         const dragPlanet = builtPlanets.find((bp) => bp.data.id === orbitDrag.bodyId) ?? null;
         if (!dragPlanet) {
@@ -2760,6 +2931,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const relY = e.clientY - rect.top;
 
       if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
+        if (propsRef.current.galaxyPositionMode || e.shiftKey) {
+          hoveredGalacticTargetRef.current = null;
+          renderer.domElement.style.cursor = 'move';
+          return;
+        }
         const galHover = pickGalacticTargetAtPointer(relX, relY, rect.width, rect.height);
         hoveredGalacticTargetRef.current = galHover;
         renderer.domElement.style.cursor = galHover ? 'pointer' : 'grab';
@@ -2933,7 +3109,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      if (
+        hasGalaxyViewOffset &&
+        propsRef.current.displaySettings.galaxyView &&
+        (Math.abs(smoothedGalScreenX) > 1e-4 || Math.abs(smoothedGalScreenY) > 1e-4)
+      ) {
+        camera.setViewOffset(
+          w,
+          h,
+          -smoothedGalScreenX * w * 0.44,
+          -smoothedGalScreenY * h * 0.44,
+          w,
+          h
+        );
+      } else {
+        camera.updateProjectionMatrix();
+      }
       renderer.setSize(w, h);
       if (composer) {
         composer.setPixelRatio(renderer.getPixelRatio());
@@ -3392,6 +3583,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         showCircularOrbits: circularOrbitsVis,
         showTrails: trailsVis,
         fadeOrbit: curFadeOrbit,
+        trailFadeStrength: curTrailFadeStrength,
+        trailLengthFraction: curTrailLengthFraction,
         depthFadeTrails: curDepthFadeTrails,
         orbitColors: curOrbitColors,
         showHabitableZone: hzVis,
@@ -3408,6 +3601,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         showStabilityHeatmap: curShowStabilityHeatmap,
         showHeliopause: curShowHeliopause,
         showVoyagerTrajectories: curShowVoyager,
+        showSolarEjecta: curShowSolarEjecta,
+        showGravityAssist: curShowGravityAssist,
+        showDopplerShift: curShowDopplerShift,
         parallaxView: curParallaxView,
         sunIntensity: curSunIntensity,
         starGlowIntensity: curStarGlowIntensity,
@@ -3709,6 +3905,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         voyagerOverlay.root.visible = false;
       }
 
+      // 3D Solar Ejecta Visuals (Prominence Loops, CME Bow-Shock Wavefronts, Parker-Spiral Plasma)
+      const solarEjectaActive =
+        curShowSolarEjecta && !curGalaxyView && !curStarClusterView;
+      if (solarEjectaActive) {
+        if (!solarEjectaOverlay) {
+          solarEjectaOverlay = buildSolarEjectaOverlay(curSys);
+          systemRoot.add(solarEjectaOverlay.root);
+        }
+        solarEjectaOverlay.root.visible = true;
+        solarEjectaOverlay.update(elapsed, dt, curSunIntensity);
+      } else if (solarEjectaOverlay) {
+        solarEjectaOverlay.root.visible = false;
+      }
+
       // Smoothly damp light-travel delay transition so planets glide along their orbits
       const targetLightBlend = curLightTravelDelay ? 1 : 0;
       lightDelayBlend = THREE.MathUtils.damp(lightDelayBlend, targetLightBlend, 6.5, dt);
@@ -3927,7 +4137,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         orbitUniforms.uDepthDecayEnabled.value = curDepthFadeTrails ? 1.0 : 0.0;
         orbitUniforms.uDepthNear.value = _trailDepthRange.near;
         orbitUniforms.uDepthFar.value = _trailDepthRange.far;
-        syncOrbitalTrailAppearance(bp.trail, activeOrbitHex, curFadeOrbit);
+        syncOrbitalTrailAppearance(
+          bp.trail,
+          activeOrbitHex,
+          curFadeOrbit,
+          curTrailFadeStrength,
+          curTrailLengthFraction
+        );
         syncOrbitalTrailDepthUniforms(
           bp.trail,
           curDepthFadeTrails,
@@ -4107,7 +4323,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             bm.pivot.rotation.y = moonAngle;
             bm.mesh.rotation.y = computeMoonLocalRotationRad(effectiveSimDays, bm.spec);
             bm.trail.line.visible = trailsVis;
-            syncOrbitalTrailAppearance(bm.trail, bm.spec.color, curFadeOrbit);
+            syncOrbitalTrailAppearance(
+              bm.trail,
+              bm.spec.color,
+              curFadeOrbit,
+              curTrailFadeStrength,
+              curTrailLengthFraction
+            );
             syncOrbitalTrailDepthUniforms(
               bm.trail,
               curDepthFadeTrails,
@@ -4903,6 +5125,117 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           bp.surfaceMesh.visible = true;
           if (bp.cloudMesh) bp.cloudMesh.visible = true;
           if (bp.atmosphereMesh) bp.atmosphereMesh.visible = true;
+        }
+      }
+
+      // 3D Gravity Assist Indicator Overlay (uses live planet positions & orbital velocity vectors)
+      const gravityAssistActive =
+        curShowGravityAssist &&
+        !curGalaxyView &&
+        !curStarClusterView &&
+        !curParallaxView;
+      if (gravityAssistActive) {
+        if (!gravityAssistOverlay) {
+          gravityAssistOverlay = buildGravityAssistOverlay(curSys);
+          systemRoot.add(gravityAssistOverlay.root);
+        }
+        gravityAssistOverlay.root.visible = true;
+        for (let i = 0; i < builtPlanets.length; i++) {
+          const bp = builtPlanets[i];
+          const pid = bp.data.id;
+          let posVec = gravityAssistPosMap.get(pid);
+          if (!posVec) {
+            posVec = new THREE.Vector3();
+            gravityAssistPosMap.set(pid, posVec);
+          }
+          posVec.copy(bp.root.position);
+
+          let velVec = gravityAssistVelMap.get(pid);
+          if (!velVec) {
+            velVec = new THREE.Vector3();
+            gravityAssistVelMap.set(pid, velVec);
+          }
+          const prev = prevPlanetPos.get(pid);
+          if (prev) {
+            velVec.subVectors(bp.root.position, prev);
+          }
+          if (velVec.lengthSq() < 1e-10) {
+            // Prograde fallback tangent perpendicular to radial position in XZ plane
+            velVec.set(-bp.root.position.z, 0, bp.root.position.x);
+          }
+        }
+        latestGravityAssistAnchors = gravityAssistOverlay.update({
+          system: curSys,
+          focusedBodyId: curFocus,
+          selectedPathId: selectedGravityAssistPathIdRef.current,
+          planetPositions: gravityAssistPosMap,
+          planetVelocities: gravityAssistVelMap,
+          elapsedSec: elapsed,
+        });
+      } else {
+        if (gravityAssistOverlay) gravityAssistOverlay.root.visible = false;
+        latestGravityAssistAnchors = [];
+      }
+
+      // 3D Astrophysical Doppler Shift Visuals (anisotropic wavefronts + camera line-of-sight Fresnel shift)
+      const dopplerActive =
+        curShowDopplerShift &&
+        !curGalaxyView &&
+        !curStarClusterView &&
+        !curParallaxView;
+      if (dopplerActive) {
+        if (!dopplerShiftOverlay) {
+          dopplerShiftOverlay = buildDopplerShiftOverlay(curSys);
+          systemRoot.add(dopplerShiftOverlay.root);
+        }
+        dopplerShiftOverlay.root.visible = true;
+        while (dopplerInputsScratch.length < builtPlanets.length) {
+          dopplerInputsScratch.push({
+            body: builtPlanets[dopplerInputsScratch.length].data,
+            worldPos: new THREE.Vector3(),
+            velUnitDir: { x: 0, y: 0, z: 1 },
+            orbitalSpeedKmS: 0,
+          });
+        }
+        dopplerInputsScratch.length = builtPlanets.length;
+        for (let i = 0; i < builtPlanets.length; i++) {
+          const bp = builtPlanets[i];
+          const entry = dopplerInputsScratch[i];
+          entry.body = bp.data;
+          entry.worldPos.copy(bp.root.position);
+          computeKeplerianVelocityDir(bp.data, simDaysRef.current, entry.velUnitDir);
+          entry.orbitalSpeedKmS = liveTelemetry[bp.data.id]?.velocityKmS ?? 0;
+        }
+        const dopplerSummary = dopplerShiftOverlay.update(
+          dopplerInputsScratch,
+          camera.position,
+          curFocus,
+          elapsed
+        );
+        // Update lightweight projected 3D radial-velocity badge spans directly without React re-renders
+        for (let i = 0; i < dopplerSummary.bodies.length; i++) {
+          const item = dopplerSummary.bodies[i];
+          const span = dopplerBadgeRefs.current[item.bodyId];
+          if (!span) continue;
+          span.textContent = formatRadialVelocityKmS(item.radialVelocityKmS);
+          span.style.color =
+            item.direction === 'blueshift'
+              ? '#7dd3fc'
+              : item.direction === 'redshift'
+                ? '#fda4af'
+                : '#cbd5e1';
+        }
+        const nowMs = performance.now();
+        if (!lastDopplerActive || nowMs - lastDopplerEmitMs >= 110) {
+          lastDopplerEmitMs = nowMs;
+          lastDopplerActive = true;
+          propsRef.current.onDopplerUpdate?.(dopplerSummary);
+        }
+      } else {
+        if (dopplerShiftOverlay) dopplerShiftOverlay.root.visible = false;
+        if (lastDopplerActive) {
+          lastDopplerActive = false;
+          propsRef.current.onDopplerUpdate?.(null);
         }
       }
 
@@ -5823,6 +6156,44 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           propsRef.current.onGalaxyCameraDistanceChange?.(liveDist);
         }
       }
+      // Smooth free screen positioning in Galaxy View via camera view offset (auto-cleared outside Galaxy View or in XR)
+      if (!renderer.xr.isPresenting) {
+        const targetScreenX = curGalaxyView ? propsRef.current.galaxyScreenPos.x : 0;
+        const targetScreenY = curGalaxyView ? propsRef.current.galaxyScreenPos.y : 0;
+        if (!galaxyScreenDrag.active) {
+          smoothedGalScreenX = THREE.MathUtils.damp(
+            smoothedGalScreenX,
+            targetScreenX,
+            11,
+            Math.max(0.001, dt)
+          );
+          smoothedGalScreenY = THREE.MathUtils.damp(
+            smoothedGalScreenY,
+            targetScreenY,
+            11,
+            Math.max(0.001, dt)
+          );
+        }
+        if (Math.abs(smoothedGalScreenX) > 1e-4 || Math.abs(smoothedGalScreenY) > 1e-4) {
+          const vw = Math.max(1, container?.clientWidth ?? 1);
+          const vh = Math.max(1, container?.clientHeight ?? 1);
+          camera.setViewOffset(
+            vw,
+            vh,
+            -smoothedGalScreenX * vw * 0.44,
+            -smoothedGalScreenY * vh * 0.44,
+            vw,
+            vh
+          );
+          hasGalaxyViewOffset = true;
+        } else if (hasGalaxyViewOffset) {
+          camera.clearViewOffset();
+          hasGalaxyViewOffset = false;
+        }
+      } else if (hasGalaxyViewOffset) {
+        camera.clearViewOffset();
+        hasGalaxyViewOffset = false;
+      }
       if (starClusterLayer) {
         starClusterLayer.setOriginSystem(curSys.id);
         starClusterLayer.update({
@@ -6670,6 +7041,46 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (snap) {
             auSpan.textContent = `${snap.sunDistanceAU.toFixed(1)} AU`;
           }
+        }
+        el.style.opacity = '1';
+        el.style.pointerEvents = 'auto';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+
+      // Project clickable 3D Gravity Assist periapsis telemetry badges
+      for (let i = 0; i < 2; i++) {
+        const el = gravityAssistBadgeRefs.current[i];
+        if (!el) continue;
+        const anchor = latestGravityAssistAnchors[i];
+        if (!gravityAssistActive || !anchor || !hudLabelsAllowed) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          gravityAssistTargetIdsRef.current[i] = null;
+          continue;
+        }
+        _projVec
+          .set(anchor.worldPosition.x, anchor.worldPosition.y + 1.35, anchor.worldPosition.z)
+          .project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        const sx = ((_projVec.x + 1) / 2) * cw;
+        const sy = ((-_projVec.y + 1) / 2) * ch;
+        if (sx < 44 || sx > cw - 44 || sy < 52 || sy > ch - 76) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        gravityAssistTargetIdsRef.current[i] = anchor.telemetry.planetId;
+        const titleSpan = gravityAssistTitleRefs.current[i];
+        if (titleSpan) {
+          titleSpan.textContent = `Gravity Assist · ${anchor.telemetry.planetName}`;
+        }
+        const metricsSpan = gravityAssistMetricsRefs.current[i];
+        if (metricsSpan) {
+          metricsSpan.textContent = `+Δv ${anchor.telemetry.deltaVGainKmS.toFixed(1)} km/s · δ ${Math.round(anchor.telemetry.deflectionAngleDeg)}°`;
         }
         el.style.opacity = '1';
         el.style.pointerEvents = 'auto';
@@ -8565,23 +8976,39 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       arToggleHandlerRef.current.current = toggleArSession;
     }
 
+    const captureCompositedPng = (): { dataUrl: string; aspectRatio: number } | null => {
+      if (disposed) return null;
+      if (composer && !renderer.xr.isPresenting) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+      const dataUrl = compositeWebGlAndLabelsToDataUrl(
+        renderer.domElement,
+        labelsLayerRef.current,
+        { includeLabels: true }
+      );
+      const w = renderer.domElement.width || 16;
+      const h = renderer.domElement.height || 9;
+      return { dataUrl, aspectRatio: w / Math.max(1, h) };
+    };
+
     if (captureHandlerRef.current) {
       captureHandlerRef.current.current = (filename?: string): boolean => {
-        if (disposed) return false;
-        if (composer && !renderer.xr.isPresenting) {
-          composer.render();
-        } else {
-          renderer.render(scene, camera);
-        }
-        const dataUrl = renderer.domElement.toDataURL('image/png');
+        const captured = captureCompositedPng();
+        if (!captured) return false;
         const link = document.createElement('a');
         link.download = filename || `celestial-orrery-${Date.now()}.png`;
-        link.href = dataUrl;
+        link.href = captured.dataUrl;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
         return true;
       };
+    }
+
+    if (snapshotDataUrlHandlerRef.current) {
+      snapshotDataUrlHandlerRef.current.current = captureCompositedPng;
     }
 
     if (isSoftwareGl) {
@@ -8600,6 +9027,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (captureHandlerRef.current) {
         captureHandlerRef.current.current = null;
+      }
+      if (snapshotDataUrlHandlerRef.current) {
+        snapshotDataUrlHandlerRef.current.current = null;
       }
       if (vrToggleHandlerRef.current) {
         vrToggleHandlerRef.current.current = null;
@@ -8656,6 +9086,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       starClusterLayer?.dispose();
       galacticLayer?.dispose();
       voyagerOverlay?.dispose();
+      solarEjectaOverlay?.dispose();
+      gravityAssistOverlay?.dispose();
+      dopplerShiftOverlay?.dispose();
       vrEnvironmentDome.dispose();
       zodiacOverlay?.dispose();
       celestialSphereOverlay?.dispose();
@@ -8710,6 +9143,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       {/* Projected 3D Celestial Labels Layer */}
       <div
+        ref={labelsLayerRef}
         aria-hidden={zenMode}
         className={`pointer-events-none absolute inset-0 overflow-hidden z-10 zen-hud-layer ${
           zenMode ? 'zen-hud-hidden' : 'zen-hud-visible'
@@ -8807,6 +9241,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   className="text-[10px] font-mono-tabular text-amber-300 ml-0.5"
                 >
                   −{formatLightTimeCompact(body.semiMajorAxisAU * 499.00478)}
+                </span>
+              )}
+              {showDopplerShift && body.kind !== 'star' && (
+                <span
+                  ref={(el) => {
+                    dopplerBadgeRefs.current[body.id] = el;
+                  }}
+                  className="text-[10px] font-mono-tabular text-sky-300 ml-0.5"
+                >
+                  0.0 km/s
                 </span>
               )}
             </button>
@@ -9122,6 +9566,57 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </button>
             );
           })}
+
+        {showGravityAssist &&
+          !galaxyView &&
+          !starClusterView &&
+          !parallaxView &&
+          [0, 1].map((slot) => (
+            <button
+              key={`gravity-assist-badge-${slot}`}
+              ref={(el) => {
+                gravityAssistBadgeRefs.current[slot] = el;
+              }}
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (e.button === 0) {
+                  const targetId = gravityAssistTargetIdsRef.current[slot];
+                  if (targetId) {
+                    labelPointerHandledRef.current = true;
+                    onSelectBody(targetId);
+                  }
+                }
+              }}
+              onClick={() => {
+                if (labelPointerHandledRef.current) {
+                  labelPointerHandledRef.current = false;
+                  return;
+                }
+                const targetId = gravityAssistTargetIdsRef.current[slot];
+                if (targetId) onSelectBody(targetId);
+              }}
+              title="Prograde Gravitational Slingshot indicator — click to focus planet"
+              style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+              className="absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#071412]/92 border border-emerald-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 hover:border-emerald-300 transition-colors cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+              <span
+                ref={(el) => {
+                  gravityAssistTitleRefs.current[slot] = el;
+                }}
+                className="font-semibold text-white"
+              >
+                Gravity Assist
+              </span>
+              <span
+                ref={(el) => {
+                  gravityAssistMetricsRefs.current[slot] = el;
+                }}
+                className="text-emerald-300"
+              />
+            </button>
+          ))}
 
         <div
           ref={hillSphereLabelRef}
@@ -11492,6 +11987,92 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               )}
             </div>
           )}
+          {showGravityAssist &&
+            !galaxyView &&
+            !starClusterView &&
+            !parallaxView &&
+            gravityAssistPaths.length > 0 && (() => {
+              const activePath =
+                gravityAssistPaths.find((p) => p.id === selectedGravityAssistPathId) ??
+                gravityAssistPaths[0];
+              if (!activePath) return null;
+              return (
+                <div
+                  role="region"
+                  aria-label="Gravity Assist Paths selector"
+                  className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-400/45 bg-[#071412]/94 text-[11px] text-slate-200 shadow-lg max-w-[94vw]"
+                >
+                  <span className="font-display font-semibold text-emerald-300 whitespace-nowrap">
+                    Gravity Assist Paths
+                  </span>
+                  <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Select gravity assist path">
+                    {gravityAssistPaths.map((path) => {
+                      const active = path.id === activePath.id;
+                      return (
+                        <button
+                          key={path.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedGravityAssistPathId(path.id)}
+                          title={path.summary}
+                          className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100'
+                              : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {path.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-slate-600 hidden sm:inline" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-mono-tabular text-[10px] text-amber-300 whitespace-nowrap">
+                    Total +Δv {activePath.totalDeltaVKmS.toFixed(1)} km/s · Σδ{' '}
+                    {activePath.totalDeflectionDeg.toFixed(0)}°
+                  </span>
+                </div>
+              );
+            })()}
+
+          {galaxyView && (galaxyPositionMode || Math.abs(galaxyScreenPos.x) > 0.02 || Math.abs(galaxyScreenPos.y) > 0.02) && (
+            <div
+              role="status"
+              className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-violet-400/55 bg-[#0a0f1c]/95 text-[11px] text-violet-100 shadow-lg whitespace-nowrap"
+            >
+              <span className="font-medium text-violet-200">
+                {galaxyPositionMode
+                  ? 'Position Mode: Drag anywhere on screen to place galaxy'
+                  : `Galaxy Positioned (${Math.round(galaxyScreenPos.x * 100)}%, ${Math.round(galaxyScreenPos.y * 100)}%)`}
+              </span>
+              {onToggleGalaxyPositionMode && (
+                <button
+                  type="button"
+                  onClick={() => onToggleGalaxyPositionMode(!galaxyPositionMode)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    galaxyPositionMode
+                      ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {galaxyPositionMode ? 'Done Moving' : 'Move'}
+                </button>
+              )}
+              {onChangeGalaxyScreenPos &&
+                (Math.abs(galaxyScreenPos.x) > 0.01 || Math.abs(galaxyScreenPos.y) > 0.01) && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeGalaxyScreenPos({ x: 0, y: 0 })}
+                    className="px-2 py-0.5 rounded text-[10px] font-medium border border-violet-400/45 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 transition-colors cursor-pointer"
+                  >
+                    Center
+                  </button>
+                )}
+            </div>
+          )}
+
           </div>
         </div>
       )}

@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { ArrowRight, Bell, BellOff, FastForward, Pause, Play, ScrollText } from 'lucide-react';
 import {
   ActiveEclipseTelemetry,
   OrbitalEvent,
   OrbitalEventCategory,
 } from '../data/orbitalEvents';
+import {
+  ActiveTransitOrbitAlert,
+  formatTransitAlertTiming,
+  TransitAlertSettings,
+} from '../data/transitOrbitAlerts';
 
 interface OrbitalEventTickerProps {
   systemLabel: string;
@@ -13,9 +18,20 @@ interface OrbitalEventTickerProps {
   focusedBodyId?: string | null;
   currentSimDays: number;
   isPlaying?: boolean;
+  observedTransitCount?: number;
+  fastForwardOpen?: boolean;
+  fastForwardActive?: boolean;
+  transitAlertSettings?: TransitAlertSettings;
+  activeTransitAlertCount?: number;
+  recentTransitAlerts?: ActiveTransitOrbitAlert[];
   formatEpochDate: (simDays: number) => string;
   onJumpToEvent: (event: OrbitalEvent) => void;
   onSelectActiveEclipse?: (eclipse: ActiveEclipseTelemetry) => void;
+  onOpenTransitLog?: () => void;
+  onToggleFastForwardPanel?: () => void;
+  onUpdateTransitAlertSettings?: (patch: Partial<TransitAlertSettings>) => void;
+  onJumpToNextTransit?: () => void;
+  onSelectTransitAlert?: (alert: ActiveTransitOrbitAlert) => void;
 }
 
 type TickerFilter = 'all' | 'transits-eclipses';
@@ -87,13 +103,44 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   focusedBodyId = null,
   currentSimDays,
   isPlaying = true,
+  observedTransitCount = 0,
+  fastForwardOpen = false,
+  fastForwardActive = false,
+  transitAlertSettings,
+  activeTransitAlertCount = 0,
+  recentTransitAlerts = [],
   formatEpochDate,
   onJumpToEvent,
   onSelectActiveEclipse,
+  onOpenTransitLog,
+  onToggleFastForwardPanel,
+  onUpdateTransitAlertSettings,
+  onJumpToNextTransit,
+  onSelectTransitAlert,
 }) => {
   const [filter, setFilter] = useState<TickerFilter>('all');
   const [tickerPaused, setTickerPaused] = useState<boolean>(false);
   const [badgeHovered, setBadgeHovered] = useState<boolean>(false);
+  const [alertsPopoverOpen, setAlertsPopoverOpen] = useState<boolean>(false);
+  const alertsContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!alertsPopoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (alertsContainerRef.current && !alertsContainerRef.current.contains(e.target as Node)) {
+        setAlertsPopoverOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAlertsPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [alertsPopoverOpen]);
 
   // Calm 1Hz countdown readout clock (instant on pause, system switch, or manual epoch jump)
   const [displaySimDays, setDisplaySimDays] = useState<number>(currentSimDays);
@@ -351,6 +398,216 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             <span className="hidden sm:inline">Transits &amp; </span>Eclipses ({transitEclipseEvents.length})
           </button>
         </div>
+
+        {onToggleFastForwardPanel && (
+          <button
+            type="button"
+            onClick={onToggleFastForwardPanel}
+            aria-pressed={fastForwardOpen || fastForwardActive}
+            title="Fast forward smoothly to the next transit, eclipse, conjunction, opposition, or periapsis"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              fastForwardOpen || fastForwardActive
+                ? 'border-cyan-400/70 bg-cyan-500/24 text-cyan-100'
+                : 'border-indigo-400/45 bg-indigo-500/14 hover:bg-indigo-500/25 text-indigo-100'
+            }`}
+          >
+            <FastForward className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
+          </button>
+        )}
+
+        {onOpenTransitLog && (
+          <button
+            type="button"
+            onClick={onOpenTransitLog}
+            title="Open full Transit & Eclipse Event Log (predicted ephemerides, live detections & CSV/PDF export)"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>Log</span>
+            {observedTransitCount > 0 && (
+              <span className="font-mono-tabular text-[9.5px] text-emerald-300">
+                · {observedTransitCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {transitAlertSettings && onUpdateTransitAlertSettings && (
+          <div ref={alertsContainerRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setAlertsPopoverOpen((prev) => !prev)}
+              aria-expanded={alertsPopoverOpen}
+              aria-haspopup="dialog"
+              title={
+                transitAlertSettings.enabled
+                  ? 'Transit Orbit Alerts active — click to configure approaching and live transit alerts'
+                  : 'Transit Orbit Alerts muted — click to enable'
+              }
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                transitAlertSettings.enabled
+                  ? activeTransitAlertCount > 0 || alertsPopoverOpen
+                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
+                    : 'border-amber-500/40 bg-amber-500/12 hover:bg-amber-500/22 text-amber-200'
+                  : 'border-slate-700/80 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {transitAlertSettings.enabled ? (
+                <Bell className="w-3 h-3 shrink-0" aria-hidden="true" />
+              ) : (
+                <BellOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>Alerts</span>
+              {transitAlertSettings.enabled && activeTransitAlertCount > 0 && (
+                <span className="font-mono-tabular text-[9.5px] text-amber-300">
+                  · {activeTransitAlertCount}
+                </span>
+              )}
+            </button>
+
+            {alertsPopoverOpen && (
+              <div
+                role="dialog"
+                aria-label="Transit Orbit Alerts Settings"
+                className="pointer-events-auto absolute left-0 bottom-full mb-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50 overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">
+                      Transit Orbit Alerts
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {systemLabel} · Live &amp; approaching occultations
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={transitAlertSettings.enabled}
+                    onClick={() =>
+                      onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
+                    }
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                      transitAlertSettings.enabled
+                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {transitAlertSettings.enabled ? 'On' : 'Muted'}
+                  </button>
+                </div>
+
+                <div className="p-2.5 space-y-1.5">
+                  {(
+                    [
+                      {
+                        key: 'includeApproaching',
+                        label: 'Approaching Warnings',
+                        desc: 'Alert shortly before transit ingress',
+                      },
+                      {
+                        key: 'includeSecondaryEclipses',
+                        label: 'Secondary Eclipses',
+                        desc: 'Alert when worlds pass behind the host star',
+                      },
+                      {
+                        key: 'playChimeOnAlert',
+                        label: 'Soundscape Alert Chime',
+                        desc: 'Play resonant tone when Soundscape is active',
+                      },
+                    ] as const
+                  ).map((row) => {
+                    const checked = transitAlertSettings[row.key];
+                    return (
+                      <button
+                        key={row.key}
+                        type="button"
+                        role="switch"
+                        aria-checked={checked}
+                        onClick={() => onUpdateTransitAlertSettings({ [row.key]: !checked })}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                          checked
+                            ? 'border-slate-700/90 bg-slate-900/75 text-slate-100 hover:border-slate-600'
+                            : 'border-slate-800/80 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium leading-tight">{row.label}</div>
+                          <div className="text-[10px] text-slate-400 leading-snug">{row.desc}</div>
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
+                            checked
+                              ? 'bg-amber-500/80 border-amber-300/70'
+                              : 'bg-slate-800 border-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-2.5 w-2.5 rounded-full bg-white transition-transform ${
+                              checked ? 'translate-x-3.5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Recent Alerts Feed */}
+                <div className="px-3 py-2 border-t border-slate-800/80 bg-[#080d19] space-y-1.5">
+                  <div className="text-[10px] font-medium text-slate-400">Recent Alerts</div>
+                  {recentTransitAlerts.length === 0 ? (
+                    <p className="text-[10px] text-slate-500">
+                      Monitoring Keplerian orbits for transits and eclipses.
+                    </p>
+                  ) : (
+                    <div className="space-y-1 max-h-24 overflow-y-auto orrery-scroll">
+                      {recentTransitAlerts.slice(0, 3).map((alert) => (
+                        <button
+                          key={alert.toastId}
+                          type="button"
+                          onClick={() => {
+                            onSelectTransitAlert?.(alert);
+                            setAlertsPopoverOpen(false);
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
+                        >
+                          <span className="text-[10px] text-slate-200 truncate">
+                            <span style={{ color: alert.accentHex }} className="font-semibold">
+                              {alert.badgeLabel}
+                            </span>{' '}
+                            · {alert.title}
+                          </span>
+                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                            {formatTransitAlertTiming(alert)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {onJumpToNextTransit && (
+                  <div className="px-3 py-2 border-t border-slate-800/90 bg-[#070b14]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onJumpToNextTransit();
+                        setAlertsPopoverOpen(false);
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] font-medium text-cyan-100 transition-colors cursor-pointer"
+                    >
+                      <span>Jump to Next Transit</span>
+                      <ArrowRight className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <button
           type="button"

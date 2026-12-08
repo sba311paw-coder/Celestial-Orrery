@@ -4,18 +4,22 @@ import {
   ArrowRight,
   BarChart3,
   Box,
+  Check,
   ChevronDown,
   ChevronUp,
   Compass,
   Download,
   FlaskConical,
+  Gauge,
   GitCommitHorizontal,
   Glasses,
+  Link2,
   Lock,
   Navigation,
   Palette,
   Pause,
   Play,
+  QrCode,
   RotateCcw,
   Scan,
   Search,
@@ -40,6 +44,7 @@ import {
   generateHighContrastSystemOrbitColors,
   hasCustomOrbitColor,
   ORBIT_COLOR_SWATCHES,
+  ORBIT_TRAIL_FADE_PRESETS,
   resolveOrbitColorHex,
 } from '../data/orbitAppearance';
 import {
@@ -68,9 +73,25 @@ import {
   VrEnvironmentId,
 } from '../data/vrEnvironments';
 import {
+  buildActivePlanetOrbitColorTooltipSpec,
+  buildBodyColorTooltipSpec,
+  buildLightingPresetTooltipSpec,
+  buildOrbitSwatchTooltipSpec,
+  buildStarGlowTooltipSpec,
+  OVERLAY_COLOR_TOOLTIPS,
+} from '../data/colorTooltips';
+import {
+  buildSystemOrbitSpeedPresets,
+  findMatchingOrbitSpeedPreset,
+  INLINE_ORBIT_SPEED_PRESETS,
+  ORBIT_SPEED_PRESETS,
+  OrbitSpeedPreset,
+} from '../data/orbitSpeedPresets';
+import {
   BooleanDisplaySettingKey,
   OrreryDisplaySettings,
 } from '../types/displaySettings';
+import { ColorTooltip } from './ColorTooltip';
 import { CameraViewMode } from './OrreryViewport';
 
 interface BottomControlDockProps {
@@ -96,6 +117,8 @@ interface BottomControlDockProps {
   onChangeCameraViewMode: (mode: CameraViewMode) => void;
   orbitSnap?: boolean;
   onToggleOrbitSnap?: () => void;
+  autoAnimateTransitions?: boolean;
+  onToggleAutoAnimateTransitions?: () => void;
   eclipseAutoSlow?: boolean;
   onToggleEclipseAutoSlow?: () => void;
   eclipseDilatedSpeed?: number | null;
@@ -110,21 +133,14 @@ interface BottomControlDockProps {
   usdzExporting?: boolean;
   onDismissVrNotice: () => void;
   onOpenXrGuide?: () => void;
+  onCopyOrbitPathUrl?: () => Promise<boolean>;
+  onOpenOrbitPathShareQr?: () => void;
 }
 
 const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
   { id: 'top-down', label: 'Top-Down' },
   { id: 'isometric', label: 'Isometric' },
   { id: 'system-follow', label: 'System Follow' },
-];
-
-const SPEED_PRESETS = [
-  { label: '0.05 d/s', value: 0.05 },
-  { label: '0.2 d/s', value: 0.2 },
-  { label: '1 d/s', value: 1 },
-  { label: '10 d/s', value: 10 },
-  { label: '60 d/s', value: 60 },
-  { label: '1 yr/s', value: 365.25 },
 ];
 
 export const BottomControlDock: React.FC<BottomControlDockProps> = ({
@@ -150,6 +166,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onChangeCameraViewMode,
   orbitSnap = false,
   onToggleOrbitSnap,
+  autoAnimateTransitions = false,
+  onToggleAutoAnimateTransitions,
   eclipseAutoSlow = true,
   onToggleEclipseAutoSlow,
   eclipseDilatedSpeed = null,
@@ -164,6 +182,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   usdzExporting = false,
   onDismissVrNotice,
   onOpenXrGuide,
+  onCopyOrbitPathUrl,
+  onOpenOrbitPathShareQr,
 }) => {
   const [fastTravelOpen, setFastTravelOpen] = useState(false);
   const [fastTravelScope, setFastTravelScope] = useState<'current' | 'all'>('current');
@@ -172,6 +192,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const fastTravelBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [orbitColorsOpen, setOrbitColorsOpen] = useState(false);
+  const [orbitPathCopied, setOrbitPathCopied] = useState(false);
+  const orbitPathCopyTimerRef = useRef<number | null>(null);
   const orbitColorsPopoverRef = useRef<HTMLDivElement | null>(null);
   const orbitColorsBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -183,14 +205,47 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const arHubPopoverRef = useRef<HTMLDivElement | null>(null);
   const arHubBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  const [speedPresetsOpen, setSpeedPresetsOpen] = useState(false);
+  const speedPresetsPopoverRef = useRef<HTMLDivElement | null>(null);
+  const speedPresetsBtnRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (dockCollapsed) {
       setFastTravelOpen(false);
       setOrbitColorsOpen(false);
       setVrEnvOpen(false);
       setArHubOpen(false);
+      setSpeedPresetsOpen(false);
     }
   }, [dockCollapsed]);
+
+  useEffect(() => {
+    if (!speedPresetsOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !speedPresetsPopoverRef.current?.contains(target) &&
+        !speedPresetsBtnRef.current?.contains(target)
+      ) {
+        setSpeedPresetsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setSpeedPresetsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [speedPresetsOpen]);
 
   useEffect(() => {
     if (!arHubOpen) return;
@@ -333,6 +388,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     showCircularOrbits,
     showTrails,
     fadeOrbit,
+    trailFadeStrength,
+    trailLengthFraction,
     depthFadeTrails,
     orbitColors,
     showLabels,
@@ -351,6 +408,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     showStabilityHeatmap,
     showHeliopause,
     showVoyagerTrajectories,
+    showSolarEjecta,
+    showGravityAssist,
+    showDopplerShift,
     parallaxView,
     sunIntensity,
     starGlowIntensity,
@@ -413,6 +473,26 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         system.starLuminositySolar
       ),
     [system.star.spectralOrClass, system.starLuminositySolar]
+  );
+
+  const systemSyncedSpeedPresets = useMemo(
+    () => buildSystemOrbitSpeedPresets(system, focusedBodyId),
+    [system, focusedBodyId]
+  );
+
+  const allSpeedPresets = useMemo(
+    () => [...ORBIT_SPEED_PRESETS, ...systemSyncedSpeedPresets],
+    [systemSyncedSpeedPresets]
+  );
+
+  const activeSpeedPreset = useMemo(
+    () => findMatchingOrbitSpeedPreset(absSpeed, allSpeedPresets),
+    [absSpeed, allSpeedPresets]
+  );
+
+  const starGlowTooltipSpec = useMemo(
+    () => buildStarGlowTooltipSpec(system.star.name, system.starTempK, activeStarGlow),
+    [system.star.name, system.starTempK, activeStarGlow]
   );
 
   const customizedOrbitCount = useMemo(
@@ -757,25 +837,31 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               {system.planets.map((planet) => {
                 const activeHex = resolveOrbitColorHex(planet, orbitColors);
                 const isCustom = hasCustomOrbitColor(planet, orbitColors);
+                const activeColorTooltip = buildActivePlanetOrbitColorTooltipSpec(
+                  planet,
+                  activeHex,
+                  isCustom
+                );
                 return (
                   <div
                     key={planet.id}
                     className="flex items-center justify-between gap-2.5 px-3.5 py-2 hover:bg-slate-800/35 transition-colors"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <label
-                        className="relative w-6 h-6 rounded-md border border-slate-600/80 overflow-hidden shrink-0 cursor-pointer ring-1 ring-white/10 hover:ring-cyan-400/60 transition-shadow"
-                        style={{ backgroundColor: activeHex }}
-                        title={`Pick custom orbit color for ${planet.name}`}
-                      >
-                        <input
-                          type="color"
-                          value={activeHex}
-                          aria-label={`${planet.name} orbital path color`}
-                          onChange={(e) => handleSetPlanetOrbitColor(planet.id, e.target.value)}
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                        />
-                      </label>
+                      <ColorTooltip spec={activeColorTooltip} placement="top" delayMs={80}>
+                        <label
+                          className="relative w-6 h-6 rounded-md border border-slate-600/80 overflow-hidden shrink-0 cursor-pointer ring-1 ring-white/10 hover:ring-cyan-400/60 transition-shadow"
+                          style={{ backgroundColor: activeHex }}
+                        >
+                          <input
+                            type="color"
+                            value={activeHex}
+                            aria-label={`${planet.name} orbital path color`}
+                            onChange={(e) => handleSetPlanetOrbitColor(planet.id, e.target.value)}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                          />
+                        </label>
+                      </ColorTooltip>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-xs font-medium text-slate-100 truncate">
@@ -794,22 +880,32 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      {ORBIT_COLOR_SWATCHES.slice(0, 6).map((swatch) => {
+                      {ORBIT_COLOR_SWATCHES.slice(0, 8).map((swatch) => {
                         const selected = activeHex === swatch.hex;
+                        const swatchTooltip = buildOrbitSwatchTooltipSpec(
+                          swatch,
+                          planet.name,
+                          selected
+                        );
                         return (
-                          <button
+                          <ColorTooltip
                             key={swatch.hex}
-                            type="button"
-                            onClick={() => handleSetPlanetOrbitColor(planet.id, swatch.hex)}
-                            aria-label={`Set ${planet.name} orbit color to ${swatch.label}`}
-                            title={swatch.label}
-                            className={`w-4 h-4 rounded-sm transition-transform cursor-pointer ${
-                              selected
-                                ? 'ring-2 ring-white scale-110'
-                                : 'ring-1 ring-white/15 hover:scale-110'
-                            }`}
-                            style={{ backgroundColor: swatch.hex }}
-                          />
+                            spec={swatchTooltip}
+                            placement="top"
+                            delayMs={70}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleSetPlanetOrbitColor(planet.id, swatch.hex)}
+                              aria-label={`Set ${planet.name} orbit color to ${swatch.label} (${swatch.hex})`}
+                              className={`w-4 h-4 rounded-sm transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                                selected
+                                  ? 'ring-2 ring-white scale-110'
+                                  : 'ring-1 ring-white/15 hover:scale-110'
+                              }`}
+                              style={{ backgroundColor: swatch.hex }}
+                            />
+                          </ColorTooltip>
                         );
                       })}
                       <button
@@ -832,38 +928,136 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               })}
             </div>
 
-            {/* Footer: Fade Orbit & Depth Fade Quick Toggles */}
+            {/* Footer: Orbit Trail Fading, Depth Fade & Share Orbit Path */}
             <div className="divide-y divide-slate-800/80 border-t border-slate-800/90 bg-slate-950/70">
-              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-medium text-slate-200">Fade Orbit</span>
-                    <span
-                      aria-hidden="true"
-                      className="h-1 w-14 rounded-full"
-                      style={{
-                        background: fadeOrbit
-                          ? 'linear-gradient(90deg, rgba(56,189,248,0.06) 0%, rgba(56,189,248,0.95) 100%)'
-                          : 'rgba(148,163,184,0.35)',
+              <div className="px-3.5 py-2.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-medium text-slate-200">
+                        Orbit Trail Fading
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-16 rounded-full bg-slate-900 overflow-hidden flex items-center justify-end"
+                      >
+                        <span
+                          className="h-full rounded-full block"
+                          style={{
+                            width: `${Math.round(trailLengthFraction * 100)}%`,
+                            background: fadeOrbit
+                              ? `linear-gradient(90deg, rgba(56,189,248,${(1 - trailFadeStrength) * 0.25}) 0%, rgba(56,189,248,0.95) 100%)`
+                              : 'rgba(148,163,184,0.45)',
+                          }}
+                        />
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 truncate">
+                      Taper older swept trail &amp; orbit segments smoothly (Shift+O)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={fadeOrbit}
+                    onClick={() => onToggleSetting('fadeOrbit')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer shrink-0 ${
+                      fadeOrbit
+                        ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {fadeOrbit ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                {/* Trail Fading Presets */}
+                <div className="grid grid-cols-4 gap-1" role="group" aria-label="Orbit trail fading presets">
+                  {ORBIT_TRAIL_FADE_PRESETS.map((preset) => {
+                    const isActive =
+                      fadeOrbit === preset.fadeOrbit &&
+                      Math.abs(trailFadeStrength - preset.fadeStrength) < 0.04 &&
+                      Math.abs(trailLengthFraction - preset.lengthFraction) < 0.04;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        title={preset.description}
+                        onClick={() =>
+                          onUpdateSettings({
+                            showTrails: true,
+                            fadeOrbit: preset.fadeOrbit,
+                            trailFadeStrength: preset.fadeStrength,
+                            trailLengthFraction: preset.lengthFraction,
+                          })
+                        }
+                        className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          isActive
+                            ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
+                            : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Fade Decay & Trail Length Sliders */}
+                <div className="grid grid-cols-2 gap-3 pt-0.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <label htmlFor="orbit-trail-fade-strength" className="text-slate-400">
+                        Fade Decay
+                      </label>
+                      <span className="font-mono-tabular text-cyan-300">
+                        {Math.round(trailFadeStrength * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="orbit-trail-fade-strength"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(trailFadeStrength * 100)}
+                      onChange={(e) => {
+                        const nextVal = Number(e.target.value) / 100;
+                        onUpdateSettings({
+                          showTrails: true,
+                          fadeOrbit: nextVal > 0.02,
+                          trailFadeStrength: nextVal,
+                        });
                       }}
+                      className="w-full h-1 accent-cyan-400 bg-slate-800 rounded cursor-pointer"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-400 truncate">
-                    Gradually fade older orbit &amp; trail segments (Shift+O)
-                  </p>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <label htmlFor="orbit-trail-length-fraction" className="text-slate-400">
+                        Trail Length
+                      </label>
+                      <span className="font-mono-tabular text-cyan-300">
+                        {Math.round(trailLengthFraction * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="orbit-trail-length-fraction"
+                      type="range"
+                      min={25}
+                      max={100}
+                      step={1}
+                      value={Math.round(trailLengthFraction * 100)}
+                      onChange={(e) => {
+                        onUpdateSettings({
+                          showTrails: true,
+                          trailLengthFraction: Number(e.target.value) / 100,
+                        });
+                      }}
+                      className="w-full h-1 accent-cyan-400 bg-slate-800 rounded cursor-pointer"
+                    />
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  aria-pressed={fadeOrbit}
-                  onClick={() => onToggleSetting('fadeOrbit')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer shrink-0 ${
-                    fadeOrbit
-                      ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                      : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {fadeOrbit ? 'On' : 'Off'}
-                </button>
               </div>
 
               <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
@@ -897,6 +1091,206 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   {depthFadeTrails ? 'On' : 'Off'}
                 </button>
               </div>
+
+              {(onCopyOrbitPathUrl || onOpenOrbitPathShareQr) && (
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#070c18]">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-cyan-200">Share Orbit Path</div>
+                    <p className="text-[10px] text-slate-400 truncate">
+                      Copy deep-link with epoch, visual layers &amp; orbit colors
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onCopyOrbitPathUrl && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await onCopyOrbitPathUrl();
+                          if (ok) {
+                            setOrbitPathCopied(true);
+                            if (orbitPathCopyTimerRef.current !== null) {
+                              window.clearTimeout(orbitPathCopyTimerRef.current);
+                            }
+                            orbitPathCopyTimerRef.current = window.setTimeout(
+                              () => setOrbitPathCopied(false),
+                              2200
+                            );
+                          }
+                        }}
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
+                          orbitPathCopied
+                            ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                            : 'bg-cyan-500/18 border-cyan-400/55 text-cyan-100 hover:bg-cyan-500/28'
+                        }`}
+                      >
+                        {orbitPathCopied ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                            <span>Copy Link</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                    {onOpenOrbitPathShareQr && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrbitColorsOpen(false);
+                          onOpenOrbitPathShareQr();
+                        }}
+                        title="Share Orbit Path via QR Code & JSON"
+                        aria-label="Share Orbit Path via QR Code"
+                        className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border border-slate-700 bg-slate-900 text-slate-200 hover:text-white hover:border-cyan-400/50 transition-colors cursor-pointer"
+                      >
+                        <QrCode className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                        <span>QR</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Orbit Speed Presets Popover (unclipped above the dock) */}
+      {speedPresetsOpen && !dockCollapsed && (
+        <div className="flex justify-start mb-2 px-0.5">
+          <div
+            ref={speedPresetsPopoverRef}
+            role="dialog"
+            aria-label="Orbit speed presets"
+            className="pointer-events-auto w-[min(420px,calc(100vw-1.5rem))] rounded-xl border border-cyan-400/50 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Gauge className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <h3 className="font-display text-xs font-semibold text-white truncate">
+                    Orbit Speed Presets
+                  </h3>
+                  <p className="text-[10px] text-slate-400 truncate">
+                    {system.shortLabel} · Curated &amp; period-synced orbital rates
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleFlipDirection}
+                  aria-label="Toggle orbital direction forward or reverse"
+                  className={`px-2 py-1 rounded-md text-[10px] font-mono-tabular border transition-colors cursor-pointer ${
+                    direction < 0
+                      ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {direction < 0 ? 'Reverse' : 'Forward'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpeedPresetsOpen(false)}
+                  aria-label="Close orbit speed presets"
+                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-[320px] overflow-y-auto orrery-scroll p-3 space-y-3">
+              {/* System-Synchronized Orbit Loops */}
+              {systemSyncedSpeedPresets.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-medium text-cyan-300">
+                    System-Synced Orbits
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {systemSyncedSpeedPresets.map((preset) => {
+                      const isSelected = activeSpeedPreset?.id === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            onChangeTimeScale(preset.daysPerSec * direction);
+                            setSpeedPresetsOpen(false);
+                          }}
+                          className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100'
+                              : 'border-slate-800 bg-[#070b14] text-slate-200 hover:border-cyan-500/45 hover:bg-slate-900'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[11px] font-semibold truncate">
+                              {preset.label}
+                            </span>
+                            <span className="font-mono-tabular text-[10px] text-cyan-300 shrink-0">
+                              {preset.cadenceLabel}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                            {preset.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Grouped Standard Orbital Speed Presets */}
+              {(
+                [
+                  { id: 'precision', title: 'Precision & Eclipses' },
+                  { id: 'planetary', title: 'Inner & Planetary Orbits' },
+                  { id: 'deep-time', title: 'Outer Giants & Deep Time' },
+                ] as Array<{ id: OrbitSpeedPreset['group']; title: string }>
+              ).map((group) => {
+                const items = ORBIT_SPEED_PRESETS.filter((p) => p.group === group.id);
+                return (
+                  <div key={group.id} className="space-y-1.5">
+                    <div className="text-[10.5px] font-medium text-slate-400">{group.title}</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {items.map((preset) => {
+                        const isSelected = activeSpeedPreset?.id === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            title={`${preset.label} — ${preset.description}`}
+                            onClick={() => {
+                              onChangeTimeScale(preset.daysPerSec * direction);
+                              setSpeedPresetsOpen(false);
+                            }}
+                            className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'border-cyan-400/70 bg-cyan-500/20 text-white'
+                                : 'border-slate-800 bg-[#070b14] text-slate-200 hover:border-slate-600 hover:bg-slate-900'
+                            }`}
+                          >
+                            <div className="text-[11px] font-semibold truncate">
+                              {preset.label}
+                            </div>
+                            <div className="font-mono-tabular text-[10px] text-cyan-300/90 mt-0.5">
+                              {preset.cadenceLabel}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1058,6 +1452,15 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               const active = focusedBodyId === body.id;
               const matchTier = discoveryMode ? discoveryMatchIds?.[body.id] : undefined;
               const isDimmed = discoveryMode && body.kind !== 'star' && !matchTier && !active;
+              const orbitHex =
+                body.kind === 'star'
+                  ? body.swatchColor
+                  : resolveOrbitColorHex(body, orbitColors);
+              const bodyTooltipSpec = buildBodyColorTooltipSpec(
+                body,
+                orbitHex,
+                body.kind === 'star' ? system.starTempK : undefined
+              );
               const bodyBtnClass = active
                 ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/60'
                 : matchTier === 'earth-like'
@@ -1070,31 +1473,32 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                         ? 'bg-slate-900/50 text-slate-400 border border-slate-800/70 opacity-45 hover:opacity-90 hover:text-white'
                         : 'bg-slate-900/70 text-slate-300 border border-slate-800/80 hover:border-slate-700 hover:text-white';
               return (
-                <button
-                  key={body.id}
-                  type="button"
-                  onClick={() => onSelectBody(body.id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${bodyBtnClass}`}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: body.swatchColor }}
-                  />
-                  <span>{body.name.replace('TRAPPIST-1 ', 'T1-').replace('Kepler-186 ', 'K186-').replace('55 Cancri ', '55 Cnc ')}</span>
-                  {matchTier && (
+                <ColorTooltip key={body.id} spec={bodyTooltipSpec} placement="top" delayMs={140}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectBody(body.id)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${bodyBtnClass}`}
+                  >
                     <span
-                      className={`font-mono-tabular text-[10px] ${
-                        matchTier === 'earth-like'
-                          ? 'text-emerald-300'
-                          : matchTier === 'hz-exomoon'
-                            ? 'text-sky-300'
-                            : 'text-amber-300'
-                      }`}
-                    >
-                      HZ
-                    </span>
-                  )}
-                </button>
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: body.swatchColor }}
+                    />
+                    <span>{body.name.replace('TRAPPIST-1 ', 'T1-').replace('Kepler-186 ', 'K186-').replace('55 Cancri ', '55 Cnc ')}</span>
+                    {matchTier && (
+                      <span
+                        className={`font-mono-tabular text-[10px] ${
+                          matchTier === 'earth-like'
+                            ? 'text-emerald-300'
+                            : matchTier === 'hz-exomoon'
+                              ? 'text-sky-300'
+                              : 'text-amber-300'
+                        }`}
+                      >
+                        HZ
+                      </span>
+                    )}
+                  </button>
+                </ColorTooltip>
               );
             })}
           </div>
@@ -1142,6 +1546,28 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <Lock className="w-3 h-3" />
                 <span className="hidden md:inline">Orbit Snap</span>
                 <span className="md:hidden">Snap</span>
+              </button>
+            )}
+
+            {onToggleAutoAnimateTransitions && (
+              <button
+                type="button"
+                onClick={onToggleAutoAnimateTransitions}
+                aria-pressed={autoAnimateTransitions}
+                title="Auto-animate smooth orbital camera transitions across every body in this system"
+                className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                  autoAnimateTransitions
+                    ? 'bg-indigo-500/25 border-indigo-400/70 text-indigo-100'
+                    : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                }`}
+              >
+                {autoAnimateTransitions ? (
+                  <Pause className="w-3 h-3 text-indigo-300" />
+                ) : (
+                  <Sparkles className="w-3 h-3 text-cyan-300" />
+                )}
+                <span className="hidden md:inline">Auto Orbit</span>
+                <span className="md:hidden">Auto</span>
               </button>
             )}
 
@@ -1727,25 +2153,54 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               })()}
             </div>
 
-            <div className="hidden md:flex items-center gap-1 pl-1">
-              {SPEED_PRESETS.map((preset) => {
-                const isSelected = Math.abs(absSpeed - preset.value) / preset.value < 0.08;
+            <div
+              role="group"
+              aria-label="Quick orbit speed presets"
+              className="hidden md:flex items-center gap-0.5 pl-1"
+            >
+              {INLINE_ORBIT_SPEED_PRESETS.map((preset) => {
+                const isSelected = activeSpeedPreset?.id === preset.id;
                 return (
                   <button
-                    key={preset.label}
+                    key={preset.id}
                     type="button"
-                    onClick={() => onChangeTimeScale(preset.value * direction)}
-                    className={`px-2 py-1 rounded text-[11px] font-mono-tabular transition-colors cursor-pointer whitespace-nowrap ${
+                    aria-pressed={isSelected}
+                    title={`${preset.label} (${preset.cadenceLabel}) — ${preset.description}`}
+                    onClick={() => onChangeTimeScale(preset.daysPerSec * direction)}
+                    className={`px-2 py-1 rounded text-[11px] font-mono-tabular border transition-colors cursor-pointer whitespace-nowrap ${
                       isSelected
-                        ? 'bg-slate-700 text-white'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/70'
+                        ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-100'
+                        : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/70'
                     }`}
                   >
-                    {preset.label}
+                    {preset.shortLabel}
                   </button>
                 );
               })}
             </div>
+
+            <button
+              ref={speedPresetsBtnRef}
+              type="button"
+              aria-expanded={speedPresetsOpen}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setFastTravelOpen(false);
+                setOrbitColorsOpen(false);
+                setVrEnvOpen(false);
+                setArHubOpen(false);
+                setSpeedPresetsOpen((o) => !o);
+              }}
+              title="Open Orbit Speed Presets (Real-Time, Slow-Mo, Daily, Weekly, Monthly, Yearly & Period-Synced)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                speedPresetsOpen
+                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                  : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:text-white hover:border-slate-700'
+              }`}
+            >
+              <Gauge className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+              <span>Speed Presets</span>
+            </button>
 
             <button
               type="button"
@@ -1775,76 +2230,92 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 active: boolean;
                 key: BooleanDisplaySettingKey;
               }>
-            ).map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                aria-pressed={item.active}
-                onClick={() => onToggleSetting(item.key)}
-                title={
-                  item.key === 'fadeOrbit'
-                    ? 'Gradually reduce opacity of older orbital path & trail segments (Shift+O)'
-                    : item.key === 'depthFadeTrails'
-                      ? 'Apply camera-distance depth opacity decay to orbit trails and paths (Shift+D)'
-                      : `Toggle ${item.label} (${item.shortcut})`
-                }
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  item.active
-                    ? item.key === 'fadeOrbit' || item.key === 'depthFadeTrails'
-                      ? 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
-                      : 'bg-slate-800 border-slate-600 text-slate-100'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-500 hover:text-slate-300'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+            ).map((item) => {
+              const btn = (
+                <button
+                  key={item.label}
+                  type="button"
+                  aria-pressed={item.active}
+                  onClick={() => onToggleSetting(item.key)}
+                  title={
+                    item.key === 'showHabitableZone'
+                      ? undefined
+                      : item.key === 'fadeOrbit'
+                        ? 'Gradually reduce opacity of older orbital path & trail segments (Shift+O)'
+                        : item.key === 'depthFadeTrails'
+                          ? 'Apply camera-distance depth opacity decay to orbit trails and paths (Shift+D)'
+                          : `Toggle ${item.label} (${item.shortcut})`
+                  }
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    item.active
+                      ? item.key === 'fadeOrbit' || item.key === 'depthFadeTrails'
+                        ? 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
+                        : 'bg-slate-800 border-slate-600 text-slate-100'
+                      : 'bg-slate-900/60 border-slate-800/80 text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+              return item.key === 'showHabitableZone' ? (
+                <ColorTooltip
+                  key={item.label}
+                  spec={OVERLAY_COLOR_TOOLTIPS['habitable-zone']}
+                  placement="top"
+                >
+                  {btn}
+                </ColorTooltip>
+              ) : (
+                btn
+              );
+            })}
 
-            <button
-              type="button"
-              aria-pressed={showCircularOrbits}
-              onClick={() => onToggleSetting('showCircularOrbits')}
-              title="Overlay dashed ideal circular orbit (e = 0) versus actual Keplerian elliptical orbit to visualize orbital eccentricity (Shift+E)"
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                showCircularOrbits
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-              }`}
-            >
-              <svg
-                viewBox="0 0 16 16"
-                className="w-3.5 h-3.5 shrink-0"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="5.5"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeDasharray="2.2 1.8"
-                  strokeOpacity="0.85"
-                />
-                <ellipse
-                  cx="6.8"
-                  cy="8"
-                  rx="6.1"
-                  ry="4.3"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                />
-                <circle cx="8" cy="8" r="1.2" fill="currentColor" />
-              </svg>
-              <span>Ideal Circle</span>
-              <span
-                className={`font-mono-tabular ${
-                  showCircularOrbits ? 'text-amber-300' : 'text-slate-500'
+            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['ideal-circle']} placement="top">
+              <button
+                type="button"
+                aria-pressed={showCircularOrbits}
+                onClick={() => onToggleSetting('showCircularOrbits')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                  showCircularOrbits
+                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
+                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                 }`}
               >
-                {showCircularOrbits ? 'On' : 'Off'}
-              </span>
-            </button>
+                <svg
+                  viewBox="0 0 16 16"
+                  className="w-3.5 h-3.5 shrink-0"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="5.5"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeDasharray="2.2 1.8"
+                    strokeOpacity="0.85"
+                  />
+                  <ellipse
+                    cx="6.8"
+                    cy="8"
+                    rx="6.1"
+                    ry="4.3"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                  />
+                  <circle cx="8" cy="8" r="1.2" fill="currentColor" />
+                </svg>
+                <span>Ideal Circle</span>
+                <span
+                  className={`font-mono-tabular ${
+                    showCircularOrbits ? 'text-amber-300' : 'text-slate-500'
+                  }`}
+                >
+                  {showCircularOrbits ? 'On' : 'Off'}
+                </span>
+              </button>
+            </ColorTooltip>
 
             <button
               ref={orbitColorsBtnRef}
@@ -1902,21 +2373,22 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
             <label
               htmlFor="star-glow-intensity-slider"
-              title={`Adjust star glow intensity · ${activeStarGlow.mkCode} ${activeStarGlow.hueLabel} (${activeStarGlow.innerGlowHex}). Double-click value to reset to 100%.`}
               className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
             >
-              <span
-                aria-hidden="true"
-                className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/20"
-                style={{
-                  background: `radial-gradient(circle at 42% 42%, ${activeStarGlow.coreHex} 0%, ${activeStarGlow.innerGlowHex} 52%, ${activeStarGlow.outerGlowHex} 100%)`,
-                  opacity: Math.max(0.32, Math.min(1, 0.35 + starGlowIntensity * 0.45)),
-                  boxShadow:
-                    starGlowIntensity > 0.05
-                      ? `0 0 ${Math.round(3 + starGlowIntensity * 4)}px ${activeStarGlow.innerGlowHex}`
-                      : 'none',
-                }}
-              />
+              <ColorTooltip spec={starGlowTooltipSpec} placement="top" delayMs={80}>
+                <span
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/20 cursor-help"
+                  style={{
+                    background: `radial-gradient(circle at 42% 42%, ${activeStarGlow.coreHex} 0%, ${activeStarGlow.innerGlowHex} 52%, ${activeStarGlow.outerGlowHex} 100%)`,
+                    opacity: Math.max(0.32, Math.min(1, 0.35 + starGlowIntensity * 0.45)),
+                    boxShadow:
+                      starGlowIntensity > 0.05
+                        ? `0 0 ${Math.round(3 + starGlowIntensity * 4)}px ${activeStarGlow.innerGlowHex}`
+                        : 'none',
+                  }}
+                />
+              </ColorTooltip>
               <span>Star Glow</span>
               <input
                 id="star-glow-intensity-slider"
@@ -1977,27 +2449,31 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 {LIGHTING_ENVIRONMENT_PRESETS.map((preset) => {
                   const isActive = lightingEnvironment === preset.id;
                   return (
-                    <button
+                    <ColorTooltip
                       key={preset.id}
-                      type="button"
-                      onClick={() => onUpdateSettings({ lightingEnvironment: preset.id })}
-                      aria-pressed={isActive}
-                      title={`${preset.label} — ${preset.description} (Shift+L)`}
-                      className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                        isActive
-                          ? preset.activeButtonClass
-                          : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
-                      }`}
+                      spec={buildLightingPresetTooltipSpec(preset)}
+                      placement="top"
                     >
-                      <span
-                        aria-hidden="true"
-                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-                        style={{
-                          background: `linear-gradient(135deg, ${preset.swatchColors[0]} 0%, ${preset.swatchColors[0]} 48%, ${preset.swatchColors[1]} 52%, ${preset.swatchColors[1]} 100%)`,
-                        }}
-                      />
-                      <span>{preset.label}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ lightingEnvironment: preset.id })}
+                        aria-pressed={isActive}
+                        className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                          isActive
+                            ? preset.activeButtonClass
+                            : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                          style={{
+                            background: `linear-gradient(135deg, ${preset.swatchColors[0]} 0%, ${preset.swatchColors[0]} 48%, ${preset.swatchColors[1]} 52%, ${preset.swatchColors[1]} 100%)`,
+                          }}
+                        />
+                        <span>{preset.label}</span>
+                      </button>
+                    </ColorTooltip>
                   );
                 })}
               </div>
@@ -2010,32 +2486,34 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               aria-label="Planetary surface color mode"
               className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
             >
-              <button
-                type="button"
-                onClick={() => onUpdateSettings({ surfaceColorMode: 'true-color' })}
-                aria-pressed={surfaceColorMode === 'true-color'}
-                title="Render planets in natural True Surface Color (M)"
-                className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                  surfaceColorMode === 'true-color'
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                    : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
-                }`}
-              >
-                True Surface Color
-              </button>
-              <button
-                type="button"
-                onClick={() => onUpdateSettings({ surfaceColorMode: 'false-albedo' })}
-                aria-pressed={surfaceColorMode === 'false-albedo'}
-                title="Switch to False Color Albedo Mapping to highlight geological surface features (M)"
-                className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                  surfaceColorMode === 'false-albedo'
-                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
-                    : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
-                }`}
-              >
-                False Color Albedo Mapping
-              </button>
+              <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['surface-true-color']} placement="top">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ surfaceColorMode: 'true-color' })}
+                  aria-pressed={surfaceColorMode === 'true-color'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                    surfaceColorMode === 'true-color'
+                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                      : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                  }`}
+                >
+                  True Surface Color
+                </button>
+              </ColorTooltip>
+              <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['surface-false-albedo']} placement="top">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ surfaceColorMode: 'false-albedo' })}
+                  aria-pressed={surfaceColorMode === 'false-albedo'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                    surfaceColorMode === 'false-albedo'
+                      ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
+                      : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                  }`}
+                >
+                  False Color Albedo Mapping
+                </button>
+              </ColorTooltip>
             </div>
 
             <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
@@ -2202,6 +2680,72 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 {showVoyagerTrajectories ? 'On' : 'Off'}
               </span>
             </button>
+
+            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['solar-ejecta']} placement="top">
+              <button
+                type="button"
+                onClick={() => onToggleSetting('showSolarEjecta')}
+                aria-pressed={showSolarEjecta}
+                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/60 ${
+                  showSolarEjecta
+                    ? 'bg-orange-500/18 border-orange-400/60 text-orange-200'
+                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>Solar Ejecta</span>
+                <span
+                  className={`font-mono-tabular ${
+                    showSolarEjecta ? 'text-orange-300' : 'text-slate-500'
+                  }`}
+                >
+                  {showSolarEjecta ? 'On' : 'Off'}
+                </span>
+              </button>
+            </ColorTooltip>
+
+            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['gravity-assist']} placement="top">
+              <button
+                type="button"
+                onClick={() => onToggleSetting('showGravityAssist')}
+                aria-pressed={showGravityAssist}
+                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
+                  showGravityAssist
+                    ? 'bg-emerald-500/16 border-emerald-400/55 text-emerald-200'
+                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>Gravity Assist</span>
+                <span
+                  className={`font-mono-tabular ${
+                    showGravityAssist ? 'text-emerald-300' : 'text-slate-500'
+                  }`}
+                >
+                  {showGravityAssist ? 'On' : 'Off'}
+                </span>
+              </button>
+            </ColorTooltip>
+
+            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['doppler-shift']} placement="top">
+              <button
+                type="button"
+                onClick={() => onToggleSetting('showDopplerShift')}
+                aria-pressed={showDopplerShift}
+                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+                  showDopplerShift
+                    ? 'bg-sky-500/18 border-sky-400/60 text-sky-100'
+                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>Doppler Shift</span>
+                <span
+                  className={`font-mono-tabular ${
+                    showDopplerShift ? 'text-sky-300' : 'text-slate-500'
+                  }`}
+                >
+                  {showDopplerShift ? 'On' : 'Off'}
+                </span>
+              </button>
+            </ColorTooltip>
 
             <button
               type="button"
