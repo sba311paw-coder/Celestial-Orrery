@@ -23,12 +23,14 @@ import {
   pickLagrangePathTargetPlanet,
 } from '../data/lagrangePath';
 import { StarSystemData } from '../data/systems';
+import { LagrangeThresholdEntryEvent } from '../data/lagrangeNotifications';
 
 export interface LagrangePotentialOverlayProps {
   isOpen: boolean;
   system: StarSystemData;
   focusedBodyId: string | null;
   initialPointId?: LagrangeTargetId;
+  activeLagrangeCrossings?: ReadonlyArray<LagrangeThresholdEntryEvent>;
   onInspectInOrrery: (bodyId: string, enableLagrangePath: boolean) => void;
   onClose: () => void;
 }
@@ -97,6 +99,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
   system,
   focusedBodyId,
   initialPointId = 'L2',
+  activeLagrangeCrossings = [],
   onInspectInOrrery,
   onClose,
 }) => {
@@ -149,6 +152,20 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
     if (!isOpen || !activePlanet) return null;
     return computeLagrangePotentialSurface(system, activePlanet, selectedPointId, 33);
   }, [isOpen, system, activePlanet, selectedPointId]);
+
+  const activeCrossingsByPoint = useMemo(() => {
+    const map: Partial<Record<LagrangeTargetId, LagrangeThresholdEntryEvent[]>> = {};
+    for (const c of activeLagrangeCrossings) {
+      if (c.systemId !== system.id) continue;
+      if (activePlanet && c.secondaryBodyId !== activePlanet.id) continue;
+      const list = map[c.pointId] ?? [];
+      list.push(c);
+      map[c.pointId] = list;
+    }
+    return map;
+  }, [activeLagrangeCrossings, system.id, activePlanet]);
+
+  const hasSelectedPointCrossing = (activeCrossingsByPoint[selectedPointId]?.length ?? 0) > 0;
 
   // Clear stale hover cells when switching system, planet, or Lagrange point
   useEffect(() => {
@@ -397,6 +414,26 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
         .attr('stroke', accentHex)
         .attr('stroke-width', 1.3)
         .attr('stroke-dasharray', '3,2');
+      if (hasSelectedPointCrossing) {
+        pinGroup
+          .append('circle')
+          .attr('cx', eqSurface.x)
+          .attr('cy', eqSurface.y)
+          .attr('r', 10)
+          .attr('fill', 'none')
+          .attr('stroke', accentHex)
+          .attr('stroke-width', 1.8)
+          .attr('class', 'lagrange-svg-ring-pulse');
+        pinGroup
+          .append('circle')
+          .attr('cx', eqSurface.x)
+          .attr('cy', eqSurface.y)
+          .attr('r', 10)
+          .attr('fill', 'none')
+          .attr('stroke', accentHex)
+          .attr('stroke-width', 1.2)
+          .attr('class', 'lagrange-svg-ring-pulse-delayed');
+      }
       pinGroup
         .append('circle')
         .attr('cx', eqSurface.x)
@@ -545,7 +582,27 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
         .attr('stroke-dasharray', '3,3')
         .attr('stroke-width', 1);
 
-      // Equilibrium reticle at center
+      // Equilibrium reticle at center (with pulsing threshold wave when crossed)
+      if (hasSelectedPointCrossing) {
+        contourGroup
+          .append('circle')
+          .attr('cx', cxPx)
+          .attr('cy', cyPx)
+          .attr('r', 11)
+          .attr('fill', 'none')
+          .attr('stroke', accentHex)
+          .attr('stroke-width', 1.8)
+          .attr('class', 'lagrange-svg-ring-pulse');
+        contourGroup
+          .append('circle')
+          .attr('cx', cxPx)
+          .attr('cy', cyPx)
+          .attr('r', 11)
+          .attr('fill', 'none')
+          .attr('stroke', accentHex)
+          .attr('stroke-width', 1.2)
+          .attr('class', 'lagrange-svg-ring-pulse-delayed');
+      }
       contourGroup
         .append('circle')
         .attr('cx', cxPx)
@@ -686,7 +743,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           setHoveredCell(null);
         });
     }
-  }, [isOpen, collapsed, surfaceData, viewMode, yawDeg, pitchDeg]);
+  }, [isOpen, collapsed, surfaceData, viewMode, yawDeg, pitchDeg, hasSelectedPointCrossing]);
 
   // =========================================================================
   // D3 VISUALIZATION 2: Radial (ξ) vs. Tangential (η) Depth Cross-Section
@@ -1029,21 +1086,49 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                 {LAGRANGE_TARGET_IDS.map((lId) => {
                   const active = selectedPointId === lId;
                   const isEquilateral = lId === 'L4' || lId === 'L5';
+                  const crossingCount = activeCrossingsByPoint[lId]?.length ?? 0;
+                  const accentColor = isEquilateral
+                    ? '#34d399'
+                    : lId === 'L3'
+                      ? '#fb7185'
+                      : '#fbbf24';
                   return (
                     <button
                       key={lId}
                       type="button"
                       aria-pressed={active}
+                      aria-label={
+                        crossingCount > 0
+                          ? `${lId} — ${crossingCount} active potential threshold crossing`
+                          : lId
+                      }
                       onClick={() => setSelectedPointId(lId)}
-                      className={`px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 ${
+                      className={`relative inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 ${
                         active
                           ? isEquilateral
                             ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-100'
                             : 'border-amber-400/70 bg-amber-500/20 text-amber-100'
-                          : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-600'
+                          : crossingCount > 0
+                            ? 'border-cyan-400/60 bg-cyan-500/12 text-white'
+                            : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-600'
                       }`}
                     >
-                      {lId}
+                      {crossingCount > 0 && (
+                        <span
+                          className="relative inline-flex items-center justify-center w-2 h-2 shrink-0"
+                          aria-hidden="true"
+                        >
+                          <span
+                            className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
+                            style={{ borderColor: accentColor }}
+                          />
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ backgroundColor: accentColor }}
+                          />
+                        </span>
+                      )}
+                      <span>{lId}</span>
                     </button>
                   );
                 })}
@@ -1067,6 +1152,46 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                 )}
             </div>
           </div>
+
+          {/* Smoothly entering Live Threshold Crossing Alert Strip when spacecraft/body crosses selected L_k */}
+          {hasSelectedPointCrossing && activeCrossingsByPoint[selectedPointId] && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="lagrange-crossing-banner-enter flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-slate-800/85 bg-slate-900/85 text-[11px]"
+            >
+              {activeCrossingsByPoint[selectedPointId]!.slice(0, 1).map((crossing) => (
+                <React.Fragment key={crossing.key}>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="relative inline-flex items-center justify-center w-3 h-3 shrink-0"
+                      aria-hidden="true"
+                    >
+                      <span
+                        className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
+                        style={{ borderColor: crossing.accentHex }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: crossing.accentHex }}
+                      />
+                    </span>
+                    <span className="font-semibold text-white truncate">
+                      {crossing.entityName}
+                    </span>
+                    <span className="text-slate-400 whitespace-nowrap">
+                      {crossing.phase === 'captured'
+                        ? `captured inside ${crossing.pointId} well`
+                        : `crossing ${crossing.pointId} potential threshold`}
+                    </span>
+                  </div>
+                  <div className="font-mono-tabular text-[10px] text-slate-300 whitespace-nowrap">
+                    Depth {crossing.potentialCrossingPct}% · {formatLagrangeDistanceKm(crossing.distanceKm)}
+                  </div>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
 
           {/* Primary D3 Potential Surface Viewport */}
           <div className="relative border-b border-slate-800/85">

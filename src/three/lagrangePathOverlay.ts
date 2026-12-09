@@ -24,6 +24,7 @@ import {
   LagrangePathGeometryData,
   LagrangeTargetId,
 } from '../data/lagrangePath';
+import { dampScalar } from '../data/velocityVectors';
 
 export interface LagrangePathMarkerWorldSnapshot {
   id: LagrangeTargetId;
@@ -103,6 +104,10 @@ export interface BuiltLagrangePathOverlay {
     proximityCandidates?: ReadonlyArray<GhostBufferCandidateBody>;
     excludeBodyId?: string | null;
     separationAU?: number;
+    /** Optional per-point max penetration [0..1] when spacecraft/bodies cross L1-L5 potential thresholds */
+    activeThresholdPenetrations?: Readonly<Partial<Record<LagrangeTargetId, number>>>;
+    /** Frame delta in seconds for smooth exponential damping */
+    dt?: number;
   }) => void;
   dispose: () => void;
 }
@@ -129,6 +134,7 @@ interface PulsingLagrangeMarker {
   halo: THREE.Sprite;
   haloMat: THREE.SpriteMaterial;
   baseHaloScale: number;
+  thresholdBoost: number;
 }
 
 // Module-scope scratch vectors & matrices (zero GC allocations per animation frame)
@@ -1428,6 +1434,7 @@ function buildPulsingEquilibriumMarkers(
       halo,
       haloMat,
       baseHaloScale,
+      thresholdBoost: 0,
     });
   }
 
@@ -2072,6 +2079,8 @@ export function buildLagrangePathOverlay(
     proximityCandidates,
     excludeBodyId = null,
     separationAU = 1.0,
+    activeThresholdPenetrations,
+    dt = 0.016,
   }) => {
     const rScene = Math.hypot(planetPos.x, planetPos.y, planetPos.z);
     if (rScene < 0.25) {
@@ -2190,30 +2199,59 @@ export function buildLagrangePathOverlay(
       tracerMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Subtle pulsing animation + hover highlight + zero-GC world position snapshot on L1–L5 markers
+    // Subtle pulsing animation + hover highlight + smooth threshold-crossing bloom + world position snapshot
     for (let i = 0; i < pulsingMarkers.length; i++) {
       const m = pulsingMarkers[i];
       const isHovered = hoveredMarkerId === m.id;
+      const targetPen = activeThresholdPenetrations?.[m.id] ?? 0;
+      const targetBoost = targetPen > 0 ? 0.32 + 0.68 * targetPen : 0;
+      m.thresholdBoost = reducedMotion
+        ? targetBoost
+        : dampScalar(m.thresholdBoost, targetBoost, 7.5, dt);
+
       const pulse = computeLagrangeMarkerPulse(
         elapsedSec,
         m.pointIndex,
         m.stability,
         reducedMotion
       );
-      const hoverScaleBoost = isHovered ? 1.32 : 1.0;
-      m.core.scale.setScalar(pulse.coreScale * (isHovered ? 1.35 : 1.0));
+      const crossWave =
+        m.thresholdBoost > 0.01 && !reducedMotion
+          ? 0.5 - 0.5 * Math.cos(elapsedSec * 4.2 + m.pointIndex * 1.1)
+          : 0.5;
+      const crossBoost = m.thresholdBoost * (0.78 + 0.22 * crossWave);
+      const hoverScaleBoost = (isHovered ? 1.32 : 1.0) * (1 + 0.34 * crossBoost);
+
+      m.core.scale.setScalar(
+        pulse.coreScale * (isHovered ? 1.35 : 1.0) * (1 + 0.42 * crossBoost)
+      );
       m.reticle.scale.setScalar(pulse.reticleScale * hoverScaleBoost);
-      m.reticleMat.opacity = isHovered ? 1.0 : pulse.reticleOpacity;
+      m.reticleMat.opacity = Math.min(
+        1.0,
+        (isHovered ? 1.0 : pulse.reticleOpacity) + 0.25 * crossBoost
+      );
       if (m.outerRingMat) {
-        m.outerRingMat.opacity = isHovered
-          ? 0.92
-          : 0.32 + (pulse.reticleOpacity - 0.72) * 0.85;
+        m.outerRingMat.opacity = Math.min(
+          0.98,
+          (isHovered ? 0.92 : 0.32 + (pulse.reticleOpacity - 0.72) * 0.85) + 0.42 * crossBoost
+        );
       }
-      m.echoRing.scale.setScalar(pulse.echoScale * (isHovered ? 1.18 : 1.0));
-      m.echoMat.opacity = isHovered ? Math.min(0.65, pulse.echoOpacity + 0.24) : pulse.echoOpacity;
-      const haloS = m.baseHaloScale * pulse.haloScale * (isHovered ? 1.45 : 1.0);
+      m.echoRing.scale.setScalar(
+        pulse.echoScale * (isHovered ? 1.18 : 1.0) * (1 + 0.45 * crossBoost)
+      );
+      m.echoMat.opacity = Math.min(
+        0.92,
+        (isHovered ? Math.min(0.65, pulse.echoOpacity + 0.24) : pulse.echoOpacity) +
+          0.42 * crossBoost
+      );
+      const haloS =
+        m.baseHaloScale * pulse.haloScale * (isHovered ? 1.45 : 1.0) * (1 + 0.62 * crossBoost);
       m.halo.scale.set(haloS, haloS, 1);
-      m.haloMat.opacity = isHovered ? Math.min(0.85, pulse.haloOpacity + 0.32) : pulse.haloOpacity;
+      m.haloMat.opacity = Math.min(
+        0.95,
+        (isHovered ? Math.min(0.85, pulse.haloOpacity + 0.32) : pulse.haloOpacity) +
+          0.44 * crossBoost
+      );
 
       const snap = markerSnapshots[m.pointIndex];
       if (snap) {

@@ -30,6 +30,19 @@ import {
   BuiltMoonRotationOverlay,
   BuiltPlanetRotationOverlay,
 } from './rotationCycleOverlay';
+import {
+  computeGravitationalAccelNorm,
+  computeGravityAccelArrowDimensions,
+  computeVectorGlowPulse,
+  dampScalar,
+  dampUnitVector3,
+  evaluateSmoothPulseWave,
+  hashBodyIdToPhase,
+} from '../data/velocityVectors';
+import {
+  buildLocalVectorParticleStream,
+  createSmoothVectorGlowMaterial,
+} from './vectorFlowShaders';
 
 export interface OrbitalTrail {
   line: THREE.Line;
@@ -2874,6 +2887,7 @@ export interface BuiltVelocityVectorOverlay {
   forwardLine: THREE.Line;
   arrowHead: THREE.Mesh;
   trailingLines: THREE.Line[];
+  accelArrowHead: THREE.Mesh;
   update: (params: {
     visible: boolean;
     posX: number;
@@ -2885,69 +2899,152 @@ export interface BuiltVelocityVectorOverlay {
     bodyRadius: number;
     velocityKmS: number;
     tipWorldOut?: THREE.Vector3;
+    /** Optional focused body ID so switching focus snaps cleanly without stale swing */
+    bodyId?: string;
+    /** Optional frame delta in seconds for smooth exponential interpolation */
+    dt?: number;
+    /** Optional elapsed animation time in seconds for pulsing glow shaders */
+    elapsedSec?: number;
+    /** Optional reduced motion preference (calms pulsing and snaps interpolation) */
+    reducedMotion?: boolean;
+    /** Optional host star mass (solar masses) for gravitational acceleration scaling */
+    starMassSolar?: number;
+    /** Optional orbital distance in AU for gravitational acceleration scaling */
+    distanceAU?: number;
   }) => void;
+  dispose: () => void;
 }
 
-const _velLookTarget = new THREE.Vector3();
+const _velPlusZ = new THREE.Vector3(0, 0, 1);
+const _velDirScratch = new THREE.Vector3();
+const _accelDirScratch = new THREE.Vector3();
+const _arcPointScratch = new THREE.Vector3();
+const _velQuatScratch = new THREE.Quaternion();
+const _accelQuatScratch = new THREE.Quaternion();
+const _velDampOut = { x: 0, y: 0, z: 1 };
+const _accelDampOut = { x: -1, y: 0, z: 0 };
 
 /**
- * Builds a 3D velocity vector indicator for the currently focused planetary body:
- * a forward tangent vector line + arrowhead cone plus three tapered trailing
- * slipstream lines whose lengths scale with instantaneous orbital velocity.
+ * Builds a 3D gravitational velocity & centripetal acceleration vector indicator
+ * for the currently focused planetary body:
+ * 1. Smoothly interpolated tangential orbital velocity vector (C-infinity smooth pulsing shaft + Fresnel arrowhead + additive halo + GPU helical particle flow + trailing slipstreams)
+ * 2. Smoothly interpolated radial gravitational acceleration arrow pointing toward the host star (warm amber-gold pulsing shaft + arrowhead + additive halo + GPU inward flux particle stream)
+ * 3. Subtle luminous flight-path angle arc connecting velocity and gravitational pull
  */
 export function buildVelocityVectorOverlayGroup(): BuiltVelocityVectorOverlay {
   const root = new THREE.Group();
   root.name = 'velocity-vector-overlay';
   root.visible = false;
 
+  const velGroup = new THREE.Group();
+  velGroup.name = 'focused-velocity-arrow-group';
+  root.add(velGroup);
+
+  const accelGroup = new THREE.Group();
+  accelGroup.name = 'focused-gravity-accel-group';
+  root.add(accelGroup);
+
   const SEGMENTS = 20;
-  // Forward tangent vector shaft (+Z)
+
+  // --- 1. Tangential Velocity Vector (+Z inside velGroup) ---
   const fwdPositions = new Float32Array((SEGMENTS + 1) * 3);
   const fwdColors = new Float32Array((SEGMENTS + 1) * 3);
   const fwdGeo = new THREE.BufferGeometry();
   const fwdPosAttr = new THREE.BufferAttribute(fwdPositions, 3);
   fwdPosAttr.setUsage(THREE.DynamicDrawUsage);
+  const fwdColAttr = new THREE.BufferAttribute(fwdColors, 3);
+  fwdColAttr.setUsage(THREE.DynamicDrawUsage);
   fwdGeo.setAttribute('position', fwdPosAttr);
-  fwdGeo.setAttribute('color', new THREE.BufferAttribute(fwdColors, 3));
+  fwdGeo.setAttribute('color', fwdColAttr);
 
   for (let i = 0; i <= SEGMENTS; i++) {
     const t = i / SEGMENTS;
-    // Cyan at planet -> bright emerald-white at arrowhead
-    fwdColors[i * 3] = 0.16 + 0.35 * t;
-    fwdColors[i * 3 + 1] = 0.82 + 0.16 * t;
-    fwdColors[i * 3 + 2] = 0.96 - 0.18 * t;
+    fwdColors[i * 3] = 0.16 + 0.42 * t;
+    fwdColors[i * 3 + 1] = 0.84 + 0.15 * t;
+    fwdColors[i * 3 + 2] = 0.98 - 0.14 * t;
   }
 
-  const forwardLine = new THREE.Line(
-    fwdGeo,
-    new THREE.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
+  const forwardLineMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const forwardLine = new THREE.Line(fwdGeo, forwardLineMat);
   forwardLine.frustumCulled = false;
   forwardLine.renderOrder = 10;
-  root.add(forwardLine);
+  velGroup.add(forwardLine);
 
-  const coneGeo = new THREE.ConeGeometry(0.18, 0.56, 16);
-  coneGeo.rotateX(Math.PI / 2); // Point along +Z
-  const arrowHead = new THREE.Mesh(
-    coneGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0x34d399,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  arrowHead.renderOrder = 10;
-  root.add(arrowHead);
+  // Volumetric glowing velocity shaft (local +Z from 0 to 1, uv.y from 0 at base to 1 at tip)
+  const velShaftGeo = new THREE.CylinderGeometry(0.044, 0.056, 1.0, 14, 1, false);
+  velShaftGeo.translate(0, 0.5, 0);
+  velShaftGeo.rotateX(Math.PI / 2);
+  const velShaftMat = createSmoothVectorGlowMaterial({
+    baseColor: 0x22d3ee,
+    tipColor: 0x34d399,
+    isHalo: false,
+    isCone: false,
+    baseOpacity: 0.92,
+  });
+  const velShaftMesh = new THREE.Mesh(velShaftGeo, velShaftMat);
+  velShaftMesh.renderOrder = 10;
+  velGroup.add(velShaftMesh);
 
-  // Three trailing velocity lines (-Z) showing direction wake and speed magnitude
+  const velShaftHaloGeo = new THREE.CylinderGeometry(0.115, 0.135, 1.0, 14, 1, true);
+  velShaftHaloGeo.translate(0, 0.5, 0);
+  velShaftHaloGeo.rotateX(Math.PI / 2);
+  const velShaftHaloMat = createSmoothVectorGlowMaterial({
+    baseColor: 0x22d3ee,
+    tipColor: 0x6ee7b7,
+    isHalo: true,
+    isCone: false,
+    baseOpacity: 0.62,
+  });
+  const velShaftHaloMesh = new THREE.Mesh(velShaftHaloGeo, velShaftHaloMat);
+  velShaftHaloMesh.renderOrder = 9;
+  velGroup.add(velShaftHaloMesh);
+
+  const coneGeo = new THREE.ConeGeometry(0.18, 0.56, 18);
+  coneGeo.translate(0, 0.28, 0);
+  coneGeo.rotateX(Math.PI / 2); // Base at z = 0, tip at z = 0.56
+  const velConeMat = createSmoothVectorGlowMaterial({
+    baseColor: 0x34d399,
+    tipColor: 0xa7f3d0,
+    isHalo: false,
+    isCone: true,
+    baseOpacity: 0.96,
+  });
+  const arrowHead = new THREE.Mesh(coneGeo, velConeMat);
+  arrowHead.renderOrder = 11;
+  velGroup.add(arrowHead);
+
+  const coneHaloGeo = new THREE.ConeGeometry(0.29, 0.72, 16, 1, true);
+  coneHaloGeo.translate(0, 0.34, 0);
+  coneHaloGeo.rotateX(Math.PI / 2);
+  const velConeHaloMat = createSmoothVectorGlowMaterial({
+    baseColor: 0x34d399,
+    tipColor: 0xd1fae5,
+    isHalo: true,
+    isCone: true,
+    baseOpacity: 0.66,
+  });
+  const arrowHeadHalo = new THREE.Mesh(coneHaloGeo, velConeHaloMat);
+  arrowHeadHalo.renderOrder = 10;
+  velGroup.add(arrowHeadHalo);
+
+  // GPU helical particle flow stream advecting along the tangential velocity arrow
+  const velFlowStream = buildLocalVectorParticleStream({
+    particleCount: 36,
+    baseColor: 0x38bdf8,
+    tipColor: 0x6ee7b7,
+    pointSize: 3.1,
+    opacity: 0.92,
+    axis: 'z',
+  });
+  velGroup.add(velFlowStream.points);
+
+  // Three trailing velocity slipstream lines (-Z inside velGroup)
   const trailOffsets = [0, -1, 1];
   const trailingLines: THREE.Line[] = trailOffsets.map((lane) => {
     const tPositions = new Float32Array((SEGMENTS + 1) * 3);
@@ -2955,12 +3052,14 @@ export function buildVelocityVectorOverlayGroup(): BuiltVelocityVectorOverlay {
     const tGeo = new THREE.BufferGeometry();
     const tPosAttr = new THREE.BufferAttribute(tPositions, 3);
     tPosAttr.setUsage(THREE.DynamicDrawUsage);
+    const tColAttr = new THREE.BufferAttribute(tColors, 3);
+    tColAttr.setUsage(THREE.DynamicDrawUsage);
     tGeo.setAttribute('position', tPosAttr);
-    tGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+    tGeo.setAttribute('color', tColAttr);
 
     const baseWeight = lane === 0 ? 1.0 : 0.65;
     for (let i = 0; i <= SEGMENTS; i++) {
-      const t = i / SEGMENTS; // 0 near planet -> 1 at far tail
+      const t = i / SEGMENTS;
       const fade = Math.pow(1 - t, 1.55) * baseWeight;
       tColors[i * 3] = 0.22 * fade;
       tColors[i * 3 + 1] = 0.78 * fade;
@@ -2979,15 +3078,157 @@ export function buildVelocityVectorOverlayGroup(): BuiltVelocityVectorOverlay {
     );
     line.frustumCulled = false;
     line.renderOrder = 9;
-    root.add(line);
+    velGroup.add(line);
     return line;
   });
+
+  // --- 2. Radial Gravitational Acceleration Arrow (+Z inside accelGroup, pointing toward host star) ---
+  const accelLineGeo = new THREE.BufferGeometry();
+  const accelLinePos = new Float32Array(2 * 3);
+  const accelLineCols = new Float32Array([0.96, 0.42, 0.16, 1.0, 0.88, 0.42]);
+  const accelLinePosAttr = new THREE.BufferAttribute(accelLinePos, 3);
+  accelLinePosAttr.setUsage(THREE.DynamicDrawUsage);
+  accelLineGeo.setAttribute('position', accelLinePosAttr);
+  accelLineGeo.setAttribute('color', new THREE.BufferAttribute(accelLineCols, 3));
+  const accelLineMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const accelCoreLine = new THREE.Line(accelLineGeo, accelLineMat);
+  accelCoreLine.frustumCulled = false;
+  accelCoreLine.renderOrder = 10;
+  accelGroup.add(accelCoreLine);
+
+  const accelShaftGeo = new THREE.CylinderGeometry(0.038, 0.05, 1.0, 12, 1, false);
+  accelShaftGeo.translate(0, 0.5, 0);
+  accelShaftGeo.rotateX(Math.PI / 2);
+  const accelShaftMat = createSmoothVectorGlowMaterial({
+    baseColor: 0xf97316,
+    tipColor: 0xfde047,
+    isHalo: false,
+    isCone: false,
+    baseOpacity: 0.9,
+  });
+  const accelShaftMesh = new THREE.Mesh(accelShaftGeo, accelShaftMat);
+  accelShaftMesh.renderOrder = 10;
+  accelGroup.add(accelShaftMesh);
+
+  const accelShaftHaloGeo = new THREE.CylinderGeometry(0.105, 0.125, 1.0, 12, 1, true);
+  accelShaftHaloGeo.translate(0, 0.5, 0);
+  accelShaftHaloGeo.rotateX(Math.PI / 2);
+  const accelShaftHaloMat = createSmoothVectorGlowMaterial({
+    baseColor: 0xf97316,
+    tipColor: 0xfef08a,
+    isHalo: true,
+    isCone: false,
+    baseOpacity: 0.6,
+  });
+  const accelShaftHaloMesh = new THREE.Mesh(accelShaftHaloGeo, accelShaftHaloMat);
+  accelShaftHaloMesh.renderOrder = 9;
+  accelGroup.add(accelShaftHaloMesh);
+
+  const accelConeGeo = new THREE.ConeGeometry(0.16, 0.48, 16);
+  accelConeGeo.translate(0, 0.24, 0);
+  accelConeGeo.rotateX(Math.PI / 2);
+  const accelConeMat = createSmoothVectorGlowMaterial({
+    baseColor: 0xf59e0b,
+    tipColor: 0xfef9c3,
+    isHalo: false,
+    isCone: true,
+    baseOpacity: 0.95,
+  });
+  const accelArrowHead = new THREE.Mesh(accelConeGeo, accelConeMat);
+  accelArrowHead.renderOrder = 11;
+  accelGroup.add(accelArrowHead);
+
+  const accelConeHaloGeo = new THREE.ConeGeometry(0.26, 0.62, 14, 1, true);
+  accelConeHaloGeo.translate(0, 0.29, 0);
+  accelConeHaloGeo.rotateX(Math.PI / 2);
+  const accelConeHaloMat = createSmoothVectorGlowMaterial({
+    baseColor: 0xf59e0b,
+    tipColor: 0xfef9c3,
+    isHalo: true,
+    isCone: true,
+    baseOpacity: 0.64,
+  });
+  const accelArrowHeadHalo = new THREE.Mesh(accelConeHaloGeo, accelConeHaloMat);
+  accelArrowHeadHalo.renderOrder = 10;
+  accelGroup.add(accelArrowHeadHalo);
+
+  // GPU inward gravitational flux particle stream flowing toward the host star
+  const accelFlowStream = buildLocalVectorParticleStream({
+    particleCount: 28,
+    baseColor: 0xf97316,
+    tipColor: 0xfef08a,
+    pointSize: 2.85,
+    opacity: 0.9,
+    axis: 'z',
+    phaseOffset: 1.5707963,
+  });
+  accelGroup.add(accelFlowStream.points);
+
+  // --- 3. Subtle luminous flight-path angle arc connecting v and a_g ---
+  const ARC_SEGMENTS = 18;
+  const arcPositions = new Float32Array((ARC_SEGMENTS + 1) * 3);
+  const arcColors = new Float32Array((ARC_SEGMENTS + 1) * 3);
+  const arcGeo = new THREE.BufferGeometry();
+  const arcPosAttr = new THREE.BufferAttribute(arcPositions, 3);
+  arcPosAttr.setUsage(THREE.DynamicDrawUsage);
+  arcGeo.setAttribute('position', arcPosAttr);
+  for (let i = 0; i <= ARC_SEGMENTS; i++) {
+    const t = i / ARC_SEGMENTS;
+    // Smooth blend from velocity cyan-emerald -> gravitational gold
+    arcColors[i * 3] = 0.22 + (0.98 - 0.22) * t;
+    arcColors[i * 3 + 1] = 0.85 + (0.68 - 0.85) * t;
+    arcColors[i * 3 + 2] = 0.78 + (0.22 - 0.78) * t;
+  }
+  arcGeo.setAttribute('color', new THREE.BufferAttribute(arcColors, 3));
+  const arcMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.56,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const orthoArcLine = new THREE.Line(arcGeo, arcMat);
+  orthoArcLine.frustumCulled = false;
+  orthoArcLine.renderOrder = 9;
+  root.add(orthoArcLine);
+
+  const glowMats = [
+    velShaftMat,
+    velShaftHaloMat,
+    velConeMat,
+    velConeHaloMat,
+    accelShaftMat,
+    accelShaftHaloMat,
+    accelConeMat,
+    accelConeHaloMat,
+  ];
+
+  // Persistent smoothing state (zero per-frame allocations)
+  let initialized = false;
+  let lastBodyId = '';
+  let bodyPhase = 0;
+  let smVelDirX = 0;
+  let smVelDirY = 0;
+  let smVelDirZ = 1;
+  let smAccelDirX = -1;
+  let smAccelDirY = 0;
+  let smAccelDirZ = 0;
+  let smMagNorm = 0.9;
+  let smAccelNorm = 0.55;
+  let smBodyRadius = 1;
 
   return {
     root,
     forwardLine,
     arrowHead,
     trailingLines,
+    accelArrowHead,
     update: ({
       visible,
       posX,
@@ -2999,60 +3240,320 @@ export function buildVelocityVectorOverlayGroup(): BuiltVelocityVectorOverlay {
       bodyRadius,
       velocityKmS,
       tipWorldOut,
+      bodyId = '',
+      dt = 0.016,
+      elapsedSec = 0,
+      reducedMotion = false,
+      starMassSolar = 1.0,
+      distanceAU,
     }) => {
       if (!visible || velocityKmS <= 0.001) {
         root.visible = false;
+        initialized = false;
         return;
       }
 
       root.visible = true;
       root.position.set(posX, posY, posZ);
-      _velLookTarget.set(posX + dirX, posY + dirY, posZ + dirZ);
-      root.lookAt(_velLookTarget);
 
-      // Visual magnitude scaling: reflects real orbital velocity differences (e.g. Mercury ~48 km/s vs Neptune ~5.4 km/s)
-      const magNorm = THREE.MathUtils.clamp(Math.sqrt(velocityKmS / 30), 0.38, 1.85);
-      const startZ = bodyRadius * 1.12;
-      const fwdLen = bodyRadius * 0.65 + 1.55 * magNorm;
+      const dirLen = Math.hypot(dirX, dirY, dirZ);
+      if (dirLen < 1e-8) {
+        root.visible = false;
+        return;
+      }
+      const tgtVelX = dirX / dirLen;
+      const tgtVelY = dirY / dirLen;
+      const tgtVelZ = dirZ / dirLen;
+
+      // Radial direction toward host star at origin (0, 0, 0)
+      const starDistScene = Math.hypot(posX, posY, posZ);
+      const hasAccel = starDistScene > 1e-4;
+      const tgtAccX = hasAccel ? -posX / starDistScene : -tgtVelZ;
+      const tgtAccY = hasAccel ? -posY / starDistScene : 0;
+      const tgtAccZ = hasAccel ? -posZ / starDistScene : tgtVelX;
+
+      const tgtMagNorm = THREE.MathUtils.clamp(Math.sqrt(velocityKmS / 30), 0.38, 1.85);
+      const estDistAU =
+        distanceAU !== undefined && distanceAU > 0
+          ? distanceAU
+          : Math.max(0.05, starDistScene / 10);
+      const tgtAccelNorm = computeGravitationalAccelNorm(estDistAU, starMassSolar).accelNorm;
+
+      const bodySwitched = bodyId !== '' && bodyId !== lastBodyId;
+      const snapNow = !initialized || bodySwitched || reducedMotion;
+
+      if (snapNow) {
+        initialized = true;
+        lastBodyId = bodyId;
+        bodyPhase = bodyId ? hashBodyIdToPhase(bodyId) : 0;
+        smVelDirX = tgtVelX;
+        smVelDirY = tgtVelY;
+        smVelDirZ = tgtVelZ;
+        smAccelDirX = tgtAccX;
+        smAccelDirY = tgtAccY;
+        smAccelDirZ = tgtAccZ;
+        smMagNorm = tgtMagNorm;
+        smAccelNorm = tgtAccelNorm;
+        smBodyRadius = bodyRadius;
+      } else {
+        const dirLambda = 13.5;
+        const scalarLambda = 11.0;
+
+        dampUnitVector3(
+          smVelDirX,
+          smVelDirY,
+          smVelDirZ,
+          tgtVelX,
+          tgtVelY,
+          tgtVelZ,
+          dirLambda,
+          dt,
+          _velDampOut
+        );
+        smVelDirX = _velDampOut.x;
+        smVelDirY = _velDampOut.y;
+        smVelDirZ = _velDampOut.z;
+
+        dampUnitVector3(
+          smAccelDirX,
+          smAccelDirY,
+          smAccelDirZ,
+          tgtAccX,
+          tgtAccY,
+          tgtAccZ,
+          dirLambda,
+          dt,
+          _accelDampOut
+        );
+        smAccelDirX = _accelDampOut.x;
+        smAccelDirY = _accelDampOut.y;
+        smAccelDirZ = _accelDampOut.z;
+
+        smMagNorm = dampScalar(smMagNorm, tgtMagNorm, scalarLambda, dt);
+        smAccelNorm = dampScalar(smAccelNorm, tgtAccelNorm, scalarLambda, dt);
+        smBodyRadius = dampScalar(smBodyRadius, bodyRadius, scalarLambda, dt);
+      }
+
+      const velEnergyNorm = THREE.MathUtils.clamp((smMagNorm - 0.38) / 1.47, 0, 1);
+      const velPulse = computeVectorGlowPulse(elapsedSec, bodyPhase, velEnergyNorm, reducedMotion);
+      const accelPulse = computeVectorGlowPulse(
+        elapsedSec,
+        bodyPhase + 1.5707963,
+        smAccelNorm,
+        reducedMotion
+      );
+
+      // Update shared shader uniforms
+      const reducedFloat = reducedMotion ? 1.0 : 0.0;
+      for (let m = 0; m < glowMats.length; m++) {
+        glowMats[m].uniforms.uTime.value = elapsedSec;
+        glowMats[m].uniforms.uReducedMotion.value = reducedFloat;
+      }
+      velShaftMat.uniforms.uPhase.value = bodyPhase;
+      velShaftMat.uniforms.uEnergy.value = velEnergyNorm;
+      velShaftHaloMat.uniforms.uPhase.value = bodyPhase;
+      velShaftHaloMat.uniforms.uEnergy.value = velEnergyNorm;
+      velConeMat.uniforms.uPhase.value = bodyPhase;
+      velConeMat.uniforms.uEnergy.value = velEnergyNorm;
+      velConeHaloMat.uniforms.uPhase.value = bodyPhase;
+      velConeHaloMat.uniforms.uEnergy.value = velEnergyNorm;
+
+      const accelPhase = bodyPhase + 1.5707963;
+      accelShaftMat.uniforms.uPhase.value = accelPhase;
+      accelShaftMat.uniforms.uEnergy.value = smAccelNorm;
+      accelShaftHaloMat.uniforms.uPhase.value = accelPhase;
+      accelShaftHaloMat.uniforms.uEnergy.value = smAccelNorm;
+      accelConeMat.uniforms.uPhase.value = accelPhase;
+      accelConeMat.uniforms.uEnergy.value = smAccelNorm;
+      accelConeHaloMat.uniforms.uPhase.value = accelPhase;
+      accelConeHaloMat.uniforms.uEnergy.value = smAccelNorm;
+
+      // Orient velGroup smoothly along smoothed velocity unit direction
+      _velDirScratch.set(smVelDirX, smVelDirY, smVelDirZ);
+      _velQuatScratch.setFromUnitVectors(_velPlusZ, _velDirScratch);
+      velGroup.quaternion.copy(_velQuatScratch);
+
+      const startZ = smBodyRadius * 1.12;
+      const fwdLen = smBodyRadius * 0.65 + 1.55 * smMagNorm;
       const tipZ = startZ + fwdLen;
-      const trailLen = bodyRadius * 0.95 + 2.65 * magNorm;
+      const trailLen = smBodyRadius * 0.95 + 2.65 * smMagNorm;
+      const coneScale = THREE.MathUtils.clamp(0.7 + smBodyRadius * 0.2, 0.7, 1.45);
+      const shaftRadiusScale = THREE.MathUtils.clamp(0.85 + smBodyRadius * 0.22, 0.85, 1.6);
 
-      // Update forward line
+      // Update velocity glowing shaft + outer halo
+      velShaftMesh.position.set(0, 0, startZ);
+      velShaftMesh.scale.set(shaftRadiusScale, shaftRadiusScale, fwdLen);
+
+      const velHaloScale = shaftRadiusScale * velPulse.haloScale;
+      velShaftHaloMesh.position.set(0, 0, startZ);
+      velShaftHaloMesh.scale.set(velHaloScale, velHaloScale, fwdLen);
+
+      // Update forward core line + C-infinity smooth traveling wave shimmer
       const fAttr = forwardLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const fcAttr = forwardLine.geometry.getAttribute('color') as THREE.BufferAttribute;
       for (let i = 0; i <= SEGMENTS; i++) {
         const t = i / SEGMENTS;
         fAttr.setXYZ(i, 0, 0, startZ + fwdLen * t);
+        const wave = evaluateSmoothPulseWave(
+          t,
+          elapsedSec,
+          bodyPhase,
+          velEnergyNorm,
+          reducedMotion
+        ).combinedGlow;
+        fcAttr.setXYZ(
+          i,
+          Math.min(1, (0.16 + 0.42 * t) * wave),
+          Math.min(1, (0.84 + 0.15 * t) * wave),
+          Math.min(1, (0.98 - 0.14 * t) * wave)
+        );
       }
       fAttr.needsUpdate = true;
+      fcAttr.needsUpdate = true;
 
-      // Position & scale arrowhead at tip
-      const coneScale = THREE.MathUtils.clamp(0.7 + bodyRadius * 0.2, 0.7, 1.45);
-      arrowHead.scale.setScalar(coneScale);
-      arrowHead.position.set(0, 0, tipZ + 0.14 * coneScale);
+      // Update GPU velocity particle flow shader uniforms
+      velFlowStream.material.uniforms.uTime.value = elapsedSec;
+      velFlowStream.material.uniforms.uPhase.value = bodyPhase;
+      velFlowStream.material.uniforms.uEnergy.value = velEnergyNorm;
+      velFlowStream.material.uniforms.uReducedMotion.value = reducedFloat;
+      velFlowStream.material.uniforms.uStartOffset.value = startZ;
+      velFlowStream.material.uniforms.uFlowLength.value = fwdLen + 0.36 * coneScale;
+      velFlowStream.material.uniforms.uSwirlRadius.value = Math.max(0.11, shaftRadiusScale * 0.15);
 
-      // Update 3 trailing slipstream lines
-      const flankSpread = Math.max(bodyRadius * 0.42, 0.3);
+      // Position & pulse velocity arrowhead + halo
+      const velConePulse = coneScale * (1 + (velPulse.haloScale - 1) * 0.28);
+      arrowHead.position.set(0, 0, tipZ - 0.04 * coneScale);
+      arrowHead.scale.setScalar(velConePulse);
+
+      arrowHeadHalo.position.set(0, 0, tipZ - 0.1 * coneScale);
+      arrowHeadHalo.scale.setScalar(coneScale * velPulse.haloScale);
+
+      // Update 3 trailing slipstream lines with gentle wake pulse
+      const flankSpread = Math.max(smBodyRadius * 0.42, 0.3);
       for (let lIdx = 0; lIdx < trailingLines.length; lIdx++) {
         const lane = trailOffsets[lIdx];
         const tAttr = trailingLines[lIdx].geometry.getAttribute('position') as THREE.BufferAttribute;
+        const tCol = trailingLines[lIdx].geometry.getAttribute('color') as THREE.BufferAttribute;
         const laneLen = lane === 0 ? trailLen : trailLen * 0.78;
-        const zStart = lane === 0 ? -bodyRadius * 1.1 : -bodyRadius * 0.85;
+        const zStart = lane === 0 ? -smBodyRadius * 1.1 : -smBodyRadius * 0.85;
+        const baseWeight = lane === 0 ? 1.0 : 0.65;
         for (let i = 0; i <= SEGMENTS; i++) {
           const t = i / SEGMENTS;
           const xOff = lane * flankSpread * (0.85 + 0.35 * t);
           tAttr.setXYZ(i, xOff, 0, zStart - laneLen * t);
+          const fade = Math.pow(1 - t, 1.55) * baseWeight * velPulse.shimmerOpacity;
+          tCol.setXYZ(i, 0.22 * fade, 0.82 * fade, 0.99 * fade);
         }
         tAttr.needsUpdate = true;
+        tCol.needsUpdate = true;
+      }
+
+      // --- Update Radial Gravitational Acceleration Arrow (pointing toward host star) ---
+      accelGroup.visible = hasAccel;
+      orthoArcLine.visible = hasAccel;
+      if (hasAccel) {
+        _accelDirScratch.set(smAccelDirX, smAccelDirY, smAccelDirZ);
+        _accelQuatScratch.setFromUnitVectors(_velPlusZ, _accelDirScratch);
+        accelGroup.quaternion.copy(_accelQuatScratch);
+
+        const aDims = computeGravityAccelArrowDimensions(smBodyRadius, smAccelNorm, false);
+        // Clamp acceleration arrow length so it never overshoots past the host star center
+        const maxSafeAccelLen = Math.max(0.45, starDistScene - aDims.startOffset - 0.85);
+        const accelShaftLen = Math.min(aDims.shaftLength * 0.82, maxSafeAccelLen);
+        const accelTipZ = aDims.startOffset + accelShaftLen;
+        const accelConeScale = THREE.MathUtils.clamp(0.62 + smBodyRadius * 0.18, 0.62, 1.28);
+        const accelRadScale = THREE.MathUtils.clamp(0.82 + smBodyRadius * 0.2, 0.82, 1.48);
+
+        accelShaftMesh.position.set(0, 0, aDims.startOffset);
+        accelShaftMesh.scale.set(accelRadScale, accelRadScale, accelShaftLen);
+
+        const accelHaloScale = accelRadScale * accelPulse.haloScale;
+        accelShaftHaloMesh.position.set(0, 0, aDims.startOffset);
+        accelShaftHaloMesh.scale.set(accelHaloScale, accelHaloScale, accelShaftLen);
+
+        accelLinePosAttr.setXYZ(0, 0, 0, aDims.startOffset);
+        accelLinePosAttr.setXYZ(1, 0, 0, accelTipZ);
+        accelLinePosAttr.needsUpdate = true;
+        accelLineMat.opacity = 0.84 * accelPulse.shimmerOpacity;
+
+        const accelHeadPulse = accelConeScale * (1 + (accelPulse.haloScale - 1) * 0.28);
+        accelArrowHead.position.set(0, 0, accelTipZ - 0.04 * accelConeScale);
+        accelArrowHead.scale.setScalar(accelHeadPulse);
+
+        accelArrowHeadHalo.position.set(0, 0, accelTipZ - 0.09 * accelConeScale);
+        accelArrowHeadHalo.scale.setScalar(accelConeScale * accelPulse.haloScale);
+
+        // Update GPU gravitational acceleration flux particle stream
+        accelFlowStream.material.uniforms.uTime.value = elapsedSec;
+        accelFlowStream.material.uniforms.uPhase.value = accelPhase;
+        accelFlowStream.material.uniforms.uEnergy.value = smAccelNorm;
+        accelFlowStream.material.uniforms.uReducedMotion.value = reducedFloat;
+        accelFlowStream.material.uniforms.uStartOffset.value = aDims.startOffset;
+        accelFlowStream.material.uniforms.uFlowLength.value =
+          accelShaftLen + 0.32 * accelConeScale;
+        accelFlowStream.material.uniforms.uSwirlRadius.value = Math.max(
+          0.09,
+          accelRadScale * 0.14
+        );
+
+        // Update curved flight-path arc between velocity & gravitational acceleration directions
+        const arcR = smBodyRadius * 1.45;
+        for (let i = 0; i <= ARC_SEGMENTS; i++) {
+          const t = i / ARC_SEGMENTS;
+          _arcPointScratch
+            .set(
+              smVelDirX * (1 - t) + smAccelDirX * t,
+              smVelDirY * (1 - t) + smAccelDirY * t,
+              smVelDirZ * (1 - t) + smAccelDirZ * t
+            )
+            .normalize()
+            .multiplyScalar(arcR);
+          arcPosAttr.setXYZ(i, _arcPointScratch.x, _arcPointScratch.y, _arcPointScratch.z);
+        }
+        arcPosAttr.needsUpdate = true;
+        arcMat.opacity = 0.42 + 0.18 * velPulse.shimmerOpacity;
       }
 
       if (tipWorldOut) {
-        const worldTipOffset = tipZ + 0.38 * coneScale;
+        const worldTipOffset = tipZ + 0.52 * coneScale;
         tipWorldOut.set(
-          posX + dirX * worldTipOffset,
-          posY + dirY * worldTipOffset,
-          posZ + dirZ * worldTipOffset
+          posX + smVelDirX * worldTipOffset,
+          posY + smVelDirY * worldTipOffset,
+          posZ + smVelDirZ * worldTipOffset
         );
       }
+    },
+    dispose: () => {
+      fwdGeo.dispose();
+      forwardLineMat.dispose();
+      velShaftGeo.dispose();
+      velShaftMat.dispose();
+      velShaftHaloGeo.dispose();
+      velShaftHaloMat.dispose();
+      coneGeo.dispose();
+      velConeMat.dispose();
+      coneHaloGeo.dispose();
+      velConeHaloMat.dispose();
+      velFlowStream.geometry.dispose();
+      velFlowStream.material.dispose();
+      for (const line of trailingLines) {
+        line.geometry.dispose();
+        (line.material as THREE.Material).dispose();
+      }
+      accelLineGeo.dispose();
+      accelLineMat.dispose();
+      accelShaftGeo.dispose();
+      accelShaftMat.dispose();
+      accelShaftHaloGeo.dispose();
+      accelShaftHaloMat.dispose();
+      accelConeGeo.dispose();
+      accelConeMat.dispose();
+      accelConeHaloGeo.dispose();
+      accelConeHaloMat.dispose();
+      accelFlowStream.geometry.dispose();
+      accelFlowStream.material.dispose();
+      arcGeo.dispose();
+      arcMat.dispose();
     },
   };
 }

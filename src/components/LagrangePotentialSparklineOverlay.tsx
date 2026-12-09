@@ -22,12 +22,14 @@ import {
   pickLagrangePathTargetPlanet,
 } from '../data/lagrangePath';
 import { StarSystemData } from '../data/systems';
+import { LagrangeThresholdEntryEvent } from '../data/lagrangeNotifications';
 
 export interface LagrangePotentialSparklineOverlayProps {
   system: StarSystemData;
   focusedBodyId: string | null;
   currentSimDays: number;
   lagrangePointsVisible: boolean;
+  activeLagrangeCrossings?: ReadonlyArray<LagrangeThresholdEntryEvent>;
   onSeekSimDays: (simDays: number, autoPlay?: boolean) => void;
   onSelectBody: (bodyId: string) => void;
   onEnableLagrangePoints: () => void;
@@ -124,6 +126,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
   focusedBodyId,
   currentSimDays,
   lagrangePointsVisible,
+  activeLagrangeCrossings = [],
   onSeekSimDays,
   onSelectBody,
   onEnableLagrangePoints,
@@ -201,6 +204,19 @@ export const LagrangePotentialSparklineOverlay: React.FC<
     }
     return map;
   }, [history, effectiveSignalMode]);
+
+  const activeCrossingByPoint = useMemo(() => {
+    const map: Partial<Record<LagrangeTargetId, LagrangeThresholdEntryEvent>> = {};
+    if (!activePlanet) return map;
+    for (const c of activeLagrangeCrossings) {
+      if (c.systemId !== system.id || c.secondaryBodyId !== activePlanet.id) continue;
+      const existing = map[c.pointId];
+      if (!existing || c.penetration01 > existing.penetration01) {
+        map[c.pointId] = c;
+      }
+    }
+    return map;
+  }, [activeLagrangeCrossings, system.id, activePlanet]);
 
   if (!history || !activePlanet || !sparkGeometries) return null;
 
@@ -422,18 +438,21 @@ export const LagrangePotentialSparklineOverlay: React.FC<
               const cursorPt = geom.getSampleCoords(activeSampleIdx);
               const gradientId = `spark-grad-${history.systemId}-${series.pointId}`;
               const stabilityGlyph = series.isStable ? '●' : '◆';
+              const liveCrossing = activeCrossingByPoint[series.pointId];
 
               return (
                 <div
                   key={series.pointId}
                   onClick={() => setSelectedPointId(series.pointId)}
                   className={`grid grid-cols-[54px_1fr_64px] items-center gap-2 px-1.5 py-1 rounded-md transition-colors ${
-                    isSelected
-                      ? 'bg-slate-900/95 ring-1 ring-slate-700/90'
-                      : 'hover:bg-slate-900/55'
+                    liveCrossing
+                      ? 'bg-slate-900/95 ring-1 ring-cyan-400/50'
+                      : isSelected
+                        ? 'bg-slate-900/95 ring-1 ring-slate-700/90'
+                        : 'hover:bg-slate-900/55'
                   }`}
                 >
-                  {/* Left: L_k Identifier + Stability Glyph */}
+                  {/* Left: L_k Identifier + Stability Glyph + Live Crossing Pulse */}
                   <button
                     type="button"
                     onClick={() => setSelectedPointId(series.pointId)}
@@ -446,16 +465,45 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                       >
                         {series.pointId}
                       </span>
-                      <span
-                        className="text-[9px]"
-                        style={{ color: series.isStable ? '#34d399' : '#94a3b8' }}
-                        title={series.stabilityLabel}
-                      >
-                        {stabilityGlyph}
-                      </span>
+                      {liveCrossing ? (
+                        <span
+                          className="relative inline-flex items-center justify-center w-2.5 h-2.5 shrink-0"
+                          title={`${liveCrossing.entityName} crossing ${series.pointId} threshold`}
+                          aria-hidden="true"
+                        >
+                          <span
+                            className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
+                            style={{ borderColor: liveCrossing.accentHex }}
+                          />
+                          <span
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ backgroundColor: liveCrossing.accentHex }}
+                          />
+                        </span>
+                      ) : (
+                        <span
+                          className="text-[9px]"
+                          style={{ color: series.isStable ? '#34d399' : '#94a3b8' }}
+                          title={series.stabilityLabel}
+                        >
+                          {stabilityGlyph}
+                        </span>
+                      )}
                     </div>
-                    <div className="font-mono-tabular text-[9px] text-slate-500 mt-0.5 truncate">
-                      {series.isStable ? 'Stable' : 'Saddle'}
+                    <div
+                      className={`font-mono-tabular text-[9px] mt-0.5 truncate ${
+                        liveCrossing
+                          ? 'text-cyan-300 font-semibold lagrange-crossing-banner-enter'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      {liveCrossing
+                        ? liveCrossing.phase === 'captured'
+                          ? 'Captured'
+                          : 'Crossing'
+                        : series.isStable
+                          ? 'Stable'
+                          : 'Saddle'}
                     </div>
                   </button>
 
@@ -612,13 +660,25 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                   fill={history.starColor}
                 />
 
-                {/* L1–L5 equilibrium markers */}
+                {/* L1–L5 equilibrium markers (with pulsing ring when actively crossed) */}
                 {LAGRANGE_TARGET_IDS.map((lId) => {
                   const coord = activeSnapshot.lagrangeCoords[lId];
                   const pt = polarToXY(coord.longitudeDeg, coord.dialRadius);
                   const isActiveL = lId === selectedPointId;
+                  const isCrossedL = Boolean(activeCrossingByPoint[lId]);
                   return (
                     <g key={`dial-${lId}`}>
+                      {isCrossedL && (
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={6.2}
+                          fill="none"
+                          stroke={history.seriesByPoint[lId].color}
+                          strokeWidth={1.3}
+                          className="lagrange-svg-ring-pulse"
+                        />
+                      )}
                       {isActiveL && (
                         <circle
                           cx={pt.x}
@@ -632,9 +692,9 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                       <circle
                         cx={pt.x}
                         cy={pt.y}
-                        r={isActiveL ? 2.1 : 1.3}
+                        r={isActiveL || isCrossedL ? 2.2 : 1.3}
                         fill={history.seriesByPoint[lId].color}
-                        fillOpacity={isActiveL ? 1 : 0.55}
+                        fillOpacity={isActiveL || isCrossedL ? 1 : 0.55}
                       />
                     </g>
                   );

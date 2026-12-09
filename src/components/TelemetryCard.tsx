@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   BookOpen,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -221,8 +220,11 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     );
 
     return (
-      <aside className="pointer-events-auto w-[min(310px,calc(100vw-1.5rem))] sm:w-[336px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl">
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80">
+      <aside
+        key={`overview-${system.id}`}
+        className="telemetry-card-enter pointer-events-auto w-[min(310px,calc(100vw-1.5rem))] sm:w-[336px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl overflow-hidden"
+      >
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span
@@ -261,16 +263,27 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <button
               type="button"
               onClick={() => setCollapsed((c) => !c)}
+              aria-expanded={!collapsed}
               aria-label={collapsed ? 'Expand system telemetry' : 'Collapse system telemetry'}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors"
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
             >
-              {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+              <ChevronUp
+                className={`w-4 h-4 transition-transform duration-200 ease-out ${
+                  collapsed ? 'rotate-180' : 'rotate-0'
+                }`}
+              />
             </button>
           </div>
         </div>
 
-        {!collapsed && (
-          <div className="p-4 space-y-3 overflow-y-auto orrery-scroll">
+        <div
+          aria-hidden={collapsed}
+          className={`min-h-0 telemetry-body-collapse ${
+            collapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
+          }`}
+        >
+          <div className="telemetry-body-collapse-inner">
+            <div className="p-4 space-y-3 overflow-y-auto orrery-scroll min-h-0 flex-1">
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
               <div>
                 <div className="text-[11px] text-slate-400">Host Spectral</div>
@@ -578,7 +591,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               )}
             </div>
           </div>
-        )}
+          </div>
+        </div>
       </aside>
     );
   }
@@ -665,7 +679,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
 
   return (
     <aside
-      className={`pointer-events-auto w-[min(316px,calc(100vw-1.5rem))] sm:w-[344px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border bg-[#0a0f1c]/94 text-slate-100 shadow-2xl transition-colors ${
+      key={`body-${system.id}-${activeBody.id}`}
+      className={`telemetry-card-enter pointer-events-auto w-[min(316px,calc(100vw-1.5rem))] sm:w-[344px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border bg-[#0a0f1c]/94 text-slate-100 shadow-2xl overflow-hidden transition-colors ${
         isApparentRetrograde
           ? 'border-rose-500/65 shadow-[0_0_24px_rgba(244,63,94,0.14)]'
           : isApparentStationary
@@ -765,16 +780,21 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
+            aria-expanded={!collapsed}
             title={collapsed ? 'Expand telemetry' : 'Collapse telemetry'}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            <ChevronUp
+              className={`w-4 h-4 transition-transform duration-200 ease-out ${
+                collapsed ? 'rotate-180' : 'rotate-0'
+              }`}
+            />
           </button>
           <button
             type="button"
             onClick={onResetOverview}
             title="Exit planet focus"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -782,8 +802,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       </div>
 
       {/* Body Telemetry */}
-      {!collapsed && (
-        <div className="p-4 space-y-3.5 overflow-y-auto orrery-scroll">
+      <div
+        aria-hidden={collapsed}
+        className={`min-h-0 telemetry-body-collapse ${
+          collapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
+        }`}
+      >
+        <div className="telemetry-body-collapse-inner">
+          <div className="p-4 space-y-3.5 overflow-y-auto orrery-scroll min-h-0 flex-1">
           {/* Live Solar / Lunar Eclipse Telemetry Banner */}
           {!isStar &&
             live?.activeEclipse &&
@@ -2532,7 +2558,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             </button>
           </div>
         </div>
-      )}
+        </div>
+      </div>
     </aside>
   );
 };

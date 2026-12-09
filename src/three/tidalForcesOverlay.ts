@@ -11,6 +11,15 @@ import {
   TidalAlignmentPhase,
   TidalSourceVector,
 } from '../data/tidalForces';
+import {
+  computeVectorGlowPulse,
+  dampScalar,
+  dampUnitVector3,
+} from '../data/velocityVectors';
+import {
+  buildLocalVectorParticleStream,
+  createSmoothVectorGlowMaterial,
+} from './vectorFlowShaders';
 
 export const MAX_TIDAL_MOONS = 4;
 const FIELD_RING_SAMPLES = 16;
@@ -35,6 +44,10 @@ export interface TidalForcesUpdateInput {
   moons: ReadonlyArray<TidalMoonCoordInput>;
   moonCount: number;
   elapsedSec: number;
+  /** Optional frame delta in seconds for smooth exponential interpolation */
+  dt?: number;
+  /** Optional reduced motion preference */
+  reducedMotion?: boolean;
 }
 
 export interface TidalForcesLiveSnapshot {
@@ -71,16 +84,44 @@ export interface TidalForcesLiveSnapshot {
 interface BipolarVectorPair {
   group: THREE.Group;
   posLine: THREE.Line;
+  posShaft: THREE.Mesh;
+  posShaftHalo: THREE.Mesh;
   posCone: THREE.Mesh;
+  posConeHalo: THREE.Mesh;
+  posFlow: ReturnType<typeof buildLocalVectorParticleStream>;
   negLine: THREE.Line;
+  negShaft: THREE.Mesh;
+  negShaftHalo: THREE.Mesh;
   negCone: THREE.Mesh;
+  negConeHalo: THREE.Mesh;
+  negFlow: ReturnType<typeof buildLocalVectorParticleStream>;
   tetherLine: THREE.Line;
+  glowMaterials: THREE.ShaderMaterial[];
+  // Persistent smoothing state (zero per-frame allocations)
+  initialized: boolean;
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  length: number;
+  coneScale: number;
+  tetherReach: number;
+  phaseOffset: number;
+}
+
+interface FieldArrowSmoothState {
+  initialized: boolean;
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  len: number;
+  normMag: number;
 }
 
 export interface BuiltTidalForcesOverlay {
   root: THREE.Group;
   snapshot: TidalForcesLiveSnapshot;
   update: (input: TidalForcesUpdateInput) => void;
+  dispose: () => void;
 }
 
 // Module-scope scratch math objects (zero GC per frame)
@@ -93,17 +134,20 @@ const _quatTmp = new THREE.Quaternion();
 const _fieldOut = { x: 0, y: 0, z: 0 };
 const _starDirObj = { x: 0, y: 0, z: 0 };
 const _domMoonDirObj = { x: 0, y: 0, z: 0 };
+const _dampDirOut = { x: 0, y: 1, z: 0 };
 
 function createBipolarVectorPair(
   baseColorHex: number,
   tipColorHex: number,
-  tetherOpacity: number
+  tetherOpacity: number,
+  phaseOffset: number
 ): BipolarVectorPair {
   const group = new THREE.Group();
   const baseCol = new THREE.Color(baseColorHex);
   const tipCol = new THREE.Color(tipColorHex);
+  const glowMaterials: THREE.ShaderMaterial[] = [];
 
-  const makeShaft = () => {
+  const makeCoreLine = () => {
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(2 * 3);
     const cols = new Float32Array([
@@ -123,7 +167,7 @@ function createBipolarVectorPair(
       new THREE.LineBasicMaterial({
         vertexColors: true,
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.92,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -133,26 +177,75 @@ function createBipolarVectorPair(
     return line;
   };
 
+  // Unit cylinder along +Y from y=0 to y=1
+  const shaftGeo = new THREE.CylinderGeometry(0.032, 0.044, 1.0, 10, 1, false);
+  shaftGeo.translate(0, 0.5, 0);
+  const shaftHaloGeo = new THREE.CylinderGeometry(0.088, 0.108, 1.0, 10, 1, true);
+  shaftHaloGeo.translate(0, 0.5, 0);
+
   const coneGeo = new THREE.ConeGeometry(0.14, 0.44, 14);
-  const makeCone = (opacity: number) => {
-    const mesh = new THREE.Mesh(
-      coneGeo.clone(),
-      new THREE.MeshBasicMaterial({
-        color: tipColorHex,
-        transparent: true,
-        opacity,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    mesh.renderOrder = 11;
+  const coneHaloGeo = new THREE.ConeGeometry(0.23, 0.58, 12, 1, true);
+
+  const makeShaft = (opacity: number, phase: number, isHalo: boolean) => {
+    const mat = createSmoothVectorGlowMaterial({
+      baseColor: baseColorHex,
+      tipColor: tipColorHex,
+      isHalo,
+      isCone: false,
+      baseOpacity: opacity,
+      phaseOffset: phase,
+    });
+    glowMaterials.push(mat);
+    const mesh = new THREE.Mesh((isHalo ? shaftHaloGeo : shaftGeo).clone(), mat);
+    mesh.renderOrder = isHalo ? 9 : 10;
     return mesh;
   };
 
-  const posLine = makeShaft();
-  const negLine = makeShaft();
-  const posCone = makeCone(0.96);
-  const negCone = makeCone(0.84);
+  const makeCone = (opacity: number, phase: number, isHalo: boolean) => {
+    const mat = createSmoothVectorGlowMaterial({
+      baseColor: baseColorHex,
+      tipColor: tipColorHex,
+      isHalo,
+      isCone: true,
+      baseOpacity: opacity,
+      phaseOffset: phase,
+    });
+    glowMaterials.push(mat);
+    const mesh = new THREE.Mesh((isHalo ? coneHaloGeo : coneGeo).clone(), mat);
+    mesh.renderOrder = isHalo ? 10 : 11;
+    return mesh;
+  };
+
+  const posLine = makeCoreLine();
+  const negLine = makeCoreLine();
+  const posShaft = makeShaft(0.88, phaseOffset, false);
+  const posShaftHalo = makeShaft(0.56, phaseOffset, true);
+  const negShaft = makeShaft(0.78, phaseOffset + 1.1, false);
+  const negShaftHalo = makeShaft(0.48, phaseOffset + 1.1, true);
+  const posCone = makeCone(0.96, phaseOffset, false);
+  const posConeHalo = makeCone(0.62, phaseOffset, true);
+  const negCone = makeCone(0.86, phaseOffset + 1.1, false);
+  const negConeHalo = makeCone(0.54, phaseOffset + 1.1, true);
+
+  // GPU helical particle flow streams along both bipolar tidal acceleration shafts
+  const posFlow = buildLocalVectorParticleStream({
+    particleCount: 16,
+    baseColor: baseColorHex,
+    tipColor: tipColorHex,
+    pointSize: 2.35,
+    opacity: 0.86,
+    axis: 'y',
+    phaseOffset,
+  });
+  const negFlow = buildLocalVectorParticleStream({
+    particleCount: 14,
+    baseColor: baseColorHex,
+    tipColor: tipColorHex,
+    pointSize: 2.1,
+    opacity: 0.74,
+    axis: 'y',
+    phaseOffset: phaseOffset + 1.1,
+  });
 
   // Subtle sightline tether linking the sub-perturber tip toward the star or moon
   const tetherGeo = new THREE.BufferGeometry();
@@ -182,10 +275,52 @@ function createBipolarVectorPair(
   tetherLine.frustumCulled = false;
   tetherLine.renderOrder = 8;
 
-  group.add(posLine, posCone, negLine, negCone, tetherLine);
-  coneGeo.dispose();
+  group.add(
+    posLine,
+    posShaft,
+    posShaftHalo,
+    posCone,
+    posConeHalo,
+    posFlow.points,
+    negLine,
+    negShaft,
+    negShaftHalo,
+    negCone,
+    negConeHalo,
+    negFlow.points,
+    tetherLine
+  );
 
-  return { group, posLine, posCone, negLine, negCone, tetherLine };
+  shaftGeo.dispose();
+  shaftHaloGeo.dispose();
+  coneGeo.dispose();
+  coneHaloGeo.dispose();
+
+  return {
+    group,
+    posLine,
+    posShaft,
+    posShaftHalo,
+    posCone,
+    posConeHalo,
+    posFlow,
+    negLine,
+    negShaft,
+    negShaftHalo,
+    negCone,
+    negConeHalo,
+    negFlow,
+    tetherLine,
+    glowMaterials,
+    initialized: false,
+    dirX: 1,
+    dirY: 0,
+    dirZ: 0,
+    length: 1,
+    coneScale: 0.8,
+    tetherReach: 0,
+    phaseOffset,
+  };
 }
 
 function updateBipolarPair(
@@ -194,29 +329,103 @@ function updateBipolarPair(
   dirY: number,
   dirZ: number,
   surfaceOffset: number,
-  length: number,
-  coneScale: number,
-  tetherReach: number
+  targetLength: number,
+  targetConeScale: number,
+  targetTetherReach: number,
+  dt: number,
+  elapsedSec: number,
+  energyNorm: number,
+  reducedMotion: boolean,
+  forceSnap: boolean
 ): void {
-  _dirVec.set(dirX, dirY, dirZ).normalize();
+  const snapNow = forceSnap || !pair.initialized || reducedMotion;
+  if (snapNow) {
+    pair.initialized = true;
+    pair.dirX = dirX;
+    pair.dirY = dirY;
+    pair.dirZ = dirZ;
+    pair.length = targetLength;
+    pair.coneScale = targetConeScale;
+    pair.tetherReach = targetTetherReach;
+  } else {
+    const dirLambda = 12.5;
+    const scalarLambda = 10.5;
+    dampUnitVector3(
+      pair.dirX,
+      pair.dirY,
+      pair.dirZ,
+      dirX,
+      dirY,
+      dirZ,
+      dirLambda,
+      dt,
+      _dampDirOut
+    );
+    pair.dirX = _dampDirOut.x;
+    pair.dirY = _dampDirOut.y;
+    pair.dirZ = _dampDirOut.z;
+    pair.length = dampScalar(pair.length, targetLength, scalarLambda, dt);
+    pair.coneScale = dampScalar(pair.coneScale, targetConeScale, scalarLambda, dt);
+    pair.tetherReach = dampScalar(pair.tetherReach, targetTetherReach, scalarLambda, dt);
+  }
+
+  const reducedFloat = reducedMotion ? 1.0 : 0.0;
+  for (let i = 0; i < pair.glowMaterials.length; i++) {
+    const mat = pair.glowMaterials[i];
+    mat.uniforms.uTime.value = elapsedSec;
+    mat.uniforms.uEnergy.value = energyNorm;
+    mat.uniforms.uReducedMotion.value = reducedFloat;
+  }
+
+  const pulse = computeVectorGlowPulse(elapsedSec, pair.phaseOffset, energyNorm, reducedMotion);
+
+  _dirVec.set(pair.dirX, pair.dirY, pair.dirZ).normalize();
   _negDirVec.copy(_dirVec).negate();
 
+  const coneScale = pair.coneScale;
+  const length = pair.length;
   const coneH = 0.44 * coneScale;
-  const shaftEnd = surfaceOffset + Math.max(0.18, length - coneH * 0.55);
+  const shaftLen = Math.max(0.18, length - coneH * 0.55);
+  const shaftEnd = surfaceOffset + shaftLen;
   const tipDist = surfaceOffset + length;
+  const shaftRadScale = THREE.MathUtils.clamp(coneScale * 0.95, 0.55, 1.45);
+  const haloRadScale = shaftRadScale * pulse.haloScale;
 
-  // Sub-perturber (+dir) shaft & cone
+  // Sub-perturber (+dir) core line, glowing shaft, halo & arrowhead
   const posAttr = pair.posLine.geometry.getAttribute('position') as THREE.BufferAttribute;
   posAttr.setXYZ(0, _dirVec.x * surfaceOffset, _dirVec.y * surfaceOffset, _dirVec.z * surfaceOffset);
   posAttr.setXYZ(1, _dirVec.x * shaftEnd, _dirVec.y * shaftEnd, _dirVec.z * shaftEnd);
   posAttr.needsUpdate = true;
 
-  pair.posCone.position.copy(_dirVec).multiplyScalar(tipDist - coneH * 0.45);
   _quatTmp.setFromUnitVectors(_upY, _dirVec);
-  pair.posCone.quaternion.copy(_quatTmp);
-  pair.posCone.scale.setScalar(coneScale);
 
-  // Anti-perturber (-dir) shaft & cone (classic symmetric tidal bulge pair)
+  pair.posShaft.position.copy(_dirVec).multiplyScalar(surfaceOffset);
+  pair.posShaft.quaternion.copy(_quatTmp);
+  pair.posShaft.scale.set(shaftRadScale, shaftLen, shaftRadScale);
+
+  pair.posShaftHalo.position.copy(_dirVec).multiplyScalar(surfaceOffset);
+  pair.posShaftHalo.quaternion.copy(_quatTmp);
+  pair.posShaftHalo.scale.set(haloRadScale, shaftLen, haloRadScale);
+
+  const posConeScale = coneScale * (1 + (pulse.haloScale - 1) * 0.28);
+  pair.posCone.position.copy(_dirVec).multiplyScalar(tipDist - coneH * 0.45);
+  pair.posCone.quaternion.copy(_quatTmp);
+  pair.posCone.scale.setScalar(posConeScale);
+
+  pair.posConeHalo.position.copy(_dirVec).multiplyScalar(tipDist - coneH * 0.48);
+  pair.posConeHalo.quaternion.copy(_quatTmp);
+  pair.posConeHalo.scale.setScalar(coneScale * pulse.haloScale);
+
+  const flowSpan = Math.max(0.24, shaftLen + coneH * 0.65);
+  pair.posFlow.points.quaternion.copy(_quatTmp);
+  pair.posFlow.material.uniforms.uTime.value = elapsedSec;
+  pair.posFlow.material.uniforms.uEnergy.value = energyNorm;
+  pair.posFlow.material.uniforms.uReducedMotion.value = reducedFloat;
+  pair.posFlow.material.uniforms.uStartOffset.value = surfaceOffset;
+  pair.posFlow.material.uniforms.uFlowLength.value = flowSpan;
+  pair.posFlow.material.uniforms.uSwirlRadius.value = Math.max(0.05, shaftRadScale * 0.14);
+
+  // Anti-perturber (-dir) core line, glowing shaft, halo & arrowhead
   const negAttr = pair.negLine.geometry.getAttribute('position') as THREE.BufferAttribute;
   negAttr.setXYZ(
     0,
@@ -232,29 +441,86 @@ function updateBipolarPair(
   );
   negAttr.needsUpdate = true;
 
-  pair.negCone.position.copy(_negDirVec).multiplyScalar(tipDist - coneH * 0.45);
   _quatTmp.setFromUnitVectors(_upY, _negDirVec);
+
+  pair.negShaft.position.copy(_negDirVec).multiplyScalar(surfaceOffset);
+  pair.negShaft.quaternion.copy(_quatTmp);
+  pair.negShaft.scale.set(shaftRadScale * 0.92, shaftLen, shaftRadScale * 0.92);
+
+  pair.negShaftHalo.position.copy(_negDirVec).multiplyScalar(surfaceOffset);
+  pair.negShaftHalo.quaternion.copy(_quatTmp);
+  pair.negShaftHalo.scale.set(haloRadScale * 0.92, shaftLen, haloRadScale * 0.92);
+
+  pair.negCone.position.copy(_negDirVec).multiplyScalar(tipDist - coneH * 0.45);
   pair.negCone.quaternion.copy(_quatTmp);
-  pair.negCone.scale.setScalar(coneScale * 0.92);
+  pair.negCone.scale.setScalar(posConeScale * 0.92);
+
+  pair.negConeHalo.position.copy(_negDirVec).multiplyScalar(tipDist - coneH * 0.48);
+  pair.negConeHalo.quaternion.copy(_quatTmp);
+  pair.negConeHalo.scale.setScalar(coneScale * 0.92 * pulse.haloScale);
+
+  pair.negFlow.points.quaternion.copy(_quatTmp);
+  pair.negFlow.material.uniforms.uTime.value = elapsedSec;
+  pair.negFlow.material.uniforms.uEnergy.value = energyNorm;
+  pair.negFlow.material.uniforms.uReducedMotion.value = reducedFloat;
+  pair.negFlow.material.uniforms.uStartOffset.value = surfaceOffset;
+  pair.negFlow.material.uniforms.uFlowLength.value = flowSpan;
+  pair.negFlow.material.uniforms.uSwirlRadius.value = Math.max(0.045, shaftRadScale * 0.125);
 
   // Sightline tether from sub-perturber tip toward star / orbiting moon
   const tetherAttr = pair.tetherLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-  if (tetherReach > tipDist + 0.15) {
+  if (pair.tetherReach > tipDist + 0.15) {
     pair.tetherLine.visible = true;
-    tetherAttr.setXYZ(0, _dirVec.x * (tipDist + 0.08), _dirVec.y * (tipDist + 0.08), _dirVec.z * (tipDist + 0.08));
-    tetherAttr.setXYZ(1, _dirVec.x * tetherReach, _dirVec.y * tetherReach, _dirVec.z * tetherReach);
+    tetherAttr.setXYZ(
+      0,
+      _dirVec.x * (tipDist + 0.08),
+      _dirVec.y * (tipDist + 0.08),
+      _dirVec.z * (tipDist + 0.08)
+    );
+    tetherAttr.setXYZ(
+      1,
+      _dirVec.x * pair.tetherReach,
+      _dirVec.y * pair.tetherReach,
+      _dirVec.z * pair.tetherReach
+    );
     tetherAttr.needsUpdate = true;
   } else {
     pair.tetherLine.visible = false;
   }
 }
 
+function disposeBipolarPair(pair: BipolarVectorPair): void {
+  const disposeMesh = (m: THREE.Mesh) => {
+    m.geometry.dispose();
+    (m.material as THREE.Material).dispose();
+  };
+  const disposeLine = (l: THREE.Line) => {
+    l.geometry.dispose();
+    (l.material as THREE.Material).dispose();
+  };
+  disposeLine(pair.posLine);
+  disposeLine(pair.negLine);
+  disposeLine(pair.tetherLine);
+  disposeMesh(pair.posShaft);
+  disposeMesh(pair.posShaftHalo);
+  disposeMesh(pair.posCone);
+  disposeMesh(pair.posConeHalo);
+  disposeMesh(pair.negShaft);
+  disposeMesh(pair.negShaftHalo);
+  disposeMesh(pair.negCone);
+  disposeMesh(pair.negConeHalo);
+  pair.posFlow.geometry.dispose();
+  pair.posFlow.material.dispose();
+  pair.negFlow.geometry.dispose();
+  pair.negFlow.material.dispose();
+}
+
 /**
  * Builds the real-time 3D Tidal Forces vector overlay anchored to the currently focused
  * planet, visualizing:
- * 1. Primary star bipolar tidal stretch vectors (warm amber)
- * 2. Nearby moon bipolar tidal stretch vectors + orbital tethers (crisp sky cyan)
- * 3. Superposed 16-vector quadrupole tidal field ring (magenta stretch / blue compression)
+ * 1. Primary star bipolar tidal acceleration vectors (warm amber, pulsing glow + smooth interpolation)
+ * 2. Nearby moon bipolar tidal acceleration vectors + orbital tethers (crisp sky cyan, pulsing glow)
+ * 3. Superposed 16-vector quadrupole tidal acceleration field ring (magenta stretch / blue compression)
  * 4. Smoothly deformed quadrupole tidal bulge contour reacting live to Spring/Neap phases
  */
 export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
@@ -263,13 +529,13 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
   root.visible = false;
 
   // 1. Primary Star bipolar tidal vectors (warm amber/gold)
-  const starPair = createBipolarVectorPair(0xd97706, 0xfbbf24, 0.36);
+  const starPair = createBipolarVectorPair(0xd97706, 0xfbbf24, 0.36, 0.0);
   root.add(starPair.group);
 
   // 2. Pool of Moon bipolar tidal vectors (crisp cyan-sky)
   const moonPairs: BipolarVectorPair[] = [];
   for (let i = 0; i < MAX_TIDAL_MOONS; i++) {
-    const mp = createBipolarVectorPair(0x0284c7, 0x38bdf8, 0.42);
+    const mp = createBipolarVectorPair(0x0284c7, 0x38bdf8, 0.42, 1.35 + i * 0.95);
     mp.group.visible = false;
     root.add(mp.group);
     moonPairs.push(mp);
@@ -286,38 +552,62 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
   fieldGeo.setAttribute('position', fieldPosAttr);
   fieldGeo.setAttribute('color', fieldColAttr);
 
-  const fieldVectors = new THREE.LineSegments(
-    fieldGeo,
-    new THREE.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
+  const fieldVectorsMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const fieldVectors = new THREE.LineSegments(fieldGeo, fieldVectorsMat);
   fieldVectors.frustumCulled = false;
   fieldVectors.renderOrder = 9;
   root.add(fieldVectors);
 
   const fieldTipGeo = new THREE.ConeGeometry(0.068, 0.2, 10);
+  const fieldTipHaloGeo = new THREE.ConeGeometry(0.115, 0.27, 10, 1, true);
   const fieldTipMeshes: THREE.Mesh[] = [];
+  const fieldTipHalos: THREE.Mesh[] = [];
+  const fieldSmoothStates: FieldArrowSmoothState[] = [];
+
   for (let i = 0; i < FIELD_RING_SAMPLES; i++) {
-    const tip = new THREE.Mesh(
-      fieldTipGeo.clone(),
-      new THREE.MeshBasicMaterial({
-        color: 0xe879f9,
-        transparent: true,
-        opacity: 0.92,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
+    const tipMat = createSmoothVectorGlowMaterial({
+      baseColor: 0xc026d3,
+      tipColor: 0xf5d0fe,
+      isHalo: false,
+      isCone: true,
+      baseOpacity: 0.92,
+      phaseOffset: (i / FIELD_RING_SAMPLES) * Math.PI * 2,
+    });
+    const tip = new THREE.Mesh(fieldTipGeo.clone(), tipMat);
     tip.renderOrder = 10;
     root.add(tip);
     fieldTipMeshes.push(tip);
+
+    const haloMat = createSmoothVectorGlowMaterial({
+      baseColor: 0xc026d3,
+      tipColor: 0xf5d0fe,
+      isHalo: true,
+      isCone: true,
+      baseOpacity: 0.56,
+      phaseOffset: (i / FIELD_RING_SAMPLES) * Math.PI * 2,
+    });
+    const halo = new THREE.Mesh(fieldTipHaloGeo.clone(), haloMat);
+    halo.renderOrder = 9;
+    root.add(halo);
+    fieldTipHalos.push(halo);
+
+    fieldSmoothStates.push({
+      initialized: false,
+      dirX: 1,
+      dirY: 0,
+      dirZ: 0,
+      len: 0.4,
+      normMag: 0.5,
+    });
   }
   fieldTipGeo.dispose();
+  fieldTipHaloGeo.dispose();
 
   // 4. Smooth quadrupole tidal bulge envelope contour (deforms dynamically from Spring to Neap)
   const bulgeGeo = new THREE.BufferGeometry();
@@ -330,16 +620,14 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
   bulgeGeo.setAttribute('position', bulgePosAttr);
   bulgeGeo.setAttribute('color', bulgeColAttr);
 
-  const bulgeContour = new THREE.LineLoop(
-    bulgeGeo,
-    new THREE.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.62,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
+  const bulgeContourMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.62,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const bulgeContour = new THREE.LineLoop(bulgeGeo, bulgeContourMat);
   bulgeContour.frustumCulled = false;
   bulgeContour.renderOrder = 8;
   root.add(bulgeContour);
@@ -388,8 +676,24 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
     moonTipZ: 0,
   };
 
+  const stretchBaseColor = new THREE.Color(0xc026d3);
+  const stretchTipColor = new THREE.Color(0xf5d0fe);
+  const compressBaseColor = new THREE.Color(0x2563eb);
+  const compressTipColor = new THREE.Color(0x93c5fd);
   const stretchColor = new THREE.Color(0xe879f9);
   const compressColor = new THREE.Color(0x60a5fa);
+
+  let lastPlanetId = '';
+
+  const resetSmoothing = () => {
+    starPair.initialized = false;
+    for (let m = 0; m < moonPairs.length; m++) {
+      moonPairs[m].initialized = false;
+    }
+    for (let s = 0; s < fieldSmoothStates.length; s++) {
+      fieldSmoothStates[s].initialized = false;
+    }
+  };
 
   const update = (input: TidalForcesUpdateInput) => {
     const {
@@ -404,9 +708,12 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
       moons,
       moonCount,
       elapsedSec,
+      dt = 0.016,
+      reducedMotion = false,
     } = input;
 
     if (!visible || !planet) {
+      if (root.visible) resetSmoothing();
       root.visible = false;
       snapshot.active = false;
       snapshot.hasDominantMoonTip = false;
@@ -415,10 +722,17 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
 
     const starDistScene = Math.hypot(planetX, planetY, planetZ);
     if (starDistScene < 1e-4) {
+      if (root.visible) resetSmoothing();
       root.visible = false;
       snapshot.active = false;
       snapshot.hasDominantMoonTip = false;
       return;
+    }
+
+    const planetSwitched = planet.id !== lastPlanetId;
+    if (planetSwitched) {
+      resetSmoothing();
+      lastPlanetId = planet.id;
     }
 
     root.visible = true;
@@ -485,9 +799,17 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
     const surfaceOffset = visR * 1.15;
     const baseConeScale = THREE.MathUtils.clamp(visR * 0.72, 0.52, 1.35);
 
-    // 1. Update Primary Star bipolar tidal vectors
+    // 1. Update Primary Star bipolar tidal vectors (smoothly interpolated + pulsing glow)
     const starLen = computeTidalVectorLength(starAccelMs2, maxSourceAccel, visR);
-    const starTetherReach = Math.min(starDistScene * 0.55, surfaceOffset + starLen + Math.max(2.6, visR * 3.0));
+    const starTetherReach = Math.min(
+      starDistScene * 0.55,
+      surfaceOffset + starLen + Math.max(2.6, visR * 3.0)
+    );
+    const starEnergyNorm = THREE.MathUtils.clamp(
+      starAccelMs2 / Math.max(1e-30, maxSourceAccel),
+      0.25,
+      1.0
+    );
     updateBipolarPair(
       starPair,
       starDirX,
@@ -496,13 +818,18 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
       surfaceOffset,
       starLen,
       baseConeScale,
-      starTetherReach
+      starTetherReach,
+      dt,
+      elapsedSec,
+      starEnergyNorm,
+      reducedMotion,
+      planetSwitched
     );
 
-    const starTipDist = surfaceOffset + starLen + 0.16;
-    snapshot.starTipX = planetX + starDirX * starTipDist;
-    snapshot.starTipY = planetY + starDirY * starTipDist;
-    snapshot.starTipZ = planetZ + starDirZ * starTipDist;
+    const starTipDist = surfaceOffset + starPair.length + 0.16;
+    snapshot.starTipX = planetX + starPair.dirX * starTipDist;
+    snapshot.starTipY = planetY + starPair.dirY * starTipDist;
+    snapshot.starTipZ = planetZ + starPair.dirZ * starTipDist;
 
     // 2. Update Nearby Moon bipolar tidal vectors + tethers
     snapshot.hasDominantMoonTip = false;
@@ -510,6 +837,7 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
       const mp = moonPairs[m];
       if (m >= clampedMoonCount) {
         mp.group.visible = false;
+        mp.initialized = false;
         continue;
       }
       const mc = moons[m];
@@ -519,6 +847,7 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
       const dScene = Math.hypot(dx, dy, dz);
       if (dScene < 1e-4) {
         mp.group.visible = false;
+        mp.initialized = false;
         continue;
       }
       const uX = dx / dScene;
@@ -526,31 +855,51 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
       const uZ = dz / dScene;
       const moonAccel = computeMoonTidalAccelerationMs2(mc.spec, planet);
       const rawMoonLen = computeTidalVectorLength(moonAccel, maxSourceAccel, visR);
-      // Keep the moon tidal arrow neatly inside the moon's orbit radius so arrowhead never clips the moon
-      const maxAllowableMoonLen = Math.max(0.45, dScene - surfaceOffset - mc.spec.radiusScene * 1.45);
+      const maxAllowableMoonLen = Math.max(
+        0.45,
+        dScene - surfaceOffset - mc.spec.radiusScene * 1.45
+      );
       const moonLen = Math.min(rawMoonLen, maxAllowableMoonLen);
       const moonConeScale = baseConeScale * (m === dominantMoonIdx ? 0.96 : 0.78);
       const tetherEnd = Math.max(0, dScene - mc.spec.radiusScene * 1.3);
+      const moonEnergyNorm = THREE.MathUtils.clamp(
+        moonAccel / Math.max(1e-30, maxSourceAccel),
+        0.2,
+        1.0
+      );
 
       mp.group.visible = true;
-      updateBipolarPair(mp, uX, uY, uZ, surfaceOffset, moonLen, moonConeScale, tetherEnd);
+      updateBipolarPair(
+        mp,
+        uX,
+        uY,
+        uZ,
+        surfaceOffset,
+        moonLen,
+        moonConeScale,
+        tetherEnd,
+        dt,
+        elapsedSec,
+        moonEnergyNorm,
+        reducedMotion,
+        planetSwitched
+      );
 
       if (m === dominantMoonIdx) {
-        const mTipDist = surfaceOffset + moonLen + 0.14;
+        const mTipDist = surfaceOffset + mp.length + 0.14;
         snapshot.hasDominantMoonTip = true;
-        snapshot.moonTipX = planetX + uX * mTipDist;
-        snapshot.moonTipY = planetY + uY * mTipDist;
-        snapshot.moonTipZ = planetZ + uZ * mTipDist;
+        snapshot.moonTipX = planetX + mp.dirX * mTipDist;
+        snapshot.moonTipY = planetY + mp.dirY * mTipDist;
+        snapshot.moonTipZ = planetZ + mp.dirZ * mTipDist;
         _domMoonDirObj.x = uX;
         _domMoonDirObj.y = uY;
         _domMoonDirObj.z = uZ;
       }
     }
 
-    // 3. Update 16-vector Superposed Quadrupole Tidal Field Ring
+    // 3. Update 16-vector Superposed Quadrupole Tidal Field Ring (smoothly damped + pulsing glow)
     const ringRadius = visR * 1.24;
     let peakRingMag = 1e-30;
-    // First pass: find instantaneous peak vector magnitude around the ring for clean normalization
     for (let s = 0; s < FIELD_RING_SAMPLES; s++) {
       const ang = (s / FIELD_RING_SAMPLES) * Math.PI * 2;
       const nx = Math.cos(ang);
@@ -562,7 +911,7 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
 
     const maxFieldArrowLen = Math.max(visR * 0.92, 0.72);
     const fieldTipScale = THREE.MathUtils.clamp(visR * 0.65, 0.45, 1.15);
-    const shimmer = 0.92 + 0.08 * Math.sin(elapsedSec * 2.4);
+    const reducedFloat = reducedMotion ? 1.0 : 0.0;
 
     for (let s = 0; s < FIELD_RING_SAMPLES; s++) {
       const ang = (s / FIELD_RING_SAMPLES) * Math.PI * 2;
@@ -577,38 +926,100 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
         _fieldOut
       );
       const mag = Math.hypot(_fieldOut.x, _fieldOut.y, _fieldOut.z);
-      const normMag = Math.min(1, mag / peakRingMag);
-      const vecLen = (0.24 + 0.76 * normMag) * maxFieldArrowLen;
+      const targetNormMag = Math.min(1, mag / peakRingMag);
+      const targetVecLen = (0.24 + 0.76 * targetNormMag) * maxFieldArrowLen;
 
+      let tgtDX = nx;
+      let tgtDY = 0;
+      let tgtDZ = nz;
       if (mag > 1e-32) {
-        _dirVec.set(_fieldOut.x / mag, _fieldOut.y / mag, _fieldOut.z / mag);
-      } else {
-        _dirVec.set(nx, 0, nz);
+        tgtDX = _fieldOut.x / mag;
+        tgtDY = _fieldOut.y / mag;
+        tgtDZ = _fieldOut.z / mag;
       }
 
-      // Outward stretch starts at ringRadius pointing outward; inward compression starts slightly outside pointing inward toward ringRadius
+      const fst = fieldSmoothStates[s];
+      if (!fst.initialized || reducedMotion || planetSwitched) {
+        fst.initialized = true;
+        fst.dirX = tgtDX;
+        fst.dirY = tgtDY;
+        fst.dirZ = tgtDZ;
+        fst.len = targetVecLen;
+        fst.normMag = targetNormMag;
+      } else {
+        dampUnitVector3(
+          fst.dirX,
+          fst.dirY,
+          fst.dirZ,
+          tgtDX,
+          tgtDY,
+          tgtDZ,
+          12.0,
+          dt,
+          _dampDirOut
+        );
+        fst.dirX = _dampDirOut.x;
+        fst.dirY = _dampDirOut.y;
+        fst.dirZ = _dampDirOut.z;
+        fst.len = dampScalar(fst.len, targetVecLen, 10.5, dt);
+        fst.normMag = dampScalar(fst.normMag, targetNormMag, 10.5, dt);
+      }
+
+      const samplePulse = computeVectorGlowPulse(
+        elapsedSec,
+        (s / FIELD_RING_SAMPLES) * Math.PI * 2,
+        fst.normMag,
+        reducedMotion
+      );
+
+      _dirVec.set(fst.dirX, fst.dirY, fst.dirZ);
+
       const isStretch = radialComp >= 0;
-      const startR = isStretch ? ringRadius : ringRadius + vecLen * 0.82;
+      const startR = isStretch ? ringRadius : ringRadius + fst.len * 0.82;
       _tmpVecA.set(nx * startR, 0, nz * startR);
-      _tmpVecB.copy(_tmpVecA).addScaledVector(_dirVec, vecLen);
+      _tmpVecB.copy(_tmpVecA).addScaledVector(_dirVec, fst.len);
 
       const vBase = s * 2;
       fieldPosAttr.setXYZ(vBase, _tmpVecA.x, _tmpVecA.y, _tmpVecA.z);
       fieldPosAttr.setXYZ(vBase + 1, _tmpVecB.x, _tmpVecB.y, _tmpVecB.z);
 
       const col = isStretch ? stretchColor : compressColor;
-      const dim = (0.45 + 0.55 * normMag) * shimmer;
+      const dim = (0.48 + 0.52 * fst.normMag) * samplePulse.shimmerOpacity;
       fieldColAttr.setXYZ(vBase, col.r * 0.45 * dim, col.g * 0.45 * dim, col.b * 0.45 * dim);
       fieldColAttr.setXYZ(vBase + 1, col.r * dim, col.g * dim, col.b * dim);
 
+      _quatTmp.setFromUnitVectors(_upY, _dirVec);
+      const baseTipScale = fieldTipScale * (0.68 + 0.35 * fst.normMag);
+
       const tip = fieldTipMeshes[s];
       tip.position.copy(_tmpVecB);
-      _quatTmp.setFromUnitVectors(_upY, _dirVec);
       tip.quaternion.copy(_quatTmp);
-      tip.scale.setScalar(fieldTipScale * (0.68 + 0.35 * normMag));
-      const tipMat = tip.material as THREE.MeshBasicMaterial;
-      tipMat.color.copy(col);
-      tipMat.opacity = 0.72 + 0.25 * normMag;
+      tip.scale.setScalar(baseTipScale * (1 + (samplePulse.haloScale - 1) * 0.25));
+      const tipMat = tip.material as THREE.ShaderMaterial;
+      tipMat.uniforms.uTime.value = elapsedSec;
+      tipMat.uniforms.uEnergy.value = fst.normMag;
+      tipMat.uniforms.uReducedMotion.value = reducedFloat;
+      (tipMat.uniforms.uBaseColor.value as THREE.Color).copy(
+        isStretch ? stretchBaseColor : compressBaseColor
+      );
+      (tipMat.uniforms.uTipColor.value as THREE.Color).copy(
+        isStretch ? stretchTipColor : compressTipColor
+      );
+
+      const halo = fieldTipHalos[s];
+      halo.position.copy(_tmpVecB);
+      halo.quaternion.copy(_quatTmp);
+      halo.scale.setScalar(baseTipScale * samplePulse.haloScale);
+      const haloMat = halo.material as THREE.ShaderMaterial;
+      haloMat.uniforms.uTime.value = elapsedSec;
+      haloMat.uniforms.uEnergy.value = fst.normMag;
+      haloMat.uniforms.uReducedMotion.value = reducedFloat;
+      (haloMat.uniforms.uBaseColor.value as THREE.Color).copy(
+        isStretch ? stretchBaseColor : compressBaseColor
+      );
+      (haloMat.uniforms.uTipColor.value as THREE.Color).copy(
+        isStretch ? stretchTipColor : compressTipColor
+      );
     }
     fieldPosAttr.needsUpdate = true;
     fieldColAttr.needsUpdate = true;
@@ -617,6 +1028,9 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
     const totalPeakSum = starAccelMs2 + totalMoonAccelMs2;
     const bulgeBaseR = visR * 1.38;
     const bulgeAmp = visR * 0.36;
+    const bulgePulse = computeVectorGlowPulse(elapsedSec, 0.4, 0.55, reducedMotion);
+    bulgeContourMat.opacity = 0.54 + 0.16 * bulgePulse.shimmerOpacity;
+
     for (let k = 0; k < BULGE_RING_SEGMENTS; k++) {
       const ang = (k / BULGE_RING_SEGMENTS) * Math.PI * 2;
       const nx = Math.cos(ang);
@@ -681,9 +1095,29 @@ export function buildTidalForcesOverlayGroup(): BuiltTidalForcesOverlay {
     snapshot.formattedPeakNetAccel = formatTidalAcceleration(peakRingMag);
   };
 
+  const dispose = () => {
+    disposeBipolarPair(starPair);
+    for (const mp of moonPairs) {
+      disposeBipolarPair(mp);
+    }
+    fieldGeo.dispose();
+    fieldVectorsMat.dispose();
+    for (const tip of fieldTipMeshes) {
+      tip.geometry.dispose();
+      (tip.material as THREE.Material).dispose();
+    }
+    for (const halo of fieldTipHalos) {
+      halo.geometry.dispose();
+      (halo.material as THREE.Material).dispose();
+    }
+    bulgeGeo.dispose();
+    bulgeContourMat.dispose();
+  };
+
   return {
     root,
     snapshot,
     update,
+    dispose,
   };
 }

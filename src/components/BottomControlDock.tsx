@@ -16,6 +16,7 @@ import {
   Link2,
   Lock,
   Navigation,
+  Orbit,
   Palette,
   Pause,
   Play,
@@ -135,6 +136,9 @@ interface BottomControlDockProps {
   onOpenXrGuide?: () => void;
   onCopyOrbitPathUrl?: () => Promise<boolean>;
   onOpenOrbitPathShareQr?: () => void;
+  customBodiesOpen?: boolean;
+  customBodiesCount?: number;
+  onToggleCustomBodies?: () => void;
 }
 
 const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
@@ -184,6 +188,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onOpenXrGuide,
   onCopyOrbitPathUrl,
   onOpenOrbitPathShareQr,
+  customBodiesOpen = false,
+  customBodiesCount = 0,
+  onToggleCustomBodies,
 }) => {
   const [fastTravelOpen, setFastTravelOpen] = useState(false);
   const [fastTravelScope, setFastTravelScope] = useState<'current' | 'all'>('current');
@@ -2341,6 +2348,33 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 </span>
               )}
             </button>
+
+            {onToggleCustomBodies && (
+              <button
+                type="button"
+                aria-expanded={customBodiesOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setFastTravelOpen(false);
+                  setOrbitColorsOpen(false);
+                  onToggleCustomBodies();
+                }}
+                title="Input Keplerian elements for custom asteroids or comets"
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  customBodiesOpen || customBodiesCount > 0
+                    ? 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
+                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <Orbit className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>Custom Orbits</span>
+                {customBodiesCount > 0 && (
+                  <span className="font-mono-tabular text-[10px] text-cyan-300">
+                    · {customBodiesCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
 

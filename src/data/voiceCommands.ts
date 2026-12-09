@@ -58,6 +58,7 @@ export type VoiceCommandAction =
   | { type: 'soundscape-toggle'; enabled?: boolean; layer?: SoundscapeLayerKey }
   | { type: 'transit-alerts-toggle'; enabled?: boolean }
   | { type: 'trail-fade-preset'; preset: 'uniform' | 'subtle' | 'balanced' | 'comet' }
+  | { type: 'open-custom-orbits'; bodyType?: 'asteroid' | 'comet'; presetId?: string }
   | { type: 'open-transit-log' }
   | {
       type: 'fast-forward-event';
@@ -950,6 +951,44 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
         },
       };
     }
+  }
+
+  // 8a. Custom Keplerian Asteroid & Comet Simulator commands (checked before generic "orbits" overlay toggle)
+  if (
+    containsPhrase(text, 'halley') ||
+    containsPhrase(text, 'halleys comet') ||
+    containsPhrase(text, 'simulate halley')
+  ) {
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary: 'Launched 1P/Halley comet orbit simulation',
+      action: { type: 'open-custom-orbits', bodyType: 'comet', presetId: 'halley' },
+    };
+  }
+
+  if (
+    containsPhrase(text, 'custom orbit') ||
+    containsPhrase(text, 'custom orbits') ||
+    containsPhrase(text, 'keplerian element') ||
+    containsPhrase(text, 'keplerian elements') ||
+    containsPhrase(text, 'add comet') ||
+    containsPhrase(text, 'custom comet') ||
+    containsPhrase(text, 'simulate comet') ||
+    containsPhrase(text, 'add asteroid') ||
+    containsPhrase(text, 'custom asteroid') ||
+    containsPhrase(text, 'simulate asteroid')
+  ) {
+    const bodyType = containsPhrase(text, 'asteroid') ? 'asteroid' : 'comet';
+    return {
+      matched: true,
+      transcript: trimmed,
+      summary:
+        bodyType === 'asteroid'
+          ? 'Opened Custom Keplerian Asteroid Builder'
+          : 'Opened Custom Keplerian Comet Builder',
+      action: { type: 'open-custom-orbits', bodyType },
+    };
   }
 
   // 8b. Solar Ejecta & Gravity Assist overlays (checked before Star Systems so "solar" system alias doesn't hijack "solar ejecta")

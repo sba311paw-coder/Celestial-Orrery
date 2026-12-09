@@ -172,3 +172,370 @@ export function formatVelocityKmS(velocityKmS: number): string {
   if (velocityKmS >= 10) return `${velocityKmS.toFixed(1)} km/s`;
   return `${velocityKmS.toFixed(2)} km/s`;
 }
+
+/**
+ * Standard Solar gravitational acceleration at 1 AU:
+ * G * M_sun / (1 AU)^2 ≈ 5.93008e-3 m/s^2.
+ */
+export const SOLAR_GRAVITY_AT_1AU_MS2 = 0.00593008;
+
+/**
+ * Computes frame-rate-independent exponential damping alpha in `[0, 1]`:
+ * `1 - exp(-lambda * clamp(dt, 0, 0.25))`.
+ */
+export function computeExpDampAlpha(lambda: number, dt: number): number {
+  if (!Number.isFinite(dt) || dt <= 0) return 0;
+  if (!Number.isFinite(lambda)) return lambda > 0 ? 1 : 0;
+  if (lambda <= 0) return 0;
+  const clampedDt = Math.min(dt, 0.25);
+  return 1 - Math.exp(-lambda * clampedDt);
+}
+
+/**
+ * Smoothly damps a scalar value toward `target` using exponential decay.
+ */
+export function dampScalar(
+  current: number,
+  target: number,
+  lambda: number,
+  dt: number
+): number {
+  const alpha = computeExpDampAlpha(lambda, dt);
+  return current + (target - current) * alpha;
+}
+
+/**
+ * Smoothly interpolates a 3D unit direction vector toward a target unit direction
+ * using exponential spherical interpolation (SLERP), writing a normalized vector into `out`
+ * with zero heap allocations. Safely handles near-antipodal (180°) reversals without
+ * collapsing to a zero vector.
+ */
+export function dampUnitVector3(
+  curX: number,
+  curY: number,
+  curZ: number,
+  targetX: number,
+  targetY: number,
+  targetZ: number,
+  lambda: number,
+  dt: number,
+  out: { x: number; y: number; z: number }
+): void {
+  const curLen = Math.hypot(curX, curY, curZ);
+  const tgtLen = Math.hypot(targetX, targetY, targetZ);
+
+  if (tgtLen < 1e-8) {
+    if (curLen > 1e-8) {
+      out.x = curX / curLen;
+      out.y = curY / curLen;
+      out.z = curZ / curLen;
+    } else {
+      out.x = 0;
+      out.y = 0;
+      out.z = 1;
+    }
+    return;
+  }
+
+  const tx = targetX / tgtLen;
+  const ty = targetY / tgtLen;
+  const tz = targetZ / tgtLen;
+
+  const alpha = computeExpDampAlpha(lambda, dt);
+  if (curLen < 1e-8 || alpha >= 0.9999) {
+    out.x = tx;
+    out.y = ty;
+    out.z = tz;
+    return;
+  }
+
+  const cx = curX / curLen;
+  const cy = curY / curLen;
+  const cz = curZ / curLen;
+
+  if (alpha <= 1e-7) {
+    out.x = cx;
+    out.y = cy;
+    out.z = cz;
+    return;
+  }
+
+  const dot = clamp(cx * tx + cy * ty + cz * tz, -1, 1);
+
+  // Nearly aligned: fast normalized linear interpolation
+  if (dot > 0.9995) {
+    const rx = cx + (tx - cx) * alpha;
+    const ry = cy + (ty - cy) * alpha;
+    const rz = cz + (tz - cz) * alpha;
+    const rLen = Math.hypot(rx, ry, rz) || 1;
+    out.x = rx / rLen;
+    out.y = ry / rLen;
+    out.z = rz / rLen;
+    return;
+  }
+
+  // Near-antipodal (180° flip): pick deterministic orthogonal rotation axis
+  if (dot < -0.9995) {
+    let ax = 0;
+    let ay = 1;
+    let az = 0;
+    if (Math.abs(cy) > 0.9) {
+      ax = 1;
+      ay = 0;
+      az = 0;
+    }
+    // Cross(cur, axis) gives guaranteed orthogonal unit tangent
+    let ox = cy * az - cz * ay;
+    let oy = cz * ax - cx * az;
+    let oz = cx * ay - cy * ax;
+    const oLen = Math.hypot(ox, oy, oz) || 1;
+    ox /= oLen;
+    oy /= oLen;
+    oz /= oLen;
+
+    const theta = Math.PI * alpha;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    out.x = cx * cosT + ox * sinT;
+    out.y = cy * cosT + oy * sinT;
+    out.z = cz * cosT + oz * sinT;
+    return;
+  }
+
+  // Exact spherical interpolation along the shortest great-circle arc
+  const omega = Math.acos(dot);
+  const sinOmega = Math.sin(omega);
+  const w0 = Math.sin((1 - alpha) * omega) / sinOmega;
+  const w1 = Math.sin(alpha * omega) / sinOmega;
+  const rx = cx * w0 + tx * w1;
+  const ry = cy * w0 + ty * w1;
+  const rz = cz * w0 + tz * w1;
+  const rLen = Math.hypot(rx, ry, rz) || 1;
+  out.x = rx / rLen;
+  out.y = ry / rLen;
+  out.z = rz / rLen;
+}
+
+export interface VectorGlowPulseState {
+  /** Combined luminous intensity multiplier (~0.82 to ~1.42) */
+  glowIntensity: number;
+  /** Additive outer halo radial scale multiplier (~0.92 to ~1.22) */
+  haloScale: number;
+  /** Normalized `[0, 1)` traveling wave phase advancing from base to tip */
+  travelPhase: number;
+  /** Subtle opacity shimmer multiplier (~0.84 to ~1.0) */
+  shimmerOpacity: number;
+}
+
+/**
+ * Computes deterministic, physically motivated pulsing glow parameters for
+ * 3D gravitational velocity vectors and acceleration arrows.
+ * Higher orbital energy / gravitational pull (`energyNorm` in `[0, 1]`) gently
+ * increases pulse cadence and glow amplitude; `reducedMotion` yields a calm steady glow.
+ */
+export function computeVectorGlowPulse(
+  elapsedSec: number,
+  phaseOffset = 0,
+  energyNorm = 0.5,
+  reducedMotion = false
+): VectorGlowPulseState {
+  const e = clamp(Number.isFinite(energyNorm) ? energyNorm : 0.5, 0, 1);
+  if (reducedMotion || !Number.isFinite(elapsedSec)) {
+    return {
+      glowIntensity: 0.96 + 0.16 * e,
+      haloScale: 1.0,
+      travelPhase: 0.5,
+      shimmerOpacity: 0.94,
+    };
+  }
+
+  const angularFreq = 2.1 + 1.9 * e;
+  const primaryWave = 0.5 + 0.5 * Math.sin(elapsedSec * angularFreq + phaseOffset);
+  const harmonicWave = 0.5 + 0.5 * Math.sin(elapsedSec * angularFreq * 1.85 + phaseOffset * 1.7 + 0.9);
+  const pulse = primaryWave * 0.72 + harmonicWave * 0.28;
+
+  const travelSpeed = 0.72 + 0.88 * e;
+  const rawTravel = (elapsedSec * travelSpeed + phaseOffset * 0.15915494) % 1;
+  const travelPhase = rawTravel < 0 ? rawTravel + 1 : rawTravel;
+
+  return {
+    glowIntensity: 0.84 + (0.34 + 0.22 * e) * pulse,
+    haloScale: 0.94 + (0.18 + 0.1 * e) * pulse,
+    travelPhase,
+    shimmerOpacity: 0.84 + 0.16 * pulse,
+  };
+}
+
+/**
+ * Computes Newtonian host-star gravitational acceleration `g = G M / r^2` in m/s^2
+ * and a perceptually compressed `[0, 1]` norm suitable for 3D acceleration arrow sizing.
+ */
+export function computeGravitationalAccelNorm(
+  distanceAU: number,
+  starMassSolar: number
+): { accelMs2: number; accelNorm: number } {
+  const safeR = Math.max(0.015, Number.isFinite(distanceAU) ? distanceAU : 1);
+  const safeM = Math.max(0.02, Number.isFinite(starMassSolar) ? starMassSolar : 1);
+  const accelMs2 = (SOLAR_GRAVITY_AT_1AU_MS2 * safeM) / (safeR * safeR);
+  // Log-compressed across ~6 orders of magnitude (outer Neptune ~6.6e-6 m/s^2 -> hot exoplanet ~1.5 m/s^2)
+  const logVal = Math.log10(Math.max(1e-7, accelMs2));
+  // -5.8 (outer giant) -> 0.08, -2.2 (Earth 0.0059) -> ~0.58, -0.4 (hot close-in) -> ~0.95
+  const accelNorm = clamp((logVal + 6.0) / 6.2, 0.08, 1.0);
+  return { accelMs2, accelNorm };
+}
+
+/**
+ * Computes 3D scene arrow geometry dimensions for gravitational centripetal
+ * acceleration arrows pointing radially inward toward the host body.
+ */
+export function computeGravityAccelArrowDimensions(
+  bodyRadiusScene: number,
+  accelNorm: number,
+  isMoon = false
+): {
+  startOffset: number;
+  shaftLength: number;
+  headLength: number;
+  headRadius: number;
+  shaftRadius: number;
+} {
+  const norm = clamp(accelNorm, 0, 1);
+  if (isMoon) {
+    const startOffset = bodyRadiusScene * 1.16;
+    const shaftLength = bodyRadiusScene * 0.36 + 0.28 + 0.62 * norm;
+    const headLength = clamp(0.19 + bodyRadiusScene * 0.28, 0.18, 0.34);
+    const headRadius = headLength * 0.44;
+    const shaftRadius = headRadius * 0.3;
+    return { startOffset, shaftLength, headLength, headRadius, shaftRadius };
+  }
+
+  const startOffset = bodyRadiusScene * 1.15;
+  const shaftLength = bodyRadiusScene * 0.44 + 0.85 + 2.85 * norm;
+  const headLength = clamp(0.36 + bodyRadiusScene * 0.22 + 0.14 * norm, 0.36, 0.82);
+  const headRadius = headLength * 0.44;
+  const shaftRadius = headRadius * 0.3;
+  return { startOffset, shaftLength, headLength, headRadius, shaftRadius };
+}
+
+/**
+ * Deterministic hash-based phase offset in `[0, 2π)` from a body ID string,
+ * so neighboring velocity and acceleration arrows pulse organically out of phase.
+ */
+export function hashBodyIdToPhase(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) / 4294967295) * Math.PI * 2;
+}
+
+const TWO_PI = Math.PI * 2;
+
+/**
+ * Evaluates a C-infinity smooth, seam-free dual-harmonic raised-cosine pulse wave
+ * traveling from base (`axialT = 0`) to arrowhead tip (`axialT = 1`).
+ * Matches the GLSL smooth pulse formulation in `vectorFlowShaders.ts`.
+ */
+export function evaluateSmoothPulseWave(
+  axialT: number,
+  elapsedSec: number,
+  phaseOffset = 0,
+  energyNorm = 0.5,
+  reducedMotion = false
+): {
+  waveLuminance: number;
+  breathEnvelope: number;
+  combinedGlow: number;
+} {
+  const t = clamp(Number.isFinite(axialT) ? axialT : 0, 0, 1);
+  const e = clamp(Number.isFinite(energyNorm) ? energyNorm : 0.5, 0, 1);
+
+  if (reducedMotion || !Number.isFinite(elapsedSec)) {
+    const gentleAxial = 0.28 + 0.34 * t * t * (3 - 2 * t);
+    return {
+      waveLuminance: gentleAxial,
+      breathEnvelope: 0.96,
+      combinedGlow: 0.96 * (0.85 + 0.3 * gentleAxial),
+    };
+  }
+
+  const speed = 0.58 + 0.72 * e;
+  // Primary smooth periodic Gaussian-cosine wave (zero seam discontinuity)
+  const theta1 = TWO_PI * (t - elapsedSec * speed) + phaseOffset;
+  const wave1 = Math.exp(-3.4 * (1 - Math.cos(theta1)));
+
+  // Overlapping secondary harmonic wave for continuous liquid-flux motion
+  const theta2 = TWO_PI * (t * 2.0 - elapsedSec * speed * 1.45) + phaseOffset * 1.618;
+  const wave2 = Math.exp(-4.2 * (1 - Math.cos(theta2)));
+
+  const waveLuminance = clamp(wave1 * 0.74 + wave2 * 0.38, 0, 1);
+
+  // Golden-ratio dual-harmonic organic breathing (never metronomic or abrupt)
+  const bFreq = 1.55 + 1.25 * e;
+  const b1 = 0.5 - 0.5 * Math.cos(elapsedSec * bFreq + phaseOffset);
+  const b2 = 0.5 - 0.5 * Math.cos(elapsedSec * bFreq * 0.6180339 + phaseOffset * 1.3 + 1.1);
+  const breathEnvelope = 0.86 + (0.2 + 0.08 * e) * (b1 * 0.68 + b2 * 0.32);
+
+  return {
+    waveLuminance,
+    breathEnvelope,
+    combinedGlow: breathEnvelope * (0.82 + 0.46 * waveLuminance),
+  };
+}
+
+export interface FlowParticleSample {
+  /** Normalized position along arrow shaft from base (0) to tip (1) */
+  axialT: number;
+  /** Local perpendicular helical X offset factor */
+  swirlX: number;
+  /** Local perpendicular helical Y offset factor */
+  swirlY: number;
+  /** Smooth birth/death alpha envelope (0 at endpoints, peak through mid-shaft) */
+  alpha: number;
+  /** Relative point size scale (converges gracefully at tip) */
+  sizeFactor: number;
+}
+
+/**
+ * Evaluates a single particle's normalized helical stream coordinates and smooth
+ * birth/death alpha along a gravitational velocity or acceleration arrow.
+ * Mirrors the GPU vertex shader kinematics in `vectorFlowShaders.ts`.
+ */
+export function evaluateFlowParticleSample(
+  seedT: number,
+  radialAngle: number,
+  radialFactor: number,
+  elapsedSec: number,
+  energyNorm = 0.5,
+  reducedMotion = false
+): FlowParticleSample {
+  const e = clamp(Number.isFinite(energyNorm) ? energyNorm : 0.5, 0, 1);
+  const safeSeed = ((seedT % 1) + 1) % 1;
+  const flowSpeed = 0.48 + 0.62 * e;
+
+  const axialT =
+    reducedMotion || !Number.isFinite(elapsedSec)
+      ? safeSeed
+      : (((safeSeed + elapsedSec * flowSpeed) % 1) + 1) % 1;
+
+  // Smooth zero-pop fade-in and fade-out at endpoints via sin(pi * t)
+  const sinEnv = Math.sin(axialT * Math.PI);
+  const alpha = Math.pow(Math.max(0, sinEnv), 0.72);
+
+  // Taper radial spread smoothly toward arrowhead tip for aerodynamic convergence
+  const tipConvergence = 1.0 - 0.68 * axialT * axialT;
+  const swirlAngle =
+    radialAngle + (reducedMotion ? axialT * 3.1 : axialT * 4.4 - elapsedSec * (1.6 + 1.4 * e));
+  const r = clamp(radialFactor, 0, 1) * tipConvergence * (0.35 + 0.65 * sinEnv);
+
+  return {
+    axialT,
+    swirlX: Math.cos(swirlAngle) * r,
+    swirlY: Math.sin(swirlAngle) * r,
+    alpha,
+    sizeFactor: 0.62 + 0.58 * sinEnv * (0.85 + 0.3 * e),
+  };
+}
+
+

@@ -199,8 +199,22 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
       : item.pointId === 'L3'
         ? 'text-rose-300'
         : 'text-amber-300';
-  const phaseLabel = item.phase === 'captured' ? 'Captured' : 'Entering';
+  const phaseLabel = item.phase === 'captured' ? 'Captured' : 'Crossing';
   const distLabel = formatLagrangeDistanceKm(item.distanceKm);
+  const crossingPct =
+    typeof item.potentialCrossingPct === 'number'
+      ? item.potentialCrossingPct
+      : Math.round(item.penetration01 * 100);
+  const kindLabel =
+    item.entityKind === 'spacecraft'
+      ? 'Spacecraft'
+      : item.entityKind === 'comet'
+        ? 'Comet'
+        : item.entityKind === 'asteroid'
+          ? 'Asteroid'
+          : item.entityKind === 'moon'
+            ? 'Moon'
+            : 'Planet';
 
   return (
     <div
@@ -208,61 +222,85 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
       aria-live="polite"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`pointer-events-auto relative overflow-hidden rounded-lg border border-slate-800/95 bg-[#0a0f1c]/96 shadow-xl transition-all duration-200 ${
-        closing
-          ? 'opacity-0 translate-y-1.5 pointer-events-none'
-          : 'resonance-toast-enter opacity-100 translate-y-0'
+      style={{
+        borderColor: `${item.accentHex}66`,
+      }}
+      className={`pointer-events-auto relative overflow-hidden rounded-lg border bg-[#0a0f1c]/98 shadow-xl ${
+        closing ? 'lagrange-threshold-toast-exit' : 'lagrange-threshold-toast-enter'
       }`}
     >
       <div className="flex items-start justify-between gap-2 px-3 py-2">
         <button
           type="button"
           onClick={() => onFocus(item)}
-          title={`Inspect ${item.entityName} entering ${item.primaryName}–${item.secondaryName} ${item.pointId} stability threshold`}
+          title={`Inspect ${item.entityName} crossing ${item.primaryName}–${item.secondaryName} ${item.pointId} potential threshold`}
           className="flex-1 min-w-0 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/60 rounded"
         >
-          {/* Top Row: L-Point + Threshold Title + Clearance */}
+          {/* Top Row: Pulsing Concentric Indicator + L-Point + Threshold Title + Clearance */}
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Crosshair
-                className="w-3.5 h-3.5 shrink-0"
-                style={{ color: item.accentHex }}
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="relative flex items-center justify-center w-4 h-4 shrink-0"
                 aria-hidden="true"
-              />
+              >
+                <span
+                  className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
+                  style={{ borderColor: item.accentHex }}
+                />
+                <span
+                  className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse-delayed"
+                  style={{ borderColor: item.accentHex }}
+                />
+                <Crosshair
+                  className="relative w-3.5 h-3.5 shrink-0"
+                  style={{ color: item.accentHex }}
+                />
+              </span>
               <span
                 className="font-mono-tabular text-xs font-semibold tracking-tight shrink-0"
                 style={{ color: item.accentHex }}
               >
                 {item.pointId}
               </span>
-              <span className="text-[11px] font-medium text-slate-200 group-hover:text-white truncate transition-colors">
-                Stability Threshold
+              <span className="text-[11px] font-medium text-slate-100 group-hover:text-white truncate transition-colors">
+                Potential Threshold
               </span>
             </div>
-            <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+            <span className="font-mono-tabular text-[10px] text-slate-300 shrink-0">
               {distLabel}
             </span>
           </div>
 
-          {/* Bottom Row: Entity + Stability Class + Phase */}
+          {/* Middle Row: Entity + Kind + Stability Class + Phase */}
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-300 min-w-0">
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{ backgroundColor: item.entityColor }}
               aria-hidden="true"
             />
-            <span className="truncate text-slate-200">{item.entityName}</span>
+            <span className="truncate text-slate-100 font-medium">{item.entityName}</span>
+            <span className="text-slate-500 text-[10px] shrink-0">{kindLabel}</span>
             <span className="text-slate-600 shrink-0" aria-hidden="true">
               ·
             </span>
             <span className={`font-mono-tabular text-[10px] shrink-0 ${stabilityColorClass}`}>
               {stabilityGlyph} {item.stabilityLabel}
             </span>
-            <span className="text-slate-600 shrink-0" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
-              {phaseLabel}
+          </div>
+
+          {/* Bottom Row: Potential Crossing Penetration Meter + Phase */}
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="flex-1 h-1 rounded-full bg-slate-800/90 overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${Math.max(8, Math.min(100, crossingPct))}%`,
+                  backgroundColor: item.accentHex,
+                }}
+              />
+            </div>
+            <span className="font-mono-tabular text-[10px] text-slate-300 shrink-0">
+              {phaseLabel} · {crossingPct}%
             </span>
           </div>
         </button>

@@ -43,6 +43,7 @@ import {
 import { BiosignatureOverlay } from './components/BiosignatureOverlay';
 import { BottomControlDock } from './components/BottomControlDock';
 import { CelestialVoyageOverlay } from './components/CelestialVoyageOverlay';
+import { CustomBodiesPanel } from './components/CustomBodiesPanel';
 import { DiscoveryPanel } from './components/DiscoveryPanel';
 import { DopplerSpectrographBar } from './components/DopplerSpectrographBar';
 import { ExoplanetSurfaceModal } from './components/ExoplanetSurfaceModal';
@@ -81,6 +82,7 @@ import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
 import { StarClusterPanel } from './components/StarClusterPanel';
 import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
+import { OverlayPresence } from './components/OverlayPresence';
 import { TelemetryCard } from './components/TelemetryCard';
 import { TransitEventLogModal } from './components/TransitEventLogModal';
 import { VoiceCommandControl } from './components/VoiceCommandControl';
@@ -90,6 +92,15 @@ import {
   CELESTIAL_VOYAGE_STOPS,
   CelestialVoyageStop,
 } from './data/celestialVoyage';
+import {
+  createCustomBodyFromDraft,
+  CustomSmallBody,
+  CustomSmallBodyDraft,
+  CustomSmallBodyType,
+  getPresetsForSystem,
+  loadCustomSmallBodies,
+  saveCustomSmallBodies,
+} from './data/customSmallBodies';
 import {
   buildOrbitPathShareUrl,
   OrbitPathShareState,
@@ -354,6 +365,16 @@ export default function App() {
   const [autoTransitionDwellSec, setAutoTransitionDwellSec] = useState<AutoTransitionDwellSec>(8);
   const [autoTransitionProgress, setAutoTransitionProgress] = useState<number>(0);
   const [dopplerSummary, setDopplerSummary] = useState<SystemDopplerSummary | null>(null);
+  const [customSmallBodies, setCustomSmallBodies] = useState<CustomSmallBody[]>(() =>
+    loadCustomSmallBodies()
+  );
+  const [customBodiesOpen, setCustomBodiesOpen] = useState<boolean>(false);
+  const [customBodyInitialType, setCustomBodyInitialType] =
+    useState<CustomSmallBodyType>('comet');
+  const [selectedCustomBodyId, setSelectedCustomBodyId] = useState<string | null>(null);
+  const [customBodyFocusSignal, setCustomBodyFocusSignal] = useState<number>(0);
+  const [customBodyDraftPreview, setCustomBodyDraftPreview] =
+    useState<CustomSmallBodyDraft | null>(null);
   const [fastForwardOpen, setFastForwardOpen] = useState<boolean>(false);
   const [fastForwardCategory, setFastForwardCategory] =
     useState<FastForwardEventCategory>('any');
@@ -434,10 +455,54 @@ export default function App() {
     (comparisonOpen ? 1 : 0) +
     (transitLogOpen ? 1 : 0) +
     (fastForwardOpen ? 1 : 0) +
+    (customBodiesOpen ? 1 : 0) +
     (displaySettings.showDopplerShift ? 1 : 0) +
     (notesOpen ? 1 : 0) +
     (glossaryOpen ? 1 : 0) +
     (exportModalOpen ? 1 : 0);
+
+  useEffect(() => {
+    saveCustomSmallBodies(customSmallBodies);
+  }, [customSmallBodies]);
+
+  const activeSystemCustomBodyCount = useMemo(
+    () => customSmallBodies.filter((b) => b.systemId === activeSystemId).length,
+    [customSmallBodies, activeSystemId]
+  );
+
+  const handleSelectAndFocusCustomBody = useCallback((bodyId: string | null) => {
+    setSelectedCustomBodyId(bodyId);
+    if (bodyId) {
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setSelectedVoyagerId(null);
+      setCustomBodyFocusSignal((n) => n + 1);
+    }
+  }, []);
+
+  const handleAddCustomBody = useCallback((body: CustomSmallBody) => {
+    setCustomSmallBodies((prev) => [...prev, body]);
+  }, []);
+
+  const handleUpdateCustomBody = useCallback((updated: CustomSmallBody) => {
+    setCustomSmallBodies((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+  }, []);
+
+  const handleDeleteCustomBody = useCallback((id: string) => {
+    setCustomSmallBodies((prev) => prev.filter((b) => b.id !== id));
+    setSelectedCustomBodyId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const handleToggleCustomBodyVisibility = useCallback((id: string) => {
+    setCustomSmallBodies((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, visible: !b.visible } : b))
+    );
+  }, []);
+
+  const handleClearSystemCustomBodies = useCallback(() => {
+    setCustomSmallBodies((prev) => prev.filter((b) => b.systemId !== activeSystemId));
+    setSelectedCustomBodyId(null);
+  }, [activeSystemId]);
   const [discoveryFilters, setDiscoveryFilters] = useState<DiscoveryFilters>(
     DEFAULT_DISCOVERY_FILTERS
   );
@@ -516,6 +581,10 @@ export default function App() {
   const [lagrangeNotifications, setLagrangeNotifications] = useState<
     ActiveLagrangeNotification[]
   >([]);
+  const [activeLagrangeCrossings, setActiveLagrangeCrossings] = useState<
+    LagrangeThresholdEntryEvent[]
+  >([]);
+  const lastLagrangeCrossingSigRef = useRef('');
   const lagrangeTrackerRef = useRef(createLagrangeNotificationTracker());
   const [transitAlertSettings, setTransitAlertSettings] = useState<TransitAlertSettings>(
     DEFAULT_TRANSIT_ALERT_SETTINGS
@@ -647,6 +716,8 @@ export default function App() {
     setResonanceNotifications([]);
     lagrangeTrackerRef.current = createLagrangeNotificationTracker();
     setLagrangeNotifications([]);
+    lastLagrangeCrossingSigRef.current = '';
+    setActiveLagrangeCrossings([]);
     transitAlertTrackerRef.current = createTransitAlertTracker();
     setTransitAlerts([]);
     setRecentTransitAlerts([]);
@@ -745,6 +816,14 @@ export default function App() {
 
   const handleLagrangeThresholdEntries = useCallback(
     (entries: LagrangeThresholdEntryEvent[]) => {
+      const sig = entries
+        .map((e) => `${e.key}:${e.phase}:${Math.round(e.potentialCrossingPct / 5)}`)
+        .join('|');
+      if (sig !== lastLagrangeCrossingSigRef.current) {
+        lastLagrangeCrossingSigRef.current = sig;
+        setActiveLagrangeCrossings(entries);
+      }
+
       const newlyTriggered = selectNewLagrangeNotifications(
         entries,
         lagrangeTrackerRef.current,
@@ -803,6 +882,7 @@ export default function App() {
       setFocusedBodyId(null);
       setFocusedMoonId(null);
       setFocusedParallaxStarId(null);
+      setSelectedCustomBodyId(null);
       setDisplaySettings((prev) => {
         if (!prev.galaxyView) return prev;
         setOverviewSignal((n) => n + 1);
@@ -831,6 +911,7 @@ export default function App() {
     setFocusedBodyId(bodyId);
     setFocusedMoonId(null);
     setFocusedParallaxStarId(null);
+    setSelectedCustomBodyId(null);
     setHighlightedInteriorLayerId(null);
     setFocusSignal((n) => n + 1);
   }, []);
@@ -1974,6 +2055,7 @@ export default function App() {
     setFocusedBodyId(null);
     setFocusedMoonId(null);
     setFocusedParallaxStarId(null);
+    setSelectedCustomBodyId(null);
     setOverviewSignal((n) => n + 1);
   }, []);
 
@@ -2755,6 +2837,33 @@ export default function App() {
           }
           return;
         }
+        case 'open-custom-orbits': {
+          setCelestialVoyageActive(false);
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: false,
+            starClusterView: false,
+            parallaxView: false,
+          }));
+          if (action.bodyType) {
+            setCustomBodyInitialType(action.bodyType);
+          }
+          if (action.presetId) {
+            const preset = getPresetsForSystem(activeSystem).find(
+              (p) => p.id === action.presetId
+            );
+            if (preset) {
+              const created = createCustomBodyFromDraft(activeSystem.id, {
+                ...preset.draft,
+                epochSimDays: simDaysRef.current,
+              });
+              setCustomSmallBodies((prev) => [...prev, created]);
+              handleSelectAndFocusCustomBody(created.id);
+            }
+          }
+          setCustomBodiesOpen(true);
+          return;
+        }
         case 'open-transit-log':
           setTransitLogOpen(true);
           return;
@@ -3439,6 +3548,11 @@ export default function App() {
         selectedVoyagerId={selectedVoyagerId}
         voyagerFocusSignal={voyagerFocusSignal}
         onSelectVoyager={setSelectedVoyagerId}
+        customSmallBodies={customSmallBodies}
+        customBodyDraftPreview={customBodiesOpen ? customBodyDraftPreview : null}
+        selectedCustomBodyId={selectedCustomBodyId}
+        customBodyFocusSignal={customBodyFocusSignal}
+        onSelectCustomBody={handleSelectAndFocusCustomBody}
         cameraViewMode={cameraViewMode}
         orbitSnap={orbitSnap}
         cameraViewSignal={cameraViewSignal}
@@ -3960,6 +4074,31 @@ export default function App() {
                       <span className="flex items-center gap-1.5 min-w-0">
                         <FastForward className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span className="truncate">Fast Forward</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={customBodiesOpen}
+                      onClick={() => {
+                        setCustomBodiesOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        customBodiesOpen || activeSystemCustomBodyCount > 0
+                          ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-cyan-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Orbit className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="truncate">Custom Asteroids &amp; Comets</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-cyan-300/90">
+                        {activeSystemCustomBodyCount > 0
+                          ? `${activeSystemCustomBodyCount} active`
+                          : 'Keplerian'}
                       </span>
                     </button>
 
@@ -4514,29 +4653,21 @@ export default function App() {
           focusedBodyId && !focusedMoonId
             ? activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null
             : null;
-        const hasRightStackContent =
-          celestialVoyageActive ||
-          Boolean(focusedPlanetData) ||
-          displaySettings.showBiosignatures ||
-          displaySettings.showPerturbationAnalysis ||
-          displaySettings.showLagrangeSparklines ||
-          displaySettings.showResonanceChains ||
-          displaySettings.showPeriodHistogram ||
-          displaySettings.starClusterView ||
-          displaySettings.galaxyView ||
-          displaySettings.showVoyagerTrajectories ||
-          discoveryMode ||
-          displaySettings.parallaxView ||
-          Boolean(focusedPlanetWithMoons);
-        if (!hasRightStackContent) return null;
+        const showPlanetInterior = !celestialVoyageActive && Boolean(focusedPlanetData);
+        const showVoyagerPanel =
+          !celestialVoyageActive &&
+          displaySettings.showVoyagerTrajectories &&
+          !displaySettings.galaxyView &&
+          !displaySettings.starClusterView;
+        const showGalaxyPanel = !celestialVoyageActive && displaySettings.galaxyView;
         return (
           <div
             aria-hidden={zenMode}
-            className={`pointer-events-none fixed top-[132px] lg:top-[94px] right-3 sm:right-6 z-20 flex flex-col items-end gap-2.5 max-h-[calc(100dvh-240px)] lg:max-h-[calc(100vh-268px)] overflow-y-auto orrery-scroll zen-hud-layer ${
+            className={`pointer-events-none fixed top-[132px] lg:top-[94px] right-3 sm:right-6 z-20 flex flex-col items-end gap-2.5 max-h-[calc(100dvh-240px)] lg:max-h-[calc(100vh-268px)] overflow-y-auto overflow-x-hidden orrery-scroll zen-hud-layer ${
               zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'
             }`}
           >
-            {celestialVoyageActive && (
+            <OverlayPresence show={celestialVoyageActive} direction="right" collapseOnExit>
               <CelestialVoyageOverlay
                 currentStopIndex={voyageStopIndex}
                 isAutoPlaying={voyageAutoPlaying}
@@ -4550,17 +4681,23 @@ export default function App() {
                 onExploreCurrentView={() => setCelestialVoyageActive(false)}
                 onClose={() => setCelestialVoyageActive(false)}
               />
-            )}
-            {!celestialVoyageActive && focusedPlanetData && (
-              <PlanetInteriorOverlay
-                planet={focusedPlanetData}
-                showInterior={displaySettings.showPlanetInterior}
-                highlightedLayerId={highlightedInteriorLayerId}
-                onHighlightLayer={setHighlightedInteriorLayerId}
-                onToggleInterior={() => handleToggleDisplaySetting('showPlanetInterior')}
-              />
-            )}
-            {displaySettings.showBiosignatures && (
+            </OverlayPresence>
+            <OverlayPresence show={showPlanetInterior} direction="right" collapseOnExit>
+              {focusedPlanetData ? (
+                <PlanetInteriorOverlay
+                  planet={focusedPlanetData}
+                  showInterior={displaySettings.showPlanetInterior}
+                  highlightedLayerId={highlightedInteriorLayerId}
+                  onHighlightLayer={setHighlightedInteriorLayerId}
+                  onToggleInterior={() => handleToggleDisplaySetting('showPlanetInterior')}
+                />
+              ) : null}
+            </OverlayPresence>
+            <OverlayPresence
+              show={displaySettings.showBiosignatures}
+              direction="right"
+              collapseOnExit
+            >
               <BiosignatureOverlay
                 system={activeSystem}
                 systems={STAR_SYSTEMS}
@@ -4569,81 +4706,99 @@ export default function App() {
                 onJumpToPlanet={handleInspectFromModal}
                 onClose={() => handleUpdateDisplaySettings({ showBiosignatures: false })}
               />
-            )}
-          {displaySettings.showPerturbationAnalysis && (
-            <OrbitalPerturbationOverlay
-              system={activeSystem}
-              focusedBodyId={focusedBodyId}
-              currentSimDays={displayDays}
-              onSeekSimDays={handleSeekSimDays}
-              onSelectBody={handleSelectBody}
-              onClose={() => handleUpdateDisplaySettings({ showPerturbationAnalysis: false })}
-            />
-          )}
-          {displaySettings.showLagrangeSparklines && (
-            <LagrangePotentialSparklineOverlay
-              system={activeSystem}
-              focusedBodyId={focusedBodyId}
-              currentSimDays={displayDays}
-              lagrangePointsVisible={displaySettings.showLagrangePoints}
-              onSeekSimDays={handleSeekSimDays}
-              onSelectBody={handleSelectBody}
-              onEnableLagrangePoints={() =>
-                handleUpdateDisplaySettings({ showLagrangePoints: true })
-              }
-              onOpenPotentialSurface={(pointId) => {
-                setLagrangePotentialPointId(pointId);
-                setScaleComparisonOpen(false);
-                setLagrangePotentialOpen(true);
-              }}
-              onClose={() => handleUpdateDisplaySettings({ showLagrangeSparklines: false })}
-            />
-          )}
-          {displaySettings.showResonanceChains && (
-            <ResonanceChainOverlay
-              system={activeSystem}
-              focusedBodyId={focusedBodyId}
-              filterMode={resonanceChainFilterMode}
-              selectedLinkId={selectedResonanceChainLinkId}
-              hoveredLinkId={hoveredResonanceChainLinkId}
-              onChangeFilterMode={setResonanceChainFilterMode}
-              onSelectLink={setSelectedResonanceChainLinkId}
-              onHoverLink={setHoveredResonanceChainLinkId}
-              onSelectBody={handleSelectBody}
-              onSelectSystem={handleSelectSystem}
-              onClose={() => handleUpdateDisplaySettings({ showResonanceChains: false })}
-            />
-          )}
-          {displaySettings.showPeriodHistogram && (
-            <PeriodHistogramOverlay
-              system={activeSystem}
-              focusedBodyId={focusedBodyId}
-              focusedMoonId={focusedMoonId}
-              onSelectBody={handleSelectBody}
-              onSelectMoon={handleSelectMoon}
-              onClose={() => handleUpdateDisplaySettings({ showPeriodHistogram: false })}
-            />
-          )}
-          {displaySettings.starClusterView && (
-            <StarClusterPanel
-              originSystemName={activeSystem.shortLabel}
-              allNodes={starClusterNodes}
-              filteredNodes={filteredStarClusterNodes}
-              selectedStarId={selectedClusterStarId}
-              filters={clusterFilters}
-              layerOptions={clusterLayerOptions}
-              onChangeFilters={setClusterFilters}
-              onChangeLayerOptions={handleUpdateClusterLayerOptions}
-              onSelectStar={setSelectedClusterStarId}
-              onAimAtStar={handleAimAtClusterStar}
-              onJumpToSystem={(sysId) => handleFastTravel(sysId, null)}
-              onClose={() => handleUpdateDisplaySettings({ starClusterView: false })}
-            />
-          )}
-          {!celestialVoyageActive &&
-            displaySettings.showVoyagerTrajectories &&
-            !displaySettings.galaxyView &&
-            !displaySettings.starClusterView && (
+            </OverlayPresence>
+            <OverlayPresence
+              show={displaySettings.showPerturbationAnalysis}
+              direction="right"
+              collapseOnExit
+            >
+              <OrbitalPerturbationOverlay
+                system={activeSystem}
+                focusedBodyId={focusedBodyId}
+                currentSimDays={displayDays}
+                onSeekSimDays={handleSeekSimDays}
+                onSelectBody={handleSelectBody}
+                onClose={() => handleUpdateDisplaySettings({ showPerturbationAnalysis: false })}
+              />
+            </OverlayPresence>
+            <OverlayPresence
+              show={displaySettings.showLagrangeSparklines}
+              direction="right"
+              collapseOnExit
+            >
+              <LagrangePotentialSparklineOverlay
+                system={activeSystem}
+                focusedBodyId={focusedBodyId}
+                currentSimDays={displayDays}
+                lagrangePointsVisible={displaySettings.showLagrangePoints}
+                activeLagrangeCrossings={activeLagrangeCrossings}
+                onSeekSimDays={handleSeekSimDays}
+                onSelectBody={handleSelectBody}
+                onEnableLagrangePoints={() =>
+                  handleUpdateDisplaySettings({ showLagrangePoints: true })
+                }
+                onOpenPotentialSurface={(pointId) => {
+                  setLagrangePotentialPointId(pointId);
+                  setScaleComparisonOpen(false);
+                  setLagrangePotentialOpen(true);
+                }}
+                onClose={() => handleUpdateDisplaySettings({ showLagrangeSparklines: false })}
+              />
+            </OverlayPresence>
+            <OverlayPresence
+              show={displaySettings.showResonanceChains}
+              direction="right"
+              collapseOnExit
+            >
+              <ResonanceChainOverlay
+                system={activeSystem}
+                focusedBodyId={focusedBodyId}
+                filterMode={resonanceChainFilterMode}
+                selectedLinkId={selectedResonanceChainLinkId}
+                hoveredLinkId={hoveredResonanceChainLinkId}
+                onChangeFilterMode={setResonanceChainFilterMode}
+                onSelectLink={setSelectedResonanceChainLinkId}
+                onHoverLink={setHoveredResonanceChainLinkId}
+                onSelectBody={handleSelectBody}
+                onSelectSystem={handleSelectSystem}
+                onClose={() => handleUpdateDisplaySettings({ showResonanceChains: false })}
+              />
+            </OverlayPresence>
+            <OverlayPresence
+              show={displaySettings.showPeriodHistogram}
+              direction="right"
+              collapseOnExit
+            >
+              <PeriodHistogramOverlay
+                system={activeSystem}
+                focusedBodyId={focusedBodyId}
+                focusedMoonId={focusedMoonId}
+                onSelectBody={handleSelectBody}
+                onSelectMoon={handleSelectMoon}
+                onClose={() => handleUpdateDisplaySettings({ showPeriodHistogram: false })}
+              />
+            </OverlayPresence>
+            <OverlayPresence
+              show={displaySettings.starClusterView}
+              direction="right"
+              collapseOnExit
+            >
+              <StarClusterPanel
+                originSystemName={activeSystem.shortLabel}
+                allNodes={starClusterNodes}
+                filteredNodes={filteredStarClusterNodes}
+                selectedStarId={selectedClusterStarId}
+                filters={clusterFilters}
+                layerOptions={clusterLayerOptions}
+                onChangeFilters={setClusterFilters}
+                onChangeLayerOptions={handleUpdateClusterLayerOptions}
+                onSelectStar={setSelectedClusterStarId}
+                onAimAtStar={handleAimAtClusterStar}
+                onJumpToSystem={(sysId) => handleFastTravel(sysId, null)}
+                onClose={() => handleUpdateDisplaySettings({ starClusterView: false })}
+              />
+            </OverlayPresence>
+            <OverlayPresence show={showVoyagerPanel} direction="right" collapseOnExit>
               <VoyagerMissionPanel
                 epochDate={currentEpochDate}
                 activeSystemId={activeSystem.id}
@@ -4655,79 +4810,85 @@ export default function App() {
                 onSwitchToSolarSystem={handleReturnToSolarSystem}
                 onClose={() => handleUpdateDisplaySettings({ showVoyagerTrajectories: false })}
               />
-            )}
-          {!celestialVoyageActive && displaySettings.galaxyView && (
-            <GalaxyExplorerPanel
-              scaleMode={galaxyScaleMode}
-              onChangeScaleMode={handleChangeGalaxyScaleMode}
-              allGalaxyNodes={allGalaxyNodes}
-              filteredGalaxyNodes={filteredGalaxyNodes}
-              selectedGalaxyId={selectedGalaxyId}
-              selectedLandmarkId={selectedLandmarkId}
-              selectedBlackHoleId={selectedBlackHoleId}
-              filters={galaxyFilters}
-              layerOptions={galaxyLayerOptions}
-              onChangeFilters={setGalaxyFilters}
-              onChangeLayerOptions={handleUpdateGalaxyLayerOptions}
-              onSelectGalaxy={handleSelectGalaxy}
-              onSelectLandmark={handleSelectLandmark}
-              onSelectBlackHole={handleSelectBlackHole}
-              onFlyToTarget={handleFlyToGalaxyTarget}
-              onZoomOutOverview={handleZoomOutGalaxyOverview}
-              galaxyCameraDistance={galaxyCameraDistance}
-              onGalaxyZoomStep={handleGalaxyZoomStep}
-              onGalaxyZoomSetDistance={handleGalaxyZoomSetDistance}
-              galaxyScreenPos={galaxyScreenPos}
-              galaxyPositionMode={galaxyPositionMode}
-              onChangeGalaxyScreenPos={handleChangeGalaxyScreenPos}
-              onToggleGalaxyPositionMode={handleToggleGalaxyPositionMode}
-              onReturnToSolarSystem={handleReturnToSolarSystem}
-              onJumpToSystem={handleSelectSystem}
-              onClose={handleReturnToSolarSystem}
-            />
-          )}
-          {discoveryMode && (
-            <DiscoveryPanel
-              catalog={discoveryCatalog}
-              filters={discoveryFilters}
-              activeSystemId={activeSystem.id}
-              focusedBodyId={focusedBodyId}
-              recentSearches={recentSearches}
-              onChangeFilters={setDiscoveryFilters}
-              onSelectSystem={handleSelectSystem}
-              onSelectCandidate={(sysId, bodyId) => handleInspectFromModal(sysId, bodyId)}
-              onSelectRecentSearch={handleSelectRecentSearch}
-              onRemoveRecentSearch={handleRemoveRecentSearch}
-              onClearRecentSearches={handleClearRecentSearches}
-              onClose={() => setDiscoveryMode(false)}
-            />
-          )}
-          {displaySettings.parallaxView && (
-            <ParallaxPanel
-              telemetry={parallaxTelemetry}
-              focusedParallaxStarId={focusedParallaxStarId}
-              onSelectParallaxStar={handleSelectParallaxStar}
-              onHalfOrbitJump={handleHalfOrbitJump}
-              onClose={() => {
-                setFocusedParallaxStarId(null);
-                handleUpdateDisplaySettings({ parallaxView: false });
-              }}
-            />
-          )}
-          {focusedPlanetWithMoons && (
-            <MoonPhasesPanel
-              system={activeSystem}
-              planet={focusedPlanetWithMoons}
-              focusedMoonId={focusedMoonId}
-              simDays={displayDays}
-              isPlaying={isPlaying}
-              timeScaleDaysPerSec={timeScaleDaysPerSec}
-              activeEclipses={activeEclipses}
-              onSelectMoon={handleSelectMoon}
-              onSelectPlanet={(planetId) => handleSelectBody(planetId)}
-              onSetTimeScale={setTimeScaleDaysPerSec}
-            />
-          )}
+            </OverlayPresence>
+            <OverlayPresence show={showGalaxyPanel} direction="right" collapseOnExit>
+              <GalaxyExplorerPanel
+                scaleMode={galaxyScaleMode}
+                onChangeScaleMode={handleChangeGalaxyScaleMode}
+                allGalaxyNodes={allGalaxyNodes}
+                filteredGalaxyNodes={filteredGalaxyNodes}
+                selectedGalaxyId={selectedGalaxyId}
+                selectedLandmarkId={selectedLandmarkId}
+                selectedBlackHoleId={selectedBlackHoleId}
+                filters={galaxyFilters}
+                layerOptions={galaxyLayerOptions}
+                onChangeFilters={setGalaxyFilters}
+                onChangeLayerOptions={handleUpdateGalaxyLayerOptions}
+                onSelectGalaxy={handleSelectGalaxy}
+                onSelectLandmark={handleSelectLandmark}
+                onSelectBlackHole={handleSelectBlackHole}
+                onFlyToTarget={handleFlyToGalaxyTarget}
+                onZoomOutOverview={handleZoomOutGalaxyOverview}
+                galaxyCameraDistance={galaxyCameraDistance}
+                onGalaxyZoomStep={handleGalaxyZoomStep}
+                onGalaxyZoomSetDistance={handleGalaxyZoomSetDistance}
+                galaxyScreenPos={galaxyScreenPos}
+                galaxyPositionMode={galaxyPositionMode}
+                onChangeGalaxyScreenPos={handleChangeGalaxyScreenPos}
+                onToggleGalaxyPositionMode={handleToggleGalaxyPositionMode}
+                onReturnToSolarSystem={handleReturnToSolarSystem}
+                onJumpToSystem={handleSelectSystem}
+                onClose={handleReturnToSolarSystem}
+              />
+            </OverlayPresence>
+            <OverlayPresence show={discoveryMode} direction="right" collapseOnExit>
+              <DiscoveryPanel
+                catalog={discoveryCatalog}
+                filters={discoveryFilters}
+                activeSystemId={activeSystem.id}
+                focusedBodyId={focusedBodyId}
+                recentSearches={recentSearches}
+                onChangeFilters={setDiscoveryFilters}
+                onSelectSystem={handleSelectSystem}
+                onSelectCandidate={(sysId, bodyId) => handleInspectFromModal(sysId, bodyId)}
+                onSelectRecentSearch={handleSelectRecentSearch}
+                onRemoveRecentSearch={handleRemoveRecentSearch}
+                onClearRecentSearches={handleClearRecentSearches}
+                onClose={() => setDiscoveryMode(false)}
+              />
+            </OverlayPresence>
+            <OverlayPresence show={displaySettings.parallaxView} direction="right" collapseOnExit>
+              <ParallaxPanel
+                telemetry={parallaxTelemetry}
+                focusedParallaxStarId={focusedParallaxStarId}
+                onSelectParallaxStar={handleSelectParallaxStar}
+                onHalfOrbitJump={handleHalfOrbitJump}
+                onClose={() => {
+                  setFocusedParallaxStarId(null);
+                  handleUpdateDisplaySettings({ parallaxView: false });
+                }}
+              />
+            </OverlayPresence>
+            <OverlayPresence
+              show={Boolean(focusedPlanetWithMoons)}
+              direction="right"
+              collapseOnExit
+            >
+              {focusedPlanetWithMoons ? (
+                <MoonPhasesPanel
+                  system={activeSystem}
+                  planet={focusedPlanetWithMoons}
+                  focusedMoonId={focusedMoonId}
+                  simDays={displayDays}
+                  isPlaying={isPlaying}
+                  timeScaleDaysPerSec={timeScaleDaysPerSec}
+                  activeEclipses={activeEclipses}
+                  onSelectMoon={handleSelectMoon}
+                  onSelectPlanet={(planetId) => handleSelectBody(planetId)}
+                  onSetTimeScale={setTimeScaleDaysPerSec}
+                />
+              ) : null}
+            </OverlayPresence>
           </div>
         );
       })()}
@@ -4780,6 +4941,11 @@ export default function App() {
           onOpenXrGuide={() => setXrGuideOpen(true)}
           onCopyOrbitPathUrl={handleCopyOrbitPathUrl}
           onOpenOrbitPathShareQr={handleOpenOrbitPathShareQr}
+          customBodiesOpen={customBodiesOpen}
+          customBodiesCount={activeSystemCustomBodyCount}
+          onToggleCustomBodies={() => {
+            setCustomBodiesOpen((o) => !o);
+          }}
         />
       </div>
 
@@ -4856,6 +5022,32 @@ export default function App() {
         />
       )}
 
+      {/* Custom Keplerian Asteroid & Comet Orbit Builder Drawer */}
+      {!zenMode &&
+        !displaySettings.galaxyView &&
+        !displaySettings.starClusterView &&
+        !displaySettings.parallaxView && (
+          <CustomBodiesPanel
+            isOpen={customBodiesOpen}
+            system={activeSystem}
+            currentSimDays={displayDays}
+            bodies={customSmallBodies}
+            selectedBodyId={selectedCustomBodyId}
+            initialBodyType={customBodyInitialType}
+            onAddBody={handleAddCustomBody}
+            onUpdateBody={handleUpdateCustomBody}
+            onDeleteBody={handleDeleteCustomBody}
+            onToggleVisibility={handleToggleCustomBodyVisibility}
+            onClearSystemBodies={handleClearSystemCustomBodies}
+            onSelectAndFocusBody={(id) => handleSelectAndFocusCustomBody(id)}
+            onDraftPreviewChange={setCustomBodyDraftPreview}
+            onClose={() => {
+              setCustomBodiesOpen(false);
+              setCustomBodyDraftPreview(null);
+            }}
+          />
+        )}
+
       {/* Live Doppler Shift H-alpha Spectrograph HUD Bar */}
       {displaySettings.showDopplerShift &&
         !displaySettings.galaxyView &&
@@ -4891,6 +5083,8 @@ export default function App() {
             handleSelectMoon(item.parentPlanetId, moonId);
           } else if (item.entityKind === 'planet') {
             handleSelectBody(item.entityId);
+          } else if (item.entityKind === 'asteroid' || item.entityKind === 'comet') {
+            handleSelectAndFocusCustomBody(item.entityId);
           } else {
             handleSelectBody(item.secondaryBodyId);
           }
@@ -4928,6 +5122,7 @@ export default function App() {
           system={activeSystem}
           focusedBodyId={focusedBodyId}
           initialPointId={lagrangePotentialPointId}
+          activeLagrangeCrossings={activeLagrangeCrossings}
           onInspectInOrrery={(bodyId, enableLagrangePath) => {
             if (enableLagrangePath) {
               setDisplaySettings((prev) =>

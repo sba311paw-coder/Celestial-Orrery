@@ -15,7 +15,7 @@ export const LAGRANGE_NOTIFICATION_DURATION_MS = 5600;
 export const LAGRANGE_NOTIFICATION_COOLDOWN_MS = 12000;
 export const MAX_VISIBLE_LAGRANGE_NOTIFICATIONS = 3;
 
-export type LagrangeThresholdEntityKind = 'spacecraft' | 'moon' | 'planet';
+export type LagrangeThresholdEntityKind = 'spacecraft' | 'moon' | 'planet' | 'asteroid' | 'comet';
 export type LagrangeThresholdPhase = 'entering' | 'captured';
 export type LagrangeStabilityClass = 'Stable' | 'Unstable';
 
@@ -59,7 +59,15 @@ export interface LagrangeThresholdEntryEvent {
   thresholdKm: number;
   /** 0 at threshold boundary, 1 at exact equilibrium nucleus */
   penetration01: number;
+  /** Rounded percentage [0..100] of penetration across the critical equipotential threshold */
+  potentialCrossingPct: number;
   accentHex: string;
+  /** Optional world-space Lagrange point coordinates for 3D threshold ripple rendering */
+  markerScenePos?: Cr3bpPoint3D;
+  /** Optional world-space entity coordinates for 3D threshold lock ring rendering */
+  entityScenePos?: Cr3bpPoint3D;
+  /** Optional entity visual radius in scene units for scaling 3D lock rings */
+  entityVisualRadius?: number;
 }
 
 export interface ActiveLagrangeNotification extends LagrangeThresholdEntryEvent {
@@ -211,7 +219,11 @@ export function evaluateLagrangeThresholdEntries(params: {
         distanceKm,
         thresholdKm,
         penetration01,
+        potentialCrossingPct: Math.round(penetration01 * 100),
         accentHex,
+        markerScenePos: { x: marker.position.x, y: marker.position.y, z: marker.position.z },
+        entityScenePos: { x: entity.scenePos.x, y: entity.scenePos.y, z: entity.scenePos.z },
+        entityVisualRadius: entity.visualRadius,
       });
     }
   }
@@ -368,3 +380,140 @@ export function selectNewLagrangeNotifications(
 
   return newlyTriggered;
 }
+
+export const LAGRANGE_THRESHOLD_ENTRANCE_SEC = 0.55;
+export const LAGRANGE_THRESHOLD_EXIT_SEC = 0.42;
+
+export interface LagrangeThresholdEntranceState {
+  /** Normalized cubic-out entrance progress in [0, 1] */
+  eased01: number;
+  /** Smoothly ramped scale multiplier (~0.42 -> 1.0 with subtle damped settle) */
+  scale: number;
+  /** Smoothly ramped opacity multiplier in [0, 1] */
+  opacity: number;
+}
+
+export interface LagrangeThresholdExitState {
+  /** Scale multiplier contracting gently as the body departs the potential threshold */
+  scale: number;
+  /** Smoothly decaying opacity multiplier in [0, 1] */
+  opacity: number;
+  /** True once exit fade has completed */
+  finished: boolean;
+}
+
+export interface LagrangeThresholdPulseState {
+  /** Smooth entrance progress [0, 1] */
+  entrance01: number;
+  /** Smooth entrance scale multiplier */
+  entranceScale: number;
+  /** Expanding potential wave scale multiplier (>= 1.0) */
+  waveScale: number;
+  /** Expanding potential wave opacity in [0, 1] (zero-seam sin envelope) */
+  waveOpacity: number;
+  /** Breathing beacon halo glow multiplier */
+  beaconGlow: number;
+  /** Marker reticle pulse boost when this L-point has an active threshold crossing */
+  markerBoost: number;
+}
+
+/**
+ * Evaluates a smooth cubic-out entrance transition curve when a spacecraft or celestial
+ * body crosses a Lagrange point potential threshold. Respects `reducedMotion`.
+ */
+export function computeThresholdEntranceProgress(
+  ageSec: number,
+  durationSec = LAGRANGE_THRESHOLD_ENTRANCE_SEC,
+  reducedMotion = false
+): LagrangeThresholdEntranceState {
+  if (reducedMotion || !Number.isFinite(ageSec) || durationSec <= 0) {
+    return { eased01: 1, scale: 1, opacity: 1 };
+  }
+  const raw = Math.max(0, Math.min(1, ageSec / durationSec));
+  // Smooth quintic-cubic blend for silky deceleration with zero sharp derivative kink
+  const inv = 1 - raw;
+  const eased01 = 1 - inv * inv * inv;
+  // Subtle damped micro-overshoot peak (~1.045 around raw=0.65) settling cleanly to 1.0
+  const overshoot = Math.sin(raw * Math.PI) * (1 - raw) * 0.14;
+  const scale = 0.46 + 0.54 * eased01 + overshoot;
+  const opacity = Math.min(1, Math.pow(eased01, 0.85));
+  return { eased01, scale, opacity };
+}
+
+/**
+ * Evaluates a smooth fade-out curve when a spacecraft or celestial body exits a
+ * Lagrange point potential threshold envelope.
+ */
+export function computeThresholdExitProgress(
+  exitAgeSec: number,
+  durationSec = LAGRANGE_THRESHOLD_EXIT_SEC,
+  reducedMotion = false
+): LagrangeThresholdExitState {
+  if (reducedMotion || !Number.isFinite(exitAgeSec) || durationSec <= 0) {
+    return { scale: 0.88, opacity: 0, finished: true };
+  }
+  const raw = Math.max(0, Math.min(1, exitAgeSec / durationSec));
+  // Smoothstep fade out
+  const smooth = raw * raw * (3 - 2 * raw);
+  const opacity = Math.max(0, 1 - smooth);
+  const scale = 1 - 0.14 * smooth;
+  return { scale, opacity, finished: raw >= 1 };
+}
+
+/**
+ * Computes C-infinity smooth dual-harmonic pulsing indicator kinematics for an active
+ * Lagrange point potential threshold crossing. Mirrors the 3D shader & HUD indicator pulses.
+ */
+export function computeLagrangeThresholdCrossingPulse(
+  elapsedSec: number,
+  penetration01: number,
+  entranceAgeSec: number,
+  phase: LagrangeThresholdPhase,
+  reducedMotion = false
+): LagrangeThresholdPulseState {
+  const pen = Math.max(0, Math.min(1, Number.isFinite(penetration01) ? penetration01 : 0));
+  const entrance = computeThresholdEntranceProgress(
+    entranceAgeSec,
+    LAGRANGE_THRESHOLD_ENTRANCE_SEC,
+    reducedMotion
+  );
+  const capturedBoost = phase === 'captured' ? 1.18 : 1.0;
+
+  if (reducedMotion || !Number.isFinite(elapsedSec)) {
+    return {
+      entrance01: 1,
+      entranceScale: 1,
+      waveScale: 1.18 + 0.14 * pen,
+      waveOpacity: (0.48 + 0.24 * pen) * entrance.opacity,
+      beaconGlow: (0.88 + 0.28 * pen) * capturedBoost,
+      markerBoost: 0.32 + 0.42 * pen,
+    };
+  }
+
+  // Smooth periodic dual-harmonic breathing (golden-ratio detuned so pulse never feels mechanical)
+  const cadence = (2.15 + 1.45 * pen) * (phase === 'captured' ? 1.15 : 1.0);
+  const b1 = 0.5 - 0.5 * Math.cos(elapsedSec * cadence);
+  const b2 = 0.5 - 0.5 * Math.cos(elapsedSec * cadence * 0.6180339 + 1.05);
+  const breath = b1 * 0.68 + b2 * 0.32;
+
+  // Seamless periodic expanding wave with smooth sin(pi * u) fade at endpoints
+  const waveFreq = 0.52 + 0.34 * pen;
+  const wavePhase = ((elapsedSec * waveFreq) % 1 + 1) % 1;
+  const waveFade = Math.sin(wavePhase * Math.PI);
+  const waveScale = 1.0 + (0.68 + 0.32 * pen) * wavePhase;
+  const waveOpacity =
+    Math.pow(Math.max(0, waveFade), 0.75) * (0.46 + 0.38 * pen) * entrance.opacity;
+
+  const beaconGlow = (0.78 + (0.42 + 0.24 * pen) * breath) * capturedBoost * entrance.opacity;
+  const markerBoost = (0.28 + 0.58 * pen) * (0.75 + 0.25 * breath) * entrance.opacity;
+
+  return {
+    entrance01: entrance.eased01,
+    entranceScale: entrance.scale,
+    waveScale,
+    waveOpacity,
+    beaconGlow,
+    markerBoost,
+  };
+}
+

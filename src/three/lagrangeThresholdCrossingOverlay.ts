@@ -1,0 +1,591 @@
+import * as THREE from 'three';
+import {
+  computeLagrangeThresholdCrossingPulse,
+  computeThresholdExitProgress,
+  LagrangeThresholdEntryEvent,
+  LagrangeThresholdPhase,
+} from '../data/lagrangeNotifications';
+import { dampScalar } from '../data/velocityVectors';
+
+const MAX_THRESHOLD_CROSSING_RIGS = 6;
+const TETHER_SEGMENTS = 24;
+
+// ============================================================================
+// Custom GLSL Shaders: C-infinity Smooth Potential Threshold Ripples & Tethers
+// ============================================================================
+
+const THRESHOLD_DISC_VERTEX = /* glsl */ `
+  varying vec2 vLocalUv;
+  void main() {
+    vLocalUv = uv * 2.0 - 1.0;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const THRESHOLD_DISC_FRAGMENT = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uPenetration;
+  uniform float uCaptured;
+  uniform float uReducedMotion;
+  uniform vec3 uAccentColor;
+  uniform vec3 uEntityColor;
+
+  varying vec2 vLocalUv;
+
+  const float TAU = 6.28318530718;
+
+  void main() {
+    float r = length(vLocalUv);
+    if (r > 1.0) discard;
+
+    float angle = atan(vLocalUv.y, vLocalUv.x);
+
+    // Smooth dual-harmonic expanding equipotential waves (zero fract seam)
+    float speed = 0.62 + 0.55 * uPenetration + 0.25 * uCaptured;
+    float waveTheta1 = TAU * (r * 2.2 - uTime * speed);
+    float wave1 = exp(-4.8 * (1.0 - cos(waveTheta1)));
+
+    float waveTheta2 = TAU * (r * 3.6 - uTime * speed * 1.42 + 0.35);
+    float wave2 = exp(-6.0 * (1.0 - cos(waveTheta2)));
+
+    float radialMask = smoothstep(0.06, 0.22, r) * (1.0 - smoothstep(0.76, 1.0, r));
+    float dynamicWaves = (wave1 * 0.72 + wave2 * 0.34) * radialMask;
+    float staticWaves = (exp(-pow((r - 0.42) * 9.0, 2.0)) * 0.55 + exp(-pow((r - 0.72) * 10.0, 2.0)) * 0.42) * radialMask;
+    float waves = mix(dynamicWaves, staticWaves, uReducedMotion);
+
+    // Crisp outer threshold boundary ring with calibrated rotating azimuth ticks
+    float outerRing = exp(-pow((r - 0.89) / 0.028, 2.0));
+    float rotAngle = angle + mix(uTime * 0.42, 0.0, uReducedMotion);
+    float tickDash = 0.55 + 0.45 * smoothstep(-0.15, 0.25, cos(rotAngle * 12.0));
+    float boundaryGlow = outerRing * tickDash * (0.72 + 0.28 * uPenetration);
+
+    // Soft central equilibrium bloom
+    float coreGlow = exp(-r * r * 14.0) * (0.42 + 0.35 * uCaptured);
+
+    // Gentle organic breathing
+    float breath = mix(
+      0.86 + 0.20 * (0.5 - 0.5 * cos(uTime * (2.2 + 1.1 * uPenetration))),
+      0.96,
+      uReducedMotion
+    );
+
+    vec3 col = mix(uAccentColor, uEntityColor, clamp(0.18 + 0.28 * coreGlow, 0.0, 0.45));
+    col = mix(col, vec3(1.0, 0.99, 0.96), clamp(boundaryGlow * 0.35 + coreGlow * 0.45, 0.0, 0.65));
+
+    float intensity = (waves * (0.55 + 0.45 * uPenetration) + boundaryGlow * 0.95 + coreGlow) * breath;
+    float alpha = clamp(intensity * uOpacity, 0.0, 0.92);
+    if (alpha < 0.005) discard;
+
+    gl_FragColor = vec4(col * (1.05 + 0.32 * uCaptured), alpha);
+  }
+`;
+
+const LOCK_RING_FRAGMENT = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uPenetration;
+  uniform float uReducedMotion;
+  uniform vec3 uAccentColor;
+
+  varying vec2 vLocalUv;
+
+  void main() {
+    float r = length(vLocalUv);
+    if (r > 1.0 || r < 0.56) discard;
+
+    float angle = atan(vLocalUv.y, vLocalUv.x);
+    float ringBand = exp(-pow((r - 0.82) / 0.055, 2.0));
+    float innerEdge = exp(-pow((r - 0.68) / 0.026, 2.0)) * 0.48;
+
+    // 4-quadrant precision orbital lock brackets rotating smoothly
+    float spin = mix(-uTime * (0.85 + 0.65 * uPenetration), 0.0, uReducedMotion);
+    float bracket = smoothstep(-0.25, 0.15, cos((angle + spin) * 4.0));
+    float mask = ringBand * (0.42 + 0.58 * bracket) + innerEdge;
+
+    vec3 col = mix(uAccentColor, vec3(1.0, 0.99, 0.96), 0.28 * ringBand * bracket);
+    float alpha = clamp(mask * uOpacity, 0.0, 0.95);
+    if (alpha < 0.005) discard;
+
+    gl_FragColor = vec4(col * 1.15, alpha);
+  }
+`;
+
+const TETHER_VERTEX = /* glsl */ `
+  attribute float aLineT;
+  varying float vLineT;
+  void main() {
+    vLineT = aLineT;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const TETHER_FRAGMENT = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uPenetration;
+  uniform float uReducedMotion;
+  uniform vec3 uEntityColor;
+  uniform vec3 uAccentColor;
+
+  varying float vLineT;
+
+  const float TAU = 6.28318530718;
+
+  void main() {
+    float speed = 0.85 + 0.85 * uPenetration;
+    float theta = TAU * (vLineT * 1.5 - uTime * speed);
+    float pulse = mix(exp(-3.6 * (1.0 - cos(theta))), 0.38, uReducedMotion);
+
+    // Smooth fade at endpoints so the tether melts cleanly into the entity and L-point
+    float endFade = smoothstep(0.0, 0.12, vLineT) * smoothstep(1.0, 0.88, vLineT);
+    vec3 col = mix(uEntityColor, uAccentColor, vLineT);
+    col = mix(col, vec3(1.0, 0.99, 0.96), 0.35 * pulse);
+
+    float alpha = clamp((0.28 + 0.68 * pulse) * endFade * uOpacity, 0.0, 0.95);
+    if (alpha < 0.005) discard;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+interface PooledCrossingRig {
+  group: THREE.Group;
+  // Equipotential ripple disc anchored at the Lagrange point
+  rippleDisc: THREE.Mesh;
+  rippleMat: THREE.ShaderMaterial;
+  // Entity lock reticle + tilted ring + expanding wave ring anchored at crossing body/spacecraft
+  entityRig: THREE.Group;
+  lockRing: THREE.Mesh;
+  lockMat: THREE.ShaderMaterial;
+  tiltRing: THREE.Mesh;
+  tiltMat: THREE.ShaderMaterial;
+  waveRing: THREE.Line;
+  waveMat: THREE.LineBasicMaterial;
+  // Smooth glowing tether linking entity <-> Lagrange point
+  tetherLine: THREE.Line;
+  tetherMat: THREE.ShaderMaterial;
+  tetherPosAttr: THREE.BufferAttribute;
+
+  // Persistent lifecycle state for smooth entrance & exit animations (zero GC)
+  activeKey: string | null;
+  exiting: boolean;
+  entranceAgeSec: number;
+  exitAgeSec: number;
+  smoothedPenetration: number;
+  phase: LagrangeThresholdPhase;
+  accentColor: THREE.Color;
+  entityColor: THREE.Color;
+  markerPos: THREE.Vector3;
+  entityPos: THREE.Vector3;
+  thresholdRadiusScene: number;
+  entityVisualRadius: number;
+}
+
+export interface BuiltLagrangeThresholdCrossingOverlay {
+  root: THREE.Group;
+  update: (params: {
+    entries: ReadonlyArray<LagrangeThresholdEntryEvent>;
+    rScene: number;
+    separationAU: number;
+    elapsedSec: number;
+    dt: number;
+    reducedMotion?: boolean;
+  }) => void;
+  clear: () => void;
+  dispose: () => void;
+}
+
+function createUnitCircleLineGeometry(segments = 48): THREE.BufferGeometry {
+  const verts = new Float32Array((segments + 1) * 3);
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    verts[i * 3] = Math.cos(a);
+    verts[i * 3 + 1] = 0;
+    verts[i * 3 + 2] = Math.sin(a);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  return geo;
+}
+
+function createPooledCrossingRig(
+  discGeo: THREE.PlaneGeometry,
+  ringGeo: THREE.PlaneGeometry,
+  waveCircleGeo: THREE.BufferGeometry
+): PooledCrossingRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const rippleMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uPenetration: { value: 0.4 },
+      uCaptured: { value: 0 },
+      uReducedMotion: { value: 0 },
+      uAccentColor: { value: new THREE.Color('#fbbf24') },
+      uEntityColor: { value: new THREE.Color('#38bdf8') },
+    },
+    vertexShader: THRESHOLD_DISC_VERTEX,
+    fragmentShader: THRESHOLD_DISC_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+
+  const rippleDisc = new THREE.Mesh(discGeo, rippleMat);
+  rippleDisc.rotation.x = -Math.PI / 2;
+  rippleDisc.renderOrder = 8;
+  group.add(rippleDisc);
+
+  const entityRig = new THREE.Group();
+  group.add(entityRig);
+
+  const lockMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uPenetration: { value: 0.4 },
+      uReducedMotion: { value: 0 },
+      uAccentColor: { value: new THREE.Color('#fbbf24') },
+    },
+    vertexShader: THRESHOLD_DISC_VERTEX,
+    fragmentShader: LOCK_RING_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const lockRing = new THREE.Mesh(ringGeo, lockMat);
+  lockRing.rotation.x = -Math.PI / 2;
+  lockRing.renderOrder = 10;
+  entityRig.add(lockRing);
+
+  const tiltMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uPenetration: { value: 0.4 },
+      uReducedMotion: { value: 0 },
+      uAccentColor: { value: new THREE.Color('#fbbf24') },
+    },
+    vertexShader: THRESHOLD_DISC_VERTEX,
+    fragmentShader: LOCK_RING_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const tiltRing = new THREE.Mesh(ringGeo, tiltMat);
+  tiltRing.rotation.set(-Math.PI / 2 + 0.66, 0.35, 0);
+  tiltRing.renderOrder = 10;
+  entityRig.add(tiltRing);
+
+  const waveMat = new THREE.LineBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const waveRing = new THREE.Line(waveCircleGeo, waveMat);
+  waveRing.renderOrder = 10;
+  entityRig.add(waveRing);
+
+  // Curved glowing flux tether with normalized aLineT attribute [0..1]
+  const tetherVerts = new Float32Array((TETHER_SEGMENTS + 1) * 3);
+  const tetherTs = new Float32Array(TETHER_SEGMENTS + 1);
+  for (let i = 0; i <= TETHER_SEGMENTS; i++) {
+    tetherTs[i] = i / TETHER_SEGMENTS;
+  }
+  const tetherGeo = new THREE.BufferGeometry();
+  const tetherPosAttr = new THREE.BufferAttribute(tetherVerts, 3);
+  tetherPosAttr.setUsage(THREE.DynamicDrawUsage);
+  tetherGeo.setAttribute('position', tetherPosAttr);
+  tetherGeo.setAttribute('aLineT', new THREE.BufferAttribute(tetherTs, 1));
+
+  const tetherMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uPenetration: { value: 0.4 },
+      uReducedMotion: { value: 0 },
+      uEntityColor: { value: new THREE.Color('#38bdf8') },
+      uAccentColor: { value: new THREE.Color('#fbbf24') },
+    },
+    vertexShader: TETHER_VERTEX,
+    fragmentShader: TETHER_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const tetherLine = new THREE.Line(tetherGeo, tetherMat);
+  tetherLine.frustumCulled = false;
+  tetherLine.renderOrder = 9;
+  group.add(tetherLine);
+
+  return {
+    group,
+    rippleDisc,
+    rippleMat,
+    entityRig,
+    lockRing,
+    lockMat,
+    tiltRing,
+    tiltMat,
+    waveRing,
+    waveMat,
+    tetherLine,
+    tetherMat,
+    tetherPosAttr,
+    activeKey: null,
+    exiting: false,
+    entranceAgeSec: 0,
+    exitAgeSec: 0,
+    smoothedPenetration: 0,
+    phase: 'entering',
+    accentColor: new THREE.Color('#fbbf24'),
+    entityColor: new THREE.Color('#38bdf8'),
+    markerPos: new THREE.Vector3(),
+    entityPos: new THREE.Vector3(),
+    thresholdRadiusScene: 1,
+    entityVisualRadius: 0.35,
+  };
+}
+
+/**
+ * Builds the world-space 3D overlay that renders smooth entrance/exit transition animations
+ * and pulsing equipotential threshold indicators whenever spacecraft or celestial bodies
+ * cross a Lagrange point (L1–L5) stability threshold.
+ */
+export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdCrossingOverlay {
+  const root = new THREE.Group();
+  root.name = 'lagrange-threshold-crossing-overlay';
+  root.visible = true;
+
+  const sharedDiscGeo = new THREE.PlaneGeometry(2, 2, 1, 1);
+  const sharedRingGeo = new THREE.PlaneGeometry(2, 2, 1, 1);
+  const sharedWaveGeo = createUnitCircleLineGeometry(48);
+
+  const rigs: PooledCrossingRig[] = [];
+  for (let i = 0; i < MAX_THRESHOLD_CROSSING_RIGS; i++) {
+    const rig = createPooledCrossingRig(sharedDiscGeo, sharedRingGeo, sharedWaveGeo);
+    root.add(rig.group);
+    rigs.push(rig);
+  }
+
+  // Pre-allocated lookup sets (zero GC per frame)
+  const seenKeys = new Set<string>();
+  const matchedEntries = new Map<string, LagrangeThresholdEntryEvent>();
+
+  const update: BuiltLagrangeThresholdCrossingOverlay['update'] = ({
+    entries,
+    rScene,
+    separationAU,
+    elapsedSec,
+    dt,
+    reducedMotion = false,
+  }) => {
+    const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
+    const safeSepAU = Math.max(1e-4, Number.isFinite(separationAU) ? separationAU : 1);
+    const auKm = 149_597_870.7;
+    const reducedFloat = reducedMotion ? 1.0 : 0.0;
+
+    seenKeys.clear();
+    matchedEntries.clear();
+
+    const capped = Math.min(entries.length, MAX_THRESHOLD_CROSSING_RIGS);
+    for (let i = 0; i < capped; i++) {
+      const e = entries[i];
+      if (!e.markerScenePos || !e.entityScenePos) continue;
+      seenKeys.add(e.key);
+      matchedEntries.set(e.key, e);
+    }
+
+    // 1. Update existing rigs (either continuing active crossings or transitioning smoothly out)
+    for (let i = 0; i < rigs.length; i++) {
+      const rig = rigs[i];
+      if (!rig.activeKey) continue;
+
+      const live = matchedEntries.get(rig.activeKey);
+      if (live && live.markerScenePos && live.entityScenePos) {
+        rig.exiting = false;
+        rig.exitAgeSec = 0;
+        rig.entranceAgeSec += safeDt;
+        rig.smoothedPenetration = dampScalar(
+          rig.smoothedPenetration,
+          live.penetration01,
+          8.5,
+          safeDt
+        );
+        rig.phase = live.phase;
+        rig.accentColor.set(live.accentHex);
+        rig.entityColor.set(live.entityColor);
+        rig.markerPos.set(live.markerScenePos.x, live.markerScenePos.y, live.markerScenePos.z);
+        rig.entityPos.set(live.entityScenePos.x, live.entityScenePos.y, live.entityScenePos.z);
+        const threshScene = (live.thresholdKm / (safeSepAU * auKm)) * Math.max(0.25, rScene);
+        rig.thresholdRadiusScene = Math.max(0.55, Math.min(rScene * 0.24, threshScene));
+        rig.entityVisualRadius = Math.max(0.14, live.entityVisualRadius ?? 0.3);
+        matchedEntries.delete(rig.activeKey);
+      } else {
+        rig.exiting = true;
+        rig.exitAgeSec += safeDt;
+      }
+    }
+
+    // 2. Claim free (or furthest-along exiting) rigs for any newly crossed thresholds
+    for (const live of matchedEntries.values()) {
+      if (!live.markerScenePos || !live.entityScenePos) continue;
+      let targetRig: PooledCrossingRig | null = null;
+      for (let i = 0; i < rigs.length; i++) {
+        if (!rigs[i].activeKey) {
+          targetRig = rigs[i];
+          break;
+        }
+      }
+      if (!targetRig) {
+        let bestExitAge = -1;
+        for (let i = 0; i < rigs.length; i++) {
+          if (rigs[i].exiting && rigs[i].exitAgeSec > bestExitAge) {
+            bestExitAge = rigs[i].exitAgeSec;
+            targetRig = rigs[i];
+          }
+        }
+      }
+      if (!targetRig) break;
+
+      targetRig.activeKey = live.key;
+      targetRig.exiting = false;
+      targetRig.entranceAgeSec = 0;
+      targetRig.exitAgeSec = 0;
+      targetRig.smoothedPenetration = live.penetration01;
+      targetRig.phase = live.phase;
+      targetRig.accentColor.set(live.accentHex);
+      targetRig.entityColor.set(live.entityColor);
+      targetRig.markerPos.set(live.markerScenePos.x, live.markerScenePos.y, live.markerScenePos.z);
+      targetRig.entityPos.set(live.entityScenePos.x, live.entityScenePos.y, live.entityScenePos.z);
+      const threshScene = (live.thresholdKm / (safeSepAU * auKm)) * Math.max(0.25, rScene);
+      targetRig.thresholdRadiusScene = Math.max(0.55, Math.min(rScene * 0.24, threshScene));
+      targetRig.entityVisualRadius = Math.max(0.14, live.entityVisualRadius ?? 0.3);
+    }
+
+    // 3. Render active and gracefully exiting rigs with smooth entrance/exit curves
+    for (let i = 0; i < rigs.length; i++) {
+      const rig = rigs[i];
+      if (!rig.activeKey) {
+        rig.group.visible = false;
+        continue;
+      }
+
+      const pulse = computeLagrangeThresholdCrossingPulse(
+        elapsedSec + i * 0.37,
+        rig.smoothedPenetration,
+        rig.entranceAgeSec,
+        rig.phase,
+        reducedMotion
+      );
+
+      let lifecycleScale = pulse.entranceScale;
+      let lifecycleOpacity = pulse.entrance01;
+      if (rig.exiting) {
+        const exitState = computeThresholdExitProgress(rig.exitAgeSec, 0.42, reducedMotion);
+        if (exitState.finished) {
+          rig.activeKey = null;
+          rig.exiting = false;
+          rig.group.visible = false;
+          continue;
+        }
+        lifecycleScale *= exitState.scale;
+        lifecycleOpacity *= exitState.opacity;
+      }
+
+      rig.group.visible = true;
+
+      // 3a. Lagrange Equipotential Threshold Ripple Disc at the crossed L-point
+      rig.rippleDisc.position.set(rig.markerPos.x, rig.markerPos.y + 0.03, rig.markerPos.z);
+      const discRadius = rig.thresholdRadiusScene * lifecycleScale;
+      rig.rippleDisc.scale.set(discRadius, discRadius, 1);
+
+      rig.rippleMat.uniforms.uTime.value = elapsedSec + i * 0.45;
+      rig.rippleMat.uniforms.uOpacity.value = 0.72 * lifecycleOpacity;
+      rig.rippleMat.uniforms.uPenetration.value = rig.smoothedPenetration;
+      rig.rippleMat.uniforms.uCaptured.value = rig.phase === 'captured' ? 1.0 : 0.0;
+      rig.rippleMat.uniforms.uReducedMotion.value = reducedFloat;
+      (rig.rippleMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
+      (rig.rippleMat.uniforms.uEntityColor.value as THREE.Color).copy(rig.entityColor);
+
+      // 3b. Crossing Body / Spacecraft Lock Beacon Rings
+      rig.entityRig.position.copy(rig.entityPos);
+      const baseLockR = Math.max(0.38, rig.entityVisualRadius * 2.15) * lifecycleScale;
+      rig.lockRing.scale.set(baseLockR, baseLockR, 1);
+      rig.lockMat.uniforms.uTime.value = elapsedSec;
+      rig.lockMat.uniforms.uOpacity.value = 0.85 * lifecycleOpacity * Math.min(1.15, pulse.beaconGlow);
+      rig.lockMat.uniforms.uPenetration.value = rig.smoothedPenetration;
+      rig.lockMat.uniforms.uReducedMotion.value = reducedFloat;
+      (rig.lockMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
+
+      rig.tiltRing.scale.set(baseLockR * 1.12, baseLockR * 1.12, 1);
+      rig.tiltRing.rotation.z = reducedMotion ? 0.35 : elapsedSec * 0.45 + i;
+      rig.tiltMat.uniforms.uTime.value = elapsedSec + 1.2;
+      rig.tiltMat.uniforms.uOpacity.value = 0.56 * lifecycleOpacity;
+      rig.tiltMat.uniforms.uPenetration.value = rig.smoothedPenetration;
+      rig.tiltMat.uniforms.uReducedMotion.value = reducedFloat;
+      (rig.tiltMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
+
+      const waveR = baseLockR * 0.85 * pulse.waveScale;
+      rig.waveRing.scale.set(waveR, 1, waveR);
+      rig.waveMat.color.copy(rig.accentColor);
+      rig.waveMat.opacity = pulse.waveOpacity * lifecycleOpacity * 0.92;
+
+      // 3c. Arching Potential Flux Tether linking crossing entity <-> Lagrange equilibrium
+      const dist = rig.entityPos.distanceTo(rig.markerPos);
+      const archLift = Math.min(2.2, Math.max(0.18, dist * 0.16)) * lifecycleScale;
+      for (let s = 0; s <= TETHER_SEGMENTS; s++) {
+        const t = s / TETHER_SEGMENTS;
+        const x = rig.entityPos.x + (rig.markerPos.x - rig.entityPos.x) * t;
+        const y =
+          rig.entityPos.y +
+          (rig.markerPos.y - rig.entityPos.y) * t +
+          Math.sin(t * Math.PI) * archLift;
+        const z = rig.entityPos.z + (rig.markerPos.z - rig.entityPos.z) * t;
+        rig.tetherPosAttr.setXYZ(s, x, y, z);
+      }
+      rig.tetherPosAttr.needsUpdate = true;
+
+      rig.tetherMat.uniforms.uTime.value = elapsedSec + i * 0.3;
+      rig.tetherMat.uniforms.uOpacity.value = 0.88 * lifecycleOpacity;
+      rig.tetherMat.uniforms.uPenetration.value = rig.smoothedPenetration;
+      rig.tetherMat.uniforms.uReducedMotion.value = reducedFloat;
+      (rig.tetherMat.uniforms.uEntityColor.value as THREE.Color).copy(rig.entityColor);
+      (rig.tetherMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
+    }
+  };
+
+  const clear = () => {
+    for (let i = 0; i < rigs.length; i++) {
+      rigs[i].activeKey = null;
+      rigs[i].exiting = false;
+      rigs[i].entranceAgeSec = 0;
+      rigs[i].exitAgeSec = 0;
+      rigs[i].group.visible = false;
+    }
+  };
+
+  const dispose = () => {
+    sharedDiscGeo.dispose();
+    sharedRingGeo.dispose();
+    sharedWaveGeo.dispose();
+    for (let i = 0; i < rigs.length; i++) {
+      rigs[i].rippleMat.dispose();
+      rigs[i].lockMat.dispose();
+      rigs[i].tiltMat.dispose();
+      rigs[i].waveMat.dispose();
+      rigs[i].tetherLine.geometry.dispose();
+      rigs[i].tetherMat.dispose();
+    }
+  };
+
+  return { root, update, clear, dispose };
+}
