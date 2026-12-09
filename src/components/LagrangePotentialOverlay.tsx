@@ -23,7 +23,13 @@ import {
   pickLagrangePathTargetPlanet,
 } from '../data/lagrangePath';
 import { StarSystemData } from '../data/systems';
-import { LagrangeThresholdEntryEvent } from '../data/lagrangeNotifications';
+import {
+  clampLagrangeGlowIntensity,
+  DEFAULT_LAGRANGE_GLOW_INTENSITY,
+  LagrangeThresholdEntryEvent,
+  MAX_LAGRANGE_GLOW_INTENSITY,
+  MIN_LAGRANGE_GLOW_INTENSITY,
+} from '../data/lagrangeNotifications';
 
 export interface LagrangePotentialOverlayProps {
   isOpen: boolean;
@@ -31,6 +37,8 @@ export interface LagrangePotentialOverlayProps {
   focusedBodyId: string | null;
   initialPointId?: LagrangeTargetId;
   activeLagrangeCrossings?: ReadonlyArray<LagrangeThresholdEntryEvent>;
+  crossingGlowIntensity?: number;
+  onChangeCrossingGlowIntensity?: (value: number) => void;
   onInspectInOrrery: (bodyId: string, enableLagrangePath: boolean) => void;
   onClose: () => void;
 }
@@ -94,15 +102,21 @@ function projectIso3D(
   return { x: screenX, y: screenY, depth };
 }
 
+const EMPTY_LAGRANGE_CROSSINGS: LagrangeThresholdEntryEvent[] = [];
+
 export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> = ({
   isOpen,
   system,
   focusedBodyId,
   initialPointId = 'L2',
-  activeLagrangeCrossings = [],
+  activeLagrangeCrossings = EMPTY_LAGRANGE_CROSSINGS,
+  crossingGlowIntensity = DEFAULT_LAGRANGE_GLOW_INTENSITY,
+  onChangeCrossingGlowIntensity,
   onInspectInOrrery,
   onClose,
 }) => {
+  const clampedGlow = clampLagrangeGlowIntensity(crossingGlowIntensity);
+  const glowOpacity = Math.min(1.25, Math.pow(clampedGlow, 0.72));
   const [selectedPlanetId, setSelectedPlanetId] = useState<string>('');
   const [selectedPointId, setSelectedPointId] = useState<LagrangeTargetId>(initialPointId);
   const [viewMode, setViewMode] = useState<SurfaceViewMode>('surface-3d');
@@ -126,18 +140,23 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
 
   // Keep selected planet synced when opening or switching star systems
   useEffect(() => {
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
     const defaultPlanet = pickLagrangePathTargetPlanet(system, focusedBodyId);
-    if (!defaultPlanet) return;
-    const stillValid = system.planets.some((p) => p.id === selectedPlanetId);
-    if (!stillValid || (isOpen && !wasOpenRef.current)) {
-      setSelectedPlanetId(defaultPlanet.id);
+    if (defaultPlanet) {
+      setSelectedPlanetId((prev) => {
+        const stillValid = system.planets.some((p) => p.id === prev);
+        if (!stillValid || justOpened) {
+          return defaultPlanet.id;
+        }
+        return prev;
+      });
     }
-    if (isOpen && !wasOpenRef.current) {
+    if (justOpened) {
       setSelectedPointId(initialPointId);
       setCollapsed(false);
     }
-    wasOpenRef.current = isOpen;
-  }, [isOpen, system, focusedBodyId, initialPointId, selectedPlanetId]);
+  }, [isOpen, system, focusedBodyId, initialPointId]);
 
   const activePlanet = useMemo(() => {
     return (
@@ -184,6 +203,25 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
 
     const { gridSize, cells, contourValues, pointId, isStable, bodyMarkers } = surfaceData;
     const accentHex = isStable ? '#34d399' : pointId === 'L3' ? '#fb7185' : '#fbbf24';
+    const glowFilterId = `lagrange-crossing-glow-${pointId}`;
+
+    // Shared SVG glow filter scaled smoothly by custom glow intensity
+    const defs = svg.append('defs');
+    const glowFilter = defs
+      .append('filter')
+      .attr('id', glowFilterId)
+      .attr('x', '-80%')
+      .attr('y', '-80%')
+      .attr('width', '260%')
+      .attr('height', '260%');
+    glowFilter
+      .append('feGaussianBlur')
+      .attr('in', 'SourceGraphic')
+      .attr('stdDeviation', (1.8 * clampedGlow).toFixed(2))
+      .attr('result', 'blur');
+    const merge = glowFilter.append('feMerge');
+    merge.append('feMergeNode').attr('in', 'blur');
+    merge.append('feMergeNode').attr('in', 'SourceGraphic');
 
     // Background technical frame
     svg
@@ -422,7 +460,8 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           .attr('r', 10)
           .attr('fill', 'none')
           .attr('stroke', accentHex)
-          .attr('stroke-width', 1.8)
+          .attr('stroke-width', 1.6 + 0.35 * clampedGlow)
+          .attr('filter', `url(#${glowFilterId})`)
           .attr('class', 'lagrange-svg-ring-pulse');
         pinGroup
           .append('circle')
@@ -431,7 +470,8 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           .attr('r', 10)
           .attr('fill', 'none')
           .attr('stroke', accentHex)
-          .attr('stroke-width', 1.2)
+          .attr('stroke-width', 1.15 + 0.25 * clampedGlow)
+          .attr('filter', `url(#${glowFilterId})`)
           .attr('class', 'lagrange-svg-ring-pulse-delayed');
       }
       pinGroup
@@ -441,7 +481,8 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
         .attr('r', 5)
         .attr('fill', '#0a0f1c')
         .attr('stroke', accentHex)
-        .attr('stroke-width', 2);
+        .attr('stroke-width', 2)
+        .attr('filter', hasSelectedPointCrossing ? `url(#${glowFilterId})` : null);
       pinGroup
         .append('text')
         .attr('x', eqSurface.x + 10)
@@ -591,7 +632,8 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           .attr('r', 11)
           .attr('fill', 'none')
           .attr('stroke', accentHex)
-          .attr('stroke-width', 1.8)
+          .attr('stroke-width', 1.6 + 0.35 * clampedGlow)
+          .attr('filter', `url(#${glowFilterId})`)
           .attr('class', 'lagrange-svg-ring-pulse');
         contourGroup
           .append('circle')
@@ -600,7 +642,8 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           .attr('r', 11)
           .attr('fill', 'none')
           .attr('stroke', accentHex)
-          .attr('stroke-width', 1.2)
+          .attr('stroke-width', 1.15 + 0.25 * clampedGlow)
+          .attr('filter', `url(#${glowFilterId})`)
           .attr('class', 'lagrange-svg-ring-pulse-delayed');
       }
       contourGroup
@@ -610,7 +653,8 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
         .attr('r', 5)
         .attr('fill', '#0a0f1c')
         .attr('stroke', accentHex)
-        .attr('stroke-width', 2);
+        .attr('stroke-width', 2)
+        .attr('filter', hasSelectedPointCrossing ? `url(#${glowFilterId})` : null);
       contourGroup
         .append('text')
         .attr('x', cxPx + 8)
@@ -743,7 +787,16 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           setHoveredCell(null);
         });
     }
-  }, [isOpen, collapsed, surfaceData, viewMode, yawDeg, pitchDeg, hasSelectedPointCrossing]);
+  }, [
+    isOpen,
+    collapsed,
+    surfaceData,
+    viewMode,
+    yawDeg,
+    pitchDeg,
+    hasSelectedPointCrossing,
+    clampedGlow,
+  ]);
 
   // =========================================================================
   // D3 VISUALIZATION 2: Radial (ξ) vs. Tangential (η) Depth Cross-Section
@@ -1117,14 +1170,26 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                         <span
                           className="relative inline-flex items-center justify-center w-2 h-2 shrink-0"
                           aria-hidden="true"
+                          style={
+                            {
+                              '--lagrange-glow-intensity': String(clampedGlow),
+                              '--lagrange-glow-opacity': String(glowOpacity),
+                            } as React.CSSProperties
+                          }
                         >
                           <span
                             className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
-                            style={{ borderColor: accentColor }}
+                            style={{
+                              borderColor: accentColor,
+                              boxShadow: `0 0 ${Math.round(3 + clampedGlow * 4)}px ${accentColor}`,
+                            }}
                           />
                           <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{ backgroundColor: accentColor }}
+                            className="w-1.5 h-1.5 rounded-full lagrange-core-breathe"
+                            style={{
+                              backgroundColor: accentColor,
+                              boxShadow: `0 0 ${Math.round(2 + clampedGlow * 3.5)}px ${accentColor}`,
+                            }}
                           />
                         </span>
                       )}
@@ -1133,6 +1198,37 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                   );
                 })}
               </div>
+
+              {onChangeCrossingGlowIntensity && (
+                <label
+                  htmlFor="potential-overlay-crossing-glow-slider"
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-900/80 text-[10px] text-slate-300 whitespace-nowrap shrink-0"
+                  title="Customize Lagrange crossing pulse glow intensity"
+                >
+                  <span className="text-slate-400">Pulse Glow</span>
+                  <input
+                    id="potential-overlay-crossing-glow-slider"
+                    type="range"
+                    min={MIN_LAGRANGE_GLOW_INTENSITY}
+                    max={MAX_LAGRANGE_GLOW_INTENSITY}
+                    step={0.05}
+                    value={clampedGlow}
+                    aria-label="Lagrange crossing pulse glow intensity"
+                    onChange={(e) => onChangeCrossingGlowIntensity(Number(e.target.value))}
+                    className="orrery-slider w-12"
+                  />
+                  <button
+                    type="button"
+                    onDoubleClick={() =>
+                      onChangeCrossingGlowIntensity(DEFAULT_LAGRANGE_GLOW_INTENSITY)
+                    }
+                    title="Double-click to reset pulse glow to 100%"
+                    className="font-mono-tabular text-[10px] font-semibold text-amber-300 w-8 text-right cursor-pointer hover:underline"
+                  >
+                    {Math.round(clampedGlow * 100)}%
+                  </button>
+                </label>
+              )}
 
               {viewMode === 'surface-3d' &&
                 (Math.abs(yawDeg - DEFAULT_YAW_DEG) > 1 ||
@@ -1158,6 +1254,12 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
             <div
               role="status"
               aria-live="polite"
+              style={
+                {
+                  '--lagrange-glow-intensity': String(clampedGlow),
+                  '--lagrange-glow-opacity': String(glowOpacity),
+                } as React.CSSProperties
+              }
               className="lagrange-crossing-banner-enter flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 border-b border-slate-800/85 bg-slate-900/85 text-[11px]"
             >
               {activeCrossingsByPoint[selectedPointId]!.slice(0, 1).map((crossing) => (
@@ -1169,11 +1271,23 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                     >
                       <span
                         className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
-                        style={{ borderColor: crossing.accentHex }}
+                        style={{
+                          borderColor: crossing.accentHex,
+                          boxShadow: `0 0 ${Math.round(3 + clampedGlow * 4.5)}px ${crossing.accentHex}`,
+                        }}
                       />
                       <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ backgroundColor: crossing.accentHex }}
+                        className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse-delayed"
+                        style={{
+                          borderColor: crossing.accentHex,
+                        }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full lagrange-core-breathe"
+                        style={{
+                          backgroundColor: crossing.accentHex,
+                          boxShadow: `0 0 ${Math.round(2 + clampedGlow * 3.5)}px ${crossing.accentHex}`,
+                        }}
                       />
                     </span>
                     <span className="font-semibold text-white truncate">
@@ -1194,7 +1308,15 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           )}
 
           {/* Primary D3 Potential Surface Viewport */}
-          <div className="relative border-b border-slate-800/85">
+          <div
+            className="relative border-b border-slate-800/85"
+            style={
+              {
+                '--lagrange-glow-intensity': String(clampedGlow),
+                '--lagrange-glow-opacity': String(glowOpacity),
+              } as React.CSSProperties
+            }
+          >
             <svg
               ref={surfaceSvgRef}
               viewBox={`0 0 ${SURFACE_WIDTH} ${SURFACE_HEIGHT}`}

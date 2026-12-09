@@ -11,6 +11,7 @@ import {
   parseVoyageShareParams,
 } from './celestialVoyage';
 import {
+  COSMIC_WEB_NODES,
   CosmicScaleMode,
   MILKY_WAY_LANDMARKS,
   NEIGHBOR_GALAXIES_CATALOG,
@@ -35,6 +36,7 @@ export interface ShareableViewSnapshot {
   selectedGalaxyId: string | null;
   selectedLandmarkId: string | null;
   selectedBlackHoleId: string | null;
+  selectedCosmicWebId?: string | null;
   showVoyagerTrajectories: boolean;
   selectedVoyagerId: VoyagerId | null;
   starClusterView: boolean;
@@ -50,6 +52,7 @@ export type ParsedSharedView =
       galaxyId: string | null;
       landmarkId: string | null;
       blackHoleId: string | null;
+      cosmicWebId?: string | null;
     }
   | { kind: 'voyager'; voyagerId: VoyagerId }
   | { kind: 'cluster'; systemId: string }
@@ -68,6 +71,7 @@ const SHARE_QUERY_KEYS = [
   'galaxy',
   'landmark',
   'bh',
+  'cw',
   'probe',
   'system',
   'body',
@@ -105,6 +109,24 @@ export function describeSharedView(snapshot: ShareableViewSnapshot): {
   }
 
   if (snapshot.galaxyView) {
+    if (snapshot.galaxyScaleMode === 'cosmic-web') {
+      const cw = snapshot.selectedCosmicWebId
+        ? COSMIC_WEB_NODES.find((n) => n.id === snapshot.selectedCosmicWebId)
+        : null;
+      if (cw) {
+        return {
+          title: cw.name,
+          subtitle: `${cw.categoryLabel} · ${cw.distanceLabel}`,
+          badge: 'Cosmic Web View',
+        };
+      }
+      return {
+        title: 'Laniakea & Cosmic Web',
+        subtitle: 'Cosmicflows-4 Superclusters, Voids & JWST Cosmic Dawn',
+        badge: 'Cosmic Web View',
+      };
+    }
+
     if (snapshot.galaxyScaleMode === 'local-group') {
       const gal = snapshot.selectedGalaxyId
         ? NEIGHBOR_GALAXIES_CATALOG.find((g) => g.id === snapshot.selectedGalaxyId)
@@ -117,8 +139,8 @@ export function describeSharedView(snapshot: ShareableViewSnapshot): {
         };
       }
       return {
-        title: 'All 24 Galaxies Panorama',
-        subtitle: 'Local Group, Nearby Groups & Virgo Cluster (55 Mly)',
+        title: `All ${NEIGHBOR_GALAXIES_CATALOG.length} Galaxies Panorama`,
+        subtitle: 'Local Group, Nearby Groups, Fornax & Virgo (140 Mly)',
         badge: 'Extragalactic View',
       };
     }
@@ -212,7 +234,9 @@ export function buildViewShareUrl(
     if (snapshot.galaxyView) {
       parsed.searchParams.set('view', 'galaxy');
       parsed.searchParams.set('scale', snapshot.galaxyScaleMode);
-      if (snapshot.galaxyScaleMode === 'local-group' && snapshot.selectedGalaxyId) {
+      if (snapshot.galaxyScaleMode === 'cosmic-web' && snapshot.selectedCosmicWebId) {
+        parsed.searchParams.set('cw', snapshot.selectedCosmicWebId);
+      } else if (snapshot.galaxyScaleMode === 'local-group' && snapshot.selectedGalaxyId) {
         parsed.searchParams.set('galaxy', snapshot.selectedGalaxyId);
       } else if (snapshot.galaxyScaleMode === 'milky-way') {
         if (snapshot.selectedBlackHoleId) {
@@ -269,10 +293,15 @@ export function parseSharedViewParams(search: string): ParsedSharedView {
   if (view === 'galaxy') {
     const rawScale = (params.get('scale') ?? '').trim().toLowerCase();
     const scaleMode: CosmicScaleMode =
-      rawScale === 'local-group' ? 'local-group' : 'milky-way';
+      rawScale === 'cosmic-web'
+        ? 'cosmic-web'
+        : rawScale === 'local-group'
+          ? 'local-group'
+          : 'milky-way';
     const rawGalaxy = (params.get('galaxy') ?? '').trim();
     const rawLandmark = (params.get('landmark') ?? '').trim();
     const rawBh = (params.get('bh') ?? '').trim();
+    const rawCw = (params.get('cw') ?? '').trim();
 
     const galaxyId =
       rawGalaxy && NEIGHBOR_GALAXIES_CATALOG.some((g) => g.id === rawGalaxy) ? rawGalaxy : null;
@@ -280,13 +309,22 @@ export function parseSharedViewParams(search: string): ParsedSharedView {
       rawLandmark && MILKY_WAY_LANDMARKS.some((l) => l.id === rawLandmark) ? rawLandmark : null;
     const blackHoleId =
       rawBh && BLACK_HOLES_CATALOG.some((b) => b.id === rawBh) ? rawBh : null;
+    const cosmicWebId =
+      rawCw && COSMIC_WEB_NODES.some((n) => n.id === rawCw) ? rawCw : null;
+
+    const resolvedScale: CosmicScaleMode = cosmicWebId
+      ? 'cosmic-web'
+      : galaxyId
+        ? 'local-group'
+        : scaleMode;
 
     return {
       kind: 'galaxy',
-      scaleMode: galaxyId ? 'local-group' : scaleMode,
+      scaleMode: resolvedScale,
       galaxyId,
       landmarkId,
       blackHoleId,
+      ...(resolvedScale === 'cosmic-web' || cosmicWebId ? { cosmicWebId } : {}),
     };
   }
 

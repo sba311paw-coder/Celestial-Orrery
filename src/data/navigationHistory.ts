@@ -13,7 +13,8 @@ export type NavigationLocationKind =
   | 'voyager'
   | 'star-cluster'
   | 'milky-way'
-  | 'local-group';
+  | 'local-group'
+  | 'cosmic-web';
 
 export interface NavigationHistoryEntry {
   /** Stable deduplication key representing this exact view state */
@@ -31,6 +32,7 @@ export interface NavigationHistoryEntry {
   selectedGalaxyId: string | null;
   selectedLandmarkId: string | null;
   selectedBlackHoleId: string | null;
+  selectedCosmicWebId?: string | null;
   showVoyagerTrajectories: boolean;
   selectedVoyagerId: VoyagerId;
   starClusterView: boolean;

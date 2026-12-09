@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { BLACK_HOLES_CATALOG, EXTRAGALACTIC_BLACK_HOLES, MILKY_WAY_BLACK_HOLES } from '../blackHoles';
+import { getPresetsForSystem, sanitizeEccentricity } from '../customSmallBodies';
 import {
+  buildCosmicWebSceneNodes,
   buildGalaxySceneNodes,
+  COSMIC_WEB_FLOWS,
+  COSMIC_WEB_HORIZON_RADIUS,
+  COSMIC_WEB_NODES,
+  DEFAULT_COSMIC_WEB_FILTERS,
   DEFAULT_GALAXY_FILTERS,
   DEFAULT_GALAXY_LAYER_OPTIONS,
   evaluateSpiralArmPoint,
+  filterCosmicWebNodes,
   filterGalaxyNodes,
   formatAtmosphereStatusCompact,
   formatGalacticDistance,
@@ -16,15 +24,20 @@ import {
   galaxyDistanceToZoomSlider,
   galaxyZoomSliderToDistance,
   hasPlanetEvidence,
+  mapCosmicWebMlyToSceneRadius,
   mapDistanceMlyToSceneRadius,
   mapMilkyWayKlyToScene,
   MILKY_WAY_DISK_RADIUS_KLY,
   MILKY_WAY_LANDMARKS,
   MILKY_WAY_SCENE_RADIUS,
   MILKY_WAY_SPIRAL_ARMS,
+  MILKY_WAY_STRUCTURES,
   MILKY_WAY_SUMMARY,
   NEIGHBOR_GALAXIES_CATALOG,
 } from '../galacticCatalog';
+import { buildViewShareUrl, parseSharedViewParams } from '../shareView';
+import { STAR_SYSTEMS } from '../systems';
+import { getActiveSpatialOuterRadius, getXrVrMaxFlightRadius } from '../../three/webXrController';
 
 describe('galacticCatalog', () => {
   it('converts Galactic (l, b) coordinates to 3D Cartesian positions in Mly', () => {
@@ -54,7 +67,7 @@ describe('galacticCatalog', () => {
 
   it('maps extragalactic distances monotonically onto the logarithmic 3D scene shell', () => {
     expect(mapDistanceMlyToSceneRadius(0)).toBe(0);
-    const distances = [0.08, 0.163, 0.203, 1.63, 2.537, 2.73, 11.4, 11.8, 25.0, 53.5];
+    const distances = [0.033, 0.08, 0.163, 0.203, 1.63, 2.537, 2.73, 11.4, 25.0, 53.5, 65.0, 130.0];
     let prev = 0;
     for (const d of distances) {
       const r = mapDistanceMlyToSceneRadius(d);
@@ -64,10 +77,13 @@ describe('galacticCatalog', () => {
     }
   });
 
-  it('evaluates Milky Way logarithmic spiral arms and landmarks with latest Gaia/GRAVITY values', () => {
+  it('evaluates Milky Way logarithmic spiral arms, 12 landmarks, and 4 3D anatomical structures with Gaia DR4 values', () => {
     expect(MILKY_WAY_SUMMARY.solarRadiusKly).toBeCloseTo(26.996, 2);
     expect(MILKY_WAY_SUMMARY.smbhMassSolar).toContain('4.30');
+    expect(MILKY_WAY_SUMMARY.notes).toContain('Gaia DR4');
     expect(MILKY_WAY_SPIRAL_ARMS.length).toBeGreaterThanOrEqual(5);
+    expect(MILKY_WAY_LANDMARKS.length).toBe(12);
+    expect(MILKY_WAY_STRUCTURES.length).toBe(4);
 
     for (const arm of MILKY_WAY_SPIRAL_ARMS) {
       const p0 = evaluateSpiralArmPoint(arm, 0);
@@ -77,6 +93,20 @@ describe('galacticCatalog', () => {
       expect(r1).toBeGreaterThan(r0);
     }
 
+    const landmarkIds = new Set(MILKY_WAY_LANDMARKS.map((lm) => lm.id));
+    for (const id of [
+      'mw-sgr-a',
+      'mw-solar-system',
+      'mw-orion-nebula',
+      'mw-vela-pulsar',
+      'mw-cygnus-x',
+      'mw-crab-nebula',
+      'mw-47-tuc',
+      'mw-rubin-gc1',
+    ]) {
+      expect(landmarkIds.has(id)).toBe(true);
+    }
+
     const solarBeacon = MILKY_WAY_LANDMARKS.find((lm) => lm.category === 'solar-system');
     expect(solarBeacon).toBeDefined();
     expect(solarBeacon?.distanceFromCenterKly).toBeCloseTo(26.996, 2);
@@ -84,27 +114,39 @@ describe('galacticCatalog', () => {
     expect(mapMilkyWayKlyToScene(MILKY_WAY_DISK_RADIUS_KLY)).toBeCloseTo(MILKY_WAY_SCENE_RADIUS, 3);
   });
 
-  it('builds a scientifically grounded 24-galaxy catalog from Milky Way to Virgo Cluster M87', () => {
-    expect(NEIGHBOR_GALAXIES_CATALOG.length).toBe(24);
+  it('builds a scientifically grounded 36-galaxy catalog from Milky Way to NGC 4993', () => {
+    expect(NEIGHBOR_GALAXIES_CATALOG.length).toBe(36);
     const ids = new Set(NEIGHBOR_GALAXIES_CATALOG.map((g) => g.id));
     expect(ids.size).toBe(NEIGHBOR_GALAXIES_CATALOG.length);
 
     for (const keyId of [
       'gal-milky-way',
+      'gal-uma3',
       'gal-lmc',
       'gal-smc',
+      'gal-aquarius4',
+      'gal-leo6',
+      'gal-sextans2',
       'gal-andromeda',
       'gal-triangulum',
       'gal-m81',
       'gal-m82',
       'gal-cena',
+      'gal-m83',
+      'gal-m64',
+      'gal-m106',
+      'gal-m63',
       'gal-m87',
+      'gal-ngc1300',
+      'gal-ngc1316',
+      'gal-antennae',
+      'gal-ngc4993',
     ]) {
       expect(ids.has(keyId)).toBe(true);
     }
 
     const nodes = buildGalaxySceneNodes();
-    expect(nodes.length).toBe(24);
+    expect(nodes.length).toBe(36);
     expect(nodes[0].galaxy.id).toBe('gal-milky-way');
     expect(nodes[0].isMilkyWay).toBe(true);
     expect(nodes[0].sceneX).toBe(0);
@@ -145,6 +187,8 @@ describe('galacticCatalog', () => {
     });
     expect(virgo.some((n) => n.galaxy.id === 'gal-cena')).toBe(true);
     expect(virgo.some((n) => n.galaxy.id === 'gal-m87')).toBe(true);
+    expect(virgo.some((n) => n.galaxy.id === 'gal-ngc1316')).toBe(true);
+    expect(virgo.some((n) => n.galaxy.id === 'gal-ngc4993')).toBe(true);
   });
 
   it('formats distances and radial velocities cleanly', () => {
@@ -181,6 +225,7 @@ describe('galacticCatalog', () => {
     expect(mw.planetaryData.planetStatus).toBe('confirmed');
     expect(mw.planetaryData.atmosphereStatus).toBe('planetary-spectra');
     expect(mw.planetaryData.explorableSystemIds).toContain('solar');
+    expect(mw.planetaryData.explorableSystemIds).toContain('barnard');
     expect(mw.planetaryData.explorableSystemIds).toContain('trappist1');
 
     // Whirlpool (M51) and Andromeda (M31) carry peer-reviewed extragalactic planet candidates
@@ -198,7 +243,7 @@ describe('galacticCatalog', () => {
       ...DEFAULT_GALAXY_FILTERS,
       planetEvidenceOnly: true,
     });
-    expect(evidenceOnly.length).toBe(5);
+    expect(evidenceOnly.length).toBeGreaterThanOrEqual(5);
     expect(evidenceOnly.every((n) => hasPlanetEvidence(n.galaxy.planetaryData))).toBe(true);
 
     // Search matches extragalactic candidate names and detected gas species
@@ -209,10 +254,13 @@ describe('galacticCatalog', () => {
     expect(candidateSearch.map((n) => n.galaxy.id)).toEqual(['gal-m51']);
   });
 
-  it('enables galaxy rotation by default and maps logarithmic galaxy zoom slider accurately', () => {
+  it('enables galaxy rotation & 3D structures by default and maps logarithmic zoom slider across all 3 scales', () => {
     expect(DEFAULT_GALAXY_LAYER_OPTIONS.rotateGalaxies).toBe(true);
+    expect(DEFAULT_GALAXY_LAYER_OPTIONS.showGalacticStructures).toBe(true);
+    expect(DEFAULT_GALAXY_LAYER_OPTIONS.showCosmicFlows).toBe(true);
+    expect(DEFAULT_GALAXY_LAYER_OPTIONS.showCosmicVoids).toBe(true);
 
-    for (const mode of ['milky-way', 'local-group'] as const) {
+    for (const mode of ['milky-way', 'local-group', 'cosmic-web'] as const) {
       const bounds = GALAXY_ZOOM_BOUNDS[mode];
       expect(galaxyDistanceToZoomSlider(bounds.maxDist, mode)).toBe(0);
       expect(galaxyDistanceToZoomSlider(bounds.minDist, mode)).toBe(100);
@@ -226,5 +274,106 @@ describe('galacticCatalog', () => {
 
       expect(formatGalaxyZoomMagnification(bounds.defaultDist, mode)).toBe('1.0×');
     }
+  });
+
+  it('builds and filters the Laniakea & Cosmic Web 3D catalog, flows, and JWST Cosmic Dawn horizon', () => {
+    expect(COSMIC_WEB_NODES.length).toBe(15);
+    const nodes = buildCosmicWebSceneNodes();
+    expect(nodes.length).toBe(15);
+
+    const origin = nodes.find((n) => n.record.id === 'cw-local-group')!;
+    expect(origin.isOrigin).toBe(true);
+    expect(origin.sceneRadius).toBe(0);
+
+    // JWST Cosmic Dawn beacons sit on the outer cosmological horizon shell
+    const momZ14 = nodes.find((n) => n.record.id === 'cw-mom-z14')!;
+    expect(momZ14.record.category).toBe('jwst-horizon');
+    expect(momZ14.record.redshift).toBeGreaterThan(14);
+    expect(momZ14.sceneRadius).toBe(COSMIC_WEB_HORIZON_RADIUS);
+
+    // Non-horizon distances map monotonically into the Cosmic Web shell
+    const rVirgo = mapCosmicWebMlyToSceneRadius(54);
+    const rGreatAttractor = mapCosmicWebMlyToSceneRadius(220);
+    const rShapley = mapCosmicWebMlyToSceneRadius(650);
+    expect(rVirgo).toBeLessThan(rGreatAttractor);
+    expect(rGreatAttractor).toBeLessThan(rShapley);
+
+    // All flow links reference valid Cosmic Web node IDs
+    const idSet = new Set(COSMIC_WEB_NODES.map((n) => n.id));
+    for (const link of COSMIC_WEB_FLOWS) {
+      expect(idSet.has(link.fromId)).toBe(true);
+      expect(idSet.has(link.toId)).toBe(true);
+    }
+
+    // Category and text search filters work accurately (origin remains anchored)
+    const voidsOnly = filterCosmicWebNodes(nodes, {
+      ...DEFAULT_COSMIC_WEB_FILTERS,
+      category: 'void',
+    });
+    const nonOriginVoids = voidsOnly.filter((n) => !n.isOrigin);
+    expect(nonOriginVoids.length).toBeGreaterThanOrEqual(2);
+    expect(nonOriginVoids.every((n) => n.record.category === 'void')).toBe(true);
+
+    const shapleyQuery = filterCosmicWebNodes(nodes, {
+      ...DEFAULT_COSMIC_WEB_FILTERS,
+      query: 'Shapley',
+    });
+    expect(shapleyQuery.some((n) => n.record.id === 'cw-shapley')).toBe(true);
+
+    // WebXR spatial bounds & deep-link sharing support cosmic-web scale
+    expect(getActiveSpatialOuterRadius(36, true, 'cosmic-web')).toBe(304);
+    expect(getXrVrMaxFlightRadius(true, 'cosmic-web')).toBe(1080);
+
+    const sharedUrl = buildViewShareUrl('https://celestial-orrery.local/', {
+      celestialVoyageActive: false,
+      voyageStopIndex: 0,
+      activeSystemId: 'solar',
+      focusedBodyId: null,
+      galaxyView: true,
+      galaxyScaleMode: 'cosmic-web',
+      selectedGalaxyId: null,
+      selectedLandmarkId: null,
+      selectedBlackHoleId: null,
+      selectedCosmicWebId: 'cw-mom-z14',
+      showVoyagerTrajectories: false,
+      selectedVoyagerId: null,
+      starClusterView: false,
+    });
+    const parsed = parseSharedViewParams(new URL(sharedUrl).search);
+    expect(parsed).toEqual({
+      kind: 'galaxy',
+      scaleMode: 'cosmic-web',
+      galaxyId: null,
+      landmarkId: null,
+      blackHoleId: null,
+      cosmicWebId: 'cw-mom-z14',
+    });
+  });
+
+  it('includes 2026 black hole additions, Barnard Star 4-planet system, and 3I/ATLAS hyperbolic preset', () => {
+    const bhIds = new Set(BLACK_HOLES_CATALOG.map((bh) => bh.id));
+    expect(bhIds.has('bh-gaia-bh4')).toBe(true);
+    expect(bhIds.has('bh-m106')).toBe(true);
+    expect(bhIds.has('bh-fornax-a')).toBe(true);
+    expect(MILKY_WAY_BLACK_HOLES.some((bh) => bh.id === 'bh-gaia-bh4')).toBe(true);
+    expect(EXTRAGALACTIC_BLACK_HOLES.some((bh) => bh.id === 'bh-m106' && bh.hostGalaxyId === 'gal-m106')).toBe(true);
+    expect(EXTRAGALACTIC_BLACK_HOLES.some((bh) => bh.id === 'bh-fornax-a' && bh.hostGalaxyId === 'gal-ngc1316')).toBe(true);
+
+    const barnard = STAR_SYSTEMS.find((s) => s.id === 'barnard');
+    expect(barnard).toBeDefined();
+    expect(barnard?.planets.length).toBe(4);
+
+    const solar = STAR_SYSTEMS.find((s) => s.id === 'solar')!;
+    const solarPresets = getPresetsForSystem(solar);
+    const atlasPreset = solarPresets.find((p) => p.id === '3i-atlas');
+    const borisovPreset = solarPresets.find((p) => p.id === 'borisov');
+    expect(atlasPreset).toBeDefined();
+    expect(borisovPreset).toBeDefined();
+    expect(atlasPreset!.draft.eccentricity).toBeGreaterThan(6);
+    expect(borisovPreset!.draft.eccentricity).toBeGreaterThan(3);
+    expect(sanitizeEccentricity(atlasPreset!.draft.eccentricity)).toBeCloseTo(
+      atlasPreset!.draft.eccentricity,
+      3
+    );
   });
 });

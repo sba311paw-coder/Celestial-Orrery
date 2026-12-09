@@ -1,19 +1,25 @@
 import * as THREE from 'three';
 import {
+  buildCosmicWebSceneNodes,
   buildGalaxySceneNodes,
+  COSMIC_WEB_DISTANCE_RINGS_MLY,
+  COSMIC_WEB_FLOWS,
+  COSMIC_WEB_HORIZON_RADIUS,
   CosmicScaleMode,
+  CosmicWebSceneNode,
   evaluateSpiralArmPoint,
   GALAXY_DISTANCE_RINGS_MLY,
   GALAXY_GROUP_LINKS,
   GalaxySceneNode,
+  mapCosmicWebMlyToSceneRadius,
   mapDistanceMlyToSceneRadius,
   mapMilkyWayKlyToScene,
-  MILKY_WAY_DISK_RADIUS_KLY,
   MILKY_WAY_DISTANCE_RINGS_KLY,
   MILKY_WAY_LANDMARKS,
   MILKY_WAY_SCENE_RADIUS,
   MILKY_WAY_SPIRAL_ARMS,
   MilkyWayLandmarkRecord,
+  SOLAR_GALACTOCENTRIC_RADIUS_KLY,
 } from '../data/galacticCatalog';
 
 import {
@@ -31,15 +37,21 @@ export interface GalacticLayerFrameUpdate {
   selectedGalaxyId: string | null;
   selectedLandmarkId: string | null;
   selectedBlackHoleId?: string | null;
+  selectedCosmicWebId?: string | null;
   hoveredGalaxyId?: string | null;
   hoveredLandmarkId?: string | null;
   hoveredBlackHoleId?: string | null;
+  hoveredCosmicWebId?: string | null;
   visibleGalaxyIds: Set<string> | null;
+  visibleCosmicWebIds?: Set<string> | null;
   showDistanceRings: boolean;
   showDropStems: boolean;
   showGroupFilaments: boolean;
   showArmLabels: boolean;
   showBlackHoles?: boolean;
+  showGalacticStructures?: boolean;
+  showCosmicFlows?: boolean;
+  showCosmicVoids?: boolean;
   rotateGalaxies?: boolean;
   rotationSpeed?: number;
   turntableOrbit?: boolean;
@@ -50,11 +62,14 @@ export interface BuiltGalacticLayer {
   root: THREE.Group;
   getGalaxyNodes: () => GalaxySceneNode[];
   getGalaxyNodeById: (id: string) => GalaxySceneNode | undefined;
+  getCosmicWebNodes: () => CosmicWebSceneNode[];
+  getCosmicWebNodeById: (id: string) => CosmicWebSceneNode | undefined;
   getPickTargets: (scaleMode: CosmicScaleMode, includeBlackHoles?: boolean) => THREE.Object3D[];
   getLandmarkPosition: (id: string, out: THREE.Vector3) => boolean;
   getBlackHolePosition: (id: string, out: THREE.Vector3) => boolean;
   getArmLabelPosition: (armId: string, out: THREE.Vector3) => boolean;
   getGalaxyPosition: (id: string, out: THREE.Vector3) => boolean;
+  getCosmicWebPosition: (id: string, out: THREE.Vector3) => boolean;
   getVisualRadiusForTarget: (scaleMode: CosmicScaleMode, id: string | null) => number;
   update: (params: GalacticLayerFrameUpdate) => void;
   dispose: () => void;
@@ -125,6 +140,51 @@ function createSoftStarCloudShaderMaterial(basePointScale: number): THREE.Shader
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+}
+
+function createFresnelBubbleMaterial(
+  hexColor: string,
+  baseOpacity: number,
+  rimPower: number,
+  additive = true
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(hexColor) },
+      uOpacity: { value: 0 },
+      uBaseOpacity: { value: baseOpacity },
+      uRimPower: { value: rimPower },
+    },
+    vertexShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uBaseOpacity;
+      uniform float uRimPower;
+      void main() {
+        float ndotv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
+        float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), uRimPower);
+        float alpha = (uBaseOpacity * 0.24 + fresnel * uBaseOpacity) * uOpacity;
+        gl_FragColor = vec4(uColor * (0.78 + fresnel * 0.55), clamp(alpha, 0.0, 0.92));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     fog: false,
   });
 }
@@ -207,11 +267,17 @@ function buildMilkyWayParticleDisk(
 
       x = pt.x * scaleFactor + Math.cos(spreadAngle) * spreadMag;
       z = pt.z * scaleFactor + Math.sin(spreadAngle) * spreadMag;
-      // Thin stellar disk flaring gently at outer radius
-      const diskThickness = (1.1 + t * 2.1) * scaleFactor;
-      y = gaussianRng(rng) * diskThickness;
-
+      // Thin stellar disk flaring gently at outer radius + subtle Gaia DR4 S-shaped outer disk warp
       const rNorm = Math.min(1, Math.hypot(x, z) / Math.max(1, radiusScale));
+      const diskThickness = (1.1 + t * 2.1) * scaleFactor;
+      let warpY = 0;
+      if (rNorm > 0.62) {
+        const warpT = (rNorm - 0.62) / 0.38;
+        const az = Math.atan2(z, x);
+        warpY = Math.sin(az - 0.35) * Math.pow(warpT, 1.65) * 6.8 * scaleFactor;
+      }
+      y = gaussianRng(rng) * diskThickness + warpY;
+
       if (rng() < 0.085 && rNorm > 0.22 && rNorm < 0.88) {
         // Luminous H II star-forming nebula knots along spiral arms
         _tmpColor.copy(h2Pink).lerp(coreWarm, rng() * 0.25);
@@ -242,7 +308,12 @@ function buildMilkyWayParticleDisk(
         const theta = rng() * Math.PI * 2;
         x = Math.cos(theta) * r;
         z = Math.sin(theta) * r;
-        y = gaussianRng(rng) * 2.2 * scaleFactor;
+        const rNormD = Math.min(1, r / Math.max(1, radiusScale));
+        const warpYD =
+          rNormD > 0.62
+            ? Math.sin(theta - 0.35) * Math.pow((rNormD - 0.62) / 0.38, 1.65) * 6.4 * scaleFactor
+            : 0;
+        y = gaussianRng(rng) * 2.2 * scaleFactor + warpYD;
         _tmpColor.copy(armBlueWhite).lerp(barGold, 0.38).multiplyScalar(0.35 + rng() * 0.35);
         size = 1.3 + rng() * 2.0;
       }
@@ -571,11 +642,18 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   const mwBlackHolePickTargets: THREE.Object3D[] = [];
   const mwCombinedPickTargets: THREE.Object3D[] = [];
   const lgPickTargets: THREE.Object3D[] = [];
+  const cwPickTargets: THREE.Object3D[] = [];
 
   const galaxyNodes = buildGalaxySceneNodes();
   const galaxyNodeById = new Map<string, GalaxySceneNode>();
   for (const n of galaxyNodes) {
     galaxyNodeById.set(n.galaxy.id, n);
+  }
+
+  const cosmicWebNodes = buildCosmicWebSceneNodes();
+  const cosmicWebNodeById = new Map<string, CosmicWebSceneNode>();
+  for (const n of cosmicWebNodes) {
+    cosmicWebNodeById.set(n.record.id, n);
   }
 
   // =========================================================================
@@ -806,7 +884,173 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   mwCombinedPickTargets.push(...mwBlackHolePickTargets, ...mwPickTargets);
 
   // =========================================================================
-  // 2. LOCAL GROUP & NEIGHBORING GALAXIES SUB-SCENE (55 Mly 3D Cosmic Web)
+  // 1B. MILKY WAY 3D ANATOMICAL STRUCTURES (Fermi/eROSITA, Local Bubble,
+  //     Radcliffe Wave, Sagittarius Polar Tidal Stream)
+  // =========================================================================
+  const mwStructuresGroup = new THREE.Group();
+  mwStructuresGroup.name = 'milky-way-anatomical-structures';
+  mwDiskGroup.add(mwStructuresGroup);
+
+  const mwBubbleMaterials: THREE.ShaderMaterial[] = [];
+  const mwStructureLineMats: Array<{ mat: THREE.LineBasicMaterial; baseOpacity: number }> = [];
+  const mwStructurePointMats: THREE.ShaderMaterial[] = [];
+
+  // (a) Twin Fermi Gamma-Ray Bubbles (±25 kly) & outer eROSITA X-Ray Bubbles (±42 kly)
+  const bubbleSphereGeo = new THREE.SphereGeometry(1, 32, 24);
+  const fermiMat = createFresnelBubbleMaterial('#f472b6', 0.38, 2.3, true);
+  const erositaMat = createFresnelBubbleMaterial('#fb923c', 0.22, 2.8, true);
+  mwBubbleMaterials.push(fermiMat, erositaMat);
+
+  for (const sign of [1, -1] as const) {
+    const fermiLobe = new THREE.Mesh(bubbleSphereGeo, fermiMat);
+    fermiLobe.scale.set(17.5, 22.5, 17.5);
+    fermiLobe.position.set(0, sign * 22.5, 0);
+    fermiLobe.renderOrder = 3;
+    mwStructuresGroup.add(fermiLobe);
+
+    const erositaLobe = new THREE.Mesh(bubbleSphereGeo, erositaMat);
+    erositaLobe.scale.set(27.5, 34.5, 27.5);
+    erositaLobe.position.set(0, sign * 33.5, 0);
+    erositaLobe.renderOrder = 2;
+    mwStructuresGroup.add(erositaLobe);
+  }
+
+  // (b) Local Supernova Bubble (~1,000 ly cavity enclosing Solar System)
+  const solSceneX = mapMilkyWayKlyToScene(-SOLAR_GALACTOCENTRIC_RADIUS_KLY);
+  const solSceneY = mapMilkyWayKlyToScene(0.065);
+  const localBubbleMat = createFresnelBubbleMaterial('#38bdf8', 0.42, 2.0, true);
+  mwBubbleMaterials.push(localBubbleMat);
+  const localBubbleMesh = new THREE.Mesh(bubbleSphereGeo, localBubbleMat);
+  localBubbleMesh.position.set(solSceneX, solSceneY, 0);
+  localBubbleMesh.scale.set(4.1, 3.3, 4.1);
+  localBubbleMesh.renderOrder = 4;
+  mwStructuresGroup.add(localBubbleMesh);
+
+  // (c) Radcliffe Wave (9,000 ly undulating gaseous star-forming wave through Orion Spur)
+  const radcliffeSegs = 64;
+  const radcliffeVerts = new Float32Array((radcliffeSegs + 1) * 3);
+  const radcliffeKnotPos = new Float32Array(28 * 3);
+  const radcliffeKnotCol = new Float32Array(28 * 3);
+  const radcliffeKnotSize = new Float32Array(28);
+  const radColor = new THREE.Color('#34d399');
+  const radKnotColor = new THREE.Color('#6ee7b7');
+  for (let i = 0; i <= radcliffeSegs; i++) {
+    const t = i / radcliffeSegs;
+    const u = (t - 0.5) * 16.0; // ~9 kly span scaled cleanly along Orion Spur
+    const rx = solSceneX - 1.2 + u * 0.28 + Math.sin(t * Math.PI) * 1.4;
+    const rz = u * 0.92;
+    const ry = solSceneY + Math.sin(t * Math.PI * 2.5 - 0.6) * 1.65;
+    radcliffeVerts[i * 3] = rx;
+    radcliffeVerts[i * 3 + 1] = ry;
+    radcliffeVerts[i * 3 + 2] = rz;
+  }
+  for (let k = 0; k < 28; k++) {
+    const idx = Math.min(radcliffeSegs, Math.round((k / 27) * radcliffeSegs));
+    radcliffeKnotPos[k * 3] = radcliffeVerts[idx * 3];
+    radcliffeKnotPos[k * 3 + 1] = radcliffeVerts[idx * 3 + 1];
+    radcliffeKnotPos[k * 3 + 2] = radcliffeVerts[idx * 3 + 2];
+    radcliffeKnotCol[k * 3] = radKnotColor.r;
+    radcliffeKnotCol[k * 3 + 1] = radKnotColor.g;
+    radcliffeKnotCol[k * 3 + 2] = radKnotColor.b;
+    radcliffeKnotSize[k] = 2.6 + (k % 3) * 0.9;
+  }
+  const radGeo = new THREE.BufferGeometry();
+  radGeo.setAttribute('position', new THREE.BufferAttribute(radcliffeVerts, 3));
+  const radLineMat = new THREE.LineBasicMaterial({
+    color: radColor,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    fog: false,
+  });
+  const radLine = new THREE.Line(radGeo, radLineMat);
+  mwStructuresGroup.add(radLine);
+  mwStructureLineMats.push({ mat: radLineMat, baseOpacity: 0.72 });
+
+  const radKnotGeo = new THREE.BufferGeometry();
+  radKnotGeo.setAttribute('position', new THREE.BufferAttribute(radcliffeKnotPos, 3));
+  radKnotGeo.setAttribute('color', new THREE.BufferAttribute(radcliffeKnotCol, 3));
+  radKnotGeo.setAttribute('aSize', new THREE.BufferAttribute(radcliffeKnotSize, 1));
+  const radKnotMat = createSoftStarCloudShaderMaterial(140);
+  const radKnots = new THREE.Points(radKnotGeo, radKnotMat);
+  radKnots.frustumCulled = false;
+  mwStructuresGroup.add(radKnots);
+  mwStructurePointMats.push(radKnotMat);
+
+  // (d) Sagittarius Polar Tidal Stream (~100 kly polar stellar ribbon looping over Galactic poles)
+  const sgrRng = createSeededRng(20261209);
+  const sgrStarCount = 860;
+  const sgrPos = new Float32Array(sgrStarCount * 3);
+  const sgrCol = new Float32Array(sgrStarCount * 3);
+  const sgrSize = new Float32Array(sgrStarCount);
+  const sgrGold = new THREE.Color('#fbbf24');
+  const sgrPale = new THREE.Color('#fef3c7');
+  const sgrTraceSegs = 128;
+  const sgrTraceVerts = new Float32Array((sgrTraceSegs + 1) * 3);
+  const sgrTilt = 76 * DEG_TO_RAD;
+  const sgrAz = 16 * DEG_TO_RAD;
+  const cosT = Math.cos(sgrTilt);
+  const sinT = Math.sin(sgrTilt);
+  const cosA = Math.cos(sgrAz);
+  const sinA = Math.sin(sgrAz);
+
+  const evalSgrStreamPoint = (angle: number, out: THREE.Vector3) => {
+    const r = 64 + Math.cos(angle * 2.0 - 0.5) * 18 + Math.sin(angle) * 10;
+    const px = Math.cos(angle) * r;
+    const pz = Math.sin(angle) * r * 0.88;
+    const py1 = pz * sinT;
+    const pz1 = pz * cosT;
+    out.set(px * cosA - pz1 * sinA, py1, px * sinA + pz1 * cosA);
+  };
+
+  for (let i = 0; i <= sgrTraceSegs; i++) {
+    const a = (i / sgrTraceSegs) * Math.PI * 2;
+    evalSgrStreamPoint(a, _tmpVec);
+    sgrTraceVerts[i * 3] = _tmpVec.x;
+    sgrTraceVerts[i * 3 + 1] = _tmpVec.y;
+    sgrTraceVerts[i * 3 + 2] = _tmpVec.z;
+  }
+  const sgrTraceGeo = new THREE.BufferGeometry();
+  sgrTraceGeo.setAttribute('position', new THREE.BufferAttribute(sgrTraceVerts, 3));
+  const sgrTraceMat = new THREE.LineDashedMaterial({
+    color: 0xfbbf24,
+    dashSize: 5.5,
+    gapSize: 3.5,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    fog: false,
+  });
+  const sgrTraceLine = new THREE.Line(sgrTraceGeo, sgrTraceMat);
+  sgrTraceLine.computeLineDistances();
+  mwStructuresGroup.add(sgrTraceLine);
+  mwStructureLineMats.push({ mat: sgrTraceMat, baseOpacity: 0.34 });
+
+  for (let i = 0; i < sgrStarCount; i++) {
+    const a = sgrRng() * Math.PI * 2;
+    evalSgrStreamPoint(a, _tmpVec);
+    const spread = 3.8 + sgrRng() * 4.2;
+    sgrPos[i * 3] = _tmpVec.x + gaussianRng(sgrRng) * spread;
+    sgrPos[i * 3 + 1] = _tmpVec.y + gaussianRng(sgrRng) * spread;
+    sgrPos[i * 3 + 2] = _tmpVec.z + gaussianRng(sgrRng) * spread;
+    _tmpColor.copy(sgrGold).lerp(sgrPale, sgrRng() * 0.55).multiplyScalar(0.55 + sgrRng() * 0.45);
+    sgrCol[i * 3] = _tmpColor.r;
+    sgrCol[i * 3 + 1] = _tmpColor.g;
+    sgrCol[i * 3 + 2] = _tmpColor.b;
+    sgrSize[i] = 1.6 + sgrRng() * 2.2;
+  }
+  const sgrPointsGeo = new THREE.BufferGeometry();
+  sgrPointsGeo.setAttribute('position', new THREE.BufferAttribute(sgrPos, 3));
+  sgrPointsGeo.setAttribute('color', new THREE.BufferAttribute(sgrCol, 3));
+  sgrPointsGeo.setAttribute('aSize', new THREE.BufferAttribute(sgrSize, 1));
+  const sgrPointsMat = createSoftStarCloudShaderMaterial(165);
+  const sgrPoints = new THREE.Points(sgrPointsGeo, sgrPointsMat);
+  sgrPoints.frustumCulled = false;
+  mwStructuresGroup.add(sgrPoints);
+  mwStructurePointMats.push(sgrPointsMat);
+
+  // =========================================================================
+  // 2. LOCAL GROUP & NEIGHBORING GALAXIES SUB-SCENE (36 Galaxies · 130 Mly)
   // =========================================================================
   const localGroupGroup = new THREE.Group();
   localGroupGroup.name = 'local-group-scale-group';
@@ -974,6 +1218,397 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   localGroupGroup.add(filamentGroup);
 
   // =========================================================================
+  // 2B. LANIAKEA & COSMIC WEB SUB-SCENE (50 Mly – 800 Mly & JWST Horizon)
+  // =========================================================================
+  const cosmicWebGroup = new THREE.Group();
+  cosmicWebGroup.name = 'cosmic-web-scale-group';
+  root.add(cosmicWebGroup);
+
+  const cwBuiltNodes: Array<{
+    node: CosmicWebSceneNode;
+    group: THREE.Group;
+    pointsMat?: THREE.ShaderMaterial;
+    coreMat?: THREE.SpriteMaterial;
+    voidBubbleMat?: THREE.ShaderMaterial;
+    voidRingMats: THREE.LineBasicMaterial[];
+    horizonRingMats: THREE.MeshBasicMaterial[];
+  }> = [];
+
+  const cwVoidSphereGeo = new THREE.SphereGeometry(1, 28, 20);
+  const cwHorizonRingGeo = new THREE.RingGeometry(0.84, 0.96, 48);
+
+  for (let i = 0; i < cosmicWebNodes.length; i++) {
+    const node = cosmicWebNodes[i];
+    const rec = node.record;
+    const nodeGroup = new THREE.Group();
+    nodeGroup.name = `cosmic-web-${rec.id}`;
+    nodeGroup.position.set(node.sceneX, node.sceneY, node.sceneZ);
+    cosmicWebGroup.add(nodeGroup);
+
+    const voidRingMats: THREE.LineBasicMaterial[] = [];
+    const horizonRingMats: THREE.MeshBasicMaterial[] = [];
+    let pointsMat: THREE.ShaderMaterial | undefined;
+    let coreMat: THREE.SpriteMaterial | undefined;
+    let voidBubbleMat: THREE.ShaderMaterial | undefined;
+
+    if (rec.category === 'void') {
+      // Translucent cavernous void sphere + 3 orthogonal contour rings
+      voidBubbleMat = createFresnelBubbleMaterial(rec.colorHex, 0.34, 2.2, false);
+      const voidMesh = new THREE.Mesh(cwVoidSphereGeo, voidBubbleMat);
+      voidMesh.scale.setScalar(node.visualRadius);
+      voidMesh.renderOrder = 2;
+      nodeGroup.add(voidMesh);
+
+      const contourSegs = 64;
+      for (let axis = 0; axis < 3; axis++) {
+        const cVerts = new Float32Array((contourSegs + 1) * 3);
+        for (let s = 0; s <= contourSegs; s++) {
+          const a = (s / contourSegs) * Math.PI * 2;
+          const ca = Math.cos(a) * node.visualRadius;
+          const sa = Math.sin(a) * node.visualRadius;
+          if (axis === 0) {
+            cVerts[s * 3] = ca;
+            cVerts[s * 3 + 1] = 0;
+            cVerts[s * 3 + 2] = sa;
+          } else if (axis === 1) {
+            cVerts[s * 3] = ca;
+            cVerts[s * 3 + 1] = sa;
+            cVerts[s * 3 + 2] = 0;
+          } else {
+            cVerts[s * 3] = 0;
+            cVerts[s * 3 + 1] = ca;
+            cVerts[s * 3 + 2] = sa;
+          }
+        }
+        const cGeo = new THREE.BufferGeometry();
+        cGeo.setAttribute('position', new THREE.BufferAttribute(cVerts, 3));
+        const cMat = new THREE.LineBasicMaterial({
+          color: new THREE.Color(rec.colorHex),
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          fog: false,
+        });
+        const cLoop = new THREE.LineLoop(cGeo, cMat);
+        nodeGroup.add(cLoop);
+        voidRingMats.push(cMat);
+      }
+    } else if (rec.category === 'jwst-horizon') {
+      // Deep cosmological JWST Cosmic Dawn beacon
+      coreMat = new THREE.SpriteMaterial({
+        map: sharedGlowTex,
+        color: new THREE.Color(rec.colorHex),
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const coreSprite = new THREE.Sprite(coreMat);
+      coreSprite.scale.set(node.visualRadius * 1.9, node.visualRadius * 1.9, 1);
+      nodeGroup.add(coreSprite);
+
+      for (let rIdx = 0; rIdx < 2; rIdx++) {
+        const rMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(rIdx === 0 ? rec.coreColorHex : rec.colorHex),
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          fog: false,
+        });
+        const ringMesh = new THREE.Mesh(cwHorizonRingGeo, rMat);
+        ringMesh.scale.setScalar(node.visualRadius * (rIdx === 0 ? 0.65 : 1.05));
+        ringMesh.rotation.x = rIdx === 0 ? Math.PI * 0.5 : Math.PI * 0.22;
+        ringMesh.rotation.y = rIdx === 0 ? 0 : Math.PI * 0.35;
+        nodeGroup.add(ringMesh);
+        horizonRingMats.push(rMat);
+      }
+    } else {
+      // Supercluster or rich galaxy cluster volumetric galaxy cloud
+      const rng = createSeededRng(77001 + i * 1993);
+      const count = node.isOrigin ? 320 : rec.category === 'supercluster' ? 740 : 380;
+      const pos = new Float32Array(count * 3);
+      const col = new Float32Array(count * 3);
+      const sz = new Float32Array(count);
+      const cMain = new THREE.Color(rec.colorHex);
+      const cCore = new THREE.Color(rec.coreColorHex);
+
+      // Give superclusters 3-4 elongated filamentary sub-clumps so they read like cosmic-web knots
+      const subClumps = rec.category === 'supercluster' ? 4 : 1;
+      for (let p = 0; p < count; p++) {
+        const clump = p % subClumps;
+        const clumpAngle = (clump / Math.max(1, subClumps)) * Math.PI * 2 + i * 0.7;
+        const clumpOffset = clump === 0 ? 0 : node.visualRadius * 0.42;
+        const cx = Math.cos(clumpAngle) * clumpOffset;
+        const cz = Math.sin(clumpAngle) * clumpOffset;
+        const cy = clump === 0 ? 0 : ((clump % 2 === 0 ? 1 : -1) * node.visualRadius * 0.16);
+
+        const r = Math.pow(rng(), 1.25) * node.visualRadius * (clump === 0 ? 0.92 : 0.58);
+        const u = rng() * 2 - 1;
+        const phi = rng() * Math.PI * 2;
+        const s = Math.sqrt(Math.max(0, 1 - u * u));
+        pos[p * 3] = cx + r * s * Math.cos(phi);
+        pos[p * 3 + 1] = cy + r * u * 0.68;
+        pos[p * 3 + 2] = cz + r * s * Math.sin(phi);
+
+        const rn = Math.min(1, r / Math.max(1, node.visualRadius));
+        _tmpColor.copy(cCore).lerp(cMain, Math.min(1, rn * 1.25));
+        _tmpColor.multiplyScalar(0.55 + (1 - rn) * 0.55);
+        col[p * 3] = _tmpColor.r;
+        col[p * 3 + 1] = _tmpColor.g;
+        col[p * 3 + 2] = _tmpColor.b;
+        sz[p] = (rec.category === 'supercluster' ? 2.4 : 2.0) + (1 - rn) * 2.8;
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setAttribute('aSize', new THREE.BufferAttribute(sz, 1));
+      pointsMat = createSoftStarCloudShaderMaterial(165);
+      const pts = new THREE.Points(geo, pointsMat);
+      pts.frustumCulled = false;
+      nodeGroup.add(pts);
+
+      coreMat = new THREE.SpriteMaterial({
+        map: sharedGlowTex,
+        color: new THREE.Color(rec.coreColorHex),
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const coreSprite = new THREE.Sprite(coreMat);
+      const coreScale = Math.max(7.5, node.visualRadius * 0.85);
+      coreSprite.scale.set(coreScale, coreScale, 1);
+      nodeGroup.add(coreSprite);
+    }
+
+    const hitSphere = new THREE.Mesh(sharedPickGeo, sharedPickMat);
+    hitSphere.scale.setScalar(Math.max(11.0, node.visualRadius * (rec.category === 'void' ? 0.92 : 1.15)));
+    hitSphere.userData = { kind: 'cosmic-web', id: rec.id };
+    nodeGroup.add(hitSphere);
+    cwPickTargets.push(hitSphere);
+
+    cwBuiltNodes.push({
+      node,
+      group: nodeGroup,
+      pointsMat,
+      coreMat,
+      voidBubbleMat,
+      voidRingMats,
+      horizonRingMats,
+    });
+  }
+
+  // Cosmic Web calibrated distance rings (60, 220, 420, 700 Mly + outer JWST Horizon shell)
+  const cwRingsGroup = new THREE.Group();
+  cwRingsGroup.name = 'cosmic-web-distance-rings';
+  for (let rIdx = 0; rIdx < COSMIC_WEB_DISTANCE_RINGS_MLY.length; rIdx++) {
+    const mly = COSMIC_WEB_DISTANCE_RINGS_MLY[rIdx];
+    const radius = mapCosmicWebMlyToSceneRadius(mly);
+    const verts = new Float32Array((ringSegs + 1) * 3);
+    for (let s = 0; s <= ringSegs; s++) {
+      const a = (s / ringSegs) * Math.PI * 2;
+      verts[s * 3] = Math.cos(a) * radius;
+      verts[s * 3 + 1] = 0;
+      verts[s * 3 + 2] = Math.sin(a) * radius;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    const isLaniakeaCore = mly === 220;
+    const mat = new THREE.LineBasicMaterial({
+      color: isLaniakeaCore ? 0xf59e0b : rIdx === 0 ? 0x38bdf8 : 0x64748b,
+      transparent: true,
+      opacity: isLaniakeaCore ? 0.34 : 0.16,
+      depthWrite: false,
+      fog: false,
+    });
+    const loop = new THREE.LineLoop(geo, mat);
+    loop.userData.baseOpacity = isLaniakeaCore ? 0.34 : 0.16;
+    cwRingsGroup.add(loop);
+  }
+  // Outer JWST Cosmological Horizon dashed ring
+  {
+    const verts = new Float32Array((ringSegs + 1) * 3);
+    for (let s = 0; s <= ringSegs; s++) {
+      const a = (s / ringSegs) * Math.PI * 2;
+      verts[s * 3] = Math.cos(a) * COSMIC_WEB_HORIZON_RADIUS;
+      verts[s * 3 + 1] = 0;
+      verts[s * 3 + 2] = Math.sin(a) * COSMIC_WEB_HORIZON_RADIUS;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    const mat = new THREE.LineDashedMaterial({
+      color: 0xf43f5e,
+      dashSize: 9,
+      gapSize: 6,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      fog: false,
+    });
+    const hLine = new THREE.Line(geo, mat);
+    hLine.computeLineDistances();
+    hLine.userData.baseOpacity = 0.24;
+    cwRingsGroup.add(hLine);
+  }
+  cosmicWebGroup.add(cwRingsGroup);
+
+  // Cosmic Web 3D Drop-Stems to Galactic midplane y = 0
+  const cwMaxStems = cosmicWebNodes.length;
+  const cwStemVerts = new Float32Array(cwMaxStems * 2 * 3);
+  const cwStemCols = new Float32Array(cwMaxStems * 2 * 3);
+  const cwStemGeo = new THREE.BufferGeometry();
+  const cwStemPosAttr = new THREE.BufferAttribute(cwStemVerts, 3);
+  const cwStemColAttr = new THREE.BufferAttribute(cwStemCols, 3);
+  cwStemGeo.setAttribute('position', cwStemPosAttr);
+  cwStemGeo.setAttribute('color', cwStemColAttr);
+  const cwStemMat = new THREE.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    fog: false,
+  });
+  const cwStemLines = new THREE.LineSegments(cwStemGeo, cwStemMat);
+  cwStemLines.frustumCulled = false;
+  cosmicWebGroup.add(cwStemLines);
+
+  // Cosmicflows-4 Peculiar Velocity Streamlines, DESI/Euclid Filaments & Animated Flow Tracers
+  const cwFlowGroup = new THREE.Group();
+  cwFlowGroup.name = 'cosmic-web-velocity-flows';
+  const cwFlowLines: Array<{
+    line: THREE.Line;
+    baseOpacity: number;
+    fromId: string;
+    toId: string;
+    kind: string;
+  }> = [];
+  const cwFlowCurves: Array<{
+    p0: THREE.Vector3;
+    p1: THREE.Vector3;
+    p2: THREE.Vector3;
+    color: THREE.Color;
+    speed: number;
+  }> = [];
+
+  for (let fIdx = 0; fIdx < COSMIC_WEB_FLOWS.length; fIdx++) {
+    const link = COSMIC_WEB_FLOWS[fIdx];
+    const a = cosmicWebNodeById.get(link.fromId);
+    const b = cosmicWebNodeById.get(link.toId);
+    if (!a || !b) continue;
+
+    const p0 = new THREE.Vector3(a.sceneX, a.sceneY, a.sceneZ);
+    const p2 = new THREE.Vector3(b.sceneX, b.sceneY, b.sceneZ);
+    const mid = p0.clone().add(p2).multiplyScalar(0.5);
+    const span = p0.distanceTo(p2);
+    const arch =
+      link.kind === 'laniakea-stream'
+        ? span * 0.14
+        : link.kind === 'void-repulsion'
+          ? span * 0.18
+          : link.kind === 'horizon-ray'
+            ? span * 0.08
+            : span * 0.1;
+    mid.y += (fIdx % 2 === 0 ? 1 : -0.6) * arch;
+
+    const steps = 32;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const omt = 1 - t;
+      pts.push(
+        new THREE.Vector3(
+          omt * omt * p0.x + 2 * omt * t * mid.x + t * t * p2.x,
+          omt * omt * p0.y + 2 * omt * t * mid.y + t * t * p2.y,
+          omt * omt * p0.z + 2 * omt * t * mid.z + t * t * p2.z
+        )
+      );
+    }
+
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const colorHex =
+      link.kind === 'laniakea-stream'
+        ? 0xf59e0b
+        : link.kind === 'void-repulsion'
+          ? 0x818cf8
+          : link.kind === 'horizon-ray'
+            ? 0xf43f5e
+            : 0x38bdf8;
+    const baseOpacity =
+      link.kind === 'laniakea-stream'
+        ? 0.62
+        : link.kind === 'void-repulsion'
+          ? 0.5
+          : link.kind === 'horizon-ray'
+            ? 0.28
+            : 0.34;
+    const isDashed = link.kind === 'horizon-ray' || link.kind === 'void-repulsion';
+    const mat = isDashed
+      ? new THREE.LineDashedMaterial({
+          color: colorHex,
+          dashSize: link.kind === 'horizon-ray' ? 7.5 : 4.8,
+          gapSize: link.kind === 'horizon-ray' ? 5.0 : 3.0,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          fog: false,
+        })
+      : new THREE.LineBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          fog: false,
+        });
+    const line = new THREE.Line(geo, mat);
+    if (mat instanceof THREE.LineDashedMaterial) {
+      line.computeLineDistances();
+    }
+    cwFlowGroup.add(line);
+    cwFlowLines.push({ line, baseOpacity, fromId: link.fromId, toId: link.toId, kind: link.kind });
+
+    if (link.kind === 'laniakea-stream' || link.kind === 'void-repulsion') {
+      cwFlowCurves.push({
+        p0,
+        p1: mid,
+        p2,
+        color: new THREE.Color(link.kind === 'laniakea-stream' ? '#fde68a' : '#a5b4fc'),
+        speed: link.kind === 'laniakea-stream' ? 0.16 : 0.13,
+      });
+    }
+  }
+
+  // Animated peculiar-velocity tracer beads flowing along Laniakea & Void streamlines (zero-GC update)
+  const tracersPerCurve = 12;
+  const totalTracers = cwFlowCurves.length * tracersPerCurve;
+  const tracerPos = new Float32Array(Math.max(1, totalTracers) * 3);
+  const tracerCol = new Float32Array(Math.max(1, totalTracers) * 3);
+  const tracerSize = new Float32Array(Math.max(1, totalTracers));
+  for (let c = 0; c < cwFlowCurves.length; c++) {
+    const curve = cwFlowCurves[c];
+    for (let k = 0; k < tracersPerCurve; k++) {
+      const idx = c * tracersPerCurve + k;
+      tracerCol[idx * 3] = curve.color.r;
+      tracerCol[idx * 3 + 1] = curve.color.g;
+      tracerCol[idx * 3 + 2] = curve.color.b;
+      tracerSize[idx] = 3.2;
+    }
+  }
+  const cwTracerGeo = new THREE.BufferGeometry();
+  const cwTracerPosAttr = new THREE.BufferAttribute(tracerPos, 3);
+  cwTracerGeo.setAttribute('position', cwTracerPosAttr);
+  cwTracerGeo.setAttribute('color', new THREE.BufferAttribute(tracerCol, 3));
+  cwTracerGeo.setAttribute('aSize', new THREE.BufferAttribute(tracerSize, 1));
+  const cwTracerMat = createSoftStarCloudShaderMaterial(180);
+  const cwTracerPoints = new THREE.Points(cwTracerGeo, cwTracerMat);
+  cwTracerPoints.frustumCulled = false;
+  cwFlowGroup.add(cwTracerPoints);
+  cosmicWebGroup.add(cwFlowGroup);
+
+  // =========================================================================
   // 3. SHARED CAMERA-FACING SELECTION RETICLE
   // =========================================================================
   const reticleGroup = new THREE.Group();
@@ -1027,11 +1662,15 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
 
   let mwBlend = 1;
   let lgBlend = 0;
+  let cwBlend = 0;
   let mwSpinAngle = 0;
   let lgSpinAngle = 0;
   let lgTurntableAngle = 0;
+  let cwTurntableAngle = 0;
   let lastStemFilterSig = '';
   let lastStemSelectedId: string | null = null;
+  let lastCwStemFilterSig = '';
+  let lastCwStemSelectedId: string | null = null;
 
   function syncDropStems(visibleGalaxyIds: Set<string> | null, selectedGalaxyId: string | null) {
     let vCount = 0;
@@ -1066,16 +1705,58 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     stemColAttr.needsUpdate = true;
   }
 
+  function syncCosmicWebDropStems(
+    visibleCosmicWebIds: Set<string> | null,
+    selectedCosmicWebId: string | null,
+    showVoids: boolean
+  ) {
+    let vCount = 0;
+    for (let i = 0; i < cosmicWebNodes.length; i++) {
+      const n = cosmicWebNodes[i];
+      if (n.isOrigin) continue;
+      if (n.record.category === 'void' && !showVoids) continue;
+      const isSelected = selectedCosmicWebId === n.record.id;
+      const isMatch = visibleCosmicWebIds === null || visibleCosmicWebIds.has(n.record.id);
+      if (!isMatch && !isSelected) continue;
+
+      const base = vCount * 3;
+      cwStemVerts[base] = n.sceneX;
+      cwStemVerts[base + 1] = n.sceneY;
+      cwStemVerts[base + 2] = n.sceneZ;
+      cwStemVerts[base + 3] = n.sceneX;
+      cwStemVerts[base + 4] = 0;
+      cwStemVerts[base + 5] = n.sceneZ;
+
+      _tmpColor2.set(isSelected ? '#38bdf8' : n.record.colorHex);
+      const topG = isSelected ? 0.95 : 0.45;
+      const botG = isSelected ? 0.35 : 0.1;
+      cwStemCols[base] = _tmpColor2.r * topG;
+      cwStemCols[base + 1] = _tmpColor2.g * topG;
+      cwStemCols[base + 2] = _tmpColor2.b * topG;
+      cwStemCols[base + 3] = _tmpColor2.r * botG;
+      cwStemCols[base + 4] = _tmpColor2.g * botG;
+      cwStemCols[base + 5] = _tmpColor2.b * botG;
+      vCount += 2;
+    }
+    cwStemGeo.setDrawRange(0, vCount);
+    cwStemPosAttr.needsUpdate = true;
+    cwStemColAttr.needsUpdate = true;
+  }
+
   return {
     root,
     getGalaxyNodes: () => galaxyNodes,
     getGalaxyNodeById: (id: string) => galaxyNodeById.get(id),
+    getCosmicWebNodes: () => cosmicWebNodes,
+    getCosmicWebNodeById: (id: string) => cosmicWebNodeById.get(id),
     getPickTargets: (scaleMode: CosmicScaleMode, includeBlackHoles = true) =>
       scaleMode === 'milky-way'
         ? includeBlackHoles
           ? mwCombinedPickTargets
           : mwPickTargets
-        : lgPickTargets,
+        : scaleMode === 'cosmic-web'
+          ? cwPickTargets
+          : lgPickTargets,
     getLandmarkPosition: (id: string, out: THREE.Vector3) => {
       const p = landmarkPositions.get(id);
       if (!p) return false;
@@ -1113,6 +1794,15 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       }
       return true;
     },
+    getCosmicWebPosition: (id: string, out: THREE.Vector3) => {
+      const n = cosmicWebNodeById.get(id);
+      if (!n) return false;
+      out.set(n.sceneX, n.sceneY, n.sceneZ);
+      if (cosmicWebGroup.rotation.y !== 0) {
+        out.applyAxisAngle(_yAxis, cosmicWebGroup.rotation.y);
+      }
+      return true;
+    },
     getVisualRadiusForTarget: (scaleMode: CosmicScaleMode, id: string | null) => {
       if (scaleMode === 'milky-way') {
         if (!id) return MILKY_WAY_SCENE_RADIUS;
@@ -1122,6 +1812,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         const lm = MILKY_WAY_LANDMARKS.find((l) => l.id === id);
         if (!lm) return 18;
         return lm.category === 'galactic-core' ? 22 : lm.category === 'solar-system' ? 14 : 16;
+      }
+      if (scaleMode === 'cosmic-web') {
+        if (!id) return 180;
+        const node = cosmicWebNodeById.get(id);
+        return node ? Math.max(14, node.visualRadius) : 22;
       }
       if (!id) return 160;
       const node = galaxyNodeById.get(id);
@@ -1136,15 +1831,21 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       selectedGalaxyId,
       selectedLandmarkId,
       selectedBlackHoleId = null,
+      selectedCosmicWebId = null,
       hoveredGalaxyId = null,
       hoveredLandmarkId = null,
       hoveredBlackHoleId = null,
+      hoveredCosmicWebId = null,
       visibleGalaxyIds,
+      visibleCosmicWebIds = null,
       showDistanceRings,
       showDropStems,
       showGroupFilaments,
       showArmLabels,
       showBlackHoles = true,
+      showGalacticStructures = true,
+      showCosmicFlows = true,
+      showCosmicVoids = true,
       rotateGalaxies = true,
       rotationSpeed = 1.0,
       turntableOrbit = false,
@@ -1162,12 +1863,15 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       );
       const targetMw = scaleMode === 'milky-way' ? 1 : 0;
       const targetLg = scaleMode === 'local-group' ? 1 : 0;
+      const targetCw = scaleMode === 'cosmic-web' ? 1 : 0;
       mwBlend = THREE.MathUtils.damp(mwBlend, targetMw, 6.5, safeDt);
       lgBlend = THREE.MathUtils.damp(lgBlend, targetLg, 6.5, safeDt);
+      cwBlend = THREE.MathUtils.damp(cwBlend, targetCw, 6.5, safeDt);
 
       const glowGain = THREE.MathUtils.clamp(starGlowIntensity, 0.15, 2.2);
       const mwAlpha = mwBlend * clampedOpacity;
       const lgAlpha = lgBlend * clampedOpacity;
+      const cwAlpha = cwBlend * clampedOpacity;
 
       // Update Milky Way Scale Sub-Scene
       milkyWayGroup.visible = mwAlpha > 0.01;
@@ -1229,6 +1933,21 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             if (item.ringMat) {
               item.ringMat.opacity = (isSel ? 0.92 : isHov ? 0.8 : 0.56) * mwAlpha;
             }
+          }
+        }
+
+        // Milky Way 3D Anatomical Structures (Fermi/eROSITA Bubbles, Local Bubble, Radcliffe Wave, Sgr Stream)
+        mwStructuresGroup.visible = showGalacticStructures;
+        if (showGalacticStructures) {
+          for (let i = 0; i < mwBubbleMaterials.length; i++) {
+            mwBubbleMaterials[i].uniforms.uOpacity.value = mwAlpha;
+          }
+          for (let i = 0; i < mwStructureLineMats.length; i++) {
+            mwStructureLineMats[i].mat.opacity = mwStructureLineMats[i].baseOpacity * mwAlpha;
+          }
+          for (let i = 0; i < mwStructurePointMats.length; i++) {
+            mwStructurePointMats[i].uniforms.uOpacity.value = mwAlpha * 0.85;
+            mwStructurePointMats[i].uniforms.uGlowIntensity.value = glowGain;
           }
         }
       }
@@ -1316,6 +2035,125 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         }
       }
 
+      // Update Laniakea & Cosmic Web Sub-Scene
+      cosmicWebGroup.visible = cwAlpha > 0.01;
+      if (cosmicWebGroup.visible) {
+        const cwScale = THREE.MathUtils.lerp(1.42, 1.0, cwBlend);
+        cosmicWebGroup.scale.setScalar(cwScale);
+
+        if (rotateGalaxies && turntableOrbit) {
+          cwTurntableAngle += safeDt * 0.036 * speedMult;
+        }
+        cosmicWebGroup.rotation.y = cwTurntableAngle;
+
+        for (let i = 0; i < cwBuiltNodes.length; i++) {
+          const item = cwBuiltNodes[i];
+          const rec = item.node.record;
+          const isVoid = rec.category === 'void';
+          const isSel = selectedCosmicWebId === rec.id;
+          const isHov = hoveredCosmicWebId === rec.id;
+          const isMatch = visibleCosmicWebIds === null || visibleCosmicWebIds.has(rec.id);
+
+          if (isVoid && !showCosmicVoids && !isSel) {
+            item.group.visible = false;
+            continue;
+          }
+          item.group.visible = true;
+          const visGain = isSel || isHov ? 1.0 : isMatch ? 0.94 : 0.24;
+
+          if (item.pointsMat) {
+            item.pointsMat.uniforms.uOpacity.value = cwAlpha * visGain;
+            item.pointsMat.uniforms.uGlowIntensity.value =
+              glowGain * (isSel ? 1.32 : isHov ? 1.2 : 1.0);
+          }
+          if (item.coreMat) {
+            const pulse =
+              rec.category === 'jwst-horizon' ? 0.82 + 0.18 * Math.sin(elapsed * 2.4 + i) : 1.0;
+            item.coreMat.opacity =
+              (isSel ? 0.92 : isHov ? 0.78 : rec.category === 'jwst-horizon' ? 0.74 : 0.5) *
+              pulse *
+              cwAlpha *
+              visGain;
+          }
+          if (item.voidBubbleMat) {
+            item.voidBubbleMat.uniforms.uOpacity.value =
+              (isSel ? 1.2 : isHov ? 1.05 : 0.82) * cwAlpha * visGain;
+          }
+          for (let r = 0; r < item.voidRingMats.length; r++) {
+            item.voidRingMats[r].opacity =
+              (isSel ? 0.54 : isHov ? 0.42 : 0.22) * cwAlpha * visGain;
+          }
+          for (let h = 0; h < item.horizonRingMats.length; h++) {
+            const hPulse = 0.72 + 0.28 * Math.sin(elapsed * 2.0 + h * 1.4);
+            item.horizonRingMats[h].opacity =
+              (isSel ? 0.95 : isHov ? 0.85 : 0.58) * hPulse * cwAlpha * visGain;
+          }
+        }
+
+        cwRingsGroup.visible = showDistanceRings;
+        if (showDistanceRings) {
+          for (let i = 0; i < cwRingsGroup.children.length; i++) {
+            const ring = cwRingsGroup.children[i] as THREE.Line;
+            const baseOp = typeof ring.userData.baseOpacity === 'number' ? ring.userData.baseOpacity : 0.18;
+            (ring.material as THREE.LineBasicMaterial).opacity = baseOp * cwAlpha;
+          }
+        }
+
+        const cwStemSig = `${showCosmicVoids ? 'V' : 'N'}:${
+          visibleCosmicWebIds === null
+            ? 'ALL'
+            : `${visibleCosmicWebIds.size}:${Array.from(visibleCosmicWebIds).join(',')}`
+        }`;
+        if (cwStemSig !== lastCwStemFilterSig || selectedCosmicWebId !== lastCwStemSelectedId) {
+          lastCwStemFilterSig = cwStemSig;
+          lastCwStemSelectedId = selectedCosmicWebId;
+          syncCosmicWebDropStems(visibleCosmicWebIds, selectedCosmicWebId, showCosmicVoids);
+        }
+        cwStemLines.visible = showDropStems;
+        cwStemMat.opacity = 0.34 * cwAlpha;
+
+        cwFlowGroup.visible = showCosmicFlows;
+        if (showCosmicFlows) {
+          for (let i = 0; i < cwFlowLines.length; i++) {
+            const fl = cwFlowLines[i];
+            if (fl.kind === 'void-repulsion' && !showCosmicVoids) {
+              fl.line.visible = false;
+              continue;
+            }
+            fl.line.visible = true;
+            const touchesSelected =
+              selectedCosmicWebId !== null &&
+              (fl.fromId === selectedCosmicWebId || fl.toId === selectedCosmicWebId);
+            const touchesHovered =
+              hoveredCosmicWebId !== null &&
+              (fl.fromId === hoveredCosmicWebId || fl.toId === hoveredCosmicWebId);
+            const mat = fl.line.material as THREE.LineBasicMaterial;
+            mat.opacity =
+              Math.min(1, fl.baseOpacity * (touchesSelected ? 1.48 : touchesHovered ? 1.25 : 1.0)) *
+              cwAlpha;
+          }
+
+          // Advance zero-GC peculiar-velocity tracer beads along Cosmicflows-4 streamlines
+          for (let c = 0; c < cwFlowCurves.length; c++) {
+            const curve = cwFlowCurves[c];
+            for (let k = 0; k < tracersPerCurve; k++) {
+              const idx = c * tracersPerCurve + k;
+              const t = ((elapsed * curve.speed * speedMult + k / tracersPerCurve) % 1 + 1) % 1;
+              const omt = 1 - t;
+              tracerPos[idx * 3] =
+                omt * omt * curve.p0.x + 2 * omt * t * curve.p1.x + t * t * curve.p2.x;
+              tracerPos[idx * 3 + 1] =
+                omt * omt * curve.p0.y + 2 * omt * t * curve.p1.y + t * t * curve.p2.y;
+              tracerPos[idx * 3 + 2] =
+                omt * omt * curve.p0.z + 2 * omt * t * curve.p1.z + t * t * curve.p2.z;
+            }
+          }
+          cwTracerPosAttr.needsUpdate = true;
+          cwTracerMat.uniforms.uOpacity.value = 0.88 * cwAlpha;
+          cwTracerMat.uniforms.uGlowIntensity.value = glowGain;
+        }
+      }
+
       // Update Camera-Facing Selection Reticle
       let showReticle = false;
       let reticleRadius = 6;
@@ -1358,6 +2196,17 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           }
           reticleGroup.position.copy(_tmpVec);
           reticleRadius = Math.max(7.2, node.visualRadius * 1.12);
+          showReticle = true;
+        }
+      } else if (scaleMode === 'cosmic-web' && selectedCosmicWebId && cwAlpha > 0.2) {
+        const node = cosmicWebNodeById.get(selectedCosmicWebId);
+        if (node) {
+          _tmpVec.set(node.sceneX, node.sceneY, node.sceneZ);
+          if (cosmicWebGroup.rotation.y !== 0) {
+            _tmpVec.applyAxisAngle(_yAxis, cosmicWebGroup.rotation.y);
+          }
+          reticleGroup.position.copy(_tmpVec);
+          reticleRadius = Math.max(12.0, node.visualRadius * 1.08);
           showReticle = true;
         }
       }
@@ -1427,6 +2276,22 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           }
           hoverReticleGroup.position.copy(_tmpVec);
           hoverRadius = Math.max(8.2, node.visualRadius * 1.22);
+          showHoverReticle = true;
+        }
+      } else if (
+        scaleMode === 'cosmic-web' &&
+        hoveredCosmicWebId &&
+        hoveredCosmicWebId !== selectedCosmicWebId &&
+        cwAlpha > 0.2
+      ) {
+        const node = cosmicWebNodeById.get(hoveredCosmicWebId);
+        if (node) {
+          _tmpVec.set(node.sceneX, node.sceneY, node.sceneZ);
+          if (cosmicWebGroup.rotation.y !== 0) {
+            _tmpVec.applyAxisAngle(_yAxis, cosmicWebGroup.rotation.y);
+          }
+          hoverReticleGroup.position.copy(_tmpVec);
+          hoverRadius = Math.max(13.0, node.visualRadius * 1.14);
           showHoverReticle = true;
         }
       }

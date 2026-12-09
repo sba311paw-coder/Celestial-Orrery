@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import {
+  clampLagrangeGlowIntensity,
   computeLagrangeThresholdCrossingPulse,
   computeThresholdExitProgress,
+  DEFAULT_LAGRANGE_GLOW_INTENSITY,
   LagrangeThresholdEntryEvent,
   LagrangeThresholdPhase,
 } from '../data/lagrangeNotifications';
@@ -28,6 +30,7 @@ const THRESHOLD_DISC_FRAGMENT = /* glsl */ `
   uniform float uPenetration;
   uniform float uCaptured;
   uniform float uReducedMotion;
+  uniform float uGlowIntensity;
   uniform vec3 uAccentColor;
   uniform vec3 uEntityColor;
 
@@ -40,44 +43,50 @@ const THRESHOLD_DISC_FRAGMENT = /* glsl */ `
     if (r > 1.0) discard;
 
     float angle = atan(vLocalUv.y, vLocalUv.x);
+    float glow = clamp(uGlowIntensity, 0.25, 2.25);
+    float glowSoft = clamp((glow - 0.25) / 2.0, 0.0, 1.0);
 
-    // Smooth dual-harmonic expanding equipotential waves (zero fract seam)
-    float speed = 0.62 + 0.55 * uPenetration + 0.25 * uCaptured;
-    float waveTheta1 = TAU * (r * 2.2 - uTime * speed);
-    float wave1 = exp(-4.8 * (1.0 - cos(waveTheta1)));
+    // Smooth dual-harmonic expanding equipotential waves (eased radial warp + zero fract seam)
+    float rEased = pow(r, 0.88);
+    float speed = 0.56 + 0.48 * uPenetration + 0.22 * uCaptured;
+    float waveTheta1 = TAU * (rEased * 2.15 - uTime * speed);
+    float wave1 = exp(-4.4 * (1.0 - cos(waveTheta1)));
 
-    float waveTheta2 = TAU * (r * 3.6 - uTime * speed * 1.42 + 0.35);
-    float wave2 = exp(-6.0 * (1.0 - cos(waveTheta2)));
+    float waveTheta2 = TAU * (rEased * 3.45 - uTime * speed * 1.38 + 0.35);
+    float wave2 = exp(-5.6 * (1.0 - cos(waveTheta2)));
 
-    float radialMask = smoothstep(0.06, 0.22, r) * (1.0 - smoothstep(0.76, 1.0, r));
-    float dynamicWaves = (wave1 * 0.72 + wave2 * 0.34) * radialMask;
-    float staticWaves = (exp(-pow((r - 0.42) * 9.0, 2.0)) * 0.55 + exp(-pow((r - 0.72) * 10.0, 2.0)) * 0.42) * radialMask;
+    float radialMask = smoothstep(0.05, 0.20, r) * (1.0 - smoothstep(0.74, 1.0, r));
+    float dynamicWaves = (wave1 * 0.72 + wave2 * 0.36) * radialMask;
+    float staticWaves = (exp(-pow((r - 0.42) * 8.5, 2.0)) * 0.55 + exp(-pow((r - 0.72) * 9.5, 2.0)) * 0.42) * radialMask;
     float waves = mix(dynamicWaves, staticWaves, uReducedMotion);
 
-    // Crisp outer threshold boundary ring with calibrated rotating azimuth ticks
-    float outerRing = exp(-pow((r - 0.89) / 0.028, 2.0));
-    float rotAngle = angle + mix(uTime * 0.42, 0.0, uReducedMotion);
-    float tickDash = 0.55 + 0.45 * smoothstep(-0.15, 0.25, cos(rotAngle * 12.0));
-    float boundaryGlow = outerRing * tickDash * (0.72 + 0.28 * uPenetration);
+    // Crisp outer threshold boundary ring with soft glow aura & calibrated rotating ticks
+    float outerRing = exp(-pow((r - 0.88) / 0.028, 2.0));
+    float outerHalo = exp(-pow((r - 0.88) / mix(0.065, 0.11, glowSoft), 2.0)) * 0.32 * glow;
+    float rotAngle = angle + mix(uTime * 0.40, 0.0, uReducedMotion);
+    float tickDash = 0.58 + 0.42 * smoothstep(-0.15, 0.25, cos(rotAngle * 12.0));
+    float boundaryGlow = (outerRing * tickDash + outerHalo * 0.65) * (0.72 + 0.28 * uPenetration);
 
-    // Soft central equilibrium bloom
-    float coreGlow = exp(-r * r * 14.0) * (0.42 + 0.35 * uCaptured);
+    // Soft central equilibrium bloom expanding gently with custom glow intensity
+    float coreFalloff = mix(15.0, 8.5, glowSoft);
+    float coreGlow = exp(-r * r * coreFalloff) * (0.38 + 0.34 * uCaptured) * (0.65 + 0.48 * glow);
 
-    // Gentle organic breathing
-    float breath = mix(
-      0.86 + 0.20 * (0.5 - 0.5 * cos(uTime * (2.2 + 1.1 * uPenetration))),
-      0.96,
-      uReducedMotion
-    );
+    // Dual-harmonic organic breathing (golden-ratio detuned)
+    float b1 = 0.5 - 0.5 * cos(uTime * (2.1 + 1.05 * uPenetration));
+    float b2 = 0.5 - 0.5 * cos(uTime * (2.1 + 1.05 * uPenetration) * 0.6180339 + 1.05);
+    float breath = mix(0.84 + 0.22 * (b1 * 0.68 + b2 * 0.32), 0.96, uReducedMotion);
 
-    vec3 col = mix(uAccentColor, uEntityColor, clamp(0.18 + 0.28 * coreGlow, 0.0, 0.45));
-    col = mix(col, vec3(1.0, 0.99, 0.96), clamp(boundaryGlow * 0.35 + coreGlow * 0.45, 0.0, 0.65));
+    vec3 col = mix(uAccentColor, uEntityColor, clamp(0.18 + 0.26 * coreGlow, 0.0, 0.44));
+    float whiteMix = clamp(boundaryGlow * 0.28 + coreGlow * 0.38 * glow, 0.0, 0.68);
+    col = mix(col, vec3(1.0, 0.99, 0.96), whiteMix);
 
-    float intensity = (waves * (0.55 + 0.45 * uPenetration) + boundaryGlow * 0.95 + coreGlow) * breath;
-    float alpha = clamp(intensity * uOpacity, 0.0, 0.92);
+    float intensity = (waves * (0.55 + 0.45 * uPenetration) + boundaryGlow * 0.92 + coreGlow) * breath;
+    float glowGain = pow(glow, 0.78);
+    float alpha = clamp(intensity * uOpacity * glowGain, 0.0, 0.95);
     if (alpha < 0.005) discard;
 
-    gl_FragColor = vec4(col * (1.05 + 0.32 * uCaptured), alpha);
+    float hdrBoost = (0.78 + 0.42 * glow) * (1.0 + 0.28 * uCaptured);
+    gl_FragColor = vec4(col * hdrBoost, alpha);
   }
 `;
 
@@ -86,28 +95,33 @@ const LOCK_RING_FRAGMENT = /* glsl */ `
   uniform float uOpacity;
   uniform float uPenetration;
   uniform float uReducedMotion;
+  uniform float uGlowIntensity;
   uniform vec3 uAccentColor;
 
   varying vec2 vLocalUv;
 
   void main() {
     float r = length(vLocalUv);
-    if (r > 1.0 || r < 0.56) discard;
+    if (r > 1.0 || r < 0.50) discard;
+
+    float glow = clamp(uGlowIntensity, 0.25, 2.25);
+    float glowSoft = clamp((glow - 0.25) / 2.0, 0.0, 1.0);
 
     float angle = atan(vLocalUv.y, vLocalUv.x);
-    float ringBand = exp(-pow((r - 0.82) / 0.055, 2.0));
-    float innerEdge = exp(-pow((r - 0.68) / 0.026, 2.0)) * 0.48;
+    float ringBand = exp(-pow((r - 0.82) / 0.052, 2.0));
+    float innerEdge = exp(-pow((r - 0.67) / 0.026, 2.0)) * 0.46;
+    float auraHalo = exp(-pow((r - 0.82) / mix(0.095, 0.155, glowSoft), 2.0)) * 0.32 * glow;
 
     // 4-quadrant precision orbital lock brackets rotating smoothly
-    float spin = mix(-uTime * (0.85 + 0.65 * uPenetration), 0.0, uReducedMotion);
+    float spin = mix(-uTime * (0.82 + 0.62 * uPenetration), 0.0, uReducedMotion);
     float bracket = smoothstep(-0.25, 0.15, cos((angle + spin) * 4.0));
-    float mask = ringBand * (0.42 + 0.58 * bracket) + innerEdge;
+    float mask = ringBand * (0.42 + 0.58 * bracket) + innerEdge + auraHalo * (0.55 + 0.45 * bracket);
 
-    vec3 col = mix(uAccentColor, vec3(1.0, 0.99, 0.96), 0.28 * ringBand * bracket);
-    float alpha = clamp(mask * uOpacity, 0.0, 0.95);
+    vec3 col = mix(uAccentColor, vec3(1.0, 0.99, 0.96), clamp(0.24 * ringBand * bracket * glow, 0.0, 0.58));
+    float alpha = clamp(mask * uOpacity * pow(glow, 0.68), 0.0, 0.96);
     if (alpha < 0.005) discard;
 
-    gl_FragColor = vec4(col * 1.15, alpha);
+    gl_FragColor = vec4(col * (0.86 + 0.36 * glow), alpha);
   }
 `;
 
@@ -125,6 +139,7 @@ const TETHER_FRAGMENT = /* glsl */ `
   uniform float uOpacity;
   uniform float uPenetration;
   uniform float uReducedMotion;
+  uniform float uGlowIntensity;
   uniform vec3 uEntityColor;
   uniform vec3 uAccentColor;
 
@@ -133,18 +148,19 @@ const TETHER_FRAGMENT = /* glsl */ `
   const float TAU = 6.28318530718;
 
   void main() {
-    float speed = 0.85 + 0.85 * uPenetration;
+    float glow = clamp(uGlowIntensity, 0.25, 2.25);
+    float speed = 0.82 + 0.82 * uPenetration;
     float theta = TAU * (vLineT * 1.5 - uTime * speed);
-    float pulse = mix(exp(-3.6 * (1.0 - cos(theta))), 0.38, uReducedMotion);
+    float pulse = mix(exp(-3.4 * (1.0 - cos(theta))), 0.38, uReducedMotion);
 
     // Smooth fade at endpoints so the tether melts cleanly into the entity and L-point
     float endFade = smoothstep(0.0, 0.12, vLineT) * smoothstep(1.0, 0.88, vLineT);
     vec3 col = mix(uEntityColor, uAccentColor, vLineT);
-    col = mix(col, vec3(1.0, 0.99, 0.96), 0.35 * pulse);
+    col = mix(col, vec3(1.0, 0.99, 0.96), clamp(0.32 * pulse * glow, 0.0, 0.62));
 
-    float alpha = clamp((0.28 + 0.68 * pulse) * endFade * uOpacity, 0.0, 0.95);
+    float alpha = clamp((0.26 + 0.68 * pulse) * endFade * uOpacity * pow(glow, 0.72), 0.0, 0.96);
     if (alpha < 0.005) discard;
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(col * (0.82 + 0.32 * glow), alpha);
   }
 `;
 
@@ -153,7 +169,7 @@ interface PooledCrossingRig {
   // Equipotential ripple disc anchored at the Lagrange point
   rippleDisc: THREE.Mesh;
   rippleMat: THREE.ShaderMaterial;
-  // Entity lock reticle + tilted ring + expanding wave ring anchored at crossing body/spacecraft
+  // Entity lock reticle + tilted ring + dual staggered expanding wave rings anchored at crossing entity
   entityRig: THREE.Group;
   lockRing: THREE.Mesh;
   lockMat: THREE.ShaderMaterial;
@@ -161,6 +177,8 @@ interface PooledCrossingRig {
   tiltMat: THREE.ShaderMaterial;
   waveRing: THREE.Line;
   waveMat: THREE.LineBasicMaterial;
+  secondaryWaveRing: THREE.Line;
+  secondaryWaveMat: THREE.LineBasicMaterial;
   // Smooth glowing tether linking entity <-> Lagrange point
   tetherLine: THREE.Line;
   tetherMat: THREE.ShaderMaterial;
@@ -172,6 +190,8 @@ interface PooledCrossingRig {
   entranceAgeSec: number;
   exitAgeSec: number;
   smoothedPenetration: number;
+  smoothedThresholdRadius: number;
+  smoothedEntityVisualRadius: number;
   phase: LagrangeThresholdPhase;
   accentColor: THREE.Color;
   entityColor: THREE.Color;
@@ -190,12 +210,13 @@ export interface BuiltLagrangeThresholdCrossingOverlay {
     elapsedSec: number;
     dt: number;
     reducedMotion?: boolean;
+    glowIntensity?: number;
   }) => void;
   clear: () => void;
   dispose: () => void;
 }
 
-function createUnitCircleLineGeometry(segments = 48): THREE.BufferGeometry {
+function createUnitCircleLineGeometry(segments = 64): THREE.BufferGeometry {
   const verts = new Float32Array((segments + 1) * 3);
   for (let i = 0; i <= segments; i++) {
     const a = (i / segments) * Math.PI * 2;
@@ -223,6 +244,7 @@ function createPooledCrossingRig(
       uPenetration: { value: 0.4 },
       uCaptured: { value: 0 },
       uReducedMotion: { value: 0 },
+      uGlowIntensity: { value: DEFAULT_LAGRANGE_GLOW_INTENSITY },
       uAccentColor: { value: new THREE.Color('#fbbf24') },
       uEntityColor: { value: new THREE.Color('#38bdf8') },
     },
@@ -248,6 +270,7 @@ function createPooledCrossingRig(
       uOpacity: { value: 0 },
       uPenetration: { value: 0.4 },
       uReducedMotion: { value: 0 },
+      uGlowIntensity: { value: DEFAULT_LAGRANGE_GLOW_INTENSITY },
       uAccentColor: { value: new THREE.Color('#fbbf24') },
     },
     vertexShader: THRESHOLD_DISC_VERTEX,
@@ -268,6 +291,7 @@ function createPooledCrossingRig(
       uOpacity: { value: 0 },
       uPenetration: { value: 0.4 },
       uReducedMotion: { value: 0 },
+      uGlowIntensity: { value: DEFAULT_LAGRANGE_GLOW_INTENSITY },
       uAccentColor: { value: new THREE.Color('#fbbf24') },
     },
     vertexShader: THRESHOLD_DISC_VERTEX,
@@ -293,6 +317,17 @@ function createPooledCrossingRig(
   waveRing.renderOrder = 10;
   entityRig.add(waveRing);
 
+  const secondaryWaveMat = new THREE.LineBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const secondaryWaveRing = new THREE.Line(waveCircleGeo, secondaryWaveMat);
+  secondaryWaveRing.renderOrder = 10;
+  entityRig.add(secondaryWaveRing);
+
   // Curved glowing flux tether with normalized aLineT attribute [0..1]
   const tetherVerts = new Float32Array((TETHER_SEGMENTS + 1) * 3);
   const tetherTs = new Float32Array(TETHER_SEGMENTS + 1);
@@ -311,6 +346,7 @@ function createPooledCrossingRig(
       uOpacity: { value: 0 },
       uPenetration: { value: 0.4 },
       uReducedMotion: { value: 0 },
+      uGlowIntensity: { value: DEFAULT_LAGRANGE_GLOW_INTENSITY },
       uEntityColor: { value: new THREE.Color('#38bdf8') },
       uAccentColor: { value: new THREE.Color('#fbbf24') },
     },
@@ -337,6 +373,8 @@ function createPooledCrossingRig(
     tiltMat,
     waveRing,
     waveMat,
+    secondaryWaveRing,
+    secondaryWaveMat,
     tetherLine,
     tetherMat,
     tetherPosAttr,
@@ -345,6 +383,8 @@ function createPooledCrossingRig(
     entranceAgeSec: 0,
     exitAgeSec: 0,
     smoothedPenetration: 0,
+    smoothedThresholdRadius: 1,
+    smoothedEntityVisualRadius: 0.35,
     phase: 'entering',
     accentColor: new THREE.Color('#fbbf24'),
     entityColor: new THREE.Color('#38bdf8'),
@@ -367,7 +407,7 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
 
   const sharedDiscGeo = new THREE.PlaneGeometry(2, 2, 1, 1);
   const sharedRingGeo = new THREE.PlaneGeometry(2, 2, 1, 1);
-  const sharedWaveGeo = createUnitCircleLineGeometry(48);
+  const sharedWaveGeo = createUnitCircleLineGeometry(64);
 
   const rigs: PooledCrossingRig[] = [];
   for (let i = 0; i < MAX_THRESHOLD_CROSSING_RIGS; i++) {
@@ -376,9 +416,12 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
     rigs.push(rig);
   }
 
-  // Pre-allocated lookup sets (zero GC per frame)
+  // Pre-allocated lookup sets & scratch color (zero GC per frame)
   const seenKeys = new Set<string>();
   const matchedEntries = new Map<string, LagrangeThresholdEntryEvent>();
+  const scratchWaveColor = new THREE.Color();
+  const whiteColor = new THREE.Color(1, 0.99, 0.96);
+  let smoothedGlowIntensity = DEFAULT_LAGRANGE_GLOW_INTENSITY;
 
   const update: BuiltLagrangeThresholdCrossingOverlay['update'] = ({
     entries,
@@ -387,11 +430,16 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
     elapsedSec,
     dt,
     reducedMotion = false,
+    glowIntensity = DEFAULT_LAGRANGE_GLOW_INTENSITY,
   }) => {
     const safeDt = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0.016));
     const safeSepAU = Math.max(1e-4, Number.isFinite(separationAU) ? separationAU : 1);
     const auKm = 149_597_870.7;
     const reducedFloat = reducedMotion ? 1.0 : 0.0;
+    const targetGlow = clampLagrangeGlowIntensity(glowIntensity);
+    smoothedGlowIntensity = reducedMotion
+      ? targetGlow
+      : dampScalar(smoothedGlowIntensity, targetGlow, 9.0, safeDt);
 
     seenKeys.clear();
     matchedEntries.clear();
@@ -417,7 +465,7 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
         rig.smoothedPenetration = dampScalar(
           rig.smoothedPenetration,
           live.penetration01,
-          8.5,
+          8.0,
           safeDt
         );
         rig.phase = live.phase;
@@ -428,6 +476,12 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
         const threshScene = (live.thresholdKm / (safeSepAU * auKm)) * Math.max(0.25, rScene);
         rig.thresholdRadiusScene = Math.max(0.55, Math.min(rScene * 0.24, threshScene));
         rig.entityVisualRadius = Math.max(0.14, live.entityVisualRadius ?? 0.3);
+        rig.smoothedThresholdRadius = reducedMotion
+          ? rig.thresholdRadiusScene
+          : dampScalar(rig.smoothedThresholdRadius, rig.thresholdRadiusScene, 9.5, safeDt);
+        rig.smoothedEntityVisualRadius = reducedMotion
+          ? rig.entityVisualRadius
+          : dampScalar(rig.smoothedEntityVisualRadius, rig.entityVisualRadius, 9.5, safeDt);
         matchedEntries.delete(rig.activeKey);
       } else {
         rig.exiting = true;
@@ -469,9 +523,11 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
       const threshScene = (live.thresholdKm / (safeSepAU * auKm)) * Math.max(0.25, rScene);
       targetRig.thresholdRadiusScene = Math.max(0.55, Math.min(rScene * 0.24, threshScene));
       targetRig.entityVisualRadius = Math.max(0.14, live.entityVisualRadius ?? 0.3);
+      targetRig.smoothedThresholdRadius = targetRig.thresholdRadiusScene;
+      targetRig.smoothedEntityVisualRadius = targetRig.entityVisualRadius;
     }
 
-    // 3. Render active and gracefully exiting rigs with smooth entrance/exit curves
+    // 3. Render active and gracefully exiting rigs with smooth entrance/exit & dual-wave scaling
     for (let i = 0; i < rigs.length; i++) {
       const rig = rigs[i];
       if (!rig.activeKey) {
@@ -484,7 +540,8 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
         rig.smoothedPenetration,
         rig.entranceAgeSec,
         rig.phase,
-        reducedMotion
+        reducedMotion,
+        smoothedGlowIntensity
       );
 
       let lifecycleScale = pulse.entranceScale;
@@ -505,7 +562,8 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
 
       // 3a. Lagrange Equipotential Threshold Ripple Disc at the crossed L-point
       rig.rippleDisc.position.set(rig.markerPos.x, rig.markerPos.y + 0.03, rig.markerPos.z);
-      const discRadius = rig.thresholdRadiusScene * lifecycleScale;
+      const discBreathScale = 1 + (pulse.coreScale - 1) * 0.45;
+      const discRadius = rig.smoothedThresholdRadius * lifecycleScale * discBreathScale;
       rig.rippleDisc.scale.set(discRadius, discRadius, 1);
 
       rig.rippleMat.uniforms.uTime.value = elapsedSec + i * 0.45;
@@ -513,31 +571,49 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
       rig.rippleMat.uniforms.uPenetration.value = rig.smoothedPenetration;
       rig.rippleMat.uniforms.uCaptured.value = rig.phase === 'captured' ? 1.0 : 0.0;
       rig.rippleMat.uniforms.uReducedMotion.value = reducedFloat;
+      rig.rippleMat.uniforms.uGlowIntensity.value = smoothedGlowIntensity;
       (rig.rippleMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
       (rig.rippleMat.uniforms.uEntityColor.value as THREE.Color).copy(rig.entityColor);
 
-      // 3b. Crossing Body / Spacecraft Lock Beacon Rings
+      // 3b. Crossing Body / Spacecraft Lock Beacon Rings & Overlapping Eased-Out Wave Rings
       rig.entityRig.position.copy(rig.entityPos);
-      const baseLockR = Math.max(0.38, rig.entityVisualRadius * 2.15) * lifecycleScale;
+      const baseLockR =
+        Math.max(0.38, rig.smoothedEntityVisualRadius * 2.15) * lifecycleScale * pulse.coreScale;
       rig.lockRing.scale.set(baseLockR, baseLockR, 1);
       rig.lockMat.uniforms.uTime.value = elapsedSec;
-      rig.lockMat.uniforms.uOpacity.value = 0.85 * lifecycleOpacity * Math.min(1.15, pulse.beaconGlow);
+      rig.lockMat.uniforms.uOpacity.value =
+        0.85 * lifecycleOpacity * Math.min(1.22, pulse.beaconGlow / Math.max(0.45, smoothedGlowIntensity));
       rig.lockMat.uniforms.uPenetration.value = rig.smoothedPenetration;
       rig.lockMat.uniforms.uReducedMotion.value = reducedFloat;
+      rig.lockMat.uniforms.uGlowIntensity.value = smoothedGlowIntensity;
       (rig.lockMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
 
-      rig.tiltRing.scale.set(baseLockR * 1.12, baseLockR * 1.12, 1);
+      const tiltScale = baseLockR * (1.1 + (pulse.coreScale - 1) * 0.35);
+      rig.tiltRing.scale.set(tiltScale, tiltScale, 1);
       rig.tiltRing.rotation.z = reducedMotion ? 0.35 : elapsedSec * 0.45 + i;
       rig.tiltMat.uniforms.uTime.value = elapsedSec + 1.2;
       rig.tiltMat.uniforms.uOpacity.value = 0.56 * lifecycleOpacity;
       rig.tiltMat.uniforms.uPenetration.value = rig.smoothedPenetration;
       rig.tiltMat.uniforms.uReducedMotion.value = reducedFloat;
+      rig.tiltMat.uniforms.uGlowIntensity.value = smoothedGlowIntensity;
       (rig.tiltMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
 
-      const waveR = baseLockR * 0.85 * pulse.waveScale;
+      const waveBaseR = Math.max(0.38, rig.smoothedEntityVisualRadius * 2.15) * lifecycleScale * 0.86;
+      const whiteTint = Math.max(0, Math.min(0.42, (smoothedGlowIntensity - 1.0) * 0.28));
+      scratchWaveColor.copy(rig.accentColor).lerp(whiteColor, whiteTint);
+
+      const waveR = waveBaseR * pulse.waveScale;
       rig.waveRing.scale.set(waveR, 1, waveR);
-      rig.waveMat.color.copy(rig.accentColor);
-      rig.waveMat.opacity = pulse.waveOpacity * lifecycleOpacity * 0.92;
+      rig.waveMat.color.copy(scratchWaveColor);
+      rig.waveMat.opacity = Math.min(0.98, pulse.waveOpacity * lifecycleOpacity * 0.94);
+
+      const secondaryWaveR = waveBaseR * pulse.secondaryWaveScale;
+      rig.secondaryWaveRing.scale.set(secondaryWaveR, 1, secondaryWaveR);
+      rig.secondaryWaveMat.color.copy(scratchWaveColor);
+      rig.secondaryWaveMat.opacity = Math.min(
+        0.92,
+        pulse.secondaryWaveOpacity * lifecycleOpacity * 0.82
+      );
 
       // 3c. Arching Potential Flux Tether linking crossing entity <-> Lagrange equilibrium
       const dist = rig.entityPos.distanceTo(rig.markerPos);
@@ -558,6 +634,7 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
       rig.tetherMat.uniforms.uOpacity.value = 0.88 * lifecycleOpacity;
       rig.tetherMat.uniforms.uPenetration.value = rig.smoothedPenetration;
       rig.tetherMat.uniforms.uReducedMotion.value = reducedFloat;
+      rig.tetherMat.uniforms.uGlowIntensity.value = smoothedGlowIntensity;
       (rig.tetherMat.uniforms.uEntityColor.value as THREE.Color).copy(rig.entityColor);
       (rig.tetherMat.uniforms.uAccentColor.value as THREE.Color).copy(rig.accentColor);
     }
@@ -582,6 +659,7 @@ export function buildLagrangeThresholdCrossingOverlay(): BuiltLagrangeThresholdC
       rigs[i].lockMat.dispose();
       rigs[i].tiltMat.dispose();
       rigs[i].waveMat.dispose();
+      rigs[i].secondaryWaveMat.dispose();
       rigs[i].tetherLine.geometry.dispose();
       rigs[i].tetherMat.dispose();
     }

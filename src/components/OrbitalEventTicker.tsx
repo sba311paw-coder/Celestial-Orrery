@@ -48,18 +48,6 @@ function formatCountdown(deltaDays: number): string {
   return `T-${Math.round(safe)}d`;
 }
 
-function formatRemainingDuration(days: number): string {
-  const safe = Math.max(0, days);
-  if (safe <= 1e-5) return '0m';
-  const totalMins = Math.round(safe * 1440);
-  if (totalMins < 60) return `${Math.max(1, totalMins)}m`;
-  if (safe < 1.0) {
-    const hrs = (safe * 24).toFixed(1);
-    return `${hrs}h`;
-  }
-  return `${safe.toFixed(1)}d`;
-}
-
 function formatEclipsePhaseLabel(phase: ActiveEclipseTelemetry['phase']): string {
   switch (phase) {
     case 'total':
@@ -215,17 +203,21 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
     // Immediate sync when switching star system or when simulation is paused
     if (systemChanged || !isPlaying) {
+      const bothEmpty =
+        !systemChanged && !incomingPrimary && !latchMetaRef.current.id;
       latchMetaRef.current = {
         id: incomingId,
         systemLabel,
         shownAtMs: now,
         lastValueUpdateMs: now,
       };
-      setLatchedEclipseState({
-        primary: incomingPrimary,
-        extraCount: Math.max(0, sortedActiveEclipses.length - 1),
-        all: sortedActiveEclipses,
-      });
+      if (!bothEmpty) {
+        setLatchedEclipseState({
+          primary: incomingPrimary,
+          extraCount: Math.max(0, sortedActiveEclipses.length - 1),
+          all: sortedActiveEclipses,
+        });
+      }
       return;
     }
 
@@ -236,6 +228,11 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
     const currentId = latchMetaRef.current.id;
     const elapsedSinceShown = now - latchMetaRef.current.shownAtMs;
+
+    // Neither active nor incoming eclipse -> nothing to update
+    if (!currentId && !incomingPrimary) {
+      return;
+    }
 
     // No badge currently shown -> show incoming immediately
     if (!currentId && incomingPrimary) {

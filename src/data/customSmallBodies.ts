@@ -3,7 +3,7 @@
  *
  * Supports full 6-element classical Keplerian orbits (a, e, i, Ω, ω, M₀)
  * for both bound elliptical trajectories (0 <= e <= 0.99) and unbound
- * hyperbolic interstellar flybys (1.02 <= e <= 3.0) in any active star system.
+ * hyperbolic interstellar flybys (1.02 <= e <= 7.5) in any active star system.
  *
  * Uses the exact same Y-up ecliptic coordinate convention as `systems.ts`
  * and `orbitalPhasing.ts`, paired with piecewise-logarithmic AU-to-scene
@@ -28,7 +28,7 @@ export interface CustomSmallBody {
   bodyType: CustomSmallBodyType;
   /** Semi-major axis magnitude in AU (> 0). For hyperbolic orbits (e > 1), represents |a| so q = |a|(e - 1). */
   semiMajorAxisAU: number;
-  /** Orbital eccentricity: [0, 0.99] elliptical or [1.02, 3.0] hyperbolic */
+  /** Orbital eccentricity: [0, 0.99] elliptical or [1.02, 7.5] hyperbolic */
   eccentricity: number;
   /** Orbital inclination in degrees [0, 180] (> 90° is retrograde) */
   inclinationDeg: number;
@@ -144,7 +144,7 @@ export function sanitizeEccentricity(e: number): number {
   if (!Number.isFinite(e) || e < 0) return 0;
   if (e > 0.99 && e <= 1.0) return 0.99;
   if (e > 1.0 && e < 1.02) return 1.02;
-  return Math.min(3.0, e);
+  return Math.min(7.5, e);
 }
 
 /**
@@ -715,8 +715,8 @@ export function validateCustomBodyDraft(
     errors.push('Eccentricity (e) must be 0 or greater.');
   } else if (draft.eccentricity > 0.99 && draft.eccentricity < 1.02) {
     errors.push('Use e ≤ 0.99 for elliptical orbits or e ≥ 1.02 for hyperbolic flybys.');
-  } else if (draft.eccentricity > 3.0) {
-    errors.push('Eccentricity (e) must be 3.0 or less.');
+  } else if (draft.eccentricity > 7.5) {
+    errors.push('Eccentricity (e) must be 7.5 or less.');
   }
   if (
     !Number.isFinite(draft.inclinationDeg) ||
@@ -832,6 +832,44 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           colorHex: '#a78bfa',
           diameterKm: 0.23,
           notes: 'First confirmed interstellar object passing through the Solar System on an unbound hyperbolic trajectory.',
+        },
+      },
+      {
+        id: 'borisov',
+        label: '2I/Borisov',
+        subtitle: 'Hyperbolic interstellar comet · e=3.357',
+        draft: {
+          name: '2I/Borisov',
+          bodyType: 'comet',
+          semiMajorAxisAU: 0.851,
+          eccentricity: 3.357,
+          inclinationDeg: 44.05,
+          longitudeAscendingNodeDeg: 308.15,
+          argPeriapsisDeg: 209.13,
+          meanAnomalyEpochDeg: -28,
+          colorHex: '#34d399',
+          diameterKm: 0.9,
+          notes:
+            'First confirmed interstellar comet (q = 2.01 AU); ALMA & HST spectroscopy revealed unusually CO-rich ice from a cold outer exoplanetary disk.',
+        },
+      },
+      {
+        id: '3i-atlas',
+        label: '3I/ATLAS',
+        subtitle: '2025 interstellar comet · e=6.139 · i=175°',
+        draft: {
+          name: '3I/ATLAS (C/2025 N1)',
+          bodyType: 'comet',
+          semiMajorAxisAU: 0.264,
+          eccentricity: 6.139,
+          inclinationDeg: 175.11,
+          longitudeAscendingNodeDeg: 322.15,
+          argPeriapsisDeg: 128.01,
+          meanAnomalyEpochDeg: -22,
+          colorHex: '#fb7185',
+          diameterKm: 2.2,
+          notes:
+            'Third confirmed interstellar object (ATLAS, Jul 2025; Oct 29, 2025 perihelion at 1.36 AU): fast retrograde ~12 Gyr thick-disk interstellar comet with extreme e = 6.14.',
         },
       },
     ];

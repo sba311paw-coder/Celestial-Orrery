@@ -20,7 +20,6 @@ import {
   formatSnrValue,
   getDefaultStarApparentMag,
   InstrumentParameters,
-  KEPLER_DETECTION_SIGMA,
   MARGINAL_DETECTION_SIGMA,
   NoiseRegime,
   OBSERVATORY_PRESETS,

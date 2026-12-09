@@ -46,7 +46,7 @@ export class AppErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="min-h-screen w-screen bg-[#05070d] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-xl border border-slate-700/70 bg-slate-900/90 backdrop-blur-md p-6 shadow-2xl">
+          <div className="max-w-md w-full rounded-xl border border-slate-700/70 bg-[#0a0f1c]/98 p-6 shadow-2xl">
             <p className="text-xs font-mono uppercase tracking-[0.2em] text-amber-400 mb-2">
               Simulation Recovery
             </p>

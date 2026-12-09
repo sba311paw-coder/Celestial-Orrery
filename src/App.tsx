@@ -17,6 +17,7 @@ import {
   ChevronRight,
   CircleDot,
   Compass,
+  Database,
   Eye,
   EyeOff,
   FastForward,
@@ -29,6 +30,7 @@ import {
   Orbit,
   Pause,
   Play,
+  Plus,
   QrCode,
   Radar,
   Rocket,
@@ -46,6 +48,7 @@ import { CelestialVoyageOverlay } from './components/CelestialVoyageOverlay';
 import { CustomBodiesPanel } from './components/CustomBodiesPanel';
 import { DiscoveryPanel } from './components/DiscoveryPanel';
 import { DopplerSpectrographBar } from './components/DopplerSpectrographBar';
+import { ExoplanetArchiveModal } from './components/ExoplanetArchiveModal';
 import { ExoplanetSurfaceModal } from './components/ExoplanetSurfaceModal';
 import {
   FastForwardEventPanel,
@@ -164,10 +167,15 @@ import {
   StarClusterLayerOptions,
 } from './data/starClusterCatalog';
 import {
+  buildCosmicWebSceneNodes,
   buildGalaxySceneNodes,
+  COSMIC_WEB_NODES,
   CosmicScaleMode,
+  CosmicWebFilters,
+  DEFAULT_COSMIC_WEB_FILTERS,
   DEFAULT_GALAXY_FILTERS,
   DEFAULT_GALAXY_LAYER_OPTIONS,
+  filterCosmicWebNodes,
   filterGalaxyNodes,
   GalaxyFilters,
   GalaxyLayerOptions,
@@ -199,9 +207,16 @@ import {
 } from './data/recentSearches';
 import { getStarColorFromTemperature, STAR_SYSTEMS, StarSystemData } from './data/systems';
 import {
+  buildStarSystemFromExoplanetSummary,
+  ExoplanetSystemSummary,
+  loadImportedSystems,
+  saveImportedSystems,
+} from './data/liveAstronomy';
+import {
   computeInterstellarTrajectory,
   InterstellarFastTravelRequest,
 } from './three/interstellarTransition';
+import { getCameraEasingPreset } from './data/cameraEasing';
 import { getNextVrEnvironmentPreset } from './data/vrEnvironments';
 import { detectSystemResonances } from './data/resonances';
 import {
@@ -289,18 +304,28 @@ function parseEpochDateToSimDays(dateStr: string): number | null {
   return (utcDate.getTime() - J2000_MS) / 86400000;
 }
 
-function getDefaultTimeScaleForSystem(systemId: string): number {
+function getDefaultTimeScaleForSystem(systemId: string, system?: StarSystemData): number {
   switch (systemId) {
     case 'trappist1':
     case 'hd189733':
+    case 'barnard':
       return 0.5;
     case 'kepler186':
       return 2.0;
     case 'cancri55':
       return 1.5;
     case 'solar':
-    default:
       return 5.0;
+    default: {
+      if (system && system.planets.length > 0) {
+        const minPeriod = Math.min(...system.planets.map((p) => p.orbitalPeriodDays));
+        if (minPeriod < 10) return 0.5;
+        if (minPeriod < 45) return 1.5;
+        if (minPeriod < 180) return 3.0;
+        if (minPeriod > 2000) return 25.0;
+      }
+      return 5.0;
+    }
   }
 }
 
@@ -318,13 +343,29 @@ export default function App() {
   }>({ speed: 5.0, isTransitioning: false });
   const handleEffectiveTimeScaleChange = useCallback(
     (speed: number, isTransitioning: boolean) => {
-      setEffectiveTimeScaleState({ speed, isTransitioning });
+      setEffectiveTimeScaleState((prev) =>
+        prev.speed === speed && prev.isTransitioning === isTransitioning
+          ? prev
+          : { speed, isTransitioning }
+      );
     },
     []
   );
+  const [importedSystems, setImportedSystems] = useState<StarSystemData[]>(() =>
+    loadImportedSystems()
+  );
+  const [exoplanetArchiveOpen, setExoplanetArchiveOpen] = useState<boolean>(false);
+  const allStarSystems = useMemo(
+    () => [...STAR_SYSTEMS, ...importedSystems],
+    [importedSystems]
+  );
+  const existingSystemIds = useMemo(
+    () => new Set(allStarSystems.map((s) => s.id)),
+    [allStarSystems]
+  );
   const filteredStarSystems = useMemo(
-    () => filterStarSystems(STAR_SYSTEMS, systemSearchQuery),
-    [systemSearchQuery]
+    () => filterStarSystems(allStarSystems, systemSearchQuery),
+    [allStarSystems, systemSearchQuery]
   );
   const [displaySettings, setDisplaySettings] = useState<OrreryDisplaySettings>(
     DEFAULT_DISPLAY_SETTINGS
@@ -507,7 +548,7 @@ export default function App() {
     DEFAULT_DISCOVERY_FILTERS
   );
   const [recentSearches, setRecentSearches] = useState<RecentSearchEntry[]>(() =>
-    loadRecentSearches(STAR_SYSTEMS)
+    loadRecentSearches([...STAR_SYSTEMS, ...loadImportedSystems()])
   );
   const hasTrackedInitialFocusRef = useRef<boolean>(false);
   const [selectedClusterStarId, setSelectedClusterStarId] = useState<string | null>(null);
@@ -522,9 +563,13 @@ export default function App() {
   const [selectedGalaxyId, setSelectedGalaxyId] = useState<string | null>('gal-andromeda');
   const [selectedLandmarkId, setSelectedLandmarkId] = useState<string | null>('mw-solar-system');
   const [selectedBlackHoleId, setSelectedBlackHoleId] = useState<string | null>(null);
+  const [selectedCosmicWebId, setSelectedCosmicWebId] = useState<string | null>(null);
   const [selectedVoyagerId, setSelectedVoyagerId] = useState<VoyagerId | null>('voyager-1');
   const [voyagerFocusSignal, setVoyagerFocusSignal] = useState<number>(0);
   const [galaxyFilters, setGalaxyFilters] = useState<GalaxyFilters>(DEFAULT_GALAXY_FILTERS);
+  const [cosmicWebFilters, setCosmicWebFilters] = useState<CosmicWebFilters>(
+    DEFAULT_COSMIC_WEB_FILTERS
+  );
   const [galaxyLayerOptions, setGalaxyLayerOptions] = useState<GalaxyLayerOptions>(
     DEFAULT_GALAXY_LAYER_OPTIONS
   );
@@ -596,8 +641,8 @@ export default function App() {
   zenModeRef.current = zenMode;
 
   const activeSystem: StarSystemData = useMemo(
-    () => STAR_SYSTEMS.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0],
-    [activeSystemId]
+    () => allStarSystems.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0],
+    [activeSystemId, allStarSystems]
   );
 
   const activeSystemResonances = useMemo(
@@ -606,8 +651,8 @@ export default function App() {
   );
 
   const discoveryCatalog = useMemo(
-    () => buildDiscoveryCatalog(STAR_SYSTEMS, discoveryFilters, activeSystem.id),
-    [discoveryFilters, activeSystem.id]
+    () => buildDiscoveryCatalog(allStarSystems, discoveryFilters, activeSystem.id),
+    [allStarSystems, discoveryFilters, activeSystem.id]
   );
 
   const activeDiscoveryMatchIds = discoveryCatalog.matchingIdsBySystem[activeSystem.id];
@@ -640,6 +685,18 @@ export default function App() {
     [filteredGalaxyNodes]
   );
 
+  const allCosmicWebNodes = useMemo(() => buildCosmicWebSceneNodes(), []);
+
+  const filteredCosmicWebNodes = useMemo(
+    () => filterCosmicWebNodes(allCosmicWebNodes, cosmicWebFilters),
+    [allCosmicWebNodes, cosmicWebFilters]
+  );
+
+  const visibleCosmicWebIds = useMemo(
+    () => new Set(filteredCosmicWebNodes.map((n) => n.record.id)),
+    [filteredCosmicWebNodes]
+  );
+
   const focusedPlanetWithMoons = useMemo(() => {
     if (!focusedBodyId) return null;
     const found = activeSystem.planets.find((p) => p.id === focusedBodyId);
@@ -655,6 +712,7 @@ export default function App() {
   const lookaheadDays = useMemo(() => getEventLookaheadDays(activeSystem), [activeSystem]);
 
   useEffect(() => {
+    if (!Number.isFinite(displayDays)) return;
     if (
       displayDays < eventAnchorDays - 0.05 ||
       displayDays > eventAnchorDays + lookaheadDays * 0.35
@@ -713,14 +771,14 @@ export default function App() {
   useEffect(() => {
     resonanceTrackerRef.current = createResonanceNotificationTracker();
     prevResonanceDaysRef.current = null;
-    setResonanceNotifications([]);
+    setResonanceNotifications((prev) => (prev.length === 0 ? prev : []));
     lagrangeTrackerRef.current = createLagrangeNotificationTracker();
-    setLagrangeNotifications([]);
+    setLagrangeNotifications((prev) => (prev.length === 0 ? prev : []));
     lastLagrangeCrossingSigRef.current = '';
-    setActiveLagrangeCrossings([]);
+    setActiveLagrangeCrossings((prev) => (prev.length === 0 ? prev : []));
     transitAlertTrackerRef.current = createTransitAlertTracker();
-    setTransitAlerts([]);
-    setRecentTransitAlerts([]);
+    setTransitAlerts((prev) => (prev.length === 0 ? prev : []));
+    setRecentTransitAlerts((prev) => (prev.length === 0 ? prev : []));
     setSelectedResonanceChainLinkId(null);
     setHoveredResonanceChainLinkId(null);
   }, [activeSystem.id]);
@@ -728,7 +786,7 @@ export default function App() {
   // Monitor live & approaching Transit Orbit Alerts (eclipses, primary transits & occultations)
   useEffect(() => {
     if (!transitAlertSettings.enabled) {
-      setTransitAlerts([]);
+      setTransitAlerts((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     const candidates = evaluateTransitOrbitAlerts(
@@ -873,9 +931,54 @@ export default function App() {
   }, []);
 
   const handleSelectSystem = useCallback(
-    (systemId: string) => {
+    (systemId: string, options?: { instant?: boolean }) => {
       const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
-      const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+      const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+
+      // Launch smooth interstellar camera transition + trajectory particles when switching
+      // between star systems directly in the 3D viewport (outside Galaxy View / XR / instant jumps).
+      const shouldAnimateInterstellar =
+        !options?.instant &&
+        systemId !== activeSystemId &&
+        !displaySettings.galaxyView &&
+        !webXrStatus.isPresenting &&
+        !celestialVoyageActive;
+
+      if (shouldAnimateInterstellar) {
+        const originSys = allStarSystems.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0];
+        const originStarColor = getStarColorFromTemperature(originSys.starTempK).swatchHex;
+        const targetStarColor = getStarColorFromTemperature(targetSys.starTempK).swatchHex;
+        const trajectory = computeInterstellarTrajectory(originSys.id, targetSys.id);
+        const easingPreset = getCameraEasingPreset(displaySettings.cameraEasingCurve);
+
+        interstellarReqIdRef.current += 1;
+        setFocusedParallaxStarId(null);
+        setSelectedCustomBodyId(null);
+        setFastTravelTransit({
+          systemId: targetSys.id,
+          planetId: null,
+          planetName: targetSys.name,
+          systemShortLabel: targetSys.shortLabel,
+          fromSystemShortLabel: originSys.shortLabel,
+          distanceLy: trajectory.distanceLy,
+          isInterstellar: true,
+          swatchColor: targetStarColor,
+          easingLabel: easingPreset.shortLabel,
+        });
+        setInterstellarTravelRequest({
+          id: interstellarReqIdRef.current,
+          fromSystemId: originSys.id,
+          toSystemId: targetSys.id,
+          targetPlanetId: null,
+          distanceLy: trajectory.distanceLy,
+          travelDir: trajectory.travelDir,
+          fromStarColorHex: originStarColor,
+          toStarColorHex: targetStarColor,
+          easingCurve: displaySettings.cameraEasingCurve,
+        });
+        return;
+      }
+
       setInterstellarTravelRequest(null);
       setActiveSystemId(systemId);
       setFastTravelTransit(null);
@@ -883,11 +986,10 @@ export default function App() {
       setFocusedMoonId(null);
       setFocusedParallaxStarId(null);
       setSelectedCustomBodyId(null);
-      setDisplaySettings((prev) => {
-        if (!prev.galaxyView) return prev;
+      if (displaySettings.galaxyView) {
+        setDisplaySettings((prev) => (prev.galaxyView ? { ...prev, galaxyView: false } : prev));
         setOverviewSignal((n) => n + 1);
-        return { ...prev, galaxyView: false };
-      });
+      }
       setSelectedClusterStarId((prev) => {
         if (!prev) return null;
         const matched = computeStarRelativeLayout(systemId).find(
@@ -895,14 +997,71 @@ export default function App() {
         );
         return matched ? prev : null;
       });
-      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
       simDaysRef.current = startDays;
       setDisplayDays(startDays);
       setEventAnchorDays(startDays);
       setIsEditingDate(false);
       syncEclipsesForEpoch(targetSys, startDays);
     },
+    [
+      activeSystemId,
+      allStarSystems,
+      celestialVoyageActive,
+      displaySettings.cameraEasingCurve,
+      displaySettings.galaxyView,
+      syncEclipsesForEpoch,
+      webXrStatus.isPresenting,
+    ]
+  );
+
+  const handleImportExoplanetSystem = useCallback(
+    (summary: ExoplanetSystemSummary) => {
+      const built = buildStarSystemFromExoplanetSummary(summary);
+      setImportedSystems((prev) => {
+        const next = [built, ...prev.filter((s) => s.id !== built.id)].slice(0, 12);
+        saveImportedSystems(next);
+        return next;
+      });
+      setExoplanetArchiveOpen(false);
+      setCelestialVoyageActive(false);
+      setInterstellarTravelRequest(null);
+      setActiveSystemId(built.id);
+      setFastTravelTransit(null);
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setSelectedCustomBodyId(null);
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: false,
+        starClusterView: false,
+        parallaxView: false,
+        showVoyagerTrajectories: false,
+      }));
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(built.id, built));
+      simDaysRef.current = 0;
+      setDisplayDays(0);
+      setEventAnchorDays(0);
+      setIsEditingDate(false);
+      setOverviewSignal((n) => n + 1);
+      syncEclipsesForEpoch(built, 0);
+    },
     [syncEclipsesForEpoch]
+  );
+
+  const handleRemoveImportedSystem = useCallback(
+    (systemId: string) => {
+      setImportedSystems((prev) => {
+        const next = prev.filter((s) => s.id !== systemId);
+        saveImportedSystems(next);
+        return next;
+      });
+      if (activeSystemId === systemId) {
+        handleSelectSystem('solar', { instant: true });
+      }
+    },
+    [activeSystemId, handleSelectSystem]
   );
 
   const handleSelectBody = useCallback((bodyId: string | null) => {
@@ -919,7 +1078,7 @@ export default function App() {
   const handleSelectPlanetInSurfaceViewer = useCallback(
     (systemId: string, bodyId: string) => {
       if (systemId !== activeSystemId) {
-        handleSelectSystem(systemId);
+        handleSelectSystem(systemId, { instant: true });
       }
       setInterstellarTravelRequest(null);
       setFastTravelTransit(null);
@@ -932,7 +1091,7 @@ export default function App() {
 
   const handleCommitInterstellarSystem = useCallback(
     (systemId: string, planetId: string | null) => {
-      const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+      const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
       const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
       setActiveSystemId(systemId);
       setFocusedBodyId(planetId);
@@ -946,28 +1105,29 @@ export default function App() {
         );
         return matched ? prev : null;
       });
-      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+      setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
       simDaysRef.current = startDays;
       setDisplayDays(startDays);
       setEventAnchorDays(startDays);
       setIsEditingDate(false);
       syncEclipsesForEpoch(targetSys, startDays);
     },
-    [syncEclipsesForEpoch]
+    [allStarSystems, syncEclipsesForEpoch]
   );
 
   const handleFastTravel = useCallback(
     (systemId: string, planetId: string | null) => {
-      const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+      const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
       const targetPlanet = planetId
         ? targetSys.planets.find((p) => p.id === planetId) ?? null
         : null;
       if (planetId && !targetPlanet) return;
 
       const targetStarColor = getStarColorFromTemperature(targetSys.starTempK).swatchHex;
+      const easingPreset = getCameraEasingPreset(displaySettings.cameraEasingCurve);
 
       if (systemId !== activeSystemId) {
-        const originSys = STAR_SYSTEMS.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0];
+        const originSys = allStarSystems.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0];
         const originStarColor = getStarColorFromTemperature(originSys.starTempK).swatchHex;
         const trajectory = computeInterstellarTrajectory(originSys.id, targetSys.id);
 
@@ -982,6 +1142,7 @@ export default function App() {
           distanceLy: trajectory.distanceLy,
           isInterstellar: true,
           swatchColor: targetPlanet ? targetPlanet.swatchColor : targetStarColor,
+          easingLabel: easingPreset.shortLabel,
         });
         setInterstellarTravelRequest({
           id: interstellarReqIdRef.current,
@@ -992,6 +1153,7 @@ export default function App() {
           travelDir: trajectory.travelDir,
           fromStarColorHex: originStarColor,
           toStarColorHex: targetStarColor,
+          easingCurve: displaySettings.cameraEasingCurve,
         });
         return;
       }
@@ -1007,10 +1169,11 @@ export default function App() {
         systemShortLabel: targetSys.shortLabel,
         isInterstellar: false,
         swatchColor: targetPlanet ? targetPlanet.swatchColor : targetStarColor,
+        easingLabel: easingPreset.shortLabel,
       });
       setFastTravelSignal((n) => n + 1);
     },
-    [activeSystemId]
+    [activeSystemId, allStarSystems, displaySettings.cameraEasingCurve]
   );
 
   const handleFastTravelComplete = useCallback(() => {
@@ -1020,43 +1183,54 @@ export default function App() {
 
   const handleToggleDisplaySetting = useCallback(
     (key: BooleanDisplaySettingKey) => {
-      setDisplaySettings((prev) => {
-        const nextVal = !prev[key];
-        if (key === 'showStabilityHeatmap' && nextVal) {
-          return { ...prev, showStabilityHeatmap: true, showHillSphere: true };
-        }
-        if (key === 'starClusterView' && nextVal) {
-          setSelectedClusterStarId((cur) => {
-            if (cur) return cur;
-            const nearest = starClusterNodes.find((n) => !n.isCurrentOrigin);
-            return nearest ? nearest.star.id : null;
-          });
-          return { ...prev, starClusterView: true, galaxyView: false };
-        }
-        if (key === 'galaxyView' && nextVal) {
-          setFocusedBodyId(null);
-          setFocusedMoonId(null);
-          setFocusedParallaxStarId(null);
-          return { ...prev, galaxyView: true, starClusterView: false, parallaxView: false };
-        }
-        if (key === 'parallaxView' && nextVal) {
-          return { ...prev, parallaxView: true, galaxyView: false };
-        }
-        if (key === 'showTidalForces' && nextVal) {
-          const isStarOrOverview = !focusedBodyId || focusedBodyId === activeSystem.star.id;
-          if (isStarOrOverview) {
-            const defaultPlanet = pickDefaultTidalFocusPlanet(activeSystem);
-            if (defaultPlanet) {
-              setFocusedBodyId(defaultPlanet.id);
-              setFocusedMoonId(null);
-              setFocusSignal((n) => n + 1);
-            }
+      const nextVal = !displaySettings[key];
+      if (key === 'showStabilityHeatmap' && nextVal) {
+        setDisplaySettings((prev) => ({
+          ...prev,
+          showStabilityHeatmap: true,
+          showHillSphere: true,
+        }));
+        return;
+      }
+      if (key === 'starClusterView' && nextVal) {
+        setSelectedClusterStarId((cur) => {
+          if (cur) return cur;
+          const nearest = starClusterNodes.find((n) => !n.isCurrentOrigin);
+          return nearest ? nearest.star.id : null;
+        });
+        setDisplaySettings((prev) => ({ ...prev, starClusterView: true, galaxyView: false }));
+        return;
+      }
+      if (key === 'galaxyView' && nextVal) {
+        setFocusedBodyId(null);
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+        setDisplaySettings((prev) => ({
+          ...prev,
+          galaxyView: true,
+          starClusterView: false,
+          parallaxView: false,
+        }));
+        return;
+      }
+      if (key === 'parallaxView' && nextVal) {
+        setDisplaySettings((prev) => ({ ...prev, parallaxView: true, galaxyView: false }));
+        return;
+      }
+      if (key === 'showTidalForces' && nextVal) {
+        const isStarOrOverview = !focusedBodyId || focusedBodyId === activeSystem.star.id;
+        if (isStarOrOverview) {
+          const defaultPlanet = pickDefaultTidalFocusPlanet(activeSystem);
+          if (defaultPlanet) {
+            setFocusedBodyId(defaultPlanet.id);
+            setFocusedMoonId(null);
+            setFocusSignal((n) => n + 1);
           }
         }
-        return { ...prev, [key]: nextVal };
-      });
+      }
+      setDisplaySettings((prev) => ({ ...prev, [key]: nextVal }));
     },
-    [activeSystem, focusedBodyId, starClusterNodes]
+    [activeSystem, displaySettings, focusedBodyId, starClusterNodes]
   );
 
   const handleUpdateDisplaySettings = useCallback((patch: Partial<OrreryDisplaySettings>) => {
@@ -1064,56 +1238,57 @@ export default function App() {
   }, []);
 
   const handleToggleDiscoveryMode = useCallback(() => {
-    setDiscoveryMode((prev) => {
-      const next = !prev;
-      if (next) {
-        setDisplaySettings((ds) => (ds.showHabitableZone ? ds : { ...ds, showHabitableZone: true }));
-      }
-      return next;
-    });
-  }, []);
+    const next = !discoveryMode;
+    setDiscoveryMode(next);
+    if (next) {
+      setDisplaySettings((ds) => (ds.showHabitableZone ? ds : { ...ds, showHabitableZone: true }));
+    }
+  }, [discoveryMode]);
 
   const handleToggleStarClusterView = useCallback(() => {
-    setDisplaySettings((prev) => {
-      const next = !prev.starClusterView;
-      if (next) {
-        setSelectedClusterStarId((cur) => {
-          if (cur) return cur;
-          const nearest = starClusterNodes.find((n) => !n.isCurrentOrigin);
-          return nearest ? nearest.star.id : null;
-        });
-      }
-      return { ...prev, starClusterView: next, galaxyView: next ? false : prev.galaxyView };
-    });
-  }, [starClusterNodes]);
+    const next = !displaySettings.starClusterView;
+    if (next) {
+      setSelectedClusterStarId((cur) => {
+        if (cur) return cur;
+        const nearest = starClusterNodes.find((n) => !n.isCurrentOrigin);
+        return nearest ? nearest.star.id : null;
+      });
+    }
+    setDisplaySettings((prev) => ({
+      ...prev,
+      starClusterView: next,
+      galaxyView: next ? false : prev.galaxyView,
+    }));
+  }, [displaySettings.starClusterView, starClusterNodes]);
 
   const handleToggleGalaxyView = useCallback(() => {
-    setDisplaySettings((prev) => {
-      const next = !prev.galaxyView;
-      if (next) {
-        setFocusedBodyId(null);
-        setFocusedMoonId(null);
-        setFocusedParallaxStarId(null);
-        setSelectedGalaxyId(null);
-        setSelectedLandmarkId(null);
-        setSelectedBlackHoleId(null);
-        setGalaxyScaleMode('local-group');
-        return {
-          ...prev,
-          galaxyView: true,
-          starClusterView: false,
-          parallaxView: false,
-        };
-      }
-      setOverviewSignal((n) => n + 1);
-      return { ...prev, galaxyView: false };
-    });
-  }, []);
+    const next = !displaySettings.galaxyView;
+    if (next) {
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setSelectedGalaxyId(null);
+      setSelectedLandmarkId(null);
+      setSelectedBlackHoleId(null);
+      setSelectedCosmicWebId(null);
+      setGalaxyScaleMode('local-group');
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: true,
+        starClusterView: false,
+        parallaxView: false,
+      }));
+      return;
+    }
+    setDisplaySettings((prev) => ({ ...prev, galaxyView: false }));
+    setOverviewSignal((n) => n + 1);
+  }, [displaySettings.galaxyView]);
 
   const handleZoomOutGalaxyOverview = useCallback(() => {
     setSelectedGalaxyId(null);
     setSelectedLandmarkId(null);
     setSelectedBlackHoleId(null);
+    setSelectedCosmicWebId(null);
     setGalaxyScreenPos({ x: 0, y: 0 });
     setGalaxyFocusSignal((n) => n + 1);
   }, []);
@@ -1176,6 +1351,11 @@ export default function App() {
     setGalaxyFocusSignal((n) => n + 1);
   }, []);
 
+  const handleSelectCosmicWeb = useCallback((nodeId: string | null) => {
+    setSelectedCosmicWebId(nodeId);
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
   const handleOpenBlackHolesView = useCallback(() => {
     setFocusedBodyId(null);
     setFocusedMoonId(null);
@@ -1194,29 +1374,28 @@ export default function App() {
   }, []);
 
   const handleToggleVoyagerTracker = useCallback(() => {
-    setDisplaySettings((prev) => {
-      const next = !prev.showVoyagerTrajectories;
-      if (next) {
-        if (activeSystemId !== 'solar') {
-          setActiveSystemId('solar');
-          simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-          setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
-          setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
-        }
-        setFocusedBodyId(null);
-        setFocusedMoonId(null);
-        setFocusedParallaxStarId(null);
-        return {
-          ...prev,
-          showVoyagerTrajectories: true,
-          showHeliopause: true,
-          galaxyView: false,
-          starClusterView: false,
-        };
+    const next = !displaySettings.showVoyagerTrajectories;
+    if (next) {
+      if (activeSystemId !== 'solar') {
+        setActiveSystemId('solar');
+        simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+        setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
       }
-      return { ...prev, showVoyagerTrajectories: false };
-    });
-  }, [activeSystemId]);
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setDisplaySettings((prev) => ({
+        ...prev,
+        showVoyagerTrajectories: true,
+        showHeliopause: true,
+        galaxyView: false,
+        starClusterView: false,
+      }));
+      return;
+    }
+    setDisplaySettings((prev) => ({ ...prev, showVoyagerTrajectories: false }));
+  }, [activeSystemId, displaySettings.showVoyagerTrajectories]);
 
   const handleFocusVoyager = useCallback((id: VoyagerId) => {
     setSelectedVoyagerId(id);
@@ -1488,7 +1667,9 @@ export default function App() {
 
     if (parsed.kind === 'galaxy') {
       setGalaxyScaleMode(parsed.scaleMode);
-      if (parsed.blackHoleId) {
+      if (parsed.cosmicWebId) {
+        setSelectedCosmicWebId(parsed.cosmicWebId);
+      } else if (parsed.blackHoleId) {
         setGalaxyLayerOptions((prev) => ({ ...prev, showBlackHoles: true }));
         setSelectedLandmarkId(null);
         setSelectedBlackHoleId(parsed.blackHoleId);
@@ -1732,6 +1913,7 @@ export default function App() {
       selectedGalaxyId,
       selectedLandmarkId,
       selectedBlackHoleId,
+      selectedCosmicWebId,
       showVoyagerTrajectories: displaySettings.showVoyagerTrajectories,
       selectedVoyagerId,
       starClusterView: displaySettings.starClusterView,
@@ -1747,6 +1929,7 @@ export default function App() {
       galaxyScaleMode,
       orbitPathShareState,
       selectedBlackHoleId,
+      selectedCosmicWebId,
       selectedGalaxyId,
       selectedLandmarkId,
       selectedVoyagerId,
@@ -1798,12 +1981,27 @@ export default function App() {
       selectedGalaxyId,
       selectedLandmarkId,
       selectedBlackHoleId,
+      selectedCosmicWebId,
       showVoyagerTrajectories: displaySettings.showVoyagerTrajectories,
       selectedVoyagerId: selectedVoyagerId ?? 'voyager-1',
       starClusterView: displaySettings.starClusterView,
     };
 
     if (displaySettings.galaxyView) {
+      if (galaxyScaleMode === 'cosmic-web') {
+        const cw = selectedCosmicWebId
+          ? COSMIC_WEB_NODES.find((n) => n.id === selectedCosmicWebId)
+          : null;
+        return {
+          ...baseState,
+          key: `cosmic-web:${cw?.id ?? 'overview'}`,
+          kind: 'cosmic-web',
+          label: cw ? cw.name : 'Cosmic Web',
+          contextLabel: cw
+            ? `${cw.categoryLabel} · ${cw.distanceLabel}`
+            : 'Laniakea & Cosmic Web',
+        };
+      }
       if (galaxyScaleMode === 'local-group') {
         const gal = selectedGalaxyId
           ? NEIGHBOR_GALAXIES_CATALOG.find((g) => g.id === selectedGalaxyId)
@@ -1890,6 +2088,7 @@ export default function App() {
     focusedBodyId,
     galaxyScaleMode,
     selectedBlackHoleId,
+    selectedCosmicWebId,
     selectedGalaxyId,
     selectedLandmarkId,
     selectedVoyagerId,
@@ -1924,6 +2123,7 @@ export default function App() {
         setSelectedGalaxyId(entry.selectedGalaxyId);
         setSelectedLandmarkId(entry.selectedLandmarkId);
         setSelectedBlackHoleId(entry.selectedBlackHoleId);
+        setSelectedCosmicWebId(entry.selectedCosmicWebId ?? null);
         if (entry.selectedBlackHoleId) {
           setGalaxyLayerOptions((prev) => ({ ...prev, showBlackHoles: true }));
         }
@@ -1945,9 +2145,9 @@ export default function App() {
       const leavingGalaxy = displaySettings.galaxyView;
       if (entry.systemId !== activeSystemId) {
         const startDays = entry.systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
-        const targetSys = STAR_SYSTEMS.find((s) => s.id === entry.systemId) ?? STAR_SYSTEMS[0];
+        const targetSys = allStarSystems.find((s) => s.id === entry.systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(entry.systemId);
-        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(entry.systemId));
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(entry.systemId, targetSys));
         simDaysRef.current = startDays;
         setDisplayDays(startDays);
         setEventAnchorDays(startDays);
@@ -1980,40 +2180,40 @@ export default function App() {
         triggerFocus();
       }
     },
-    [activeSystemId, displaySettings.galaxyView, galaxyScaleMode, syncEclipsesForEpoch]
+    [activeSystemId, allStarSystems, displaySettings.galaxyView, galaxyScaleMode, syncEclipsesForEpoch]
   );
 
   const handleHistoryBack = useCallback(() => {
-    setNavigationHistory((prev) => {
-      const { nextState, target } = stepBackNavigation(prev);
-      if (target) {
-        window.setTimeout(() => applyNavigationHistoryEntry(target), 0);
-      }
-      return nextState;
-    });
-  }, [applyNavigationHistoryEntry]);
+    const { nextState, target } = stepBackNavigation(navigationHistory);
+    if (nextState !== navigationHistory) {
+      setNavigationHistory(nextState);
+    }
+    if (target) {
+      applyNavigationHistoryEntry(target);
+    }
+  }, [applyNavigationHistoryEntry, navigationHistory]);
 
   const handleHistoryForward = useCallback(() => {
-    setNavigationHistory((prev) => {
-      const { nextState, target } = stepForwardNavigation(prev);
-      if (target) {
-        window.setTimeout(() => applyNavigationHistoryEntry(target), 0);
-      }
-      return nextState;
-    });
-  }, [applyNavigationHistoryEntry]);
+    const { nextState, target } = stepForwardNavigation(navigationHistory);
+    if (nextState !== navigationHistory) {
+      setNavigationHistory(nextState);
+    }
+    if (target) {
+      applyNavigationHistoryEntry(target);
+    }
+  }, [applyNavigationHistoryEntry, navigationHistory]);
 
   const handleHistoryJumpToIndex = useCallback(
     (index: number) => {
-      setNavigationHistory((prev) => {
-        const { nextState, target } = jumpToNavigationIndex(prev, index);
-        if (target) {
-          window.setTimeout(() => applyNavigationHistoryEntry(target), 0);
-        }
-        return nextState;
-      });
+      const { nextState, target } = jumpToNavigationIndex(navigationHistory, index);
+      if (nextState !== navigationHistory) {
+        setNavigationHistory(nextState);
+      }
+      if (target) {
+        applyNavigationHistoryEntry(target);
+      }
     },
-    [applyNavigationHistoryEntry]
+    [applyNavigationHistoryEntry, navigationHistory]
   );
 
   const handleClearNavigationHistory = useCallback(() => {
@@ -2542,9 +2742,11 @@ export default function App() {
     if (!capture) return;
     const epochPart = formattedEpoch || 'snapshot';
     const scopeSlug = displaySettings.galaxyView
-      ? galaxyScaleMode === 'local-group'
-        ? '24-galaxies'
-        : 'milky-way'
+      ? galaxyScaleMode === 'cosmic-web'
+        ? 'cosmic-web'
+        : galaxyScaleMode === 'local-group'
+          ? '36-galaxies'
+          : 'milky-way'
       : displaySettings.starClusterView
         ? 'star-cluster'
         : activeSystem.id;
@@ -2640,6 +2842,7 @@ export default function App() {
             setSelectedGalaxyId(null);
             setSelectedLandmarkId(null);
             setSelectedBlackHoleId(null);
+            setSelectedCosmicWebId(null);
           }
           setDisplaySettings((prev) => ({
             ...prev,
@@ -2996,14 +3199,18 @@ export default function App() {
       anchor.download = isGalaxy
         ? galaxyScaleMode === 'milky-way'
           ? 'milky-way-spatial-map.usdz'
-          : 'local-group-24-galaxies-spatial-map.usdz'
+          : galaxyScaleMode === 'cosmic-web'
+            ? 'laniakea-cosmic-web-spatial-map.usdz'
+            : 'local-group-36-galaxies-spatial-map.usdz'
         : `${activeSystem.id}-spatial-orrery.usdz`;
       // Apple visionOS / iOS Safari requires an <img> child inside <a rel="ar"> to launch native AR Quick Look
       const previewImg = document.createElement('img');
       previewImg.alt = isGalaxy
         ? galaxyScaleMode === 'milky-way'
           ? 'Milky Way Spatial AR Quick Look'
-          : '24-Galaxy Cosmic Map Spatial AR Quick Look'
+          : galaxyScaleMode === 'cosmic-web'
+            ? 'Laniakea Cosmic Web Spatial AR Quick Look'
+            : '36-Galaxy Cosmic Map Spatial AR Quick Look'
         : `${activeSystem.name} Spatial AR Quick Look`;
       previewImg.src =
         'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -3042,9 +3249,9 @@ export default function App() {
     (systemId: string, bodyId?: string) => {
       if (systemId !== activeSystemId) {
         const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
-        const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+        const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
-        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
         simDaysRef.current = startDays;
         setDisplayDays(startDays);
         setEventAnchorDays(startDays);
@@ -3063,16 +3270,28 @@ export default function App() {
       setNotesOpen(false);
       setLightCurveOpen(false);
     },
-    [activeSystemId, syncEclipsesForEpoch]
+    [activeSystemId, allStarSystems, syncEclipsesForEpoch]
+  );
+
+  const handleCloseHzChart = useCallback(() => {
+    setHzChartOpen(false);
+  }, []);
+
+  const handleInspectPlanetFromHzChart = useCallback(
+    (sysId: string, bodyId: string) => {
+      setHzChartOpen(false);
+      handleInspectFromModal(sysId, bodyId);
+    },
+    [handleInspectFromModal]
   );
 
   const handleInspectFromScaleOverlay = useCallback(
     (systemId: string, bodyId: string) => {
       if (systemId !== activeSystemId) {
         const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
-        const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+        const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
-        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
         simDaysRef.current = startDays;
         setDisplayDays(startDays);
         setEventAnchorDays(startDays);
@@ -3082,16 +3301,16 @@ export default function App() {
       setFocusedMoonId(null);
       setFocusSignal((n) => n + 1);
     },
-    [activeSystemId, syncEclipsesForEpoch]
+    [activeSystemId, allStarSystems, syncEclipsesForEpoch]
   );
 
   const handleInspectMoonFromModal = useCallback(
     (systemId: string, bodyId: string, moonId: string) => {
       if (systemId !== activeSystemId) {
         const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
-        const targetSys = STAR_SYSTEMS.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
+        const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
-        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId));
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
         simDaysRef.current = startDays;
         setDisplayDays(startDays);
         setEventAnchorDays(startDays);
@@ -3106,18 +3325,21 @@ export default function App() {
       setNotesOpen(false);
       setLightCurveOpen(false);
     },
-    [activeSystemId, syncEclipsesForEpoch]
+    [activeSystemId, allStarSystems, syncEclipsesForEpoch]
   );
 
-  const pushRecentFocus = useCallback((systemId: string, bodyId: string | null) => {
-    const entry = createRecentSearchEntry(STAR_SYSTEMS, systemId, bodyId);
-    if (!entry) return;
-    setRecentSearches((prev) => {
-      const next = recordRecentSearch(prev, entry);
-      saveRecentSearches(next);
-      return next;
-    });
-  }, []);
+  const pushRecentFocus = useCallback(
+    (systemId: string, bodyId: string | null) => {
+      const entry = createRecentSearchEntry(allStarSystems, systemId, bodyId);
+      if (!entry) return;
+      setRecentSearches((prev) => {
+        const next = recordRecentSearch(prev, entry);
+        saveRecentSearches(next);
+        return next;
+      });
+    },
+    [allStarSystems]
+  );
 
   useEffect(() => {
     if (!hasTrackedInitialFocusRef.current) {
@@ -3326,8 +3548,8 @@ export default function App() {
         });
       } else if (e.key === '0') {
         handleResetEpoch();
-      } else if (e.key >= '1' && e.key <= '5') {
-        const target = STAR_SYSTEMS[Number(e.key) - 1];
+      } else if (e.key >= '1' && e.key <= '9') {
+        const target = allStarSystems[Number(e.key) - 1];
         if (target) handleSelectSystem(target.id);
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
@@ -3498,6 +3720,7 @@ export default function App() {
     surfaceViewerOpen,
     transitLogOpen,
     hzChartOpen,
+    allStarSystems,
   ]);
 
   return (
@@ -3505,6 +3728,7 @@ export default function App() {
       {/* Full-Bleed Interactive 3D Three.js Orrery */}
       <OrreryViewport
         system={activeSystem}
+        allStarSystems={allStarSystems}
         focusedBodyId={focusedBodyId}
         focusedMoonId={focusedMoonId}
         focusedParallaxStarId={focusedParallaxStarId}
@@ -3532,6 +3756,9 @@ export default function App() {
         selectedGalaxyId={selectedGalaxyId}
         selectedLandmarkId={selectedLandmarkId}
         selectedBlackHoleId={selectedBlackHoleId}
+        cosmicWebNodes={allCosmicWebNodes}
+        cosmicWebVisibleIds={visibleCosmicWebIds}
+        selectedCosmicWebId={selectedCosmicWebId}
         galaxyLayerOptions={galaxyLayerOptions}
         galaxyFocusSignal={galaxyFocusSignal}
         galaxyZoomCommand={galaxyZoomCommand}
@@ -3543,6 +3770,7 @@ export default function App() {
         onSelectGalaxy={handleSelectGalaxy}
         onSelectLandmark={handleSelectLandmark}
         onSelectBlackHole={handleSelectBlackHole}
+        onSelectCosmicWeb={handleSelectCosmicWeb}
         onChangeGalaxyScaleMode={handleChangeGalaxyScaleMode}
         onReturnToSolarSystem={handleReturnToSolarSystem}
         selectedVoyagerId={selectedVoyagerId}
@@ -3629,8 +3857,10 @@ export default function App() {
             AR ·{' '}
             {displaySettings.galaxyView
               ? galaxyScaleMode === 'milky-way'
-                ? 'Milky Way (100 kly)'
-                : 'All 24 Galaxies (55 Mly)'
+                ? 'Milky Way (105.7 kly)'
+                : galaxyScaleMode === 'cosmic-web'
+                  ? 'Laniakea & Cosmic Web'
+                  : `All ${allGalaxyNodes.length} Galaxies (140 Mly)`
               : focusedBodyId
                 ? activeSystem.planets.find((p) => p.id === focusedBodyId)?.name ??
                   activeSystem.star.name
@@ -4256,6 +4486,22 @@ export default function App() {
                     type="button"
                     role="menuitem"
                     onClick={() => {
+                      setExoplanetArchiveOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Database className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Live NASA Exoplanet Archive</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-cyan-300">TAP</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
                       setShortcutsOpen(true);
                       setToolsMenuOpen(false);
                     }}
@@ -4316,7 +4562,7 @@ export default function App() {
                   aria-live="polite"
                   className="font-mono-tabular text-[10px] text-slate-400 shrink-0 select-none"
                 >
-                  {filteredStarSystems.length}/{STAR_SYSTEMS.length}
+                  {filteredStarSystems.length}/{allStarSystems.length}
                 </span>
                 <button
                   type="button"
@@ -4466,6 +4712,16 @@ export default function App() {
                 );
               })
             )}
+
+            <button
+              type="button"
+              onClick={() => setExoplanetArchiveOpen(true)}
+              title="Search and import any confirmed planetary system from the live NASA Exoplanet Archive (TAP)"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 border border-dashed border-cyan-500/45 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-400/70 transition-colors cursor-pointer"
+            >
+              <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Archive</span>
+            </button>
           </div>
         </nav>
       </header>
@@ -4700,7 +4956,7 @@ export default function App() {
             >
               <BiosignatureOverlay
                 system={activeSystem}
-                systems={STAR_SYSTEMS}
+                systems={allStarSystems}
                 focusedBodyId={focusedBodyId}
                 onSelectBody={handleSelectBody}
                 onJumpToPlanet={handleInspectFromModal}
@@ -4732,6 +4988,7 @@ export default function App() {
                 currentSimDays={displayDays}
                 lagrangePointsVisible={displaySettings.showLagrangePoints}
                 activeLagrangeCrossings={activeLagrangeCrossings}
+                crossingGlowIntensity={displaySettings.lagrangeCrossingGlowIntensity}
                 onSeekSimDays={handleSeekSimDays}
                 onSelectBody={handleSelectBody}
                 onEnableLagrangePoints={() =>
@@ -4820,13 +5077,19 @@ export default function App() {
                 selectedGalaxyId={selectedGalaxyId}
                 selectedLandmarkId={selectedLandmarkId}
                 selectedBlackHoleId={selectedBlackHoleId}
+                allCosmicWebNodes={allCosmicWebNodes}
+                filteredCosmicWebNodes={filteredCosmicWebNodes}
+                selectedCosmicWebId={selectedCosmicWebId}
+                cosmicWebFilters={cosmicWebFilters}
                 filters={galaxyFilters}
                 layerOptions={galaxyLayerOptions}
                 onChangeFilters={setGalaxyFilters}
+                onChangeCosmicWebFilters={setCosmicWebFilters}
                 onChangeLayerOptions={handleUpdateGalaxyLayerOptions}
                 onSelectGalaxy={handleSelectGalaxy}
                 onSelectLandmark={handleSelectLandmark}
                 onSelectBlackHole={handleSelectBlackHole}
+                onSelectCosmicWeb={handleSelectCosmicWeb}
                 onFlyToTarget={handleFlyToGalaxyTarget}
                 onZoomOutOverview={handleZoomOutGalaxyOverview}
                 galaxyCameraDistance={galaxyCameraDistance}
@@ -4902,7 +5165,7 @@ export default function App() {
       >
         <BottomControlDock
           system={activeSystem}
-          systems={STAR_SYSTEMS}
+          systems={allStarSystems}
           focusedBodyId={focusedBodyId}
           onSelectBody={handleSelectBody}
           onFastTravel={handleFastTravel}
@@ -5066,6 +5329,7 @@ export default function App() {
       <ResonanceNotificationPanel
         notifications={resonanceNotifications}
         lagrangeNotifications={lagrangeNotifications}
+        lagrangeCrossingGlowIntensity={displaySettings.lagrangeCrossingGlowIntensity}
         transitAlerts={transitAlerts}
         dockCollapsed={dockCollapsed}
         zenMode={zenMode}
@@ -5123,6 +5387,10 @@ export default function App() {
           focusedBodyId={focusedBodyId}
           initialPointId={lagrangePotentialPointId}
           activeLagrangeCrossings={activeLagrangeCrossings}
+          crossingGlowIntensity={displaySettings.lagrangeCrossingGlowIntensity}
+          onChangeCrossingGlowIntensity={(value) =>
+            handleUpdateDisplaySettings({ lagrangeCrossingGlowIntensity: value })
+          }
           onInspectInOrrery={(bodyId, enableLagrangePath) => {
             if (enableLagrangePath) {
               setDisplaySettings((prev) =>
@@ -5158,7 +5426,7 @@ export default function App() {
       <LightCurveModal
         isOpen={lightCurveOpen}
         system={activeSystem}
-        systems={STAR_SYSTEMS}
+        systems={allStarSystems}
         focusedBodyId={focusedBodyId}
         simDaysRef={simDaysRef}
         isPlaying={isPlaying}
@@ -5192,7 +5460,7 @@ export default function App() {
       <ExoplanetSurfaceModal
         isOpen={surfaceViewerOpen}
         system={activeSystem}
-        systems={STAR_SYSTEMS}
+        systems={allStarSystems}
         focusedBodyId={focusedBodyId}
         onSelectPlanet={handleSelectPlanetInSurfaceViewer}
         onClose={() => setSurfaceViewerOpen(false)}
@@ -5202,11 +5470,8 @@ export default function App() {
       <HabitableZoneChartModal
         isOpen={hzChartOpen}
         activeSystemId={activeSystem.id}
-        onClose={() => setHzChartOpen(false)}
-        onInspectPlanet={(sysId, bodyId) => {
-          setHzChartOpen(false);
-          handleInspectFromModal(sysId, bodyId);
-        }}
+        onClose={handleCloseHzChart}
+        onInspectPlanet={handleInspectPlanetFromHzChart}
       />
 
       {/* Astronomy & Astrophysics Glossary Modal */}
@@ -5248,6 +5513,20 @@ export default function App() {
         onJumpToEntry={handleJumpToTransitLogEntry}
         onClearObserved={handleClearObservedTransitLog}
         onClose={() => setTransitLogOpen(false)}
+      />
+
+      {/* Live NASA Exoplanet Archive TAP System Importer Modal */}
+      <ExoplanetArchiveModal
+        isOpen={exoplanetArchiveOpen}
+        onClose={() => setExoplanetArchiveOpen(false)}
+        existingSystemIds={existingSystemIds}
+        importedSystems={importedSystems}
+        onImportSystem={handleImportExoplanetSystem}
+        onSelectSystem={(sysId) => {
+          setCelestialVoyageActive(false);
+          handleSelectSystem(sysId);
+        }}
+        onRemoveImportedSystem={handleRemoveImportedSystem}
       />
 
       {/* Keyboard Shortcuts Reference Modal */}

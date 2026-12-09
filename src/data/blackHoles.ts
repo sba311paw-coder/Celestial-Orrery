@@ -71,7 +71,7 @@ export const SCHWARZSCHILD_KM_PER_SOLAR_MASS = 2.95325008;
 const AU_KM = 149_597_870.7;
 
 export const BLACK_HOLE_PUBLIC_DOMAIN_ATTRIBUTION =
-  'Public Domain & Open Science · ESA Gaia DR3/DR4 · NASA Chandra · NASA/ESA HST · EHT · VLTI GRAVITY';
+  'Public Domain & Open Science · ESA Gaia DR4 · NASA Chandra · NASA/ESA HST · JWST · EHT · VLTI GRAVITY · ALMA';
 
 /**
  * Computes exact Schwarzschild event-horizon radius r_s = 2GM / c² in kilometers.
@@ -198,6 +198,27 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     highlights:
       'Massive dormant stellar-origin black hole in the retrograde ED-2 halo stream; its companion’s low metallicity confirms heavy black holes form from metal-poor early stars.',
     publicDomainSource: 'ESA Gaia DR4 & ESO VLT UVES (Open Data)',
+  }),
+  makeMilkyWayBH({
+    id: 'bh-gaia-bh4',
+    name: 'Gaia BH4',
+    designation: 'ESA Gaia DR4 · Short-Period BH Binary',
+    category: 'xray-binary',
+    categoryLabel: 'Compact X-Ray Binary',
+    massSolar: 9.0,
+    massLabel: '~9.0 M☉ (DR4)',
+    distanceLy: 2500,
+    distanceLabel: '~2,500 ly',
+    constellation: 'Orion Spur',
+    galLonDeg: 188.5,
+    galLatDeg: -6.2,
+    discoveryMethod: 'ESA Gaia DR4 Astrometry & X-Ray Follow-up',
+    yearLabel: '2026 (DR4)',
+    environmentLabel: 'Tight 1.88-day orbit · Low-level unexplained X-ray emission',
+    colorHex: '#38bdf8',
+    highlights:
+      'Revealed in ESA Gaia DR4 (Dec 2026): a ~9 M☉ black hole in a remarkably tight 1.88-day binary exhibiting puzzling faint X-ray emission without classic Roche-lobe overflow.',
+    publicDomainSource: 'ESA Gaia Data Release 4 (Open Data)',
   }),
   makeMilkyWayBH({
     id: 'bh-gaia-bh2',
@@ -383,6 +404,32 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     publicDomainSource: 'Event Horizon Telescope & ALMA / NASA Chandra (Open Science)',
   },
   {
+    id: 'bh-m106',
+    name: 'M106* (NGC 4258 Core)',
+    designation: 'NGC 4258 Water-Megamaser SMBH',
+    category: 'supermassive',
+    categoryLabel: 'Supermassive BH',
+    scope: 'extragalactic',
+    massSolar: 39_000_000,
+    massLabel: '3.9 × 10⁷ M☉',
+    distanceLy: 24_400_000,
+    distanceLabel: '24.4 Mly',
+    constellation: 'Canes Venatici',
+    galLonDeg: 138.32,
+    galLatDeg: 68.84,
+    galX_kly: 0,
+    galY_kly: 0,
+    galZ_kly: 0,
+    hostGalaxyId: 'gal-m106',
+    discoveryMethod: 'VLBA H₂O Megamaser Disk Astrometry',
+    yearLabel: '1995 · Megamaser Anchor',
+    environmentLabel: 'Sub-parsec warped Keplerian H₂O maser accretion disk',
+    colorHex: '#38bdf8',
+    highlights:
+      'Gold-standard geometric distance and SMBH mass anchor: water masers orbiting in a thin Keplerian disk pin down a 39 million M☉ black hole to ~1% precision.',
+    publicDomainSource: 'NRAO VLBA / Megamaser Cosmology Project & NASA/ESA HST (Public Domain)',
+  },
+  {
     id: 'bh-m87',
     name: 'M87* (Virgo A)',
     designation: 'Powehi · NGC 4486 Ultramassive BH',
@@ -407,6 +454,32 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     highlights:
       'First black hole shadow ever directly imaged; its Schwarzschild radius (~128 AU) exceeds the entire Solar System heliopause.',
     publicDomainSource: 'Event Horizon Telescope & NASA Chandra (Open Science)',
+  },
+  {
+    id: 'bh-fornax-a',
+    name: 'Fornax A* (NGC 1316)',
+    designation: 'NGC 1316 Post-Merger Radio SMBH',
+    category: 'supermassive',
+    categoryLabel: 'Supermassive BH',
+    scope: 'extragalactic',
+    massSolar: 150_000_000,
+    massLabel: '1.5 × 10⁸ M☉',
+    distanceLy: 62_000_000,
+    distanceLabel: '62.0 Mly',
+    constellation: 'Fornax',
+    galLonDeg: 240.16,
+    galLatDeg: -56.69,
+    galX_kly: 0,
+    galY_kly: 0,
+    galZ_kly: 0,
+    hostGalaxyId: 'gal-ngc1316',
+    discoveryMethod: 'HST/VLT Stellar Kinematics & Radio VLBI',
+    yearLabel: '2009 · MeerKAT/ALMA',
+    environmentLabel: 'Giant S-shaped twin radio lobes fed by spiral-galaxy merger',
+    colorHex: '#fb923c',
+    highlights:
+      'Fourth-brightest radio source in the sky; giant magnetized lobes span over 1 million light-years around this dust-laced Fornax Cluster merger remnant.',
+    publicDomainSource: 'NASA/ESA Hubble · ESO VLT · ALMA / MeerKAT (Open Science)',
   },
 ];
 

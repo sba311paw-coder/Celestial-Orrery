@@ -154,7 +154,9 @@ export const STAR_CLUSTER_CATALOG: CatalogStarRecord[] = [
     apparentMag: -0.27,
     absMag: 4.38,
     knownExoplanets: 0,
-    notes: 'Bright Sun-like binary pair forming a triple system with Proxima Centauri.',
+    hasHabitableCandidate: true,
+    notes:
+      'Nearest Sun-like binary pair; JWST MIRI (2025–2026) directly imaged strong evidence for a Saturn-class giant candidate in Alpha Centauri A’s habitable zone.',
   },
   {
     id: 'cat-barnard',
@@ -170,8 +172,10 @@ export const STAR_CLUSTER_CATALOG: CatalogStarRecord[] = [
     luminositySolar: 0.0035,
     apparentMag: 9.51,
     absMag: 13.22,
-    knownExoplanets: 1,
-    notes: 'Fastest proper-motion star in Earth skies; ancient halo-age red dwarf.',
+    knownExoplanets: 4,
+    linkedSystemId: 'barnard',
+    notes:
+      'Fastest proper-motion star in Earth skies; MAROON-X & ESPRESSO confirmed four tight sub-Earth rocky planets (d, b, c, e) with magnesium-rich mantles.',
   },
   {
     id: 'cat-wolf-359',

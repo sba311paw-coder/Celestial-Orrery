@@ -22,7 +22,11 @@ import {
   pickLagrangePathTargetPlanet,
 } from '../data/lagrangePath';
 import { StarSystemData } from '../data/systems';
-import { LagrangeThresholdEntryEvent } from '../data/lagrangeNotifications';
+import {
+  clampLagrangeGlowIntensity,
+  DEFAULT_LAGRANGE_GLOW_INTENSITY,
+  LagrangeThresholdEntryEvent,
+} from '../data/lagrangeNotifications';
 
 export interface LagrangePotentialSparklineOverlayProps {
   system: StarSystemData;
@@ -30,6 +34,7 @@ export interface LagrangePotentialSparklineOverlayProps {
   currentSimDays: number;
   lagrangePointsVisible: boolean;
   activeLagrangeCrossings?: ReadonlyArray<LagrangeThresholdEntryEvent>;
+  crossingGlowIntensity?: number;
   onSeekSimDays: (simDays: number, autoPlay?: boolean) => void;
   onSelectBody: (bodyId: string) => void;
   onEnableLagrangePoints: () => void;
@@ -119,6 +124,8 @@ function buildSparklineGeometry(
   };
 }
 
+const EMPTY_LAGRANGE_CROSSINGS: LagrangeThresholdEntryEvent[] = [];
+
 export const LagrangePotentialSparklineOverlay: React.FC<
   LagrangePotentialSparklineOverlayProps
 > = ({
@@ -126,13 +133,16 @@ export const LagrangePotentialSparklineOverlay: React.FC<
   focusedBodyId,
   currentSimDays,
   lagrangePointsVisible,
-  activeLagrangeCrossings = [],
+  activeLagrangeCrossings = EMPTY_LAGRANGE_CROSSINGS,
+  crossingGlowIntensity = DEFAULT_LAGRANGE_GLOW_INTENSITY,
   onSeekSimDays,
   onSelectBody,
   onEnableLagrangePoints,
   onOpenPotentialSurface,
   onClose,
 }) => {
+  const clampedGlow = clampLagrangeGlowIntensity(crossingGlowIntensity);
+  const glowOpacity = Math.min(1.25, Math.pow(clampedGlow, 0.72));
   const [collapsed, setCollapsed] = useState(false);
   const [selectedPlanetId, setSelectedPlanetId] = useState<string>('');
   const [selectedPointId, setSelectedPointId] = useState<LagrangeTargetId>('L2');
@@ -470,14 +480,30 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                           className="relative inline-flex items-center justify-center w-2.5 h-2.5 shrink-0"
                           title={`${liveCrossing.entityName} crossing ${series.pointId} threshold`}
                           aria-hidden="true"
+                          style={
+                            {
+                              '--lagrange-glow-intensity': String(clampedGlow),
+                              '--lagrange-glow-opacity': String(glowOpacity),
+                            } as React.CSSProperties
+                          }
                         >
                           <span
                             className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
+                            style={{
+                              borderColor: liveCrossing.accentHex,
+                              boxShadow: `0 0 ${Math.round(3 + clampedGlow * 4.5)}px ${liveCrossing.accentHex}`,
+                            }}
+                          />
+                          <span
+                            className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse-delayed"
                             style={{ borderColor: liveCrossing.accentHex }}
                           />
                           <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{ backgroundColor: liveCrossing.accentHex }}
+                            className="w-1.5 h-1.5 rounded-full lagrange-core-breathe"
+                            style={{
+                              backgroundColor: liveCrossing.accentHex,
+                              boxShadow: `0 0 ${Math.round(2 + clampedGlow * 3.5)}px ${liveCrossing.accentHex}`,
+                            }}
                           />
                         </span>
                       ) : (
@@ -620,10 +646,35 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                 width={DIAL_SIZE}
                 height={DIAL_SIZE}
                 viewBox={`0 0 ${DIAL_SIZE} ${DIAL_SIZE}`}
+                style={
+                  {
+                    '--lagrange-glow-intensity': String(clampedGlow),
+                    '--lagrange-glow-opacity': String(glowOpacity),
+                  } as React.CSSProperties
+                }
                 className="block rounded-lg border border-slate-800/90 bg-[#060a14]"
                 role="img"
                 aria-label={`Planetary positions at ${formatOrbitOffset(activeSnapshot.orbitOffset)} correlated with ${selectedPointId}`}
               >
+                <defs>
+                  <filter
+                    id="lagrange-dial-crossing-glow"
+                    x="-90%"
+                    y="-90%"
+                    width="280%"
+                    height="280%"
+                  >
+                    <feGaussianBlur
+                      in="SourceGraphic"
+                      stdDeviation={(1.4 * clampedGlow).toFixed(2)}
+                      result="blur"
+                    />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
                 {/* Faint orbit rings */}
                 {activeSnapshot.planets.map((p) => (
                   <circle
@@ -660,7 +711,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                   fill={history.starColor}
                 />
 
-                {/* L1–L5 equilibrium markers (with pulsing ring when actively crossed) */}
+                {/* L1–L5 equilibrium markers (with dual staggered pulsing rings & custom glow when crossed) */}
                 {LAGRANGE_TARGET_IDS.map((lId) => {
                   const coord = activeSnapshot.lagrangeCoords[lId];
                   const pt = polarToXY(coord.longitudeDeg, coord.dialRadius);
@@ -669,15 +720,28 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                   return (
                     <g key={`dial-${lId}`}>
                       {isCrossedL && (
-                        <circle
-                          cx={pt.x}
-                          cy={pt.y}
-                          r={6.2}
-                          fill="none"
-                          stroke={history.seriesByPoint[lId].color}
-                          strokeWidth={1.3}
-                          className="lagrange-svg-ring-pulse"
-                        />
+                        <>
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={6.2}
+                            fill="none"
+                            stroke={history.seriesByPoint[lId].color}
+                            strokeWidth={1.1 + 0.3 * clampedGlow}
+                            filter="url(#lagrange-dial-crossing-glow)"
+                            className="lagrange-svg-ring-pulse"
+                          />
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={6.2}
+                            fill="none"
+                            stroke={history.seriesByPoint[lId].color}
+                            strokeWidth={0.85 + 0.2 * clampedGlow}
+                            filter="url(#lagrange-dial-crossing-glow)"
+                            className="lagrange-svg-ring-pulse-delayed"
+                          />
+                        </>
                       )}
                       {isActiveL && (
                         <circle
@@ -695,6 +759,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                         r={isActiveL || isCrossedL ? 2.2 : 1.3}
                         fill={history.seriesByPoint[lId].color}
                         fillOpacity={isActiveL || isCrossedL ? 1 : 0.55}
+                        filter={isCrossedL ? 'url(#lagrange-dial-crossing-glow)' : undefined}
                       />
                     </g>
                   );

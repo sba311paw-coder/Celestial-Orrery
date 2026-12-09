@@ -367,7 +367,8 @@ export function isGazeOrTransientInputSource(
 
 /**
  * Computes the active 3D scene outer radius for AR tabletop/studio/room scaling
- * across Solar/Exoplanet systems, the Milky Way (100 kly), and All 24 Galaxies (55 Mly).
+ * across Solar/Exoplanet systems, the Milky Way (105.7 kly), 36 Galaxies (140 Mly),
+ * and the Laniakea & Cosmic Web horizon (~520 Mly + JWST z~14 shell).
  */
 export function getActiveSpatialOuterRadius(
   systemOuterRadius: number,
@@ -375,7 +376,9 @@ export function getActiveSpatialOuterRadius(
   galaxyScaleMode: CosmicScaleMode
 ): number {
   if (galaxyView) {
-    return galaxyScaleMode === 'local-group' ? 265 : Math.max(92, MILKY_WAY_SCENE_RADIUS);
+    if (galaxyScaleMode === 'cosmic-web') return 304;
+    if (galaxyScaleMode === 'local-group') return 265;
+    return Math.max(92, MILKY_WAY_SCENE_RADIUS);
   }
   return Math.max(8, Number.isFinite(systemOuterRadius) ? systemOuterRadius : 36);
 }
@@ -388,7 +391,9 @@ export function getXrVrMaxFlightRadius(
   galaxyScaleMode: CosmicScaleMode
 ): number {
   if (galaxyView) {
-    return galaxyScaleMode === 'local-group' ? 960 : 480;
+    if (galaxyScaleMode === 'cosmic-web') return 1080;
+    if (galaxyScaleMode === 'local-group') return 960;
+    return 480;
   }
   return 310;
 }

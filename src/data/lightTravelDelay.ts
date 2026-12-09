@@ -148,7 +148,7 @@ export function evaluateLightTravelDelay(
   const targetScale = scaleMode === 'visual' ? LIGHT_DELAY_VISUAL_SCALE_FACTOR : 1;
   const effectiveScale = targetScale * clampedBlend;
 
-  const { retardedDays, appliedDelayDays, lightTimeDays } = solveRetardedEpochDays(
+  const { retardedDays, appliedDelayDays } = solveRetardedEpochDays(
     body,
     simDays,
     starMassSolar,

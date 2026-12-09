@@ -57,8 +57,6 @@ import {
   formatSolarMass,
   formatTidalAccel,
   formatTidalMultiplier,
-  SIDEREAL_YEAR_DAYS,
-  SOLAR_MASS_IN_EARTH,
 } from '../data/telemetryFormatters';
 import {
   formatAlbedoValue,
@@ -95,6 +93,8 @@ interface TelemetryCardProps {
   onOpenSurfaceViewer?: () => void;
 }
 
+const EMPTY_BODY_MATERIAL_OVERRIDES: Record<string, SurfaceMaterialSource> = {};
+
 export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   system,
   focusedBodyId,
@@ -110,7 +110,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   lightDelayScale = 'visual',
   onChangeLightDelayScale,
   surfaceMaterialSource = 'procedural',
-  bodyMaterialOverrides = {},
+  bodyMaterialOverrides = EMPTY_BODY_MATERIAL_OVERRIDES,
   onSetBodyMaterialOverride,
   onSelectBody,
   onSelectMoon,

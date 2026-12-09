@@ -22,6 +22,8 @@ function getKindAccentClass(kind: NavigationLocationKind, isActive: boolean): st
       case 'milky-way':
       case 'local-group':
         return 'text-violet-200 bg-violet-500/18 border-violet-400/50';
+      case 'cosmic-web':
+        return 'text-fuchsia-200 bg-fuchsia-500/18 border-fuchsia-400/50';
       case 'voyager':
         return 'text-amber-200 bg-amber-500/18 border-amber-400/50';
       case 'star-cluster':
@@ -39,6 +41,8 @@ function getKindShortTag(kind: NavigationLocationKind): string {
       return 'Milky Way';
     case 'local-group':
       return 'Extragalactic';
+    case 'cosmic-web':
+      return 'Cosmic Web';
     case 'voyager':
       return 'Interstellar';
     case 'star-cluster':

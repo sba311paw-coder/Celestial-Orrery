@@ -7,7 +7,10 @@ import {
   CircleDot,
   Compass,
   Crosshair,
+  Database,
+  ExternalLink,
   Globe2,
+  Loader2,
   Move,
   Orbit,
   Pause,
@@ -31,7 +34,12 @@ import {
   MILKY_WAY_BLACK_HOLES,
 } from '../data/blackHoles';
 import {
+  COSMIC_WEB_ATTRIBUTION,
   CosmicScaleMode,
+  CosmicWebFilterCategory,
+  CosmicWebFilters,
+  CosmicWebSceneNode,
+  DEFAULT_COSMIC_WEB_FILTERS,
   DEFAULT_GALAXY_FILTERS,
   formatAtmosphereStatusCompact,
   formatGalacticDistance,
@@ -49,8 +57,12 @@ import {
   galaxyZoomSliderToDistance,
   MILKY_WAY_LANDMARKS,
   MILKY_WAY_SPIRAL_ARMS,
+  MILKY_WAY_STRUCTURES,
   MILKY_WAY_SUMMARY,
 } from '../data/galacticCatalog';
+import { CatalogLookupResult } from '../data/liveAstronomy';
+
+const SIMBAD_QUICK_EXAMPLES = ['NGC 1275', '3C 273', 'Abell 2218', 'Betelgeuse'] as const;
 
 interface GalaxyExplorerPanelProps {
   scaleMode: CosmicScaleMode;
@@ -60,13 +72,19 @@ interface GalaxyExplorerPanelProps {
   selectedGalaxyId: string | null;
   selectedLandmarkId: string | null;
   selectedBlackHoleId?: string | null;
+  allCosmicWebNodes?: CosmicWebSceneNode[];
+  filteredCosmicWebNodes?: CosmicWebSceneNode[];
+  selectedCosmicWebId?: string | null;
+  cosmicWebFilters?: CosmicWebFilters;
   filters: GalaxyFilters;
   layerOptions: GalaxyLayerOptions;
   onChangeFilters: (next: GalaxyFilters) => void;
+  onChangeCosmicWebFilters?: (next: CosmicWebFilters) => void;
   onChangeLayerOptions: (patch: Partial<GalaxyLayerOptions>) => void;
   onSelectGalaxy: (galaxyId: string | null) => void;
   onSelectLandmark: (landmarkId: string | null) => void;
   onSelectBlackHole?: (blackHoleId: string | null) => void;
+  onSelectCosmicWeb?: (nodeId: string | null) => void;
   onFlyToTarget: () => void;
   onZoomOutOverview?: () => void;
   galaxyCameraDistance?: number;
@@ -89,8 +107,17 @@ const REGION_OPTIONS: Array<{ id: GalaxyRegionFilter; label: string }> = [
   { id: 'virgo-active', label: 'Virgo & AGN' },
 ];
 
+const COSMIC_WEB_CATEGORY_OPTIONS: Array<{ id: CosmicWebFilterCategory; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'supercluster', label: 'Superclusters' },
+  { id: 'cluster', label: 'Clusters' },
+  { id: 'void', label: 'Voids' },
+  { id: 'jwst-horizon', label: 'JWST Dawn' },
+];
+
 const EXPLORABLE_SYSTEM_LABELS: Record<string, string> = {
   solar: 'Solar System',
+  barnard: "Barnard's Star",
   trappist1: 'TRAPPIST-1',
   kepler186: 'Kepler-186',
   cancri55: '55 Cancri',
@@ -229,13 +256,19 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   selectedGalaxyId,
   selectedLandmarkId,
   selectedBlackHoleId = null,
+  allCosmicWebNodes = [],
+  filteredCosmicWebNodes = [],
+  selectedCosmicWebId = null,
+  cosmicWebFilters = DEFAULT_COSMIC_WEB_FILTERS,
   filters,
   layerOptions,
   onChangeFilters,
+  onChangeCosmicWebFilters,
   onChangeLayerOptions,
   onSelectGalaxy,
   onSelectLandmark,
   onSelectBlackHole,
+  onSelectCosmicWeb,
   onFlyToTarget,
   onZoomOutOverview,
   galaxyCameraDistance,
@@ -250,8 +283,48 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   onClose,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
+  const [simbadOpen, setSimbadOpen] = useState(false);
+  const [simbadQuery, setSimbadQuery] = useState('');
+  const [simbadLoading, setSimbadLoading] = useState(false);
+  const [simbadResult, setSimbadResult] = useState<CatalogLookupResult | null>(null);
+  const [simbadError, setSimbadError] = useState<string | null>(null);
   const padRef = useRef<HTMLDivElement | null>(null);
   const padDraggingRef = useRef<boolean>(false);
+
+  const runSimbadLookup = async (rawTerm: string) => {
+    const cleaned = rawTerm.trim();
+    if (!cleaned || simbadLoading) return;
+
+    setSimbadOpen(true);
+    setSimbadQuery(cleaned);
+    setSimbadLoading(true);
+    setSimbadError(null);
+
+    try {
+      const params = new URLSearchParams({ q: cleaned });
+      const res = await fetch(`/api/catalog/lookup?${params.toString()}`);
+      const data = (await res.json().catch(() => null)) as {
+        found?: boolean;
+        result?: CatalogLookupResult;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.found || !data.result) {
+        setSimbadResult(null);
+        setSimbadError(
+          data?.error || `No object matching "${cleaned}" was found in CDS SIMBAD.`
+        );
+        return;
+      }
+
+      setSimbadResult(data.result);
+    } catch {
+      setSimbadResult(null);
+      setSimbadError('Unable to reach CDS SIMBAD live database right now.');
+    } finally {
+      setSimbadLoading(false);
+    }
+  };
 
   const updatePosFromPadEvent = (clientX: number, clientY: number) => {
     const pad = padRef.current;
@@ -269,12 +342,12 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   const isGalaxyCentered =
     Math.abs(galaxyScreenPos.x) < 0.015 && Math.abs(galaxyScreenPos.y) < 0.015;
 
-  // Auto-expand when user clicks a galaxy, landmark, or black hole in the 3D canvas
+  // Auto-expand when user clicks a galaxy, landmark, black hole, or cosmic web node in the 3D canvas
   useEffect(() => {
-    if (selectedGalaxyId || selectedLandmarkId || selectedBlackHoleId) {
+    if (selectedGalaxyId || selectedLandmarkId || selectedBlackHoleId || selectedCosmicWebId) {
       setCollapsed(false);
     }
-  }, [selectedGalaxyId, selectedLandmarkId, selectedBlackHoleId]);
+  }, [selectedGalaxyId, selectedLandmarkId, selectedBlackHoleId, selectedCosmicWebId]);
 
   const selectedGalaxyNode = selectedGalaxyId
     ? allGalaxyNodes.find((n) => n.galaxy.id === selectedGalaxyId) ?? null
@@ -284,6 +357,9 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
     : null;
   const selectedBlackHole: BlackHoleRecord | null = selectedBlackHoleId
     ? BLACK_HOLES_CATALOG.find((bh) => bh.id === selectedBlackHoleId) ?? null
+    : null;
+  const selectedCosmicWebNode = selectedCosmicWebId
+    ? allCosmicWebNodes.find((n) => n.record.id === selectedCosmicWebId) ?? null
     : null;
   const milkyWayNode = allGalaxyNodes.find((n) => n.isMilkyWay) ?? null;
 
@@ -295,6 +371,10 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
     filters.region === DEFAULT_GALAXY_FILTERS.region &&
     filters.query.trim() === '' &&
     !filters.planetEvidenceOnly;
+
+  const isDefaultCosmicWebFilters =
+    cosmicWebFilters.category === DEFAULT_COSMIC_WEB_FILTERS.category &&
+    cosmicWebFilters.query.trim() === '';
 
   const activeCameraDistance = galaxyCameraDistance ?? GALAXY_ZOOM_BOUNDS[scaleMode].defaultDist;
   const zoomSliderValue = galaxyDistanceToZoomSlider(activeCameraDistance, scaleMode);
@@ -311,7 +391,11 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
           <div className="flex items-center gap-2">
             <Orbit className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white truncate">
-              {scaleMode === 'milky-way' ? 'Milky Way Galaxy' : 'Local Group & Neighbors'}
+              {scaleMode === 'milky-way'
+                ? 'Milky Way Galaxy'
+                : scaleMode === 'local-group'
+                  ? 'Local Group & Neighbors'
+                  : 'Laniakea & Cosmic Web'}
             </h2>
           </div>
           <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
@@ -321,12 +405,20 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 <span aria-hidden="true"> · </span>
                 <span className="text-violet-300 font-medium">105.7 kly</span>
               </>
-            ) : (
+            ) : scaleMode === 'local-group' ? (
               <>
-                <span>Cosmicflows-4 · JWST · EHT</span>
+                <span>Cosmicflows-4 · Gaia DR4 · JWST</span>
                 <span aria-hidden="true"> · </span>
                 <span className="text-violet-300 font-medium">
                   {filteredGalaxyNodes.length}/{allGalaxyNodes.length} clickable
+                </span>
+              </>
+            ) : (
+              <>
+                <span>Cosmicflows-4 · DESI · Euclid · JWST</span>
+                <span aria-hidden="true"> · </span>
+                <span className="text-fuchsia-300 font-medium">
+                  {filteredCosmicWebNodes.length}/{allCosmicWebNodes.length} nodes
                 </span>
               </>
             )}
@@ -341,6 +433,17 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               title="Reset galaxy filters"
               aria-label="Reset galaxy filters"
               className="p-1.5 text-slate-400 hover:text-violet-300 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {scaleMode === 'cosmic-web' && !isDefaultCosmicWebFilters && onChangeCosmicWebFilters && (
+            <button
+              type="button"
+              onClick={() => onChangeCosmicWebFilters(DEFAULT_COSMIC_WEB_FILTERS)}
+              title="Reset cosmic web filters"
+              aria-label="Reset cosmic web filters"
+              className="p-1.5 text-slate-400 hover:text-fuchsia-300 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -372,31 +475,46 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
             <div
               role="group"
               aria-label="Cosmic scale selector"
-              className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070b14]"
+              className="grid grid-cols-3 gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070b14]"
             >
               <button
                 type="button"
                 aria-pressed={scaleMode === 'milky-way'}
                 onClick={() => onChangeScaleMode('milky-way')}
-                className={`px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                title="Milky Way Galaxy (105.7 kly)"
+                className={`px-1.5 py-1.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   scaleMode === 'milky-way'
                     ? 'bg-violet-500/25 text-violet-100 border border-violet-400/55'
                     : 'text-slate-400 border border-transparent hover:text-slate-200'
                 }`}
               >
-                Milky Way (100 kly)
+                Milky Way
               </button>
               <button
                 type="button"
                 aria-pressed={scaleMode === 'local-group'}
                 onClick={() => onChangeScaleMode('local-group')}
-                className={`px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                title={`All ${allGalaxyNodes.length} Galaxies (140 Mly)`}
+                className={`px-1.5 py-1.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   scaleMode === 'local-group'
                     ? 'bg-violet-500/25 text-violet-100 border border-violet-400/55'
                     : 'text-slate-400 border border-transparent hover:text-slate-200'
                 }`}
               >
-                All 24 Galaxies (55 Mly)
+                {allGalaxyNodes.length} Galaxies
+              </button>
+              <button
+                type="button"
+                aria-pressed={scaleMode === 'cosmic-web'}
+                onClick={() => onChangeScaleMode('cosmic-web')}
+                title="Laniakea Supercluster, Cosmic Voids & JWST Cosmic Dawn"
+                className={`px-1.5 py-1.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  scaleMode === 'cosmic-web'
+                    ? 'bg-fuchsia-500/25 text-fuchsia-100 border border-fuchsia-400/55'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200'
+                }`}
+              >
+                Cosmic Web
               </button>
             </div>
 
@@ -493,7 +611,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   )}
                   <span>Galaxy Rotation: {layerOptions.rotateGalaxies ? 'On' : 'Off'}</span>
                 </button>
-                {scaleMode === 'local-group' && (
+                {(scaleMode === 'local-group' || scaleMode === 'cosmic-web') && (
                   <button
                     type="button"
                     aria-pressed={layerOptions.turntableOrbit}
@@ -501,7 +619,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     onClick={() =>
                       onChangeLayerOptions({ turntableOrbit: !layerOptions.turntableOrbit })
                     }
-                    title="Gently rotate the 3D 24-galaxy cosmic web like a spatial observatory turntable"
+                    title="Gently rotate the 3D extragalactic map like a spatial observatory turntable"
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
                       layerOptions.turntableOrbit && layerOptions.rotateGalaxies
                         ? 'border-violet-400/55 bg-violet-500/20 text-violet-100'
@@ -693,6 +811,23 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={layerOptions.showGalacticStructures}
+                    onClick={() =>
+                      onChangeLayerOptions({
+                        showGalacticStructures: !layerOptions.showGalacticStructures,
+                      })
+                    }
+                    title="Toggle 3D Fermi/eROSITA Bubbles, Local Bubble, Radcliffe Wave, and Sagittarius Stream"
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showGalacticStructures
+                        ? 'border-pink-400/55 bg-pink-500/18 text-pink-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    3D Structures
+                  </button>
+                  <button
+                    type="button"
                     aria-pressed={layerOptions.showBlackHoles}
                     onClick={() =>
                       onChangeLayerOptions({ showBlackHoles: !layerOptions.showBlackHoles })
@@ -707,7 +842,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     Black Holes ({MILKY_WAY_BLACK_HOLES.length})
                   </button>
                 </>
-              ) : (
+              ) : scaleMode === 'local-group' ? (
                 <>
                   <button
                     type="button"
@@ -758,6 +893,233 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     Planet Evidence
                   </button>
                 </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.showDropStems}
+                    onClick={() =>
+                      onChangeLayerOptions({ showDropStems: !layerOptions.showDropStems })
+                    }
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showDropStems
+                        ? 'border-fuchsia-400/50 bg-fuchsia-500/18 text-fuchsia-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    3D Stems
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.showCosmicFlows}
+                    onClick={() =>
+                      onChangeLayerOptions({ showCosmicFlows: !layerOptions.showCosmicFlows })
+                    }
+                    title="Toggle animated Cosmicflows-4 peculiar-velocity streamlines toward Laniakea & Shapley"
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showCosmicFlows
+                        ? 'border-cyan-400/55 bg-cyan-500/18 text-cyan-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Velocity Flows
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={layerOptions.showCosmicVoids}
+                    onClick={() =>
+                      onChangeLayerOptions({ showCosmicVoids: !layerOptions.showCosmicVoids })
+                    }
+                    title="Toggle 3D Cosmic Void spheres (Local Void, Dipole Repeller, Boötes Void)"
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showCosmicVoids
+                        ? 'border-indigo-400/55 bg-indigo-500/20 text-indigo-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Cosmic Voids
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Live CDS SIMBAD Astronomical Catalog Lookup */}
+            <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-2.5 py-2 space-y-2">
+              <button
+                type="button"
+                onClick={() => setSimbadOpen((o) => !o)}
+                aria-expanded={simbadOpen}
+                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5 text-[11px] font-medium text-slate-200">
+                  <Database className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+                  <span>SIMBAD Live Catalog Lookup</span>
+                </span>
+                <span className="flex items-center gap-1 text-[10px] font-mono-tabular text-slate-400">
+                  <span>{simbadResult ? simbadResult.mainId : 'CDS TAP'}</span>
+                  {simbadOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+
+              {simbadOpen && (
+                <div className="space-y-2 pt-1 border-t border-slate-800/80">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void runSimbadLookup(simbadQuery);
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <div className="relative flex-1 min-w-0">
+                      <Search
+                        className="w-3.5 h-3.5 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        value={simbadQuery}
+                        onChange={(e) => setSimbadQuery(e.target.value)}
+                        placeholder="M87, NGC 1275, 3C 273, Betelgeuse..."
+                        aria-label="Search CDS SIMBAD astronomical database"
+                        maxLength={64}
+                        className="w-full pl-7 pr-2 py-1 rounded border border-slate-700/90 bg-[#050811] text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={simbadLoading || !simbadQuery.trim()}
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded border border-cyan-500/50 bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-45 disabled:cursor-not-allowed text-[11px] font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {simbadLoading ? (
+                        <Loader2 className="w-3 h-3 animate-spin shrink-0" aria-hidden="true" />
+                      ) : (
+                        <span>Lookup</span>
+                      )}
+                    </button>
+                  </form>
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    {SIMBAD_QUICK_EXAMPLES.map((ex) => (
+                      <button
+                        key={ex}
+                        type="button"
+                        disabled={simbadLoading}
+                        onClick={() => void runSimbadLookup(ex)}
+                        className="px-1.5 py-0.5 rounded border border-slate-800 bg-[#0b1222] hover:border-cyan-400/50 hover:text-cyan-100 disabled:opacity-50 text-[10px] font-mono-tabular text-slate-300 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {ex}
+                      </button>
+                    ))}
+                  </div>
+
+                  {simbadError && (
+                    <div
+                      role="alert"
+                      className="rounded border border-rose-500/40 bg-rose-950/30 px-2 py-1.5 text-[10.5px] text-rose-200 leading-snug"
+                    >
+                      {simbadError}
+                    </div>
+                  )}
+
+                  {simbadResult && (
+                    <div className="rounded border border-slate-800 bg-[#0b1222] p-2.5 space-y-1.5 text-[10.5px]">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">
+                            {simbadResult.mainId}
+                          </div>
+                          <div className="text-slate-400 font-mono-tabular truncate">
+                            <span>{simbadResult.objectTypeLabel}</span>
+                            {simbadResult.spectralType && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span className="text-cyan-300">{simbadResult.spectralType}</span>
+                              </>
+                            )}
+                            {simbadResult.morphType && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span className="text-violet-300">{simbadResult.morphType}</span>
+                              </>
+                            )}
+                            {simbadResult.cached && (
+                              <span className="text-slate-500"> · Cached</span>
+                            )}
+                          </div>
+                        </div>
+                        <a
+                          href={simbadResult.referenceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open official CDS SIMBAD entry"
+                          className="inline-flex items-center gap-1 text-[10px] text-cyan-300 hover:text-cyan-200 shrink-0"
+                        >
+                          <span>SIMBAD</span>
+                          <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                        </a>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1 font-mono-tabular text-[10px] pt-1 border-t border-slate-800/80">
+                        <div>
+                          <span className="text-slate-500">Distance: </span>
+                          <span className="text-slate-200">{simbadResult.distanceLabel}</span>
+                        </div>
+                        {simbadResult.magnitudeV !== null && (
+                          <div>
+                            <span className="text-slate-500">V Mag: </span>
+                            <span className="text-slate-200">{simbadResult.magnitudeV.toFixed(2)}</span>
+                          </div>
+                        )}
+                        {simbadResult.raDeg !== null && simbadResult.decDeg !== null && (
+                          <div className="col-span-2">
+                            <span className="text-slate-500">J2000: </span>
+                            <span className="text-slate-200">
+                              RA {simbadResult.raDeg.toFixed(3)}° · Dec{' '}
+                              {simbadResult.decDeg >= 0 ? '+' : ''}
+                              {simbadResult.decDeg.toFixed(3)}°
+                            </span>
+                          </div>
+                        )}
+                        {simbadResult.galLonDeg !== null && simbadResult.galLatDeg !== null && (
+                          <div className="col-span-2">
+                            <span className="text-slate-500">Galactic: </span>
+                            <span className="text-violet-300">
+                              l = {simbadResult.galLonDeg.toFixed(2)}° · b ={' '}
+                              {simbadResult.galLatDeg >= 0 ? '+' : ''}
+                              {simbadResult.galLatDeg.toFixed(2)}°
+                            </span>
+                          </div>
+                        )}
+                        {(simbadResult.radialVelocityKmS !== null || simbadResult.redshift !== null) && (
+                          <div className="col-span-2">
+                            {simbadResult.radialVelocityKmS !== null && (
+                              <>
+                                <span className="text-slate-500">RV: </span>
+                                <span className="text-slate-200">
+                                  {simbadResult.radialVelocityKmS > 0 ? '+' : ''}
+                                  {simbadResult.radialVelocityKmS.toFixed(1)} km/s
+                                </span>
+                              </>
+                            )}
+                            {simbadResult.radialVelocityKmS !== null && simbadResult.redshift !== null && (
+                              <span className="text-slate-600"> · </span>
+                            )}
+                            {simbadResult.redshift !== null && (
+                              <>
+                                <span className="text-slate-500">z: </span>
+                                <span className="text-slate-200">{simbadResult.redshift.toFixed(5)}</span>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -804,6 +1166,65 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       className={`px-2 py-1 rounded text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                         filters.region === opt.id
                           ? 'bg-violet-500/25 text-violet-100 border border-violet-400/50'
+                          : 'text-slate-400 border border-transparent hover:text-slate-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {scaleMode === 'cosmic-web' && onChangeCosmicWebFilters && (
+              <>
+                {/* Cosmic Web Search Input */}
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={cosmicWebFilters.query}
+                    onChange={(e) =>
+                      onChangeCosmicWebFilters({ ...cosmicWebFilters, query: e.target.value })
+                    }
+                    placeholder="Search Laniakea, Shapley, Void, MoM-z14..."
+                    aria-label="Search cosmic web superclusters, clusters, voids, or JWST horizon"
+                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-fuchsia-400/65"
+                  />
+                  {cosmicWebFilters.query && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeCosmicWebFilters({ ...cosmicWebFilters, query: '' })
+                      }
+                      aria-label="Clear cosmic web search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Cosmic Web Category Filter Strip */}
+                <div
+                  role="group"
+                  aria-label="Cosmic web structure category filter"
+                  className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] overflow-x-auto orrery-scroll"
+                >
+                  {COSMIC_WEB_CATEGORY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={cosmicWebFilters.category === opt.id}
+                      onClick={() =>
+                        onChangeCosmicWebFilters({ ...cosmicWebFilters, category: opt.id })
+                      }
+                      className={`px-2 py-1 rounded text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        cosmicWebFilters.category === opt.id
+                          ? 'bg-fuchsia-500/25 text-fuchsia-100 border border-fuchsia-400/50'
                           : 'text-slate-400 border border-transparent hover:text-slate-200'
                       }`}
                     >
@@ -1135,12 +1556,111 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
             </div>
           )}
 
+          {/* Selected Cosmic Web Structure Inspector (Cosmic Web Mode) */}
+          {scaleMode === 'cosmic-web' && selectedCosmicWebNode && (
+            <div className="p-3.5 border-b border-slate-800/80 bg-[#070b14]/80 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: selectedCosmicWebNode.record.colorHex }}
+                    />
+                    <h3 className="text-xs font-semibold text-white truncate">
+                      {selectedCosmicWebNode.record.name}
+                    </h3>
+                  </div>
+                  <p className="text-[10px] text-fuchsia-300/90 font-mono-tabular mt-0.5 truncate">
+                    {selectedCosmicWebNode.record.categoryLabel} · {selectedCosmicWebNode.record.basinLabel}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectCosmicWeb?.(null)}
+                  className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                >
+                  Overview
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Distance / Redshift</div>
+                  <div className="text-sky-200 font-medium truncate">
+                    {selectedCosmicWebNode.record.distanceLabel}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Mass / Density</div>
+                  <div className="text-amber-200 font-medium truncate">
+                    {selectedCosmicWebNode.record.massOrDensityLabel}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Physical Scale</div>
+                  <div className="text-fuchsia-200 font-medium truncate">
+                    {selectedCosmicWebNode.record.diameterMly >= 1
+                      ? `${selectedCosmicWebNode.record.diameterMly.toFixed(0)} Mly`
+                      : `${(selectedCosmicWebNode.record.diameterMly * 1000).toFixed(0)} kly`}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+                  <div className="text-[9px] text-slate-500">Galactic (l, b)</div>
+                  <div className="text-violet-200 font-medium">
+                    {selectedCosmicWebNode.record.galLonDeg.toFixed(0)}°,{' '}
+                    {selectedCosmicWebNode.record.galLatDeg >= 0 ? '+' : ''}
+                    {selectedCosmicWebNode.record.galLatDeg.toFixed(0)}°
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-800/80 bg-[#0b1222] p-2.5 space-y-1 text-[10px]">
+                <div className="text-cyan-200/90 font-mono-tabular">
+                  <span className="text-slate-500">Cosmic Flow: </span>
+                  {selectedCosmicWebNode.record.flowSummary}
+                </div>
+                <div className="text-slate-400 font-mono-tabular">
+                  <span className="text-slate-500">Catalog: </span>
+                  {selectedCosmicWebNode.record.catalogId}
+                </div>
+                <div className="text-emerald-300/80 font-mono-tabular">
+                  <span className="text-slate-500">Data Source: </span>
+                  {selectedCosmicWebNode.record.dataSource}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                {selectedCosmicWebNode.record.notes}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onFlyToTarget}
+                  className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-fuchsia-400/50 bg-fuchsia-500/18 hover:bg-fuchsia-500/28 text-xs font-medium text-fuchsia-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span>Fly To Structure</span>
+                </button>
+                {selectedCosmicWebNode.isOrigin && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeScaleMode('local-group')}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-violet-400/55 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Enter {allGalaxyNodes.length} Galaxies</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Catalog List */}
           {scaleMode === 'milky-way' ? (
             <div className="p-3.5 space-y-3">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Milky Way Landmarks</span>
+                  <span>Milky Way Landmarks ({MILKY_WAY_LANDMARKS.length})</span>
                   <span className="font-mono-tabular text-[10px] text-slate-500">
                     Click to inspect
                   </span>
@@ -1275,19 +1795,56 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
               </div>
 
+              {/* 3D Galactic Structures Anatomy Legend */}
+              <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
+                <div className="flex items-center justify-between text-[11px] text-pink-200/90">
+                  <span>3D Galactic Structures</span>
+                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                    {layerOptions.showGalacticStructures ? 'Visible in 3D' : 'Hidden'}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {MILKY_WAY_STRUCTURES.map((st) => (
+                    <div
+                      key={st.id}
+                      className="px-2.5 py-2 rounded-lg border border-slate-800/75 bg-[#070b14]/85 space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: st.colorHex }}
+                          />
+                          <span className="text-[11px] font-semibold text-slate-100 truncate">
+                            {st.name}
+                          </span>
+                        </div>
+                        <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                          {st.scaleLabel}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 leading-snug">{st.summary}</p>
+                      <div className="text-[9.5px] font-mono-tabular text-slate-500">
+                        {st.source}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="pt-2 flex items-start gap-1.5 text-[10px] text-slate-500 border-t border-slate-800/70 leading-snug">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{BLACK_HOLE_PUBLIC_DOMAIN_ATTRIBUTION}</span>
               </div>
             </div>
-          ) : (
+          ) : scaleMode === 'local-group' ? (
             <div className="p-3.5 space-y-3">
               {/* Extragalactic Supermassive Black Holes Quick-Jump */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-amber-200/90">
                   <span className="flex items-center gap-1.5 font-medium">
                     <CircleDot className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                    <span>Extragalactic SMBHs (EHT / HST)</span>
+                    <span>Extragalactic SMBHs ({EXTRAGALACTIC_BLACK_HOLES.length})</span>
                   </span>
                   <span className="font-mono-tabular text-[10px] text-slate-500">
                     Click to fly
@@ -1421,9 +1978,106 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
                 <div className="flex items-start gap-1.5 leading-snug">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>Public Domain &amp; Open Science · NASA Exoplanet Archive (Dec 2026) · ESA Gaia · JWST · EHT</span>
+                  <span>Public Domain &amp; Open Science · NASA Exoplanet Archive (Dec 2026) · ESA Gaia DR4 · JWST · EHT</span>
                 </div>
               </div>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3.5 space-y-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Cosmic Web Structures ({filteredCosmicWebNodes.length})</span>
+                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                    Click to inspect
+                  </span>
+                </div>
+
+                {filteredCosmicWebNodes.length === 0 ? (
+                  <div className="py-5 px-3 text-center space-y-2 border border-slate-800/80 rounded-lg bg-[#070b14]">
+                    <p className="text-xs text-slate-300">
+                      No cosmic web structures match the active filters.
+                    </p>
+                    {onChangeCosmicWebFilters && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeCosmicWebFilters(DEFAULT_COSMIC_WEB_FILTERS)}
+                        className="text-xs text-fuchsia-300 hover:text-fuchsia-200 underline underline-offset-2 cursor-pointer"
+                      >
+                        Reset filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {filteredCosmicWebNodes.map((node) => {
+                      const isSel = selectedCosmicWebId === node.record.id;
+                      const catColor =
+                        node.record.category === 'jwst-horizon'
+                          ? 'text-amber-300'
+                          : node.record.category === 'void'
+                            ? 'text-indigo-300'
+                            : node.record.category === 'supercluster'
+                              ? 'text-fuchsia-300'
+                              : 'text-sky-300';
+                      return (
+                        <button
+                          key={node.record.id}
+                          type="button"
+                          onClick={() => onSelectCosmicWeb?.(node.record.id)}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                            isSel
+                              ? 'border-fuchsia-400/60 bg-fuchsia-500/18 text-white'
+                              : 'border-slate-800/80 bg-[#070b14] hover:border-slate-700 hover:bg-slate-800/45 text-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
+                              style={{ backgroundColor: node.record.colorHex }}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">
+                                {node.record.name}
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                                <span className={catColor}>{node.record.categoryLabel}</span>
+                                <span aria-hidden="true"> · </span>
+                                <span>{node.record.basinLabel}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right font-mono-tabular shrink-0">
+                            <div className="text-[11px] font-medium text-fuchsia-200">
+                              {node.record.redshift !== undefined && node.record.redshift >= 5
+                                ? `z = ${node.record.redshift.toFixed(2)}`
+                                : node.record.distanceMly === 0
+                                  ? 'Origin'
+                                  : `${node.record.distanceMly.toFixed(0)} Mly`}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {node.record.massOrDensityLabel.split(' ')[0]}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 space-y-1 text-[10px] text-slate-500 border-t border-slate-800/70">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1">
+                    <Compass className="w-3 h-3" aria-hidden="true" />
+                    Log-Radial + JWST Horizon
+                  </span>
+                  <span>Double-click Local Group to zoom in</span>
+                </div>
+                <div className="flex items-start gap-1.5 leading-snug">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{COSMIC_WEB_ATTRIBUTION}</span>
+                </div>
               </div>
             </div>
           )}

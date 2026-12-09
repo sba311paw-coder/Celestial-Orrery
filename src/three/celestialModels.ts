@@ -4,7 +4,6 @@ import {
   CelestialBodyData,
   getStarColorFromTemperature,
   MoonSpec,
-  RingSpec,
   StarSystemData,
 } from '../data/systems';
 import {

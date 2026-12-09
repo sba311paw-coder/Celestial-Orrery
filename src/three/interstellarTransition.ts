@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import {
+  CameraEasingId,
+  DEFAULT_CAMERA_EASING,
+  evaluateCameraEasingVelocity,
+  evaluateInterstellarEasingHalf,
+} from '../data/cameraEasing';
+import {
   equatorialToEclipticCartesianLy,
   getOriginCatalogStar,
 } from '../data/starClusterCatalog';
@@ -17,6 +23,7 @@ export interface InterstellarFastTravelRequest {
   travelDir: [number, number, number];
   fromStarColorHex: string;
   toStarColorHex: string;
+  easingCurve?: CameraEasingId;
 }
 
 export interface InterstellarTrajectory {
@@ -33,9 +40,11 @@ export interface InterstellarPhaseSample {
   fovDeg: number;
   /** Warp streak & velocity cue intensity [0..1], peaking at swap midpoint */
   warpIntensity: number;
+  /** Instantaneous normalized easing velocity [0..1] for trajectory particle dynamics */
+  velocityNorm: number;
   /** Smooth scale applied to systemRoot so origin recedes and destination emerges without popping */
   systemScale: number;
-  /** Subtle luminous starlight veil opacity [0..0.38] right around the midpoint handoff */
+  /** Subtle luminous starlight atmospheric crossfade opacity [0..0.38] right around the midpoint handoff */
   veilOpacity: number;
   /** Color blend from origin star tint (0) to destination star tint (1) */
   veilTintMix: number;
@@ -50,6 +59,7 @@ export interface InterstellarTransitionState {
   distanceLy: number;
   fromStarColorHex: string;
   toStarColorHex: string;
+  easingCurve: CameraEasingId;
   progress: number;
   duration: number;
   swapped: boolean;
@@ -159,6 +169,7 @@ export function createInterstellarTransitionState(): InterstellarTransitionState
     distanceLy: 0,
     fromStarColorHex: '#fef3c7',
     toStarColorHex: '#fef3c7',
+    easingCurve: DEFAULT_CAMERA_EASING,
     progress: 0,
     duration: 2.25,
     swapped: false,
@@ -197,6 +208,7 @@ export function beginInterstellarTransition(
   state.distanceLy = request.distanceLy;
   state.fromStarColorHex = request.fromStarColorHex;
   state.toStarColorHex = request.toStarColorHex;
+  state.easingCurve = request.easingCurve ?? DEFAULT_CAMERA_EASING;
   state.progress = 0;
   state.duration = computeInterstellarDurationSec(request.distanceLy, prefersReducedMotion);
   state.swapped = false;
@@ -260,7 +272,8 @@ export function beginInterstellarTransition(
  */
 export function evaluateInterstellarPhase(
   progress: number,
-  prefersReducedMotion: boolean
+  prefersReducedMotion: boolean,
+  easingCurve: CameraEasingId = DEFAULT_CAMERA_EASING
 ): InterstellarPhaseSample {
   const p = THREE.MathUtils.clamp(progress, 0, 1);
   const swapP = INTERSTELLAR_SWAP_PROGRESS;
@@ -273,9 +286,17 @@ export function evaluateInterstellarPhase(
   // Smooth bell curve peaking right at the midpoint handoff (progress = 0.48)
   const rise = smootherstep(0.08, swapP, p);
   const fall = 1 - smootherstep(swapP, 0.9, p);
-  const warpIntensity = THREE.MathUtils.clamp(rise * fall * 1.0, 0, 1);
+  const baseBell = THREE.MathUtils.clamp(rise * fall, 0, 1);
+  const curveVel = evaluateCameraEasingVelocity(easingCurve, p);
+  const warpIntensity =
+    baseBell <= 0
+      ? 0
+      : THREE.MathUtils.clamp(Math.pow(baseBell, 1.12 - 0.32 * curveVel), 0, 1);
+  const velocityNorm = prefersReducedMotion
+    ? 0
+    : THREE.MathUtils.clamp(Math.max(warpIntensity, curveVel * baseBell * 1.15), 0, 1);
 
-  // Dynamic optical warp FOV swell (disabled under prefers-reduced-motion)
+  // Dynamic optical warp FOV swell modulated by custom easing velocity (disabled under prefers-reduced-motion)
   const fovDeg = prefersReducedMotion
     ? BASE_CAMERA_FOV_DEG
     : BASE_CAMERA_FOV_DEG + (PEAK_WARP_FOV_DEG - BASE_CAMERA_FOV_DEG) * Math.pow(warpIntensity, 0.85);
@@ -303,6 +324,7 @@ export function evaluateInterstellarPhase(
     halfT,
     fovDeg,
     warpIntensity: prefersReducedMotion ? 0 : warpIntensity,
+    velocityNorm,
     systemScale,
     veilOpacity,
     veilTintMix,
@@ -310,8 +332,8 @@ export function evaluateInterstellarPhase(
 }
 
 /**
- * Evaluates the smooth quadratic Bezier camera position and target for the current interstellar phase.
- * Writes directly into outPos / outTarget with zero allocations.
+ * Evaluates the smooth quadratic Bezier camera position and target for the current interstellar phase
+ * using the active custom easing curve. Writes directly into outPos / outTarget with zero allocations.
  */
 export function evaluateInterstellarCameraPose(
   state: InterstellarTransitionState,
@@ -321,9 +343,11 @@ export function evaluateInterstellarCameraPose(
   outTarget: THREE.Vector3,
   outPos: THREE.Vector3
 ): void {
+  const curveId = state.easingCurve ?? DEFAULT_CAMERA_EASING;
+
   if (sample.phase === 'departing') {
-    // Ease-in acceleration toward warp speed so departure feels weightless yet urgent
-    const uPos = Math.pow(sample.halfT, 1.65);
+    // Custom departure acceleration curve toward warp speed
+    const uPos = evaluateInterstellarEasingHalf(curveId, 'departing', sample.halfT);
     const inv = 1 - uPos;
     // Quadratic Bezier: startPos -> departPullPos -> departExitPos
     outPos
@@ -338,11 +362,9 @@ export function evaluateInterstellarCameraPose(
     return;
   }
 
-  // Phase 3 (Approaching): Ease-out deceleration curving from interstellar entry into the live destination pose
+  // Phase 3 (Approaching): Custom ease-out deceleration curving from interstellar entry into the live destination pose
   const u = sample.halfT;
-  // Quintic ease-out curve for silky orbital braking
-  const invU = 1 - u;
-  const easedPos = 1 - invU * invU * invU * invU;
+  const easedPos = evaluateInterstellarEasingHalf(curveId, 'approaching', u);
 
   // Dynamic curved mid-control point blending fixed arrivalMidPos with live goal elevation
   _p0.copy(state.arrivalEntryPos);

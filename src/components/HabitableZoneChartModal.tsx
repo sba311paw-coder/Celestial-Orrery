@@ -1,18 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ReferenceArea,
-  ReferenceLine,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-  ZAxis,
-} from 'recharts';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import * as d3 from 'd3';
 import { Compass, Sparkles, X } from 'lucide-react';
 import { STAR_SYSTEMS, getSpectralClassFromTemp } from '../data/systems';
 
@@ -51,6 +38,17 @@ interface ScatterPlanetDatum {
   planetSwatch: string;
 }
 
+interface SystemSummaryRow {
+  id: string;
+  shortLabel: string;
+  systemName: string;
+  spectralClass: string;
+  hzCount: number;
+  nonHzCount: number;
+  totalCount: number;
+  hzSpan: string;
+}
+
 const SYSTEM_SERIES_COLORS: Record<string, string> = {
   solar: '#38bdf8',
   trappist1: '#fb7185',
@@ -62,6 +60,22 @@ const SYSTEM_SERIES_COLORS: Record<string, string> = {
 const AU_TICKS = [0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30];
 const HZ_NORM_TICKS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25];
 const MASS_TICKS = [0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000];
+
+const AU_AXIS_DOMAIN: [number, number] = [0.008, 45];
+const HZ_NORM_AXIS_DOMAIN: [number, number] = [0.03, 35];
+const MASS_AXIS_DOMAIN: [number, number] = [0.04, 2400];
+
+const SCATTER_VIEW_W = 720;
+const SCATTER_VIEW_H = 400;
+const SCATTER_PAD = { top: 22, right: 26, bottom: 48, left: 56 };
+
+const BAR_VIEW_W = 288;
+const BAR_VIEW_H = 172;
+const BAR_PAD = { top: 10, right: 10, bottom: 28, left: 26 };
+
+const formatAuAxisTick = (v: number): string => (v < 0.1 ? v.toFixed(2) : String(v));
+const formatHzNormAxisTick = (v: number): string => `${v}×`;
+const formatMassAxisTick = (v: number): string => (v >= 1000 ? `${v / 1000}k` : String(v));
 
 function formatMassValue(mEarth: number): string {
   if (mEarth >= 100) return `${mEarth.toFixed(1)} M⊕`;
@@ -81,117 +95,11 @@ function formatPeriod(days: number): string {
   return `${days.toFixed(1)} d`;
 }
 
-interface CustomTooltipProps {
-  active?: boolean;
-  payload?: Array<{ payload?: ScatterPlanetDatum }>;
+function clampToDomain(value: number, domain: [number, number]): number {
+  return Math.max(domain[0], Math.min(domain[1], value));
 }
 
-const ScatterTooltipContent: React.FC<CustomTooltipProps> = ({ active, payload }) => {
-  if (!active || !payload || payload.length === 0) return null;
-  const d = payload[0]?.payload;
-  if (!d) return null;
-
-  return (
-    <div className="w-[260px] rounded-lg border border-slate-700/90 bg-[#070b14]/96 px-3 py-2.5 text-slate-100 shadow-2xl">
-      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/90">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className="w-2.5 h-2.5 rounded-full shrink-0"
-            style={{ backgroundColor: d.planetSwatch }}
-          />
-          <span className="font-display text-xs font-semibold text-white truncate">
-            {d.name}
-          </span>
-        </div>
-        <span
-          className="text-[10px] font-mono-tabular shrink-0"
-          style={{ color: d.systemColor }}
-        >
-          {d.systemShortLabel}
-        </span>
-      </div>
-
-      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-        <span className="text-slate-400 truncate">{d.spectralOrClass}</span>
-        <span
-          className={`font-mono-tabular font-medium shrink-0 ${
-            d.inHabitableZone ? 'text-emerald-400' : 'text-slate-400'
-          }`}
-        >
-          {d.inHabitableZone ? '● Habitable Zone' : 'Outside HZ'}
-        </span>
-      </div>
-
-      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-        <div>
-          <div className="text-[10px] text-slate-500">Mass</div>
-          <div className="font-mono-tabular font-semibold text-slate-100">
-            {formatMassValue(d.massEarth)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[10px] text-slate-500">Semi-Major Axis</div>
-          <div className="font-mono-tabular font-semibold text-cyan-300">
-            {formatAuValue(d.semiMajorAxisAU)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[10px] text-slate-500">HZ Ratio (a / a_HZ)</div>
-          <div className="font-mono-tabular text-emerald-300">
-            {d.hzNormalizedOrbit.toFixed(2)}×
-          </div>
-        </div>
-        <div>
-          <div className="text-[10px] text-slate-500">Radius / Temp</div>
-          <div className="font-mono-tabular text-slate-200">
-            {d.radiusEarth.toFixed(2)} R⊕ · {d.meanTempK} K
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-2 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
-        <span>Period {formatPeriod(d.orbitalPeriodDays)}</span>
-        <span className="text-cyan-300">Click point to focus 3D</span>
-      </div>
-    </div>
-  );
-};
-
-interface BarTooltipProps {
-  active?: boolean;
-  payload?: Array<{
-    name?: string;
-    value?: number;
-    payload?: {
-      systemName: string;
-      spectralClass: string;
-      hzCount: number;
-      nonHzCount: number;
-      hzSpan: string;
-    };
-  }>;
-}
-
-const SystemBarTooltip: React.FC<BarTooltipProps> = ({ active, payload }) => {
-  if (!active || !payload || payload.length === 0) return null;
-  const row = payload[0]?.payload;
-  if (!row) return null;
-  return (
-    <div className="rounded-lg border border-slate-700/90 bg-[#070b14]/96 px-3 py-2 text-[11px] text-slate-200 shadow-xl">
-      <div className="font-display font-semibold text-white">
-        {row.systemName} ({row.spectralClass}-type)
-      </div>
-      <div className="mt-1 font-mono-tabular text-emerald-300">
-        Habitable Zone: {row.hzCount} {row.hzCount === 1 ? 'world' : 'worlds'} ({row.hzSpan})
-      </div>
-      <div className="font-mono-tabular text-slate-400">
-        Other Worlds: {row.nonHzCount}
-      </div>
-    </div>
-  );
-};
-
-export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = ({
+const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
   isOpen,
   activeSystemId,
   onClose,
@@ -200,6 +108,16 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
   const [selectedSystemId, setSelectedSystemId] = useState<string>('all');
   const [axisMode, setAxisMode] = useState<AxisMode>('au');
   const [focusFilter, setFocusFilter] = useState<FocusFilter>('all');
+  const [hoveredPlanet, setHoveredPlanet] = useState<{
+    datum: ScatterPlanetDatum;
+    cx: number;
+    cy: number;
+  } | null>(null);
+  const [hoveredBar, setHoveredBar] = useState<{
+    row: SystemSummaryRow;
+    x: number;
+    y: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -261,20 +179,12 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
     });
   }, [allPlanets, selectedSystemId, focusFilter]);
 
-  const scatterBySystem = useMemo(() => {
-    return STAR_SYSTEMS.map((sys) => ({
-      system: sys,
-      color: SYSTEM_SERIES_COLORS[sys.id] ?? '#38bdf8',
-      points: filteredPlanets.filter((p) => p.systemId === sys.id),
-    })).filter((entry) => entry.points.length > 0);
-  }, [filteredPlanets]);
-
   const hzClusterWorlds = useMemo(
     () => allPlanets.filter((p) => p.inHabitableZone),
     [allPlanets]
   );
 
-  const systemSummaryData = useMemo(() => {
+  const systemSummaryData: SystemSummaryRow[] = useMemo(() => {
     return STAR_SYSTEMS.map((sys) => {
       const hzCount = sys.planets.filter((p) => p.inHabitableZone).length;
       return {
@@ -284,6 +194,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
         spectralClass: getSpectralClassFromTemp(sys.starTempK),
         hzCount,
         nonHzCount: sys.planets.length - hzCount,
+        totalCount: sys.planets.length,
         hzSpan: `${sys.habitableZoneAU[0].toFixed(3)}–${sys.habitableZoneAU[1].toFixed(2)} AU`,
       };
     });
@@ -308,62 +219,155 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
     return { minMass, maxMass, medianMass, minAU, maxAU };
   }, [hzClusterWorlds]);
 
-  if (!isOpen) return null;
+  // Pure D3 log–log scatter plot geometry (zero external chart-store side effects)
+  const scatterGeometry = useMemo(() => {
+    const xDomain = axisMode === 'au' ? AU_AXIS_DOMAIN : HZ_NORM_AXIS_DOMAIN;
+    const xTicks = axisMode === 'au' ? AU_TICKS : HZ_NORM_TICKS;
+    const plotLeft = SCATTER_PAD.left;
+    const plotRight = SCATTER_VIEW_W - SCATTER_PAD.right;
+    const plotTop = SCATTER_PAD.top;
+    const plotBottom = SCATTER_VIEW_H - SCATTER_PAD.bottom;
 
-  const renderPlanetShape = (shapeProps: unknown) => {
-    const sp = shapeProps as {
-      cx?: number;
-      cy?: number;
-      payload?: ScatterPlanetDatum;
+    const xScale = d3.scaleLog().domain(xDomain).range([plotLeft, plotRight]).clamp(true);
+    const yScale = d3.scaleLog().domain(MASS_AXIS_DOMAIN).range([plotBottom, plotTop]).clamp(true);
+
+    const hzCorridor =
+      axisMode === 'au'
+        ? {
+            x: xScale(0.022),
+            width: Math.max(0, xScale(1.55) - xScale(0.022)),
+            y: yScale(4.5),
+            height: Math.max(0, yScale(0.32) - yScale(4.5)),
+            label: 'Habitable Zone Terrestrial Cluster (M–G Stars)',
+            fillOpacity: 0.09,
+            stroke: 'rgba(52, 211, 153, 0.45)',
+          }
+        : {
+            x: xScale(0.72),
+            width: Math.max(0, xScale(1.28) - xScale(0.72)),
+            y: yScale(4.5),
+            height: Math.max(0, yScale(0.32) - yScale(4.5)),
+            label: 'Conservative HZ Cluster (0.72–1.28 a_HZ)',
+            fillOpacity: 0.14,
+            stroke: 'rgba(52, 211, 153, 0.65)',
+          };
+
+    const selectedSystemBand =
+      axisMode === 'au' && selectedSystem
+        ? (() => {
+            const x1 = xScale(clampToDomain(selectedSystem.habitableZoneAU[0], xDomain));
+            const x2 = xScale(clampToDomain(selectedSystem.habitableZoneAU[1], xDomain));
+            return {
+              x: Math.min(x1, x2),
+              width: Math.max(2, Math.abs(x2 - x1)),
+              y: plotTop,
+              height: plotBottom - plotTop,
+              label: `${selectedSystem.shortLabel} HZ`,
+            };
+          })()
+        : null;
+
+    const points = filteredPlanets.map((datum) => {
+      const xVal = axisMode === 'au' ? datum.semiMajorAxisAU : datum.hzNormalizedOrbit;
+      const cx = xScale(clampToDomain(Math.max(1e-5, xVal), xDomain));
+      const cy = yScale(clampToDomain(Math.max(1e-4, datum.massEarth), MASS_AXIS_DOMAIN));
+      const baseR = Math.max(
+        4.5,
+        Math.min(11.5, 4 + Math.log10(Math.max(0.3, datum.radiusEarth) * 3.5) * 3.6)
+      );
+      return { datum, cx, cy, baseR };
+    });
+
+    return {
+      plotLeft,
+      plotRight,
+      plotTop,
+      plotBottom,
+      xTicks: xTicks.map((t) => ({
+        value: t,
+        x: xScale(t),
+        label: axisMode === 'au' ? formatAuAxisTick(t) : formatHzNormAxisTick(t),
+      })),
+      yTicks: MASS_TICKS.map((t) => ({
+        value: t,
+        y: yScale(t),
+        label: formatMassAxisTick(t),
+      })),
+      earthMassY: yScale(1),
+      refOneX: xScale(1),
+      hzCorridor,
+      selectedSystemBand,
+      points,
     };
-    const cx = sp.cx ?? 0;
-    const cy = sp.cy ?? 0;
-    const datum = sp.payload;
-    if (!datum || !Number.isFinite(cx) || !Number.isFinite(cy)) {
-      return <g />;
-    }
-    const baseR = Math.max(4.5, Math.min(11.5, 4 + Math.log10(Math.max(0.3, datum.radiusEarth) * 3.5) * 3.6));
-    const isHz = datum.inHabitableZone;
-    const isActiveSys = datum.systemId === activeSystemId;
+  }, [axisMode, filteredPlanets, selectedSystem]);
 
-    return (
-      <g
-        onClick={() => onInspectPlanet(datum.systemId, datum.id)}
-        className="cursor-pointer group"
-      >
-        {isHz && (
-          <circle
-            cx={cx}
-            cy={cy}
-            r={baseR + 4.5}
-            fill="rgba(16, 185, 129, 0.16)"
-            stroke="#34d399"
-            strokeWidth={1.5}
-          />
-        )}
-        <circle
-          cx={cx}
-          cy={cy}
-          r={baseR}
-          fill={datum.systemColor}
-          fillOpacity={isHz ? 0.95 : 0.78}
-          stroke={isActiveSys ? '#f8fafc' : '#0a0f1c'}
-          strokeWidth={isActiveSys ? 1.3 : 1}
-        />
-        {(isHz || datum.massEarth >= 150 || datum.id === 'mercury') && (
-          <text
-            x={cx + baseR + 5}
-            y={cy + 3}
-            fill={isHz ? '#6ee7b7' : '#94a3b8'}
-            fontSize={10}
-            fontFamily="var(--font-mono)"
-          >
-            {datum.shortName}
-          </text>
-        )}
-      </g>
-    );
-  };
+  // Pure D3 stacked bar chart geometry
+  const barGeometry = useMemo(() => {
+    const plotLeft = BAR_PAD.left;
+    const plotRight = BAR_VIEW_W - BAR_PAD.right;
+    const plotTop = BAR_PAD.top;
+    const plotBottom = BAR_VIEW_H - BAR_PAD.bottom;
+    const maxWorlds = Math.max(1, ...systemSummaryData.map((r) => r.totalCount));
+    const yMax = Math.ceil(maxWorlds / 2) * 2;
+
+    const xBand = d3
+      .scaleBand<string>()
+      .domain(systemSummaryData.map((r) => r.id))
+      .range([plotLeft, plotRight])
+      .padding(0.32);
+
+    const yScale = d3.scaleLinear().domain([0, yMax]).range([plotBottom, plotTop]);
+    const yTickStep = yMax <= 6 ? 2 : Math.ceil(yMax / 4);
+    const yTicks: number[] = [];
+    for (let v = 0; v <= yMax; v += yTickStep) {
+      yTicks.push(v);
+    }
+
+    const bars = systemSummaryData.map((row) => {
+      const x = xBand(row.id) ?? plotLeft;
+      const width = xBand.bandwidth();
+      const hzTopY = yScale(row.hzCount);
+      const hzHeight = Math.max(0, plotBottom - hzTopY);
+      const totalTopY = yScale(row.totalCount);
+      const nonHzHeight = Math.max(0, hzTopY - totalTopY);
+      return {
+        row,
+        x,
+        width,
+        hzY: hzTopY,
+        hzHeight,
+        nonHzY: totalTopY,
+        nonHzHeight,
+        labelX: x + width / 2,
+      };
+    });
+
+    return {
+      plotLeft,
+      plotRight,
+      plotTop,
+      plotBottom,
+      yTicks: yTicks.map((v) => ({ value: v, y: yScale(v) })),
+      bars,
+    };
+  }, [systemSummaryData]);
+
+  const handleSelectSystemFilter = useCallback((id: string) => {
+    setSelectedSystemId(id);
+    setHoveredPlanet(null);
+  }, []);
+
+  const handleSelectAxisMode = useCallback((mode: AxisMode) => {
+    setAxisMode(mode);
+    setHoveredPlanet(null);
+  }, []);
+
+  const handleSelectFocusFilter = useCallback((filter: FocusFilter) => {
+    setFocusFilter(filter);
+    setHoveredPlanet(null);
+  }, []);
+
+  if (!isOpen) return null;
 
   return (
     <div
@@ -410,7 +414,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
           >
             <button
               type="button"
-              onClick={() => setSelectedSystemId('all')}
+              onClick={() => handleSelectSystemFilter('all')}
               className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 selectedSystemId === 'all'
                   ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
@@ -426,7 +430,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
                 <button
                   key={sys.id}
                   type="button"
-                  onClick={() => setSelectedSystemId(sys.id)}
+                  onClick={() => handleSelectSystemFilter(sys.id)}
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
                       ? 'bg-slate-800 text-white border border-slate-600'
@@ -452,7 +456,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
             >
               <button
                 type="button"
-                onClick={() => setAxisMode('au')}
+                onClick={() => handleSelectAxisMode('au')}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   axisMode === 'au'
                     ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
@@ -463,7 +467,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
               </button>
               <button
                 type="button"
-                onClick={() => setAxisMode('hz-norm')}
+                onClick={() => handleSelectAxisMode('hz-norm')}
                 title="Normalize orbital radius by each star's habitable zone midpoint (a / a_HZ) to align M-dwarf and G-dwarf HZ clusters"
                 className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   axisMode === 'hz-norm'
@@ -482,7 +486,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
             >
               <button
                 type="button"
-                onClick={() => setFocusFilter('all')}
+                onClick={() => handleSelectFocusFilter('all')}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   focusFilter === 'all'
                     ? 'bg-slate-800 text-white border border-slate-600'
@@ -493,7 +497,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
               </button>
               <button
                 type="button"
-                onClick={() => setFocusFilter('hz-only')}
+                onClick={() => handleSelectFocusFilter('hz-only')}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   focusFilter === 'hz-only'
                     ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/55'
@@ -559,7 +563,7 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
 
           {/* Main Chart Grid: Log-Log Scatter + Companion System HZ Breakdown */}
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4 items-stretch">
-            {/* Primary Recharts ScatterChart */}
+            {/* Primary D3 SVG Log-Log Scatter Plot */}
             <section className="rounded-lg border border-slate-800/90 bg-[#070b14] p-4 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
@@ -585,171 +589,374 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
                 </div>
               </div>
 
-              <div className="w-full h-[400px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ScatterChart margin={{ top: 18, right: 28, bottom: 28, left: 14 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.14)" />
-
-                    {axisMode === 'au' ? (
-                      <XAxis
-                        type="number"
-                        dataKey="semiMajorAxisAU"
-                        name="Semi-Major Axis"
-                        scale="log"
-                        domain={[0.008, 45]}
-                        ticks={AU_TICKS}
-                        allowDataOverflow
-                        stroke="#64748b"
-                        tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'var(--font-mono)' }}
-                        tickFormatter={(v: number) => (v < 0.1 ? v.toFixed(2) : String(v))}
-                        label={{
-                          value: 'Semi-Major Axis a (AU, log scale)',
-                          position: 'bottom',
-                          offset: 10,
-                          fill: '#94a3b8',
-                          fontSize: 11,
-                        }}
-                      />
-                    ) : (
-                      <XAxis
-                        type="number"
-                        dataKey="hzNormalizedOrbit"
-                        name="HZ-Normalized Orbit"
-                        scale="log"
-                        domain={[0.03, 35]}
-                        ticks={HZ_NORM_TICKS}
-                        allowDataOverflow
-                        stroke="#64748b"
-                        tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'var(--font-mono)' }}
-                        tickFormatter={(v: number) => `${v}×`}
-                        label={{
-                          value: 'Normalized Orbital Distance a / a_HZ (log scale)',
-                          position: 'bottom',
-                          offset: 10,
-                          fill: '#94a3b8',
-                          fontSize: 11,
-                        }}
-                      />
-                    )}
-
-                    <YAxis
-                      type="number"
-                      dataKey="massEarth"
-                      name="Planetary Mass"
-                      scale="log"
-                      domain={[0.04, 2400]}
-                      ticks={MASS_TICKS}
-                      allowDataOverflow
-                      stroke="#64748b"
-                      tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'var(--font-mono)' }}
-                      tickFormatter={(v: number) => (v >= 1000 ? `${v / 1000}k` : String(v))}
-                      label={{
-                        value: 'Mass (M⊕, log)',
-                        angle: -90,
-                        position: 'insideLeft',
-                        offset: 2,
-                        fill: '#94a3b8',
-                        fontSize: 11,
-                      }}
+              <div
+                className="relative w-full h-[400px] select-none"
+                onMouseLeave={() => setHoveredPlanet(null)}
+              >
+                <svg
+                  viewBox={`0 0 ${SCATTER_VIEW_W} ${SCATTER_VIEW_H}`}
+                  className="w-full h-full overflow-visible"
+                  role="img"
+                  aria-label="Log-log scatter plot of planetary mass versus orbital semi-major axis"
+                >
+                  {/* Vertical Grid Lines */}
+                  {scatterGeometry.xTicks.map((tick) => (
+                    <line
+                      key={`vx-${tick.value}`}
+                      x1={tick.x}
+                      x2={tick.x}
+                      y1={scatterGeometry.plotTop}
+                      y2={scatterGeometry.plotBottom}
+                      stroke="rgba(148, 163, 184, 0.14)"
+                      strokeDasharray="3 3"
                     />
+                  ))}
 
-                    <ZAxis type="number" dataKey="radiusEarth" range={[40, 260]} />
+                  {/* Horizontal Grid Lines */}
+                  {scatterGeometry.yTicks.map((tick) => (
+                    <line
+                      key={`hy-${tick.value}`}
+                      x1={scatterGeometry.plotLeft}
+                      x2={scatterGeometry.plotRight}
+                      y1={tick.y}
+                      y2={tick.y}
+                      stroke="rgba(148, 163, 184, 0.14)"
+                      strokeDasharray="3 3"
+                    />
+                  ))}
 
-                    {/* Habitable Zone Terrestrial Clustering Corridor */}
-                    {axisMode === 'au' ? (
-                      <>
-                        <ReferenceArea
-                          x1={0.022}
-                          x2={1.55}
-                          y1={0.32}
-                          y2={4.5}
-                          fill="#10b981"
-                          fillOpacity={0.09}
-                          stroke="rgba(52, 211, 153, 0.45)"
-                          strokeDasharray="4 4"
-                          label={{
-                            value: 'Habitable Zone Terrestrial Cluster (M–G Stars)',
-                            position: 'insideTopRight',
-                            fill: '#34d399',
-                            fontSize: 10,
-                          }}
-                        />
-                        {selectedSystem && (
-                          <ReferenceArea
-                            x1={selectedSystem.habitableZoneAU[0]}
-                            x2={selectedSystem.habitableZoneAU[1]}
-                            y1={0.04}
-                            y2={2400}
-                            fill="#34d399"
-                            fillOpacity={0.1}
-                            stroke="rgba(52, 211, 153, 0.65)"
-                            label={{
-                              value: `${selectedSystem.shortLabel} HZ`,
-                              position: 'insideTopLeft',
-                              fill: '#6ee7b7',
-                              fontSize: 10,
-                            }}
+                  {/* Selected System Vertical HZ Band */}
+                  {scatterGeometry.selectedSystemBand && (
+                    <g>
+                      <rect
+                        x={scatterGeometry.selectedSystemBand.x}
+                        y={scatterGeometry.selectedSystemBand.y}
+                        width={scatterGeometry.selectedSystemBand.width}
+                        height={scatterGeometry.selectedSystemBand.height}
+                        fill="#34d399"
+                        fillOpacity={0.1}
+                        stroke="rgba(52, 211, 153, 0.65)"
+                        strokeWidth={1}
+                      />
+                      <text
+                        x={scatterGeometry.selectedSystemBand.x + 6}
+                        y={scatterGeometry.selectedSystemBand.y + 14}
+                        fill="#6ee7b7"
+                        fontSize={10}
+                        fontFamily="var(--font-mono)"
+                      >
+                        {scatterGeometry.selectedSystemBand.label}
+                      </text>
+                    </g>
+                  )}
+
+                  {/* Habitable Zone Terrestrial Clustering Corridor */}
+                  <g>
+                    <rect
+                      x={scatterGeometry.hzCorridor.x}
+                      y={scatterGeometry.hzCorridor.y}
+                      width={scatterGeometry.hzCorridor.width}
+                      height={scatterGeometry.hzCorridor.height}
+                      fill="#10b981"
+                      fillOpacity={scatterGeometry.hzCorridor.fillOpacity}
+                      stroke={scatterGeometry.hzCorridor.stroke}
+                      strokeDasharray="4 4"
+                    />
+                    <text
+                      x={
+                        axisMode === 'au'
+                          ? scatterGeometry.hzCorridor.x + scatterGeometry.hzCorridor.width - 6
+                          : scatterGeometry.hzCorridor.x + scatterGeometry.hzCorridor.width / 2
+                      }
+                      y={scatterGeometry.hzCorridor.y + 13}
+                      textAnchor={axisMode === 'au' ? 'end' : 'middle'}
+                      fill="#34d399"
+                      fontSize={10}
+                    >
+                      {scatterGeometry.hzCorridor.label}
+                    </text>
+                  </g>
+
+                  {/* Earth Mass (1 M⊕) & 1 AU / 1× HZ Midpoint Reference Lines */}
+                  <line
+                    x1={scatterGeometry.plotLeft}
+                    x2={scatterGeometry.plotRight}
+                    y1={scatterGeometry.earthMassY}
+                    y2={scatterGeometry.earthMassY}
+                    stroke="rgba(56, 189, 248, 0.35)"
+                    strokeDasharray="3 3"
+                  />
+                  <text
+                    x={scatterGeometry.plotRight - 4}
+                    y={scatterGeometry.earthMassY - 5}
+                    textAnchor="end"
+                    fill="#7dd3fc"
+                    fontSize={10}
+                  >
+                    1 M⊕ (Earth Mass)
+                  </text>
+
+                  <line
+                    x1={scatterGeometry.refOneX}
+                    x2={scatterGeometry.refOneX}
+                    y1={scatterGeometry.plotTop}
+                    y2={scatterGeometry.plotBottom}
+                    stroke="rgba(56, 189, 248, 0.3)"
+                    strokeDasharray="3 3"
+                  />
+
+                  {/* Axes Borders */}
+                  <line
+                    x1={scatterGeometry.plotLeft}
+                    x2={scatterGeometry.plotRight}
+                    y1={scatterGeometry.plotBottom}
+                    y2={scatterGeometry.plotBottom}
+                    stroke="#64748b"
+                  />
+                  <line
+                    x1={scatterGeometry.plotLeft}
+                    x2={scatterGeometry.plotLeft}
+                    y1={scatterGeometry.plotTop}
+                    y2={scatterGeometry.plotBottom}
+                    stroke="#64748b"
+                  />
+
+                  {/* X Axis Ticks & Labels */}
+                  {scatterGeometry.xTicks.map((tick) => (
+                    <g key={`xt-${tick.value}`}>
+                      <line
+                        x1={tick.x}
+                        x2={tick.x}
+                        y1={scatterGeometry.plotBottom}
+                        y2={scatterGeometry.plotBottom + 5}
+                        stroke="#64748b"
+                      />
+                      <text
+                        x={tick.x}
+                        y={scatterGeometry.plotBottom + 18}
+                        textAnchor="middle"
+                        fill="#94a3b8"
+                        fontSize={11}
+                        fontFamily="var(--font-mono)"
+                      >
+                        {tick.label}
+                      </text>
+                    </g>
+                  ))}
+                  <text
+                    x={(scatterGeometry.plotLeft + scatterGeometry.plotRight) / 2}
+                    y={SCATTER_VIEW_H - 8}
+                    textAnchor="middle"
+                    fill="#94a3b8"
+                    fontSize={11}
+                  >
+                    {axisMode === 'au'
+                      ? 'Semi-Major Axis a (AU, log scale)'
+                      : 'Normalized Orbital Distance a / a_HZ (log scale)'}
+                  </text>
+
+                  {/* Y Axis Ticks & Labels */}
+                  {scatterGeometry.yTicks.map((tick) => (
+                    <g key={`yt-${tick.value}`}>
+                      <line
+                        x1={scatterGeometry.plotLeft - 5}
+                        x2={scatterGeometry.plotLeft}
+                        y1={tick.y}
+                        y2={tick.y}
+                        stroke="#64748b"
+                      />
+                      <text
+                        x={scatterGeometry.plotLeft - 9}
+                        y={tick.y + 3.5}
+                        textAnchor="end"
+                        fill="#94a3b8"
+                        fontSize={11}
+                        fontFamily="var(--font-mono)"
+                      >
+                        {tick.label}
+                      </text>
+                    </g>
+                  ))}
+                  <text
+                    transform={`translate(15, ${(scatterGeometry.plotTop + scatterGeometry.plotBottom) / 2}) rotate(-90)`}
+                    textAnchor="middle"
+                    fill="#94a3b8"
+                    fontSize={11}
+                  >
+                    Mass (M⊕, log)
+                  </text>
+
+                  {/* Hover Crosshairs */}
+                  {hoveredPlanet && (
+                    <g pointerEvents="none">
+                      <line
+                        x1={hoveredPlanet.cx}
+                        x2={hoveredPlanet.cx}
+                        y1={scatterGeometry.plotTop}
+                        y2={scatterGeometry.plotBottom}
+                        stroke="rgba(148, 163, 184, 0.45)"
+                        strokeDasharray="3 3"
+                      />
+                      <line
+                        x1={scatterGeometry.plotLeft}
+                        x2={scatterGeometry.plotRight}
+                        y1={hoveredPlanet.cy}
+                        y2={hoveredPlanet.cy}
+                        stroke="rgba(148, 163, 184, 0.45)"
+                        strokeDasharray="3 3"
+                      />
+                    </g>
+                  )}
+
+                  {/* Planet Scatter Markers */}
+                  {scatterGeometry.points.map(({ datum, cx, cy, baseR }) => {
+                    const isHz = datum.inHabitableZone;
+                    const isActiveSys = datum.systemId === activeSystemId;
+                    const isHovered =
+                      hoveredPlanet?.datum.id === datum.id &&
+                      hoveredPlanet?.datum.systemId === datum.systemId;
+                    const labelLeft = cx > scatterGeometry.plotRight - 72;
+
+                    return (
+                      <g
+                        key={`${datum.systemId}-${datum.id}`}
+                        onClick={() => onInspectPlanet(datum.systemId, datum.id)}
+                        onMouseEnter={() => setHoveredPlanet({ datum, cx, cy })}
+                        onFocus={() => setHoveredPlanet({ datum, cx, cy })}
+                        onBlur={() => setHoveredPlanet(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onInspectPlanet(datum.systemId, datum.id);
+                          }
+                        }}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`${datum.name} (${datum.systemShortLabel}), ${formatMassValue(datum.massEarth)}, ${formatAuValue(datum.semiMajorAxisAU)}. Click to focus in 3D.`}
+                        className="cursor-pointer outline-none"
+                      >
+                        {isHz && (
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={baseR + (isHovered ? 6 : 4.5)}
+                            fill="rgba(16, 185, 129, 0.16)"
+                            stroke="#34d399"
+                            strokeWidth={isHovered ? 2 : 1.5}
                           />
                         )}
-                      </>
-                    ) : (
-                      <ReferenceArea
-                        x1={0.72}
-                        x2={1.28}
-                        y1={0.32}
-                        y2={4.5}
-                        fill="#10b981"
-                        fillOpacity={0.14}
-                        stroke="rgba(52, 211, 153, 0.65)"
-                        strokeDasharray="4 4"
-                        label={{
-                          value: 'Conservative HZ Cluster (0.72–1.28 a_HZ)',
-                          position: 'insideTop',
-                          fill: '#34d399',
-                          fontSize: 10,
-                        }}
-                      />
-                    )}
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={isHovered ? baseR + 1.5 : baseR}
+                          fill={datum.systemColor}
+                          fillOpacity={isHz || isHovered ? 0.96 : 0.78}
+                          stroke={isHovered ? '#ffffff' : isActiveSys ? '#f8fafc' : '#0a0f1c'}
+                          strokeWidth={isHovered ? 2 : isActiveSys ? 1.3 : 1}
+                        />
+                        {(isHz || isHovered || datum.massEarth >= 150 || datum.id === 'mercury') && (
+                          <text
+                            x={labelLeft ? cx - baseR - 5 : cx + baseR + 5}
+                            y={cy + 3}
+                            textAnchor={labelLeft ? 'end' : 'start'}
+                            fill={isHovered ? '#ffffff' : isHz ? '#6ee7b7' : '#94a3b8'}
+                            fontSize={10}
+                            fontFamily="var(--font-mono)"
+                            pointerEvents="none"
+                          >
+                            {datum.shortName}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
 
-                    {/* Earth Mass (1 M⊕) & Earth Orbit / HZ Midpoint References */}
-                    <ReferenceLine
-                      y={1}
-                      stroke="rgba(56, 189, 248, 0.35)"
-                      strokeDasharray="3 3"
-                      label={{
-                        value: '1 M⊕ (Earth Mass)',
-                        position: 'insideBottomRight',
-                        fill: '#7dd3fc',
-                        fontSize: 10,
-                      }}
-                    />
-                    <ReferenceLine
-                      x={1}
-                      stroke="rgba(56, 189, 248, 0.3)"
-                      strokeDasharray="3 3"
-                    />
+                {/* Interactive Floating Planet Tooltip */}
+                {hoveredPlanet && (
+                  <div
+                    className="pointer-events-none absolute z-20 w-[260px] rounded-lg border border-slate-700/90 bg-[#070b14]/96 px-3 py-2.5 text-slate-100 shadow-2xl"
+                    style={{
+                      left:
+                        hoveredPlanet.cx > SCATTER_VIEW_W * 0.56
+                          ? `calc(${(hoveredPlanet.cx / SCATTER_VIEW_W) * 100}% - 274px)`
+                          : `calc(${(hoveredPlanet.cx / SCATTER_VIEW_W) * 100}% + 14px)`,
+                      top:
+                        hoveredPlanet.cy > SCATTER_VIEW_H * 0.52
+                          ? `calc(${(hoveredPlanet.cy / SCATTER_VIEW_H) * 100}% - 175px)`
+                          : `calc(${(hoveredPlanet.cy / SCATTER_VIEW_H) * 100}% + 12px)`,
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/90">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: hoveredPlanet.datum.planetSwatch }}
+                        />
+                        <span className="font-display text-xs font-semibold text-white truncate">
+                          {hoveredPlanet.datum.name}
+                        </span>
+                      </div>
+                      <span
+                        className="text-[10px] font-mono-tabular shrink-0"
+                        style={{ color: hoveredPlanet.datum.systemColor }}
+                      >
+                        {hoveredPlanet.datum.systemShortLabel}
+                      </span>
+                    </div>
 
-                    <Tooltip
-                      cursor={{ strokeDasharray: '3 3', stroke: 'rgba(148, 163, 184, 0.45)' }}
-                      content={<ScatterTooltipContent />}
-                    />
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-400 truncate">
+                        {hoveredPlanet.datum.spectralOrClass}
+                      </span>
+                      <span
+                        className={`font-mono-tabular font-medium shrink-0 ${
+                          hoveredPlanet.datum.inHabitableZone
+                            ? 'text-emerald-400'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {hoveredPlanet.datum.inHabitableZone ? '● Habitable Zone' : 'Outside HZ'}
+                      </span>
+                    </div>
 
-                    {scatterBySystem.map((group) => (
-                      <Scatter
-                        key={group.system.id}
-                        name={group.system.shortLabel}
-                        data={group.points}
-                        fill={group.color}
-                        shape={renderPlanetShape}
-                        isAnimationActive={false}
-                      />
-                    ))}
-                  </ScatterChart>
-                </ResponsiveContainer>
+                    <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+                      <div>
+                        <div className="text-[10px] text-slate-500">Mass</div>
+                        <div className="font-mono-tabular font-semibold text-slate-100">
+                          {formatMassValue(hoveredPlanet.datum.massEarth)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500">Semi-Major Axis</div>
+                        <div className="font-mono-tabular font-semibold text-cyan-300">
+                          {formatAuValue(hoveredPlanet.datum.semiMajorAxisAU)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500">HZ Ratio (a / a_HZ)</div>
+                        <div className="font-mono-tabular text-emerald-300">
+                          {hoveredPlanet.datum.hzNormalizedOrbit.toFixed(2)}×
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500">Radius / Temp</div>
+                        <div className="font-mono-tabular text-slate-200">
+                          {hoveredPlanet.datum.radiusEarth.toFixed(2)} R⊕ · {hoveredPlanet.datum.meanTempK} K
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
+                      <span>Period {formatPeriod(hoveredPlanet.datum.orbitalPeriodDays)}</span>
+                      <span className="text-cyan-300">Click point to focus 3D</span>
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
 
-            {/* Right Column: Companion Recharts HZ Breakdown & Clickable HZ Worlds */}
+            {/* Right Column: Companion Stacked Bar Chart & Clickable HZ Worlds */}
             <aside className="flex flex-col gap-4">
               <section className="rounded-lg border border-slate-800/90 bg-[#070b14] p-4">
                 <h3 className="text-xs font-display font-semibold text-white">
@@ -758,42 +965,138 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
                 <p className="text-[11px] text-slate-400 mt-0.5 mb-2.5">
                   HZ worlds (emerald) vs. inner/outer worlds
                 </p>
-                <div className="w-full h-[170px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={systemSummaryData}
-                      margin={{ top: 4, right: 6, bottom: 4, left: -24 }}
+                <div
+                  className="relative w-full h-[172px] select-none"
+                  onMouseLeave={() => setHoveredBar(null)}
+                >
+                  <svg
+                    viewBox={`0 0 ${BAR_VIEW_W} ${BAR_VIEW_H}`}
+                    className="w-full h-full overflow-visible"
+                    role="img"
+                    aria-label="Stacked bar chart of habitable zone worlds versus other worlds by star system"
+                  >
+                    {/* Horizontal Grid Lines & Y Ticks */}
+                    {barGeometry.yTicks.map((t) => (
+                      <g key={`by-${t.value}`}>
+                        <line
+                          x1={barGeometry.plotLeft}
+                          x2={barGeometry.plotRight}
+                          y1={t.y}
+                          y2={t.y}
+                          stroke="rgba(148,163,184,0.12)"
+                          strokeDasharray="3 3"
+                        />
+                        <text
+                          x={barGeometry.plotLeft - 6}
+                          y={t.y + 3}
+                          textAnchor="end"
+                          fill="#94a3b8"
+                          fontSize={10}
+                          fontFamily="var(--font-mono)"
+                        >
+                          {t.value}
+                        </text>
+                      </g>
+                    ))}
+
+                    {/* Axes */}
+                    <line
+                      x1={barGeometry.plotLeft}
+                      x2={barGeometry.plotRight}
+                      y1={barGeometry.plotBottom}
+                      y2={barGeometry.plotBottom}
+                      stroke="#64748b"
+                    />
+                    <line
+                      x1={barGeometry.plotLeft}
+                      x2={barGeometry.plotLeft}
+                      y1={barGeometry.plotTop}
+                      y2={barGeometry.plotBottom}
+                      stroke="#64748b"
+                    />
+
+                    {/* Stacked Bars */}
+                    {barGeometry.bars.map((bar) => {
+                      const isHovered = hoveredBar?.row.id === bar.row.id;
+                      const isSelected = selectedSystemId === bar.row.id;
+                      return (
+                        <g
+                          key={bar.row.id}
+                          onMouseEnter={() =>
+                            setHoveredBar({ row: bar.row, x: bar.labelX, y: bar.nonHzY })
+                          }
+                          onClick={() =>
+                            handleSelectSystemFilter(
+                              selectedSystemId === bar.row.id ? 'all' : bar.row.id
+                            )
+                          }
+                          className="cursor-pointer"
+                        >
+                          {isHovered && (
+                            <rect
+                              x={bar.x - 3}
+                              y={barGeometry.plotTop}
+                              width={bar.width + 6}
+                              height={barGeometry.plotBottom - barGeometry.plotTop}
+                              rx={3}
+                              fill="rgba(148, 163, 184, 0.08)"
+                            />
+                          )}
+                          {bar.nonHzHeight > 0 && (
+                            <rect
+                              x={bar.x}
+                              y={bar.nonHzY}
+                              width={bar.width}
+                              height={bar.nonHzHeight}
+                              rx={2.5}
+                              fill={isHovered || isSelected ? '#475569' : '#334155'}
+                            />
+                          )}
+                          {bar.hzHeight > 0 && (
+                            <rect
+                              x={bar.x}
+                              y={bar.hzY}
+                              width={bar.width}
+                              height={bar.hzHeight}
+                              rx={bar.nonHzHeight === 0 ? 2.5 : 0}
+                              fill={isHovered || isSelected ? '#34d399' : '#10b981'}
+                            />
+                          )}
+                          <text
+                            x={bar.labelX}
+                            y={barGeometry.plotBottom + 15}
+                            textAnchor="middle"
+                            fill={isHovered || isSelected ? '#f8fafc' : '#94a3b8'}
+                            fontSize={9.5}
+                          >
+                            {bar.row.shortLabel.replace('TRAPPIST-1', 'T-1').replace('Kepler-186', 'K-186').replace('55 Cancri', '55 Cnc').replace('HD 189733', 'HD189')}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+
+                  {hoveredBar && (
+                    <div
+                      className="pointer-events-none absolute z-20 rounded-lg border border-slate-700/90 bg-[#070b14]/96 px-3 py-2 text-[11px] text-slate-200 shadow-xl whitespace-nowrap"
+                      style={{
+                        left: hoveredBar.x > BAR_VIEW_W * 0.5 ? 'auto' : '6px',
+                        right: hoveredBar.x > BAR_VIEW_W * 0.5 ? '6px' : 'auto',
+                        top: '4px',
+                      }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
-                      <XAxis
-                        dataKey="shortLabel"
-                        stroke="#64748b"
-                        tick={{ fill: '#94a3b8', fontSize: 10 }}
-                      />
-                      <YAxis
-                        allowDecimals={false}
-                        stroke="#64748b"
-                        tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'var(--font-mono)' }}
-                      />
-                      <Tooltip content={<SystemBarTooltip />} />
-                      <Bar
-                        dataKey="hzCount"
-                        name="Habitable Zone"
-                        stackId="worlds"
-                        fill="#10b981"
-                        radius={[0, 0, 0, 0]}
-                        isAnimationActive={false}
-                      />
-                      <Bar
-                        dataKey="nonHzCount"
-                        name="Other Worlds"
-                        stackId="worlds"
-                        fill="#334155"
-                        radius={[3, 3, 0, 0]}
-                        isAnimationActive={false}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+                      <div className="font-display font-semibold text-white">
+                        {hoveredBar.row.systemName} ({hoveredBar.row.spectralClass}-type)
+                      </div>
+                      <div className="mt-1 font-mono-tabular text-emerald-300">
+                        Habitable Zone: {hoveredBar.row.hzCount}{' '}
+                        {hoveredBar.row.hzCount === 1 ? 'world' : 'worlds'} ({hoveredBar.row.hzSpan})
+                      </div>
+                      <div className="font-mono-tabular text-slate-400">
+                        Other Worlds: {hoveredBar.row.nonHzCount}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -851,3 +1154,5 @@ export const HabitableZoneChartModal: React.FC<HabitableZoneChartModalProps> = (
     </div>
   );
 };
+
+export const HabitableZoneChartModal = React.memo(HabitableZoneChartModalImpl);

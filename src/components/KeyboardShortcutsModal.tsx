@@ -30,7 +30,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'Camera & Navigation',
     items: [
-      { keys: ['1', '–', '5'], description: 'Switch active star system' },
+      { keys: ['1', '–', '9'], description: 'Switch active star system (built-in & NASA imported)' },
       { keys: ['←', '→'], description: 'Focus previous or next celestial body' },
       { keys: ['V'], description: 'Cycle camera perspective view' },
       { keys: ['Shift', 'M'], description: 'Toggle Orbit Snap camera distance lock' },

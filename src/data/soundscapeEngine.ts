@@ -349,11 +349,25 @@ export class SpaceSoundscapeEngine {
       this.windSource?.disconnect();
       this.lfoOsc?.stop();
       this.lfoOsc?.disconnect();
+      this.droneFilter?.disconnect();
+      this.windFilter?.disconnect();
+      this.droneGain?.disconnect();
+      this.harmonicsGain?.disconnect();
+      this.windGain?.disconnect();
+      this.masterGain?.disconnect();
     } catch {
       // Ignore
     }
     this.droneOscs = [];
     this.harmonicOscs = [];
+    this.windSource = null;
+    this.lfoOsc = null;
+    this.droneFilter = null;
+    this.windFilter = null;
+    this.droneGain = null;
+    this.harmonicsGain = null;
+    this.windGain = null;
+    this.masterGain = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;

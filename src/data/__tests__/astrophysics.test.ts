@@ -542,8 +542,8 @@ describe('Star Cluster View catalogue & navigational astrometry', () => {
       ...DEFAULT_STAR_CLUSTER_FILTERS,
       shell: 'simulated',
     });
-    // 4 other simulated star systems visible from Sol
-    expect(simulatedOnly).toHaveLength(4);
+    // 5 other simulated star systems visible from Sol (including Barnard's Star)
+    expect(simulatedOnly).toHaveLength(5);
     expect(simulatedOnly.every((n) => Boolean(n.star.linkedSystemId))).toBe(true);
 
     const links = buildStarClusterLinks(layout, 2);
@@ -1388,7 +1388,7 @@ describe('Spectral-class star glow color & adjustable intensity parameters', () 
 
     expect(oStar.spectralClass).toBe('O');
     expect(oStar.hueLabel).toMatch(/Blue-White/i);
-    const [oR, oG, oB] = hexToRgb(oStar.outerGlowHex);
+    const [oR, , oB] = hexToRgb(oStar.outerGlowHex);
     const [oCoreR, oCoreG, oCoreB] = hexToRgb(oStar.coreHex);
     // O-type outer glow is strongly blue-dominant and core is bright blue-white
     expect(oB).toBeGreaterThan(oR + 100);
@@ -1540,7 +1540,7 @@ describe('Star system switcher search & spectral class filtering', () => {
 
     // Filtering by single spectral letter M matches M-dwarfs without false-matching "Sol Syste[m]"
     const mClass = filterStarSystems(STAR_SYSTEMS, 'M');
-    expect(mClass.map((s) => s.id)).toEqual(['trappist1', 'kepler186']);
+    expect(mClass.map((s) => s.id)).toEqual(['trappist1', 'kepler186', 'barnard']);
 
     // Filtering by natural spectral class phrases ("class g", "m-dwarf", "K2V", "orange")
     expect(filterStarSystems(STAR_SYSTEMS, 'class g').map((s) => s.id)).toEqual([
@@ -1550,6 +1550,7 @@ describe('Star system switcher search & spectral class filtering', () => {
     expect(filterStarSystems(STAR_SYSTEMS, 'm-dwarf').map((s) => s.id)).toEqual([
       'trappist1',
       'kepler186',
+      'barnard',
     ]);
     expect(filterStarSystems(STAR_SYSTEMS, 'K2V').map((s) => s.id)).toEqual(['hd189733']);
     expect(filterStarSystems(STAR_SYSTEMS, 'orange').map((s) => s.id)).toEqual(['hd189733']);

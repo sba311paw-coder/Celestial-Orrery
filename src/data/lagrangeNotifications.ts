@@ -384,10 +384,24 @@ export function selectNewLagrangeNotifications(
 export const LAGRANGE_THRESHOLD_ENTRANCE_SEC = 0.55;
 export const LAGRANGE_THRESHOLD_EXIT_SEC = 0.42;
 
+export const MIN_LAGRANGE_GLOW_INTENSITY = 0.25;
+export const MAX_LAGRANGE_GLOW_INTENSITY = 2.25;
+export const DEFAULT_LAGRANGE_GLOW_INTENSITY = 1.0;
+
+/**
+ * Clamps a user-configured Lagrange crossing glow intensity multiplier to a safe visual range.
+ */
+export function clampLagrangeGlowIntensity(value?: number): number {
+  if (value === undefined || !Number.isFinite(value)) {
+    return DEFAULT_LAGRANGE_GLOW_INTENSITY;
+  }
+  return Math.max(MIN_LAGRANGE_GLOW_INTENSITY, Math.min(MAX_LAGRANGE_GLOW_INTENSITY, value));
+}
+
 export interface LagrangeThresholdEntranceState {
-  /** Normalized cubic-out entrance progress in [0, 1] */
+  /** Normalized smooth ease-out entrance progress in [0, 1] */
   eased01: number;
-  /** Smoothly ramped scale multiplier (~0.42 -> 1.0 with subtle damped settle) */
+  /** Smoothly ramped scale multiplier (~0.44 -> 1.0 with subtle damped settle) */
   scale: number;
   /** Smoothly ramped opacity multiplier in [0, 1] */
   opacity: number;
@@ -407,18 +421,26 @@ export interface LagrangeThresholdPulseState {
   entrance01: number;
   /** Smooth entrance scale multiplier */
   entranceScale: number;
-  /** Expanding potential wave scale multiplier (>= 1.0) */
+  /** Gentle organic dual-harmonic breathing scale for lock rings and beacons */
+  coreScale: number;
+  /** Primary eased-out expanding potential wave scale multiplier (>= 1.0) */
   waveScale: number;
-  /** Expanding potential wave opacity in [0, 1] (zero-seam sin envelope) */
+  /** Primary expanding potential wave opacity in [0, 1] (zero-seam C1 envelope) */
   waveOpacity: number;
-  /** Breathing beacon halo glow multiplier */
+  /** Half-cycle staggered secondary expanding wave scale multiplier (>= 1.0) */
+  secondaryWaveScale: number;
+  /** Half-cycle staggered secondary wave opacity in [0, 1] */
+  secondaryWaveOpacity: number;
+  /** Breathing beacon halo glow multiplier scaled by custom glow intensity */
   beaconGlow: number;
   /** Marker reticle pulse boost when this L-point has an active threshold crossing */
   markerBoost: number;
+  /** Effective clamped glow intensity multiplier [0.25, 2.25] */
+  glowMultiplier: number;
 }
 
 /**
- * Evaluates a smooth cubic-out entrance transition curve when a spacecraft or celestial
+ * Evaluates a smooth ease-out entrance transition curve when a spacecraft or celestial
  * body crosses a Lagrange point potential threshold. Respects `reducedMotion`.
  */
 export function computeThresholdEntranceProgress(
@@ -430,19 +452,19 @@ export function computeThresholdEntranceProgress(
     return { eased01: 1, scale: 1, opacity: 1 };
   }
   const raw = Math.max(0, Math.min(1, ageSec / durationSec));
-  // Smooth quintic-cubic blend for silky deceleration with zero sharp derivative kink
+  // Smooth high-order ease-out deceleration with zero sharp derivative kink
   const inv = 1 - raw;
-  const eased01 = 1 - inv * inv * inv;
-  // Subtle damped micro-overshoot peak (~1.045 around raw=0.65) settling cleanly to 1.0
-  const overshoot = Math.sin(raw * Math.PI) * (1 - raw) * 0.14;
-  const scale = 0.46 + 0.54 * eased01 + overshoot;
-  const opacity = Math.min(1, Math.pow(eased01, 0.85));
+  const eased01 = 1 - Math.pow(inv, 3.25);
+  // Subtle critically-damped micro-overshoot settling fluidly to 1.0
+  const overshoot = Math.sin(raw * Math.PI) * Math.pow(inv, 1.35) * 0.11;
+  const scale = 0.44 + 0.56 * eased01 + overshoot;
+  const opacity = Math.min(1, Math.pow(eased01, 0.82));
   return { eased01, scale, opacity };
 }
 
 /**
- * Evaluates a smooth fade-out curve when a spacecraft or celestial body exits a
- * Lagrange point potential threshold envelope.
+ * Evaluates a C2-continuous quintic smootherstep fade-out curve when a spacecraft or
+ * celestial body exits a Lagrange point potential threshold envelope.
  */
 export function computeThresholdExitProgress(
   exitAgeSec: number,
@@ -453,25 +475,28 @@ export function computeThresholdExitProgress(
     return { scale: 0.88, opacity: 0, finished: true };
   }
   const raw = Math.max(0, Math.min(1, exitAgeSec / durationSec));
-  // Smoothstep fade out
-  const smooth = raw * raw * (3 - 2 * raw);
+  // C2-continuous quintic smootherstep (zero velocity & acceleration at both ends)
+  const smooth = raw * raw * raw * (raw * (raw * 6 - 15) + 10);
   const opacity = Math.max(0, 1 - smooth);
   const scale = 1 - 0.14 * smooth;
   return { scale, opacity, finished: raw >= 1 };
 }
 
 /**
- * Computes C-infinity smooth dual-harmonic pulsing indicator kinematics for an active
- * Lagrange point potential threshold crossing. Mirrors the 3D shader & HUD indicator pulses.
+ * Computes C-infinity smooth dual-harmonic pulsing indicator kinematics with eased-out
+ * overlapping waves and customizable glow intensity for an active Lagrange potential crossing.
  */
 export function computeLagrangeThresholdCrossingPulse(
   elapsedSec: number,
   penetration01: number,
   entranceAgeSec: number,
   phase: LagrangeThresholdPhase,
-  reducedMotion = false
+  reducedMotion = false,
+  glowIntensity = DEFAULT_LAGRANGE_GLOW_INTENSITY
 ): LagrangeThresholdPulseState {
   const pen = Math.max(0, Math.min(1, Number.isFinite(penetration01) ? penetration01 : 0));
+  const glow = clampLagrangeGlowIntensity(glowIntensity);
+  const glowOpacityGain = Math.pow(glow, 0.75);
   const entrance = computeThresholdEntranceProgress(
     entranceAgeSec,
     LAGRANGE_THRESHOLD_ENTRANCE_SEC,
@@ -483,10 +508,14 @@ export function computeLagrangeThresholdCrossingPulse(
     return {
       entrance01: 1,
       entranceScale: 1,
+      coreScale: 1,
       waveScale: 1.18 + 0.14 * pen,
-      waveOpacity: (0.48 + 0.24 * pen) * entrance.opacity,
-      beaconGlow: (0.88 + 0.28 * pen) * capturedBoost,
-      markerBoost: 0.32 + 0.42 * pen,
+      waveOpacity: Math.min(1, (0.48 + 0.24 * pen) * glowOpacityGain * entrance.opacity),
+      secondaryWaveScale: 1.52 + 0.2 * pen,
+      secondaryWaveOpacity: Math.min(1, (0.28 + 0.18 * pen) * glowOpacityGain * entrance.opacity),
+      beaconGlow: (0.88 + 0.28 * pen) * capturedBoost * glow,
+      markerBoost: (0.32 + 0.42 * pen) * (0.55 + 0.45 * glow),
+      glowMultiplier: glow,
     };
   }
 
@@ -496,24 +525,50 @@ export function computeLagrangeThresholdCrossingPulse(
   const b2 = 0.5 - 0.5 * Math.cos(elapsedSec * cadence * 0.6180339 + 1.05);
   const breath = b1 * 0.68 + b2 * 0.32;
 
-  // Seamless periodic expanding wave with smooth sin(pi * u) fade at endpoints
-  const waveFreq = 0.52 + 0.34 * pen;
-  const wavePhase = ((elapsedSec * waveFreq) % 1 + 1) % 1;
-  const waveFade = Math.sin(wavePhase * Math.PI);
-  const waveScale = 1.0 + (0.68 + 0.32 * pen) * wavePhase;
-  const waveOpacity =
-    Math.pow(Math.max(0, waveFade), 0.75) * (0.46 + 0.38 * pen) * entrance.opacity;
+  // Gentle organic core breathing scale (subtle expansion/contraction on the lock ring)
+  const coreScale = 1.0 + (0.045 + 0.04 * pen) * ((breath - 0.5) * 2.0) * entrance.eased01;
 
-  const beaconGlow = (0.78 + (0.42 + 0.24 * pen) * breath) * capturedBoost * entrance.opacity;
-  const markerBoost = (0.28 + 0.58 * pen) * (0.75 + 0.25 * breath) * entrance.opacity;
+  // Dual overlapping eased-out expanding potential waves with C1 zero-seam sin^1.15 fade
+  const waveFreq = 0.48 + 0.32 * pen;
+  const wavePhase = ((elapsedSec * waveFreq) % 1 + 1) % 1;
+  const secondaryPhase = ((wavePhase + 0.5) % 1 + 1) % 1;
+
+  const easeOutPrimary = 1 - Math.pow(1 - wavePhase, 2.35);
+  const easeOutSecondary = 1 - Math.pow(1 - secondaryPhase, 2.35);
+  const waveAmp = 0.72 + 0.36 * pen;
+
+  const waveScale = 1.0 + waveAmp * easeOutPrimary;
+  const secondaryWaveScale = 1.0 + waveAmp * easeOutSecondary;
+
+  const primaryFade = Math.pow(Math.max(0, Math.sin(wavePhase * Math.PI)), 1.15);
+  const secondaryFade = Math.pow(Math.max(0, Math.sin(secondaryPhase * Math.PI)), 1.15);
+
+  const waveOpacity = Math.min(
+    1,
+    primaryFade * (0.48 + 0.38 * pen) * glowOpacityGain * entrance.opacity
+  );
+  const secondaryWaveOpacity = Math.min(
+    1,
+    secondaryFade * (0.38 + 0.32 * pen) * glowOpacityGain * entrance.opacity
+  );
+
+  const beaconGlow =
+    (0.78 + (0.42 + 0.24 * pen) * breath) * capturedBoost * glow * entrance.opacity;
+  const markerBoost =
+    (0.28 + 0.58 * pen) * (0.75 + 0.25 * breath) * (0.55 + 0.45 * glow) * entrance.opacity;
 
   return {
     entrance01: entrance.eased01,
     entranceScale: entrance.scale,
+    coreScale,
     waveScale,
     waveOpacity,
+    secondaryWaveScale,
+    secondaryWaveOpacity,
     beaconGlow,
     markerBoost,
+    glowMultiplier: glow,
   };
 }
+
 

@@ -1,3 +1,4 @@
+import { CameraEasingId, DEFAULT_CAMERA_EASING } from '../data/cameraEasing';
 import { LightDelayScaleMode } from '../data/lightTravelDelay';
 import {
   DEFAULT_LIGHTING_ENVIRONMENT,
@@ -28,6 +29,7 @@ export interface OrreryDisplaySettings {
   showLagrangeContours: boolean;
   showLagrangePath: boolean;
   showLagrangeSparklines: boolean;
+  lagrangeCrossingGlowIntensity: number;
   showHaloOrbits: boolean;
   showHillSphere: boolean;
   showStabilityHeatmap: boolean;
@@ -70,6 +72,8 @@ export interface OrreryDisplaySettings {
   vrEnvironmentDesktopPreview: boolean;
   arScalePreset: ArScalePresetId;
   arHitTestPlacement: boolean;
+  cameraEasingCurve: CameraEasingId;
+  showTrajectoryParticles: boolean;
 }
 
 export type BooleanDisplaySettingKey = {
@@ -96,6 +100,7 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   showLagrangeContours: false,
   showLagrangePath: false,
   showLagrangeSparklines: false,
+  lagrangeCrossingGlowIntensity: 1.0,
   showHaloOrbits: false,
   showHillSphere: false,
   showStabilityHeatmap: false,
@@ -138,4 +143,6 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   vrEnvironmentDesktopPreview: true,
   arScalePreset: 'tabletop',
   arHitTestPlacement: true,
+  cameraEasingCurve: DEFAULT_CAMERA_EASING,
+  showTrajectoryParticles: true,
 };

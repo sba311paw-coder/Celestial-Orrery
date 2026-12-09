@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { BellRing, Crosshair, LineChart, Orbit, X } from 'lucide-react';
 import { ActiveResonanceNotification } from '../data/resonanceNotifications';
-import { ActiveLagrangeNotification } from '../data/lagrangeNotifications';
+import {
+  ActiveLagrangeNotification,
+  clampLagrangeGlowIntensity,
+  DEFAULT_LAGRANGE_GLOW_INTENSITY,
+} from '../data/lagrangeNotifications';
 import {
   ActiveTransitOrbitAlert,
   formatTransitAlertTiming,
@@ -11,6 +15,7 @@ import { formatLagrangeDistanceKm } from '../data/lagrangePath';
 interface ResonanceNotificationPanelProps {
   notifications: ActiveResonanceNotification[];
   lagrangeNotifications?: ActiveLagrangeNotification[];
+  lagrangeCrossingGlowIntensity?: number;
   transitAlerts?: ActiveTransitOrbitAlert[];
   dockCollapsed: boolean;
   zenMode: boolean;
@@ -159,12 +164,14 @@ const NotificationToastItem: React.FC<NotificationToastItemProps> = ({
 
 interface LagrangeToastItemProps {
   item: ActiveLagrangeNotification;
-  onDismiss: (toastId: string) => void;
+  glowIntensity: number;
+  onDismiss?: (toastId: string) => void;
   onFocus: (item: ActiveLagrangeNotification) => void;
 }
 
 const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
   item,
+  glowIntensity,
   onDismiss,
   onFocus,
 }) => {
@@ -182,7 +189,7 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
   useEffect(() => {
     if (!closing) return;
     const removeTimer = window.setTimeout(() => {
-      onDismiss(item.toastId);
+      onDismiss?.(item.toastId);
     }, 210);
     return () => window.clearTimeout(removeTimer);
   }, [closing, item.toastId, onDismiss]);
@@ -216,15 +223,23 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
             ? 'Moon'
             : 'Planet';
 
+  const clampedGlow = clampLagrangeGlowIntensity(glowIntensity);
+  const glowOpacity = Math.min(1.25, Math.pow(clampedGlow, 0.72));
+  const ringGlowBlurPx = Math.round(4 + clampedGlow * 5);
+  const toastGlowStyle = {
+    borderColor: `${item.accentHex}66`,
+    '--lagrange-glow-intensity': String(clampedGlow),
+    '--lagrange-glow-opacity': String(glowOpacity),
+    '--lagrange-glow-color': item.accentHex,
+  } as React.CSSProperties;
+
   return (
     <div
       role="status"
       aria-live="polite"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      style={{
-        borderColor: `${item.accentHex}66`,
-      }}
+      style={toastGlowStyle}
       className={`pointer-events-auto relative overflow-hidden rounded-lg border bg-[#0a0f1c]/98 shadow-xl ${
         closing ? 'lagrange-threshold-toast-exit' : 'lagrange-threshold-toast-enter'
       }`}
@@ -245,15 +260,24 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
               >
                 <span
                   className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse"
-                  style={{ borderColor: item.accentHex }}
+                  style={{
+                    borderColor: item.accentHex,
+                    boxShadow: `0 0 ${ringGlowBlurPx}px ${item.accentHex}`,
+                  }}
                 />
                 <span
                   className="absolute inset-0 rounded-full border lagrange-threshold-ring-pulse-delayed"
-                  style={{ borderColor: item.accentHex }}
+                  style={{
+                    borderColor: item.accentHex,
+                    boxShadow: `0 0 ${Math.max(2, Math.round(ringGlowBlurPx * 0.75))}px ${item.accentHex}`,
+                  }}
                 />
                 <Crosshair
-                  className="relative w-3.5 h-3.5 shrink-0"
-                  style={{ color: item.accentHex }}
+                  className="relative w-3.5 h-3.5 shrink-0 lagrange-core-breathe"
+                  style={{
+                    color: item.accentHex,
+                    filter: `drop-shadow(0 0 ${Math.round(2 + clampedGlow * 3.5)}px ${item.accentHex})`,
+                  }}
                 />
               </span>
               <span
@@ -333,7 +357,7 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
 
 interface TransitAlertToastItemProps {
   item: ActiveTransitOrbitAlert;
-  onDismiss: (toastId: string) => void;
+  onDismiss?: (toastId: string) => void;
   onFocus: (item: ActiveTransitOrbitAlert) => void;
   onOpenLightCurve?: (item: ActiveTransitOrbitAlert) => void;
 }
@@ -358,7 +382,7 @@ const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
   useEffect(() => {
     if (!closing) return;
     const removeTimer = window.setTimeout(() => {
-      onDismiss(item.toastId);
+      onDismiss?.(item.toastId);
     }, 210);
     return () => window.clearTimeout(removeTimer);
   }, [closing, item.toastId, onDismiss]);
@@ -470,10 +494,14 @@ const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
   );
 };
 
+const EMPTY_LAGRANGE_NOTIFICATIONS: ActiveLagrangeNotification[] = [];
+const EMPTY_TRANSIT_ALERTS: ActiveTransitOrbitAlert[] = [];
+
 export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProps> = ({
   notifications,
-  lagrangeNotifications = [],
-  transitAlerts = [],
+  lagrangeNotifications = EMPTY_LAGRANGE_NOTIFICATIONS,
+  lagrangeCrossingGlowIntensity = DEFAULT_LAGRANGE_GLOW_INTENSITY,
+  transitAlerts = EMPTY_TRANSIT_ALERTS,
   dockCollapsed,
   zenMode,
   onDismiss,
@@ -504,7 +532,7 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
         <TransitAlertToastItem
           key={item.toastId}
           item={item}
-          onDismiss={(toastId) => onDismissTransitAlert?.(toastId)}
+          onDismiss={onDismissTransitAlert}
           onFocus={(alert) =>
             onFocusTransitAlert ? onFocusTransitAlert(alert) : onFocusBody(alert.primaryBodyId)
           }
@@ -515,7 +543,8 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
         <LagrangeNotificationToastItem
           key={item.toastId}
           item={item}
-          onDismiss={(toastId) => onDismissLagrange?.(toastId)}
+          glowIntensity={lagrangeCrossingGlowIntensity}
+          onDismiss={onDismissLagrange}
           onFocus={(entry) =>
             onFocusLagrangeNotification
               ? onFocusLagrangeNotification(entry)

@@ -443,7 +443,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setDownloaded(true);
     window.setTimeout(() => setDownloaded(false), 1600);
   };
@@ -779,23 +779,32 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                               Grounded Web Sources ({briefingData.sources.length})
                             </div>
                             <div className="flex flex-wrap gap-1.5">
-                              {briefingData.sources.map((src) => (
-                                <a
-                                  key={src.uri}
-                                  href={src.uri}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800 bg-[#060a14] hover:border-cyan-400/50 hover:text-cyan-200 text-[11px] text-slate-300 transition-colors max-w-full"
-                                >
-                                  <span className="truncate max-w-[200px] sm:max-w-[260px]">
-                                    {src.title}
-                                  </span>
-                                  <span className="font-mono-tabular text-[10px] text-slate-500 shrink-0">
-                                    {src.domain}
-                                  </span>
-                                  <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
-                                </a>
-                              ))}
+                              {briefingData.sources
+                                .filter((src) => {
+                                  try {
+                                    const parsed = new URL(src.uri);
+                                    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+                                  } catch {
+                                    return false;
+                                  }
+                                })
+                                .map((src) => (
+                                  <a
+                                    key={src.uri}
+                                    href={src.uri}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800 bg-[#060a14] hover:border-cyan-400/50 hover:text-cyan-200 text-[11px] text-slate-300 transition-colors max-w-full"
+                                  >
+                                    <span className="truncate max-w-[200px] sm:max-w-[260px]">
+                                      {src.title}
+                                    </span>
+                                    <span className="font-mono-tabular text-[10px] text-slate-500 shrink-0">
+                                      {src.domain}
+                                    </span>
+                                    <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
+                                  </a>
+                                ))}
                             </div>
                           </div>
                         )}

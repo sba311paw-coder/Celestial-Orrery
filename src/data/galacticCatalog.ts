@@ -1,10 +1,12 @@
 /**
- * Scientifically calibrated catalog of the Milky Way Galaxy (Gaia DR3 / BeSSeL VLBI /
- * GRAVITY Collaboration) and neighboring galaxies across the Milky Way Satellite Subgroup,
- * Local Group, Nearby Galaxy Groups, and Virgo Cluster (TRGB / Cepheid / Cosmicflows-4).
+ * Scientifically calibrated catalog of the Milky Way Galaxy (ESA Gaia DR4 / BeSSeL VLBI /
+ * GRAVITY Collaboration), 36 neighboring galaxies across the Milky Way Satellite Subgroup,
+ * Local Group, Nearby Galaxy Groups, Virgo & Fornax Clusters (TRGB / Cepheid / Rubin EDP2 /
+ * Cosmicflows-4), and the Laniakea & Cosmic Web supercluster scale (Cosmicflows-4 / DESI /
+ * Euclid DR1-Foundation / JWST Cosmic Dawn).
  */
 
-export type CosmicScaleMode = 'milky-way' | 'local-group';
+export type CosmicScaleMode = 'milky-way' | 'local-group' | 'cosmic-web';
 
 export type GalaxyRegionFilter =
   | 'all'
@@ -172,6 +174,9 @@ export interface GalaxyLayerOptions {
   showGroupFilaments: boolean;
   showArmLabels: boolean;
   showBlackHoles: boolean;
+  showGalacticStructures: boolean;
+  showCosmicFlows: boolean;
+  showCosmicVoids: boolean;
   rotateGalaxies: boolean;
   rotationSpeed: number;
   turntableOrbit: boolean;
@@ -183,6 +188,9 @@ export const DEFAULT_GALAXY_LAYER_OPTIONS: GalaxyLayerOptions = {
   showGroupFilaments: true,
   showArmLabels: true,
   showBlackHoles: true,
+  showGalacticStructures: true,
+  showCosmicFlows: true,
+  showCosmicVoids: true,
   rotateGalaxies: true,
   rotationSpeed: 1,
   turntableOrbit: false,
@@ -197,6 +205,7 @@ export interface GalaxyZoomBounds {
 export const GALAXY_ZOOM_BOUNDS: Record<CosmicScaleMode, GalaxyZoomBounds> = {
   'milky-way': { minDist: 22, maxDist: 720, defaultDist: 247 },
   'local-group': { minDist: 38, maxDist: 1450, defaultDist: 712 },
+  'cosmic-web': { minDist: 48, maxDist: 1650, defaultDist: 760 },
 };
 
 /** Maps a camera distance (scene units) to a 0–100 logarithmic zoom slider value (0 = widest, 100 = closest). */
@@ -244,8 +253,60 @@ export const MILKY_WAY_DISK_RADIUS_KLY = 52.85;
 /** Extragalactic logarithmic shell radii in scene units */
 export const GALAXY_SHELL_MIN_RADIUS = 38;
 export const GALAXY_SHELL_MAX_RADIUS = 265;
-export const GALAXY_DISTANCE_RINGS_MLY = [0.5, 3, 15, 55] as const;
+export const GALAXY_DISTANCE_RINGS_MLY = [0.5, 3, 15, 60, 130] as const;
 export const MILKY_WAY_DISTANCE_RINGS_KLY = [10, 27, 50, 80] as const;
+export const COSMIC_WEB_SHELL_MIN_RADIUS = 44;
+export const COSMIC_WEB_SHELL_MAX_RADIUS = 276;
+export const COSMIC_WEB_HORIZON_RADIUS = 304;
+export const COSMIC_WEB_DISTANCE_RINGS_MLY = [60, 220, 420, 700] as const;
+
+export interface MilkyWayStructureRecord {
+  id: string;
+  name: string;
+  scaleLabel: string;
+  colorHex: string;
+  source: string;
+  summary: string;
+}
+
+export const MILKY_WAY_STRUCTURES: MilkyWayStructureRecord[] = [
+  {
+    id: 'struct-fermi-erosita',
+    name: 'Fermi & eROSITA Bubbles',
+    scaleLabel: '±25 to ±45 kly bipolar lobes',
+    colorHex: '#f472b6',
+    source: 'NASA Fermi-LAT · SRG/eROSITA',
+    summary:
+      'Giant twin gamma-ray and X-ray shock lobes towering above and below Sagittarius A*, inflated by an energetic Galactic Center outburst a few million years ago.',
+  },
+  {
+    id: 'struct-local-bubble',
+    name: 'Local Supernova Bubble',
+    scaleLabel: '~1,000 ly cavity around Sol',
+    colorHex: '#38bdf8',
+    source: 'ESA Gaia DR4 · 3D Dust Tomography',
+    summary:
+      'Low-density, hot interstellar cavity excavated by ~15 supernovae over the past 14 Myr; nearly all nearby star-forming clouds sit on its expanding shell.',
+  },
+  {
+    id: 'struct-radcliffe-wave',
+    name: 'Radcliffe Wave',
+    scaleLabel: '9,000 ly undulating gas wave',
+    colorHex: '#34d399',
+    source: 'ESA Gaia DR4 · Harvard/CfA',
+    summary:
+      'Coherent, oscillating 9,000-ly chain of interconnected star-forming molecular clouds (including Orion) rippling ~500 ly above and below the Orion Spur.',
+  },
+  {
+    id: 'struct-sgr-stream',
+    name: 'Sagittarius Polar Tidal Stream',
+    scaleLabel: '~100 kly polar halo loop',
+    colorHex: '#fbbf24',
+    source: 'ESA Gaia DR4 · DESI · SDSS',
+    summary:
+      'Vast polar ribbon of stars stripped from the Sagittarius Dwarf Spheroidal over billions of years, arching high over the Galactic poles and exciting the outer disk warp.',
+  },
+];
 
 export const MILKY_WAY_SUMMARY = {
   name: 'Milky Way Galaxy',
@@ -260,7 +321,7 @@ export const MILKY_WAY_SUMMARY = {
   galacticYearMyr: 225,
   barAngleDeg: 27,
   notes:
-    'Gaia DR3 + BeSSeL VLBI reveal a 27°-tilted central bar, two primary spiral arms (Scutum–Centaurus & Perseus), and a revised virial mass near 1.15 trillion M☉.',
+    'ESA Gaia DR4 (Dec 2026) + BeSSeL VLBI map a 27°-tilted central bar, precessing S-shaped outer disk warp, bipolar Fermi/eROSITA bubbles, and a ~1.15 trillion M☉ dark-matter halo.',
 };
 
 /**
@@ -358,8 +419,8 @@ export const MILKY_WAY_LANDMARKS: MilkyWayLandmarkRecord[] = [
       detectedSpecies: ['N₂', 'O₂', 'H₂O', 'CO₂', 'CH₄', 'H₂', 'He', 'NH₃', 'SO₂'],
       spectroscopySource: 'In-situ probes, JWST, HST, VLT',
       summary:
-        'Only known galactic neighborhood with direct in-situ planetary probes and JWST/HST exoplanet transmission spectroscopy. Jump into any of the 5 simulated star systems below to inspect worlds and atmospheres.',
-      explorableSystemIds: ['solar', 'trappist1', 'kepler186', 'cancri55', 'hd189733'],
+        'Only known galactic neighborhood with direct in-situ planetary probes and JWST/HST exoplanet transmission spectroscopy. Jump into any of the 6 simulated star systems below to inspect worlds and atmospheres.',
+      explorableSystemIds: ['solar', 'barnard', 'trappist1', 'kepler186', 'cancri55', 'hd189733'],
     },
   },
   {
@@ -497,13 +558,175 @@ export const MILKY_WAY_LANDMARKS: MilkyWayLandmarkRecord[] = [
         'At 12.8 Myr old, Spitzer observations detect warm terrestrial-zone debris disks indicative of ongoing rocky planetesimal collisions around Sun-like cluster stars.',
     },
   },
+  {
+    id: 'mw-orion-nebula',
+    name: 'Orion Nebula (M42)',
+    category: 'star-forming',
+    galX_kly: -28.14,
+    galY_kly: -0.43,
+    galZ_kly: -0.62,
+    distanceFromSunKly: 1.34,
+    distanceFromCenterKly: 28.15,
+    colorHex: '#fb7185',
+    massLabel: '~2,000 M☉ ionized cloud',
+    ageOrPeriodLabel: '~1–3 Myr Trapezium',
+    highlights:
+      'Closest massive star-forming region to Earth along the Radcliffe Wave; JWST NIRCam resolved hundreds of protoplanetary disks (proplyds) and Jupiter-mass binary objects.',
+    planetaryData: {
+      planetStatus: 'disks-observed',
+      planetStatusLabel: '180+ Proplyd Disks Imaged',
+      confirmedCountLabel: '0 mature planets · 180+ HST/JWST protoplanetary disks',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Proplyd & PDR Gas',
+      metallicityLabel: '~0.95 Z☉',
+      detectedSpecies: ['H₂O', 'CO', 'CH₃⁺', 'PAH', 'H₂', '[O III]'],
+      spectroscopySource: 'JWST PDRs4All, HST, ALMA',
+      summary:
+        'JWST detected the pivotal methyl cation (CH₃⁺) inside disk d203-506, showing UV photochemistry helps seed organic carbon chemistry during planet formation.',
+    },
+  },
+  {
+    id: 'mw-vela-pulsar',
+    name: 'Vela Supernova Remnant',
+    category: 'star-forming',
+    galX_kly: -27.1,
+    galY_kly: -0.05,
+    galZ_kly: -0.92,
+    distanceFromSunKly: 0.93,
+    distanceFromCenterKly: 27.12,
+    colorHex: '#22d3ee',
+    massLabel: '~1.4 M☉ Pulsar + 100 ly Shell',
+    ageOrPeriodLabel: '~11,000 yr Remnant',
+    highlights:
+      'One of the closest known core-collapse supernova remnants, powered by a rapidly spinning 89 ms pulsar launching relativistic X-ray jets inside the Gum Nebula.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'None Confirmed (Pulsar Shock)',
+      confirmedCountLabel: '0 confirmed pulsar planets',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Supernova Ejecta',
+      metallicityLabel: 'O/Ne/Mg-enriched ejecta',
+      detectedSpecies: ['Shocked O/Ne/Si', 'Hα filaments', 'Synchrotron Plasma'],
+      spectroscopySource: 'NASA Chandra, IXPE, Fermi-LAT, H.E.S.S.',
+      summary:
+        'Expanding blast waves enrich the surrounding Orion Spur ISM with heavy elements forged in the progenitor star, seeding future generations of rocky planets.',
+    },
+  },
+  {
+    id: 'mw-cygnus-x',
+    name: 'Cygnus X Star-Forming Complex',
+    category: 'star-forming',
+    galX_kly: -26.2,
+    galY_kly: 0.06,
+    galZ_kly: 4.53,
+    distanceFromSunKly: 4.6,
+    distanceFromCenterKly: 26.6,
+    colorHex: '#f472b6',
+    massLabel: '~3 × 10⁶ M☉ molecular gas',
+    ageOrPeriodLabel: '~3–5 Myr Cygnus OB2',
+    highlights:
+      'Richest nearby giant molecular cloud and massive-star incubator along the Orion–Cygnus Spur, hosting the Cygnus OB2 super-association and intense gamma-ray superbubble.',
+    planetaryData: {
+      planetStatus: 'disks-observed',
+      planetStatusLabel: 'Massive Protostellar Disks',
+      confirmedCountLabel: '0 mature planets · Dense ALMA/JWST protoclusters',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Dense Molecular Gas',
+      metallicityLabel: '~1.0 Z☉',
+      detectedSpecies: ['CO', 'NH₃', 'H₂CO', 'CH₃OH', 'SiO', 'PAH'],
+      spectroscopySource: 'ALMA, Herschel, Spitzer, Fermi-LAT',
+      summary:
+        'One of the Milky Way’s largest nearby factories of OB stars and rocky planet-building dust, sculpted by intense stellar winds into pillar-lined cavities.',
+    },
+  },
+  {
+    id: 'mw-crab-nebula',
+    name: 'Crab Nebula (M1 / SN 1054)',
+    category: 'spiral-arm',
+    galX_kly: -33.48,
+    galY_kly: -0.65,
+    galZ_kly: -0.5,
+    distanceFromSunKly: 6.5,
+    distanceFromCenterKly: 33.49,
+    colorHex: '#38bdf8',
+    massLabel: '~4.6 M☉ Ejecta + 30 Hz Pulsar',
+    ageOrPeriodLabel: '972 yr (SN 1054 CE)',
+    highlights:
+      'Iconic pulsar wind nebula in the outer Perseus direction; JWST NIRCam & MIRI resolved glowing dust grains and doubly ionized sulfur filaments sculpted by synchrotron wind.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'None Confirmed (Supernova Core)',
+      confirmedCountLabel: '0 confirmed planets',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Synchrotron Filaments',
+      metallicityLabel: 'He/S/Fe-enriched ejecta',
+      detectedSpecies: ['[Fe II]', '[S III]', 'H₂', 'Fresh Silicate Dust', 'Synchrotron Plasma'],
+      spectroscopySource: 'JWST NIRCam/MIRI, NASA Chandra, IXPE',
+      summary:
+        'Freshly condensed supernova dust mapped by JWST demonstrates how dying stars replenish the interstellar grains needed to assemble future terrestrial worlds.',
+    },
+  },
+  {
+    id: 'mw-47-tuc',
+    name: '47 Tucanae (NGC 104)',
+    category: 'globular-cluster',
+    galX_kly: -20.4,
+    galY_kly: -10.2,
+    galZ_kly: -8.4,
+    distanceFromSunKly: 14.5,
+    distanceFromCenterKly: 24.3,
+    colorHex: '#fde68a',
+    massLabel: '1.0 × 10⁶ M☉ (~2M stars)',
+    ageOrPeriodLabel: '11.8 Gyr',
+    highlights:
+      'Second-brightest globular cluster in the sky, floating 10.2 kly below the Galactic midplane; hosts over 30 millisecond pulsars and a landmark HST exoplanet non-detection benchmark.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'None Confirmed (HST Benchmark)',
+      confirmedCountLabel: '0 hot Jupiters found across 34,000 stars (HST)',
+      atmosphereStatus: 'gas-depleted',
+      atmosphereStatusLabel: 'No Planet Spectra · Gas-Depleted',
+      metallicityLabel: '~0.18 Z☉ ([Fe/H] ≈ −0.72)',
+      detectedSpecies: ['Trace ionized intracluster gas', 'CN/CH stellar bands'],
+      spectroscopySource: 'HST, JWST, Chandra, MeerKAT',
+      summary:
+        'A famous Hubble survey of 34,000 stars in 47 Tucanae found zero hot Jupiters, proving dense stellar crowding and low metallicity strongly suppress close-in gas giants.',
+    },
+  },
+  {
+    id: 'mw-rubin-gc1',
+    name: 'Rubin-GC1 (Outer Halo Cluster)',
+    category: 'globular-cluster',
+    galX_kly: 67.3,
+    galY_kly: 36.2,
+    galZ_kly: -1.6,
+    distanceFromSunKly: 101.0,
+    distanceFromCenterKly: 76.4,
+    colorHex: '#a78bfa',
+    massLabel: '~10⁴ M☉ ultra-faint cluster',
+    ageOrPeriodLabel: '>12 Gyr (Rubin EDP2 · 2026)',
+    highlights:
+      'Ultra-faint outer-halo globular cluster discovered in Vera C. Rubin Observatory Early Data Preview 2 (2026) at ~101 kly, tracing ancient accreted Milky Way halo assembly.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'None Confirmed (Ancient Halo)',
+      confirmedCountLabel: '0 confirmed planets at 101 kly',
+      atmosphereStatus: 'gas-depleted',
+      atmosphereStatusLabel: 'No Planet Spectra · Gas-Depleted',
+      metallicityLabel: '~0.02 Z☉ (metal-poor halo)',
+      detectedSpecies: ['Ancient red-giant metal lines'],
+      spectroscopySource: 'Vera C. Rubin Observatory LSST EDP2 (2026)',
+      summary:
+        'First generation of faint outer-halo clusters unlocked by Rubin’s wide-field survey; extreme age, low metallicity, and 101 kly distance place planets beyond reach.',
+    },
+  },
 ];
 
 /**
- * Curated 24-galaxy catalog centered on the Milky Way spanning MW Satellites,
- * the full Local Group (M31, M33, NGC 6822, WLM), Nearby Galaxy Groups (M81/M82,
- * Sculptor, Centaurus A, M101, M51, M104), out to the Virgo Cluster core (M87).
- * Coordinates use J2000 Galactic (l, b) and latest TRGB / Cepheid / Cosmicflows-4 distances.
+ * Curated 36-galaxy catalog centered on the Milky Way spanning MW Satellites (including
+ * 2024–2026 Rubin/DELVE/UNIONS ultra-faint dwarfs), the full Local Group, Nearby Galaxy
+ * Groups, and the Virgo, Fornax, & GW170817 shells (TRGB / Cepheid / Gaia DR4 / Cosmicflows-4).
+ * Kept strictly sorted by ascending heliocentric distanceMly.
  */
 export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
   {
@@ -526,7 +749,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     colorHex: '#93c5fd',
     coreColorHex: '#fef3c7',
     notes:
-      'Our barred spiral home galaxy; hosts the Solar System 27.0 kly from Sgr A* in the Orion–Cygnus Spur.',
+      'Our barred spiral home galaxy; ESA Gaia DR4 (Dec 2026) maps its 27° central bar, precessing outer disk warp, and the Solar System 27.0 kly from Sgr A*.',
     planetaryData: {
       planetStatus: 'confirmed',
       planetStatusLabel: '6,476 Confirmed Exoplanets',
@@ -538,10 +761,45 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
       spectroscopySource: 'In-situ spacecraft, JWST, HST, VLT, Kepler/TESS',
       summary:
         'The only galaxy with confirmed exoplanets and directly measured planetary atmospheres (Solar System probes plus JWST/HST transmission & emission spectra across dozens of exoplanets).',
-      explorableSystemIds: ['solar', 'trappist1', 'kepler186', 'cancri55', 'hd189733'],
+      explorableSystemIds: ['solar', 'barnard', 'trappist1', 'kepler186', 'cancri55', 'hd189733'],
     },
   },
   // --- Milky Way Satellite Subgroup ---
+  {
+    id: 'gal-uma3',
+    name: 'Ursa Major III / UNIONS 1',
+    catalogId: 'UMa III · UNIONS 1',
+    region: 'mw-satellites',
+    groupName: 'Milky Way Satellites',
+    morphology: 'Ultra-Faint Dwarf / Cluster',
+    morphologyCategory: 'dwarf-spheroidal',
+    galLonDeg: 194.6,
+    galLatDeg: 73.7,
+    distanceMly: 0.0326,
+    diameterKly: 0.02,
+    massLabel: '~16 M☉ stars (dark-halo candidate)',
+    starCountLabel: '~60 stars',
+    radialVelocityKmS: 88,
+    inclinationDeg: 35,
+    positionAngleDeg: 62,
+    colorHex: '#c4b5fd',
+    coreColorHex: '#f5f3ff',
+    companionId: 'gal-milky-way',
+    notes:
+      'Faintest Milky Way satellite ever discovered (~60 ancient stars at 32.6 kly, UNIONS/Keck 2024); tests the minimum dark-matter halo mass required to survive Galactic tides.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed across ~60 ancient stars',
+      atmosphereStatus: 'gas-depleted',
+      atmosphereStatusLabel: 'No Planet Spectra · Gas-Depleted',
+      metallicityLabel: '~0.006 Z☉ ([Fe/H] ≈ −2.2)',
+      detectedSpecies: ['Gas-free ancient stars'],
+      spectroscopySource: 'CFHT/Pan-STARRS UNIONS, Keck DEIMOS',
+      summary:
+        'Ultra-metal-poor ancient stellar system stripped of all interstellar gas; represents the faintest boundary between globular clusters and dark-matter-dominated dwarf galaxies.',
+    },
+  },
   {
     id: 'gal-sgr-dsph',
     name: 'Sagittarius Dwarf Spheroidal',
@@ -598,7 +856,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     coreColorHex: '#e0f2fe',
     companionId: 'gal-smc',
     notes:
-      'Most massive Milky Way satellite (first infall per Gaia DR3); its massive dark-matter halo reflexively tugs the Milky Way center and hosts the Tarantula Nebula.',
+      'Most massive Milky Way satellite; ESA Gaia DR4 (Dec 2026) resolved its 3D internal velocity field and tidal "potato-chip" warp alongside the Tarantula Nebula.',
     planetaryData: {
       planetStatus: 'disks-observed',
       planetStatusLabel: 'None Confirmed · Planet Disks Seen',
@@ -633,7 +891,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     coreColorHex: '#f0f9ff',
     companionId: 'gal-lmc',
     notes:
-      'Low-metallicity dwarf galaxy tidally linked to the LMC via the HI Magellanic Bridge; Gaia/APOGEE show two overlapping stellar substructures.',
+      'Low-metallicity dwarf galaxy tidally linked to the LMC via the HI Magellanic Bridge; Gaia DR4 confirms tidal disruption pulling its eastern wing directly toward the LMC.',
     planetaryData: {
       planetStatus: 'disks-observed',
       planetStatusLabel: 'None Confirmed · JWST Disks (NGC 346)',
@@ -715,6 +973,111 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
       spectroscopySource: 'VLT FLAMES, Gaia DR3',
       summary:
         'Star formation quenched over 10 Gyr ago and all cold interstellar gas has been lost; rocky planets around rare higher-metallicity stars cannot be resolved at 274 kly.',
+    },
+  },
+  {
+    id: 'gal-aquarius4',
+    name: 'Aquarius IV (Rubin EDP2)',
+    catalogId: 'Rubin J2201−0234 · UFD',
+    region: 'mw-satellites',
+    groupName: 'Milky Way Satellites',
+    morphology: 'Ultra-Faint Dwarf',
+    morphologyCategory: 'dwarf-spheroidal',
+    galLonDeg: 57.4,
+    galLatDeg: -42.5,
+    distanceMly: 0.355,
+    diameterKly: 0.5,
+    massLabel: '~10⁶ M☉ dark halo',
+    starCountLabel: '~2,000 stars',
+    radialVelocityKmS: -95,
+    inclinationDeg: 36,
+    positionAngleDeg: 74,
+    colorHex: '#a78bfa',
+    coreColorHex: '#ede9fe',
+    companionId: 'gal-milky-way',
+    notes:
+      'First ultra-faint Milky Way dwarf galaxy uncovered in Vera C. Rubin Observatory Early Data Preview 2 (2026) at 355 kly, opening the census of hidden halo satellites.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 355 kly',
+      atmosphereStatus: 'gas-depleted',
+      atmosphereStatusLabel: 'No Planet Spectra · Gas-Depleted',
+      metallicityLabel: '~0.005 Z☉ (ancient UFD)',
+      detectedSpecies: ['Gas-free metal-poor red giants'],
+      spectroscopySource: 'Vera C. Rubin Observatory LSST EDP2 (2026)',
+      summary:
+        'Quenched during cosmic reionization over 12 Gyr ago with negligible heavy elements; no interstellar gas or planetary detections are possible.',
+    },
+  },
+  {
+    id: 'gal-leo6',
+    name: 'Leo VI',
+    catalogId: 'DELVE J1124+2452 · UFD',
+    region: 'mw-satellites',
+    groupName: 'Milky Way Satellites',
+    morphology: 'Ultra-Faint Dwarf',
+    morphologyCategory: 'dwarf-spheroidal',
+    galLonDeg: 215.0,
+    galLatDeg: 62.5,
+    distanceMly: 0.362,
+    diameterKly: 0.6,
+    massLabel: '~10⁶ M☉ dark halo',
+    starCountLabel: '~3,000 stars',
+    radialVelocityKmS: 170,
+    inclinationDeg: 44,
+    positionAngleDeg: 112,
+    colorHex: '#fcd34d',
+    coreColorHex: '#fef3c7',
+    companionId: 'gal-milky-way',
+    notes:
+      'Ultra-faint Milky Way satellite discovered in DECam DELVE survey data (2024–2025) at 362 kly, showing elongated morphology suggestive of tidal stretching.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 362 kly',
+      atmosphereStatus: 'gas-depleted',
+      atmosphereStatusLabel: 'No Planet Spectra · Gas-Depleted',
+      metallicityLabel: '~0.004 Z☉ ([Fe/H] ≈ −2.4)',
+      detectedSpecies: ['Gas-free ancient stars'],
+      spectroscopySource: 'DECam DELVE Survey, Keck DEIMOS',
+      summary:
+        'Pristine fossil galaxy from the first billion years after the Big Bang; extreme metal poverty and 362 kly distance preclude planet detections.',
+    },
+  },
+  {
+    id: 'gal-sextans2',
+    name: 'Sextans II',
+    catalogId: 'KiDS-UFD-1 · HSC',
+    region: 'mw-satellites',
+    groupName: 'Milky Way Satellites',
+    morphology: 'Ultra-Faint Dwarf',
+    morphologyCategory: 'dwarf-spheroidal',
+    galLonDeg: 243.4,
+    galLatDeg: 45.9,
+    distanceMly: 0.41,
+    diameterKly: 1.1,
+    massLabel: '~3 × 10⁶ M☉ dark halo',
+    starCountLabel: '~4,500 stars',
+    radialVelocityKmS: 218,
+    inclinationDeg: 48,
+    positionAngleDeg: 108,
+    colorHex: '#fed7aa',
+    coreColorHex: '#fffbeb',
+    companionId: 'gal-milky-way',
+    notes:
+      'Faint outer Milky Way dwarf confirmed via Subaru Hyper Suprime-Cam & KiDS (2024) at ~410 kly, populating the sparsely mapped Leo–Sextans halo sector.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 410 kly',
+      atmosphereStatus: 'gas-depleted',
+      atmosphereStatusLabel: 'No Planet Spectra · Gas-Depleted',
+      metallicityLabel: '~0.005 Z☉ ([Fe/H] ≈ −2.3)',
+      detectedSpecies: ['Gas-free ancient stellar halo'],
+      spectroscopySource: 'Subaru HSC, VLT KiDS',
+      summary:
+        'Old, gas-stripped outer halo satellite confirming a rich population of ultra-faint dark-matter subhalos orbiting the Milky Way.',
     },
   },
   {
@@ -877,7 +1240,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     coreColorHex: '#fef3c7',
     companionId: 'gal-milky-way',
     notes:
-      'Largest Local Group galaxy, approaching at −301 km/s heliocentric (~−110 km/s galactocentric). Gaia/HST & Sawala et al. (2025) refine a ~50% MW–M31 merger chance within 10 Gyr.',
+      'Largest Local Group galaxy, approaching at −301 km/s heliocentric (~−110 km/s galactocentric). ESA Gaia DR4 (Dec 2026) directly measured M31’s 3D stellar rotation across its disk alongside a ~50% MW–M31 merger probability within 10 Gyr.',
     planetaryData: {
       planetStatus: 'candidate',
       planetStatusLabel: '1 Candidate (PA-99-N2 b)',
@@ -954,7 +1317,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     coreColorHex: '#e0f2fe',
     companionId: 'gal-andromeda',
     notes:
-      'Third-largest Local Group member; Gaia DR2/DR3 proper motions indicate M33 is likely on its first infall toward Andromeda and hosts the giant H II nebula NGC 604.',
+      'Third-largest Local Group member; ESA Gaia DR4 (Dec 2026) refined M33’s direct 3D proper-motion rotation curve and first-infall trajectory toward Andromeda.',
     planetaryData: {
       planetStatus: 'none-detected',
       planetStatusLabel: 'No Confirmed Planets',
@@ -1211,6 +1574,75 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     },
   },
   {
+    id: 'gal-m83',
+    name: 'Southern Pinwheel (M83)',
+    catalogId: 'M83 · NGC 5236',
+    region: 'nearby-groups',
+    groupName: 'Centaurus A / M83 Group',
+    morphology: 'SAB(s)c Barred Spiral',
+    morphologyCategory: 'barred-spiral',
+    galLonDeg: 314.58,
+    galLatDeg: 31.97,
+    distanceMly: 15.2,
+    diameterKly: 55.5,
+    massLabel: '1.0 × 10¹¹ M☉',
+    starCountLabel: '~40B stars',
+    radialVelocityKmS: 513,
+    inclinationDeg: 24,
+    positionAngleDeg: 45,
+    colorHex: '#f472b6',
+    coreColorHex: '#fef3c7',
+    companionId: 'gal-cena',
+    notes:
+      'Vibrant face-on barred spiral anchoring the southern subgroup of the Centaurus A/M83 complex; famous for six observed supernovae and starburst nuclear rings.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 15.2 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Super-Solar Starburst ISM',
+      metallicityLabel: '~1.4–1.8 Z☉ (very metal-rich)',
+      detectedSpecies: ['CO', 'HCN', 'H₂', 'PAH', '[O III]', 'Hα'],
+      spectroscopySource: 'JWST, ALMA, HST, VLT MUSE',
+      summary:
+        'Among the most metal-rich nearby spiral disks—ideal raw material for giant and rocky planet formation—though 15.2 Mly distance places individual worlds beyond reach.',
+    },
+  },
+  {
+    id: 'gal-m64',
+    name: 'Black Eye Galaxy (M64)',
+    catalogId: 'M64 · NGC 4826',
+    region: 'nearby-groups',
+    groupName: 'M94 / Canes Venatici Cloud',
+    morphology: '(R)SA(rs)ab Spiral',
+    morphologyCategory: 'spiral',
+    galLonDeg: 315.68,
+    galLatDeg: 84.42,
+    distanceMly: 17.3,
+    diameterKly: 54.0,
+    massLabel: '1.1 × 10¹¹ M☉',
+    starCountLabel: '~100B stars',
+    radialVelocityKmS: 408,
+    inclinationDeg: 60,
+    positionAngleDeg: 115,
+    colorHex: '#fbbf24',
+    coreColorHex: '#fffbeb',
+    notes:
+      'Distinctive spiral famous for its dark absorbing dust band and counter-rotating outer gas disk—a smoking gun of a retrograde satellite galaxy merger ~1 Gyr ago.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 17.3 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Counter-Rotating Gas',
+      metallicityLabel: '~1.1 Z☉',
+      detectedSpecies: ['Counter-rotating H I', 'CO', 'Silicate Dust', 'Hα'],
+      spectroscopySource: 'HST, VLA, ALMA',
+      summary:
+        'Shear between M64’s inner prograde disk and outer retrograde gas triggers vigorous star formation along the boundary; no individual planets can be resolved at 17.3 Mly.',
+    },
+  },
+  {
     id: 'gal-m101',
     name: 'Pinwheel Galaxy (M101)',
     catalogId: 'M101 · NGC 5457',
@@ -1242,6 +1674,41 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
       spectroscopySource: 'JWST, HST, CHAOS/LBT, VLA',
       summary:
         'One of the best-studied extragalactic metallicity gradients across ~1 trillion stars, providing fertile planet-forming zones across its inner arms—but no planets or planetary atmospheres can be resolved at 21 Mly.',
+    },
+  },
+  {
+    id: 'gal-m106',
+    name: 'Messier 106 (NGC 4258)',
+    catalogId: 'M106 · NGC 4258',
+    region: 'nearby-groups',
+    groupName: 'Canes Venatici II Group',
+    morphology: 'SAB(s)bc Seyfert Spiral',
+    morphologyCategory: 'barred-spiral',
+    galLonDeg: 138.32,
+    galLatDeg: 68.84,
+    distanceMly: 24.4,
+    diameterKly: 135.0,
+    massLabel: '4.0 × 10¹¹ M☉',
+    starCountLabel: '~400B stars',
+    radialVelocityKmS: 448,
+    inclinationDeg: 67,
+    positionAngleDeg: 150,
+    colorHex: '#38bdf8',
+    coreColorHex: '#fef3c7',
+    hasRelativisticJet: true,
+    notes:
+      'Cosmic distance-ladder anchor: VLBA observations of water megamasers orbiting its 3.9 × 10⁷ M☉ SMBH yield a ~1% geometric distance and shock-heated anomalous radio arms.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 24.4 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · H₂O Megamaser Disk',
+      metallicityLabel: '~1.1 Z☉',
+      detectedSpecies: ['H₂O 22 GHz Megamaser', 'CO', 'H₂', 'X-ray Shock Gas', 'PAH'],
+      spectroscopySource: 'NRAO VLBA, JWST, Chandra, HST',
+      summary:
+        'Hosts the cleanest geometric water-maser accretion disk in the universe and jet-shocked anomalous spiral arms; individual planets remain unresolved at 24.4 Mly.',
     },
   },
   {
@@ -1283,6 +1750,41 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
       },
       summary:
         'Home to the landmark extragalactic planet candidate M51-ULS-1b detected via a 3-hour Chandra X-ray eclipse; JWST FEAST maps its spiral molecular filaments, though planetary atmospheres remain unresolvable at 28 Mly.',
+    },
+  },
+  {
+    id: 'gal-m63',
+    name: 'Sunflower Galaxy (M63)',
+    catalogId: 'M63 · NGC 5055',
+    region: 'nearby-groups',
+    groupName: 'M51 Group',
+    morphology: 'SA(rs)bc Flocculent Spiral',
+    morphologyCategory: 'spiral',
+    galLonDeg: 106.0,
+    galLatDeg: 74.3,
+    distanceMly: 29.3,
+    diameterKly: 98.0,
+    massLabel: '2.0 × 10¹¹ M☉',
+    starCountLabel: '~400B stars',
+    radialVelocityKmS: 484,
+    inclinationDeg: 55,
+    positionAngleDeg: 105,
+    colorHex: '#93c5fd',
+    coreColorHex: '#fde68a',
+    companionId: 'gal-m51',
+    notes:
+      'Archetypal flocculent spiral in the M51 Group wrapped in faint giant stellar tidal loops from past dwarf-galaxy accretion and an extended warped H I gas disk.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 29.3 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Extended H I & CO',
+      metallicityLabel: '~1.1 Z☉',
+      detectedSpecies: ['Warped H I Disk', 'CO', 'PAH', 'Hα'],
+      spectroscopySource: 'HST, Spitzer, VLA THINGS',
+      summary:
+        'Multiple feathery spiral arm segments house ~400 billion stars with solar-like metallicity, but 29.3 Mly distance prevents resolving individual planets.',
     },
   },
   {
@@ -1354,19 +1856,163 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
         'Despite hosting ~1 trillion metal-rich old stars that likely retain ancient planetary systems, 53.5 Mly distance and its hot X-ray intracluster atmosphere place planetary detection and atmospheres far beyond current instruments.',
     },
   },
+  {
+    id: 'gal-ngc1300',
+    name: 'NGC 1300',
+    catalogId: 'NGC 1300 · Eridanus Barred Spiral',
+    region: 'virgo-active',
+    groupName: 'Eridanus / Fornax Cloud',
+    morphology: 'SB(rs)bc Grand Barred Spiral',
+    morphologyCategory: 'barred-spiral',
+    galLonDeg: 207.0,
+    galLatDeg: -55.2,
+    distanceMly: 61.3,
+    diameterKly: 110.0,
+    massLabel: '1.8 × 10¹¹ M☉',
+    starCountLabel: '~200B stars',
+    radialVelocityKmS: 1577,
+    inclinationDeg: 35,
+    positionAngleDeg: 106,
+    colorHex: '#60a5fa',
+    coreColorHex: '#fef3c7',
+    companionId: 'gal-ngc1316',
+    notes:
+      'Textbook grand-design barred spiral in the Eridanus Cluster; JWST PHANGS-JWST mapped its filamentary dust lanes funneling molecular gas into a 3,300-ly nuclear grand-design spiral.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 61.3 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · PHANGS Molecular Gas',
+      metallicityLabel: '~1.0 Z☉',
+      detectedSpecies: ['CO', 'PAH Dust Web', 'Hα', '[O III]'],
+      spectroscopySource: 'JWST PHANGS, ALMA, VLT MUSE, HST',
+      summary:
+        'Benchmark PHANGS-JWST spiral showing how galactic bars channel cold molecular gas into star-forming rings; individual exoplanets are unresolvable at 61.3 Mly.',
+    },
+  },
+  {
+    id: 'gal-ngc1316',
+    name: 'Fornax A (NGC 1316)',
+    catalogId: 'NGC 1316 · Fornax A',
+    region: 'virgo-active',
+    groupName: 'Fornax Cluster',
+    morphology: 'SAB0 pec Post-Merger Radio',
+    morphologyCategory: 'lenticular',
+    galLonDeg: 240.16,
+    galLatDeg: -56.69,
+    distanceMly: 62.0,
+    diameterKly: 185.0,
+    massLabel: '1.5 × 10¹² M☉',
+    starCountLabel: '~500B stars',
+    radialVelocityKmS: 1760,
+    inclinationDeg: 46,
+    positionAngleDeg: 50,
+    colorHex: '#fb923c',
+    coreColorHex: '#fef3c7',
+    hasRelativisticJet: true,
+    notes:
+      'Giant post-merger lenticular anchoring the Fornax Cluster outskirts; fourth-brightest radio source in the sky with >1 Mly twin radio lobes powered by a 1.5 × 10⁸ M☉ SMBH.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 62.0 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Merger Dust & Radio Plasma',
+      metallicityLabel: '~1.2 Z☉ (merger-enriched)',
+      detectedSpecies: ['CO dust lanes', 'Hot X-ray Halo', 'Synchrotron Radio Lobes'],
+      spectroscopySource: 'ALMA, MeerKAT, Chandra, HST',
+      summary:
+        'Swallowed a gas-rich spiral ~3 Gyr ago, leaving striking shells and dust lanes around a 150 million M☉ SMBH; individual worlds cannot be resolved at 62 Mly.',
+    },
+  },
+  {
+    id: 'gal-antennae',
+    name: 'Antennae Galaxies',
+    catalogId: 'NGC 4038 / 4039 · Arp 244',
+    region: 'virgo-active',
+    groupName: 'NGC 4038 Group (Virgo South)',
+    morphology: 'SB(s)m pec Merging Spirals',
+    morphologyCategory: 'irregular',
+    galLonDeg: 287.0,
+    galLatDeg: 42.5,
+    distanceMly: 65.0,
+    diameterKly: 350.0,
+    massLabel: '4.0 × 10¹¹ M☉',
+    starCountLabel: '~200B stars',
+    radialVelocityKmS: 1642,
+    inclinationDeg: 52,
+    positionAngleDeg: 132,
+    colorHex: '#f472b6',
+    coreColorHex: '#fecdd3',
+    notes:
+      'Closest major spiral-spiral galaxy collision, launching twin 350-kly tidal tails and sparking super-star clusters in a luminous overlap starburst—a live preview of a future MW–M31 merger.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 65.0 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Merger Starburst Gas',
+      metallicityLabel: '~1.0 Z☉',
+      detectedSpecies: ['Shocked H₂', 'CO', 'HCN', 'PAH', 'X-ray Superbubbles'],
+      spectroscopySource: 'ALMA, JWST, HST, Chandra',
+      summary:
+        'Billions of new stars and massive globular-cluster precursors are igniting inside colliding gas clouds; 65 Mly distance places individual planetary systems beyond detection.',
+    },
+  },
+  {
+    id: 'gal-ngc4993',
+    name: 'NGC 4993 (GW170817 Host)',
+    catalogId: 'NGC 4993 · ESO 508-18',
+    region: 'virgo-active',
+    groupName: 'Hydra–Centaurus Wall',
+    morphology: 'E/S0 Lenticular',
+    morphologyCategory: 'lenticular',
+    galLonDeg: 308.4,
+    galLatDeg: 38.4,
+    distanceMly: 130.0,
+    diameterKly: 46.0,
+    massLabel: '1.2 × 10¹¹ M☉',
+    starCountLabel: '~100B stars',
+    radialVelocityKmS: 2916,
+    inclinationDeg: 38,
+    positionAngleDeg: 14,
+    colorHex: '#c084fc',
+    coreColorHex: '#f3e8ff',
+    notes:
+      'Historic host galaxy of GW170817 / AT 2017gfo—the first binary neutron-star merger observed simultaneously in LIGO/Virgo gravitational waves and across the electromagnetic spectrum.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 130 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Kilonova r-Process',
+      metallicityLabel: '~1.0 Z☉ + fresh lanthanides',
+      detectedSpecies: ['Strontium (Sr II)', 'Lanthanide r-process ejecta', 'Dust Shell'],
+      spectroscopySource: 'LIGO/Virgo, VLT X-Shooter, HST, Chandra',
+      summary:
+        'Spectroscopy of kilonova AT 2017gfo inside NGC 4993 proved neutron-star mergers forge heavy r-process elements like gold, platinum, and strontium that enrich rocky planets.',
+    },
+  },
 ];
 
 export const GALAXY_GROUP_LINKS: GalaxyGroupLink[] = [
+  { fromId: 'gal-milky-way', toId: 'gal-uma3', kind: 'satellite', label: 'UNIONS 1 Ultra-Faint Orbit' },
   { fromId: 'gal-milky-way', toId: 'gal-sgr-dsph', kind: 'satellite', label: 'Sagittarius Tidal Stream' },
   { fromId: 'gal-milky-way', toId: 'gal-lmc', kind: 'satellite', label: 'Magellanic Infall' },
   { fromId: 'gal-lmc', toId: 'gal-smc', kind: 'satellite', label: 'Magellanic Bridge' },
+  { fromId: 'gal-milky-way', toId: 'gal-aquarius4', kind: 'satellite', label: 'Rubin EDP2 Halo Satellite' },
   { fromId: 'gal-milky-way', toId: 'gal-fornax', kind: 'satellite', label: 'Outer MW Halo' },
   { fromId: 'gal-milky-way', toId: 'gal-andromeda', kind: 'merger-path', label: 'MW–M31 Gravitational Bridge' },
   { fromId: 'gal-andromeda', toId: 'gal-triangulum', kind: 'group-bridge', label: 'M31–M33 Subgroup' },
   { fromId: 'gal-andromeda', toId: 'gal-m32', kind: 'satellite', label: 'M31 Satellite' },
   { fromId: 'gal-andromeda', toId: 'gal-m110', kind: 'satellite', label: 'M31 Satellite' },
   { fromId: 'gal-m81', toId: 'gal-m82', kind: 'group-bridge', label: 'M81–M82 HI Tidal Bridge' },
+  { fromId: 'gal-cena', toId: 'gal-m83', kind: 'group-bridge', label: 'Centaurus A / M83 Subgroup' },
+  { fromId: 'gal-m51', toId: 'gal-m63', kind: 'group-bridge', label: 'M51 Group' },
   { fromId: 'gal-milky-way', toId: 'gal-m87', kind: 'supercluster', label: 'Local Sheet → Virgo Core' },
+  { fromId: 'gal-ngc1316', toId: 'gal-ngc1300', kind: 'group-bridge', label: 'Fornax–Eridanus Cloud' },
+  { fromId: 'gal-m87', toId: 'gal-antennae', kind: 'supercluster', label: 'Southern Virgo Extension' },
 ];
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -1395,16 +2041,16 @@ export function galacticToCartesianMly(
 }
 
 /**
- * Maps physical extragalactic distance (0.06 Mly .. 55 Mly) monotonically onto the
+ * Maps physical extragalactic distance (0.03 Mly .. 140 Mly) monotonically onto the
  * 3D navigable Local Group & Extragalactic shell [GALAXY_SHELL_MIN_RADIUS .. GALAXY_SHELL_MAX_RADIUS]
- * using a logarithmic distance compression so MW satellites, M31/M33, Nearby Groups, and M87
- * remain simultaneously legible in 3D space without colliding with the central Milky Way disk.
+ * using a logarithmic distance compression so MW satellites, M31/M33, Nearby Groups, Virgo,
+ * Fornax, and NGC 4993 remain simultaneously legible in 3D space without colliding with the Milky Way.
  */
 export function mapDistanceMlyToSceneRadius(distanceMly: number): number {
   if (distanceMly <= 0) return 0;
-  const minLog = Math.log10(0.04 + 0.05);
-  const maxLog = Math.log10(60 + 0.05);
-  const valLog = Math.log10(distanceMly + 0.05);
+  const minLog = Math.log10(0.02 + 0.04);
+  const maxLog = Math.log10(140 + 0.04);
+  const valLog = Math.log10(distanceMly + 0.04);
   const norm = Math.min(1, Math.max(0, (valLog - minLog) / (maxLog - minLog)));
   const shaped = Math.pow(norm, 0.92);
   return GALAXY_SHELL_MIN_RADIUS + shaped * (GALAXY_SHELL_MAX_RADIUS - GALAXY_SHELL_MIN_RADIUS);
@@ -1565,4 +2211,514 @@ export function formatRadialVelocity(kmS: number): string {
   if (kmS === 0) return '0 km/s (Reference)';
   if (kmS < 0) return `${kmS} km/s (Approaching)`;
   return `+${kmS} km/s (Receding)`;
+}
+
+// =============================================================================
+// Laniakea Supercluster & Cosmic Web Scale (50 Mly – 800 Mly & JWST Horizon)
+// Sources: Cosmicflows-4 (Tully et al.), DESI 5-Yr Survey (2026),
+// ESA Euclid DR1-Foundation (Nov 2026), NASA/ESA/CSA JWST Cosmic Dawn
+// =============================================================================
+
+export type CosmicWebCategory = 'supercluster' | 'cluster' | 'void' | 'jwst-horizon';
+export type CosmicWebFilterCategory = 'all' | CosmicWebCategory;
+
+export interface CosmicWebRecord {
+  id: string;
+  name: string;
+  catalogId: string;
+  category: CosmicWebCategory;
+  categoryLabel: string;
+  basinLabel: string;
+  /** J2000 Galactic longitude l in degrees */
+  galLonDeg: number;
+  /** J2000 Galactic latitude b in degrees */
+  galLatDeg: number;
+  /** Distance in millions of light-years (local Hubble/CF4 Mly, or comoving Mly for JWST horizon) */
+  distanceMly: number;
+  /** Formatted distance / redshift label */
+  distanceLabel: string;
+  /** Optional cosmological redshift z */
+  redshift?: number;
+  /** Physical diameter in Mly (used to scale cluster/void volumes) */
+  diameterMly: number;
+  /** Mass or density contrast label */
+  massOrDensityLabel: string;
+  /** Peculiar velocity or cosmic flow summary */
+  flowSummary: string;
+  /** Primary visual color hex */
+  colorHex: string;
+  /** Secondary highlight hex */
+  coreColorHex: string;
+  /** Scientific overview */
+  notes: string;
+  /** Open-science / public-domain data provenance */
+  dataSource: string;
+}
+
+export interface CosmicWebSceneNode {
+  record: CosmicWebRecord;
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  sceneX: number;
+  sceneY: number;
+  sceneZ: number;
+  sceneRadius: number;
+  visualRadius: number;
+  isOrigin: boolean;
+}
+
+export interface CosmicWebFlowLink {
+  fromId: string;
+  toId: string;
+  kind: 'laniakea-stream' | 'cosmic-filament' | 'void-repulsion' | 'horizon-ray';
+  label: string;
+}
+
+export interface CosmicWebFilters {
+  category: CosmicWebFilterCategory;
+  query: string;
+}
+
+export const DEFAULT_COSMIC_WEB_FILTERS: CosmicWebFilters = {
+  category: 'all',
+  query: '',
+};
+
+export const COSMIC_WEB_ATTRIBUTION =
+  'Cosmicflows-4 · DESI 5-Yr Survey (2026) · ESA Euclid DR1-Foundation (Nov 2026) · JWST Cosmic Dawn';
+
+export const COSMIC_WEB_NODES: CosmicWebRecord[] = [
+  {
+    id: 'cw-local-group',
+    name: 'Local Group (Milky Way & M31)',
+    catalogId: 'Laniakea Outskirts · Origin',
+    category: 'cluster',
+    categoryLabel: 'Home Galaxy Group',
+    basinLabel: 'Laniakea Supercluster',
+    galLonDeg: 0,
+    galLatDeg: 0,
+    distanceMly: 0,
+    distanceLabel: '0 Mly (Home)',
+    diameterMly: 10,
+    massOrDensityLabel: '~3.2 × 10¹² M☉',
+    flowSummary: '630 km/s bulk flow toward Great Attractor & Shapley',
+    colorHex: '#38bdf8',
+    coreColorHex: '#e0f2fe',
+    notes:
+      'Our ~10-Mly home group rides an outer filament of the Laniakea Supercluster, pushed outward from the Local Void while streaming toward the Norma/Great Attractor basin.',
+    dataSource: 'Cosmicflows-4 · ESA Gaia DR4',
+  },
+  {
+    id: 'cw-virgo',
+    name: 'Virgo Cluster Core',
+    catalogId: 'Virgo A / M87 · ~2,000 Galaxies',
+    category: 'cluster',
+    categoryLabel: 'Rich Galaxy Cluster',
+    basinLabel: 'Laniakea (Virgo Filament)',
+    galLonDeg: 283.78,
+    galLatDeg: 74.49,
+    distanceMly: 54,
+    distanceLabel: '54 Mly · z = 0.0038',
+    redshift: 0.0038,
+    diameterMly: 15,
+    massOrDensityLabel: '1.2 × 10¹⁵ M☉',
+    flowSummary: 'Primary local gravity well deflecting Local Group infall',
+    colorHex: '#fbbf24',
+    coreColorHex: '#fef3c7',
+    notes:
+      'Dominant nearby rich cluster centered on M87; acts as the gravitational waypoint channeling the Local Sheet onto the larger Laniakea river toward Hydra–Centaurus.',
+    dataSource: 'Cosmicflows-4 · Chandra · HST',
+  },
+  {
+    id: 'cw-fornax',
+    name: 'Fornax Cluster',
+    catalogId: 'ACO S373 · NGC 1399 / Fornax A',
+    category: 'cluster',
+    categoryLabel: 'Rich Galaxy Cluster',
+    basinLabel: 'Laniakea Southern Arm',
+    galLonDeg: 236.7,
+    galLatDeg: -53.6,
+    distanceMly: 65,
+    distanceLabel: '65 Mly · z = 0.0046',
+    redshift: 0.0046,
+    diameterMly: 12,
+    massOrDensityLabel: '7.0 × 10¹³ M☉',
+    flowSummary: 'Southern filament feeding the Eridanus–Hydra bridge',
+    colorHex: '#fb923c',
+    coreColorHex: '#ffedd5',
+    notes:
+      'Second-richest galaxy cluster within 100 Mly; compact elliptical-rich core flanked by the infalling Fornax A (NGC 1316) radio subgroup.',
+    dataSource: 'Cosmicflows-4 · VLT Fornax Deep Survey',
+  },
+  {
+    id: 'cw-local-void',
+    name: 'Local Void',
+    catalogId: 'Tully Local Void · Underdensity',
+    category: 'void',
+    categoryLabel: 'Cosmic Void',
+    basinLabel: 'Repulsive Underdensity',
+    galLonDeg: 30.0,
+    galLatDeg: 15.0,
+    distanceMly: 75,
+    distanceLabel: '~75 Mly Center · Ø 150 Mly',
+    diameterMly: 150,
+    massOrDensityLabel: 'δ ≈ −0.8 (Nearly Empty)',
+    flowSummary: 'Pushes the Local Group away at ~260 km/s',
+    colorHex: '#6366f1',
+    coreColorHex: '#312e81',
+    notes:
+      'Vast, nearly empty cosmic desert bordering our Local Sheet; Cosmicflows-4 shows its gravitational deficit supplies nearly half of the Local Group’s net peculiar motion.',
+    dataSource: 'Cosmicflows-4 (Tully et al.)',
+  },
+  {
+    id: 'cw-hydra',
+    name: 'Hydra Cluster (Abell 1060)',
+    catalogId: 'Abell 1060 · NGC 3311',
+    category: 'cluster',
+    categoryLabel: 'Rich Galaxy Cluster',
+    basinLabel: 'Laniakea (Hydra–Centaurus)',
+    galLonDeg: 269.6,
+    galLatDeg: 26.5,
+    distanceMly: 158,
+    distanceLabel: '158 Mly · z = 0.0126',
+    redshift: 0.0126,
+    diameterMly: 16,
+    massOrDensityLabel: '3.0 × 10¹⁴ M☉',
+    flowSummary: 'Streams into the Norma / Great Attractor valley',
+    colorHex: '#f59e0b',
+    coreColorHex: '#fef3c7',
+    notes:
+      'Rich cluster of over 150 bright galaxies anchoring the western lobe of the Hydra–Centaurus Supercluster inside Laniakea.',
+    dataSource: 'Cosmicflows-4 · XMM-Newton',
+  },
+  {
+    id: 'cw-centaurus',
+    name: 'Centaurus Cluster (Abell 3526)',
+    catalogId: 'Abell 3526 · NGC 4696',
+    category: 'cluster',
+    categoryLabel: 'Rich Galaxy Cluster',
+    basinLabel: 'Laniakea Core Gateway',
+    galLonDeg: 302.4,
+    galLatDeg: 21.6,
+    distanceMly: 170,
+    distanceLabel: '170 Mly · z = 0.0114',
+    redshift: 0.0114,
+    diameterMly: 18,
+    massOrDensityLabel: '5.0 × 10¹⁴ M☉',
+    flowSummary: 'Direct high-speed inflow toward Norma & Shapley',
+    colorHex: '#fbbf24',
+    coreColorHex: '#fef9c3',
+    notes:
+      'Bimodal merging cluster sitting directly along the line of sight to the Great Attractor, with hot X-ray gas sculpted by AGN feedback in NGC 4696.',
+    dataSource: 'Cosmicflows-4 · XRISM / Chandra',
+  },
+  {
+    id: 'cw-great-attractor',
+    name: 'Great Attractor (Norma Cluster)',
+    catalogId: 'ACO 3627 · Laniakea Heart',
+    category: 'supercluster',
+    categoryLabel: 'Gravitational Basin Core',
+    basinLabel: 'Laniakea Supercluster',
+    galLonDeg: 325.3,
+    galLatDeg: -7.2,
+    distanceMly: 220,
+    distanceLabel: '220 Mly · z = 0.0162',
+    redshift: 0.0162,
+    diameterMly: 65,
+    massOrDensityLabel: '~10¹⁶ M☉ Basin (~100k Galaxies)',
+    flowSummary: 'Central gravitational valley of the 520-Mly Laniakea watershed',
+    colorHex: '#f97316',
+    coreColorHex: '#ffedd5',
+    notes:
+      'Hidden behind the Milky Way’s Zone of Avoidance, the Norma Cluster sits at the gravitational bottom of the Laniakea Supercluster toward which our galaxy flows.',
+    dataSource: 'Cosmicflows-4 · ESO/VLT · Parkes HI',
+  },
+  {
+    id: 'cw-perseus-pisces',
+    name: 'Perseus–Pisces Supercluster',
+    catalogId: 'Abell 426 · Rival Basin',
+    category: 'supercluster',
+    categoryLabel: 'Supercluster Wall',
+    basinLabel: 'Perseus–Pisces Basin',
+    galLonDeg: 150.5,
+    galLatDeg: -13.3,
+    distanceMly: 250,
+    distanceLabel: '250 Mly · z = 0.0179',
+    redshift: 0.0179,
+    diameterMly: 300,
+    massOrDensityLabel: '~10¹⁶ M☉ Filament Wall',
+    flowSummary: 'Adjacent competing gravitational watershed opposite Laniakea',
+    colorHex: '#60a5fa',
+    coreColorHex: '#dbeafe',
+    notes:
+      'One of the longest coherent galaxy chains in the nearby universe (~300 Mly long), defining the major gravitational boundary bordering Laniakea on the opposite sky.',
+    dataSource: 'Cosmicflows-4 · DESI · XRISM (Perseus Core)',
+  },
+  {
+    id: 'cw-coma',
+    name: 'Coma Cluster & CfA2 Great Wall',
+    catalogId: 'Abell 1656 · >1,000 Galaxies',
+    category: 'supercluster',
+    categoryLabel: 'Supercluster Hub',
+    basinLabel: 'Coma Supercluster',
+    galLonDeg: 58.1,
+    galLatDeg: 88.0,
+    distanceMly: 321,
+    distanceLabel: '321 Mly · z = 0.0231',
+    redshift: 0.0231,
+    diameterMly: 120,
+    massOrDensityLabel: '1.4 × 10¹⁵ M☉ (Core)',
+    flowSummary: 'North Galactic Pole supercluster hub & dark-matter benchmark',
+    colorHex: '#fcd34d',
+    coreColorHex: '#fffbeb',
+    notes:
+      'Where Fritz Zwicky first inferred dark matter in 1933; anchors the 500-Mly CfA2 Great Wall arching high above the North Galactic Pole.',
+    dataSource: 'DESI 5-Yr · Cosmicflows-4 · HST',
+  },
+  {
+    id: 'cw-vela',
+    name: 'Vela Supercluster',
+    catalogId: 'VSCL · Zone of Avoidance',
+    category: 'supercluster',
+    categoryLabel: 'Supercluster Wall',
+    basinLabel: 'Vela–Shapley Corridor',
+    galLonDeg: 272.5,
+    galLatDeg: 0.5,
+    distanceMly: 375,
+    distanceLabel: '~375–800 Mly · z ≈ 0.06',
+    redshift: 0.06,
+    diameterMly: 280,
+    massOrDensityLabel: '~10¹⁶ M☉ Multi-Wall',
+    flowSummary: 'Adds hidden bulk-flow pull behind the Milky Way plane',
+    colorHex: '#fb7185',
+    coreColorHex: '#ffe4e6',
+    notes:
+      'Colossal multi-wall supercluster concealed directly behind the Milky Way’s dusty plane, helping explain the residual bulk velocity of the Local Group relative to the CMB.',
+    dataSource: 'SALT / AAOmega · Cosmicflows-4',
+  },
+  {
+    id: 'cw-shapley',
+    name: 'Shapley Concentration',
+    catalogId: 'Abell 3558 · Largest Local Basin',
+    category: 'supercluster',
+    categoryLabel: 'Supercluster Core',
+    basinLabel: 'Shapley Supercluster',
+    galLonDeg: 311.9,
+    galLatDeg: 30.7,
+    distanceMly: 650,
+    distanceLabel: '650 Mly · z = 0.048',
+    redshift: 0.048,
+    diameterMly: 220,
+    massOrDensityLabel: '>10¹⁶ M☉ (20+ Rich Clusters)',
+    flowSummary: 'Dominant macro-basin pulling Laniakea & Great Attractor (CF4/DESI)',
+    colorHex: '#f59e0b',
+    coreColorHex: '#fef3c7',
+    notes:
+      'Densest concentration of rich galaxy clusters in the nearby universe; 2024–2026 Cosmicflows-4 & DESI basin reconstructions suggest Laniakea itself may drain into Shapley.',
+    dataSource: 'Cosmicflows-4 · DESI 5-Yr Survey (2026)',
+  },
+  {
+    id: 'cw-bootes-void',
+    name: 'Boötes Supervoid',
+    catalogId: 'Great Nothing · Ø 330 Mly',
+    category: 'void',
+    categoryLabel: 'Giant Cosmic Void',
+    basinLabel: 'Inter-Filament Supervoid',
+    galLonDeg: 58.0,
+    galLatDeg: 68.0,
+    distanceMly: 700,
+    distanceLabel: '700 Mly · Ø 330 Mly',
+    redshift: 0.052,
+    diameterMly: 330,
+    massOrDensityLabel: '~60 Galaxies (vs ~2,000 avg)',
+    flowSummary: 'Colossal underdense bubble bounded by DESI galaxy filaments',
+    colorHex: '#818cf8',
+    coreColorHex: '#1e1b4b',
+    notes:
+      'One of the largest known cosmic voids—a 330-Mly-wide spherical emptiness where galaxies sit only along delicate internal gossamer tendrils.',
+    dataSource: 'DESI 5-Yr Survey (2026) · SDSS',
+  },
+  {
+    id: 'cw-abell-3128',
+    name: 'Abell 3128 (Euclid DR1-Foundation)',
+    catalogId: 'Abell 3128 · Horologium–Reticulum',
+    category: 'cluster',
+    categoryLabel: 'Euclid Lensing Cluster',
+    basinLabel: 'Horologium–Reticulum Supercluster',
+    galLonDeg: 264.8,
+    galLatDeg: -51.1,
+    distanceMly: 790,
+    distanceLabel: '790 Mly · z = 0.060',
+    redshift: 0.06,
+    diameterMly: 38,
+    massOrDensityLabel: '1.1 × 10¹⁵ M☉ (Lensing)',
+    flowSummary: 'Flagship dark-matter lensing & cosmic-web node in Euclid DR1',
+    colorHex: '#22d3ee',
+    coreColorHex: '#cffafe',
+    notes:
+      'Showcased in ESA Euclid DR1-Foundation (Nov 2026): wide-field weak-lensing maps trace invisible dark-matter bridges connecting Abell 3128 to the Horologium–Reticulum web.',
+    dataSource: 'ESA Euclid DR1-Foundation (Nov 2026)',
+  },
+  {
+    id: 'cw-lap1b',
+    name: 'LAP1-B / AMORE6 (Pop III Frontier)',
+    catalogId: 'JWST Lensed Pop III · z ≈ 6.6',
+    category: 'jwst-horizon',
+    categoryLabel: 'JWST Deep Horizon',
+    basinLabel: 'Cosmic Reionization (~800 Myr)',
+    galLonDeg: 165.0,
+    galLatDeg: -48.0,
+    distanceMly: 28200,
+    distanceLabel: 'z ≈ 6.6 · 13.0 Gyr Lookback',
+    redshift: 6.6,
+    diameterMly: 12,
+    massOrDensityLabel: 'Pristine Metal-Free Gas Candidate',
+    flowSummary: 'Outer cosmological horizon beacon (~28.2 Gly comoving)',
+    colorHex: '#34d399',
+    coreColorHex: '#d1fae5',
+    notes:
+      'Gravitationally lensed JWST discovery (2025–2026): shows virtually zero oxygen/metal lines in a low-mass halo, emerging as a leading candidate for primordial Population III stars.',
+    dataSource: 'NASA/ESA/CSA JWST NIRSpec (2025–2026)',
+  },
+  {
+    id: 'cw-mom-z14',
+    name: 'MoM-z14 (Cosmic Dawn Record)',
+    catalogId: 'MoM-z14 · z = 14.44 · 280 Myr',
+    category: 'jwst-horizon',
+    categoryLabel: 'JWST Cosmic Dawn',
+    basinLabel: 'Observable Universe Frontier',
+    galLonDeg: 242.0,
+    galLatDeg: 52.0,
+    distanceMly: 33800,
+    distanceLabel: 'z = 14.44 · 280 Myr Post-Big Bang',
+    redshift: 14.44,
+    diameterMly: 15,
+    massOrDensityLabel: '~10⁸ M☉ Primordial Starburst',
+    flowSummary: 'Farthest spectroscopically confirmed galaxy (~33.8 Gly comoving)',
+    colorHex: '#f43f5e',
+    coreColorHex: '#ffe4e6',
+    notes:
+      'Spectroscopically confirmed by JWST NIRSpec (2025–2026) at redshift z = 14.44—observed just 280 million years after the Big Bang, surprisingly bright and nitrogen-enriched.',
+    dataSource: 'NASA/ESA/CSA JWST Mirage or Miracle (MoM)',
+  },
+];
+
+export const COSMIC_WEB_FLOWS: CosmicWebFlowLink[] = [
+  // Laniakea Cosmicflows-4 peculiar-velocity streamlines
+  { fromId: 'cw-local-group', toId: 'cw-virgo', kind: 'laniakea-stream', label: 'Local Sheet → Virgo Flow' },
+  { fromId: 'cw-virgo', toId: 'cw-centaurus', kind: 'laniakea-stream', label: 'Virgo → Centaurus Stream' },
+  { fromId: 'cw-centaurus', toId: 'cw-great-attractor', kind: 'laniakea-stream', label: 'Great Attractor Infall' },
+  { fromId: 'cw-local-group', toId: 'cw-fornax', kind: 'laniakea-stream', label: 'Southern Laniakea Arm' },
+  { fromId: 'cw-fornax', toId: 'cw-hydra', kind: 'laniakea-stream', label: 'Fornax → Hydra Stream' },
+  { fromId: 'cw-hydra', toId: 'cw-great-attractor', kind: 'laniakea-stream', label: 'Hydra → Norma Convergence' },
+  { fromId: 'cw-great-attractor', toId: 'cw-shapley', kind: 'laniakea-stream', label: 'Laniakea → Shapley Bulk Flow' },
+  { fromId: 'cw-great-attractor', toId: 'cw-vela', kind: 'laniakea-stream', label: 'Zone-of-Avoidance Pull' },
+  // Inter-supercluster cosmic web filaments (DESI / Euclid)
+  { fromId: 'cw-virgo', toId: 'cw-coma', kind: 'cosmic-filament', label: 'Virgo–Coma Great Wall Filament' },
+  { fromId: 'cw-local-group', toId: 'cw-perseus-pisces', kind: 'cosmic-filament', label: 'Perseus–Pisces Watershed Bridge' },
+  { fromId: 'cw-fornax', toId: 'cw-abell-3128', kind: 'cosmic-filament', label: 'Euclid Southern Filament' },
+  { fromId: 'cw-coma', toId: 'cw-shapley', kind: 'cosmic-filament', label: 'Northern Supercluster Web' },
+  // Repulsive Local Void push
+  { fromId: 'cw-local-void', toId: 'cw-local-group', kind: 'void-repulsion', label: 'Local Void Repulsion (~260 km/s)' },
+  // Deep JWST Cosmic Dawn sightlines
+  { fromId: 'cw-local-group', toId: 'cw-mom-z14', kind: 'horizon-ray', label: 'JWST z=14.44 Sightline' },
+  { fromId: 'cw-local-group', toId: 'cw-lap1b', kind: 'horizon-ray', label: 'JWST Pop III Sightline' },
+];
+
+/**
+ * Maps physical Cosmic Web distance (50 Mly .. 850 Mly) monotonically onto
+ * [COSMIC_WEB_SHELL_MIN_RADIUS .. COSMIC_WEB_SHELL_MAX_RADIUS].
+ * Ultra-deep JWST Cosmic Dawn beacons (> 5,000 Mly comoving) map cleanly onto the
+ * outer cosmological horizon shell at COSMIC_WEB_HORIZON_RADIUS.
+ */
+export function mapCosmicWebMlyToSceneRadius(distanceMly: number): number {
+  if (distanceMly <= 0) return 0;
+  if (distanceMly >= 5000) {
+    return COSMIC_WEB_HORIZON_RADIUS;
+  }
+  const minLog = Math.log10(35);
+  const maxLog = Math.log10(850);
+  const valLog = Math.log10(Math.max(35, Math.min(850, distanceMly)));
+  const norm = Math.min(1, Math.max(0, (valLog - minLog) / (maxLog - minLog)));
+  return (
+    COSMIC_WEB_SHELL_MIN_RADIUS +
+    Math.pow(norm, 0.9) * (COSMIC_WEB_SHELL_MAX_RADIUS - COSMIC_WEB_SHELL_MIN_RADIUS)
+  );
+}
+
+/**
+ * Builds the 3D Laniakea & Cosmic Web scene layout centered on the Local Group.
+ */
+export function buildCosmicWebSceneNodes(): CosmicWebSceneNode[] {
+  return COSMIC_WEB_NODES.map((record) => {
+    const isOrigin = record.id === 'cw-local-group' || record.distanceMly <= 0;
+    const abs = galacticToCartesianMly(record.galLonDeg, record.galLatDeg, Math.max(1, record.distanceMly));
+    const dist = Math.hypot(abs.x, abs.y, abs.z);
+
+    let dirX = 0;
+    let dirY = 0;
+    let dirZ = 0;
+    let sceneRadius = 0;
+
+    if (!isOrigin && dist > 1e-6) {
+      dirX = abs.x / dist;
+      dirY = abs.y / dist;
+      dirZ = abs.z / dist;
+      sceneRadius = mapCosmicWebMlyToSceneRadius(record.distanceMly);
+    }
+
+    let visualRadius: number;
+    if (isOrigin) {
+      visualRadius = 15;
+    } else if (record.category === 'void') {
+      visualRadius = Math.min(46, Math.max(24, 14 + Math.sqrt(record.diameterMly) * 1.55));
+    } else if (record.category === 'jwst-horizon') {
+      visualRadius = 11.5;
+    } else if (record.category === 'supercluster') {
+      visualRadius = Math.min(30, Math.max(16, 10 + Math.pow(record.diameterMly, 0.42) * 1.7));
+    } else {
+      visualRadius = Math.min(20, Math.max(11, 8 + Math.pow(record.diameterMly, 0.4) * 1.6));
+    }
+
+    return {
+      record,
+      dirX,
+      dirY,
+      dirZ,
+      sceneX: dirX * sceneRadius,
+      sceneY: dirY * sceneRadius,
+      sceneZ: dirZ * sceneRadius,
+      sceneRadius,
+      visualRadius,
+      isOrigin,
+    };
+  });
+}
+
+export function filterCosmicWebNodes(
+  nodes: CosmicWebSceneNode[],
+  filters: CosmicWebFilters
+): CosmicWebSceneNode[] {
+  const q = filters.query.trim().toLowerCase();
+  return nodes.filter((node) => {
+    if (filters.category !== 'all' && !node.isOrigin && node.record.category !== filters.category) {
+      return false;
+    }
+    if (q.length > 0) {
+      const r = node.record;
+      const hay = [
+        r.name,
+        r.catalogId,
+        r.categoryLabel,
+        r.basinLabel,
+        r.flowSummary,
+        r.dataSource,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 }

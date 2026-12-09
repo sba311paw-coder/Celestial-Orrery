@@ -1,19 +1,32 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  CameraEasingId,
+  DEFAULT_CAMERA_EASING,
+  evaluateCameraEasing,
+  evaluateCameraEasingVelocity,
+} from '../data/cameraEasing';
 import { computeOrbitSnapDistance, StarSystemData } from '../data/systems';
 import { BuiltMoon, BuiltPlanet, BuiltStar } from './celestialModels';
 
 export type CameraViewMode = 'top-down' | 'isometric' | 'system-follow';
+export type CameraFlightKind = 'interplanetary' | 'scale-shift';
 
 export interface CameraFlightState {
   pendingInit: boolean;
   active: boolean;
   isFastTravel: boolean;
+  flightKind: CameraFlightKind;
   progress: number;
   duration: number;
   arcHeight: number;
+  lateralArc: number;
+  travelDist: number;
+  velocityNorm: number;
   startPos: THREE.Vector3;
   startTarget: THREE.Vector3;
+  prevFramePos: THREE.Vector3;
+  travelTangent: THREE.Vector3;
   useCustomGoal: boolean;
   customGoalPos: THREE.Vector3;
   customGoalTarget: THREE.Vector3;
@@ -43,17 +56,25 @@ const _camRadial = new THREE.Vector3();
 const _camTangent = new THREE.Vector3();
 const _camDelta = new THREE.Vector3();
 const _moonWorld = new THREE.Vector3();
+const _flightSide = new THREE.Vector3();
+const _flightUp = new THREE.Vector3(0, 1, 0);
 
 export function createCameraFlightState(): CameraFlightState {
   return {
     pendingInit: false,
     active: false,
     isFastTravel: false,
+    flightKind: 'interplanetary',
     progress: 0,
     duration: 1.2,
     arcHeight: 0,
+    lateralArc: 0,
+    travelDist: 0,
+    velocityNorm: 0,
     startPos: new THREE.Vector3(),
     startTarget: new THREE.Vector3(),
+    prevFramePos: new THREE.Vector3(),
+    travelTangent: new THREE.Vector3(0, 0, -1),
     useCustomGoal: false,
     customGoalPos: new THREE.Vector3(),
     customGoalTarget: new THREE.Vector3(),
@@ -259,6 +280,7 @@ export function stepCameraFlightAndTracking(params: {
   dt: number;
   isSoftwareGl: boolean;
   prefersReducedMotion: boolean;
+  easingCurve?: CameraEasingId;
   prevPlanetPos: Map<string, THREE.Vector3>;
   prevMoonPos: Map<string, THREE.Vector3>;
   goalTargetScratch: THREE.Vector3;
@@ -273,6 +295,7 @@ export function stepCameraFlightAndTracking(params: {
     dt,
     isSoftwareGl,
     prefersReducedMotion,
+    easingCurve = DEFAULT_CAMERA_EASING,
     prevPlanetPos,
     prevMoonPos,
     goalTargetScratch,
@@ -290,8 +313,10 @@ export function stepCameraFlightAndTracking(params: {
     }
     flight.startPos.copy(camera.position);
     flight.startTarget.copy(controls.target);
+    flight.prevFramePos.copy(camera.position);
     const travelDist = flight.startPos.distanceTo(goalPosScratch);
     const targetShift = flight.startTarget.distanceTo(goalTargetScratch);
+    flight.travelDist = travelDist;
     const epsilon = flight.isFastTravel ? 0.02 : 0.05;
 
     if (travelDist < epsilon && targetShift < epsilon) {
@@ -301,6 +326,8 @@ export function stepCameraFlightAndTracking(params: {
       controls.update();
       flight.active = false;
       flight.isFastTravel = false;
+      flight.flightKind = 'interplanetary';
+      flight.velocityNorm = 0;
       flight.useCustomGoal = false;
       if (wasFastTravel) {
         onFastTravelComplete?.();
@@ -308,6 +335,23 @@ export function stepCameraFlightAndTracking(params: {
     } else {
       flight.active = true;
       flight.progress = 0;
+      flight.velocityNorm = 0;
+      _camDelta.subVectors(goalPosScratch, flight.startPos);
+      if (_camDelta.lengthSq() > 1e-6) {
+        flight.travelTangent.copy(_camDelta).normalize();
+      } else {
+        flight.travelTangent.set(0, 0, -1);
+      }
+
+      const curveLateralMult =
+        easingCurve === 'slingshot-arc'
+          ? 0.14
+          : easingCurve === 'orbital-glide'
+            ? 0.075
+            : easingCurve === 'harmonic-spring'
+              ? 0.045
+              : 0;
+
       if (flight.isFastTravel) {
         const fastParams = computeFastTravelFlightParams(
           travelDist,
@@ -316,12 +360,22 @@ export function stepCameraFlightAndTracking(params: {
         );
         flight.duration = fastParams.duration;
         flight.arcHeight = fastParams.arcHeight;
+        flight.lateralArc = prefersReducedMotion
+          ? 0
+          : Math.min(travelDist * curveLateralMult, 14);
       } else {
+        const scaleShiftBonus = flight.flightKind === 'scale-shift' ? 0.25 : 0;
         flight.duration = prefersReducedMotion
           ? 0.25
-          : THREE.MathUtils.clamp(0.85 + travelDist * 0.011, 0.95, 1.75);
+          : THREE.MathUtils.clamp(0.85 + travelDist * 0.011 + scaleShiftBonus, 0.95, 1.85);
         flight.arcHeight =
-          prefersReducedMotion || targetShift < 4 ? 0 : Math.min(travelDist * 0.14, 14);
+          prefersReducedMotion || (targetShift < 4 && flight.flightKind !== 'scale-shift')
+            ? 0
+            : Math.min(travelDist * 0.14, 15);
+        flight.lateralArc =
+          prefersReducedMotion || targetShift < 3
+            ? 0
+            : Math.min(travelDist * curveLateralMult, 11);
       }
     }
   }
@@ -333,14 +387,37 @@ export function stepCameraFlightAndTracking(params: {
     } else {
       computeCameraGoalPose(goalInput, goalTargetScratch, goalPosScratch);
     }
+    flight.prevFramePos.copy(camera.position);
     flight.progress = Math.min(1, flight.progress + dt / flight.duration);
     const t = flight.progress;
-    const eased = t * t * t * (t * (t * 6 - 15) + 10);
+    const eased = prefersReducedMotion
+      ? t * t * (3 - 2 * t)
+      : evaluateCameraEasing(easingCurve, t);
+    flight.velocityNorm = prefersReducedMotion
+      ? 0
+      : evaluateCameraEasingVelocity(easingCurve, t);
 
     controls.target.lerpVectors(flight.startTarget, goalTargetScratch, eased);
     camera.position.lerpVectors(flight.startPos, goalPosScratch, eased);
+
+    const arcEnvelope = Math.sin(Math.PI * eased);
     if (flight.arcHeight > 0) {
-      camera.position.y += Math.sin(Math.PI * eased) * flight.arcHeight;
+      camera.position.y += arcEnvelope * flight.arcHeight;
+    }
+    if (flight.lateralArc > 0) {
+      _camDelta.subVectors(goalPosScratch, flight.startPos);
+      if (_camDelta.lengthSq() > 1e-4) {
+        _flightSide.crossVectors(_camDelta, _flightUp);
+        if (_flightSide.lengthSq() > 1e-4) {
+          _flightSide.normalize();
+          camera.position.addScaledVector(_flightSide, arcEnvelope * flight.lateralArc);
+        }
+      }
+    }
+
+    _camDelta.subVectors(camera.position, flight.prevFramePos);
+    if (_camDelta.lengthSq() > 1e-7) {
+      flight.travelTangent.copy(_camDelta).normalize();
     }
 
     controls.minDistance = goalInput.focusedParallaxStarPos ? 4 : 1.5;
@@ -356,6 +433,8 @@ export function stepCameraFlightAndTracking(params: {
       controls.update();
       flight.active = false;
       flight.isFastTravel = false;
+      flight.flightKind = 'interplanetary';
+      flight.velocityNorm = 0;
       flight.useCustomGoal = false;
       controls.enableDamping = !isSoftwareGl;
       if (wasFastTravel) {
@@ -364,6 +443,8 @@ export function stepCameraFlightAndTracking(params: {
     }
     return;
   }
+
+  flight.velocityNorm = 0;
 
   const {
     focusedMoon,

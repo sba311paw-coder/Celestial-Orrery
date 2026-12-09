@@ -1,14 +1,16 @@
 # Celestial-Orrery
 
-![Celestial-Orrery — All 24 Galaxies Cosmic Panorama (55 Mly)](./celestial-orrery-solar-2027-11-23.png)
+![Celestial-Orrery — All 36 Galaxies Cosmic Panorama (140 Mly)](./celestial-orrery-36-galaxies-2031-02-16.png)
 
 ## Introduction
 
-**Celestial-Orrery** is an interactive, multi-scale 3D astronomical simulator built with React, TypeScript, Tailwind CSS, and Three.js. Starting from the **Solar System (Sol)** and **Voyager 1 & 2** crossing the heliopause, it expands outward through nearby exoplanet systems (**TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**), the 50+ star local neighborhood, the **Milky Way Galaxy (100 kly)** with public-domain black holes, and **24 clickable neighboring galaxies spanning 55 million light-years** out to the Virgo Cluster.
+**Celestial-Orrery** is an interactive, multi-scale 3D astronomical simulator built with React, TypeScript, Tailwind CSS, and Three.js. Starting from the **Solar System (Sol)** and **Voyager 1 & 2** crossing the heliopause, it expands outward through nearby exoplanet systems (**TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**, **Barnard's Star**, plus live imports from the **NASA Exoplanet Archive**), the 51-star local neighborhood, the **Milky Way Galaxy (100 kly)** with 15 public-domain black holes, **36 clickable neighboring galaxies spanning 140 million light-years**, and **15 Cosmic Web superclusters, voids, and JWST Cosmic Dawn landmarks**.
 
-Every orbital position, stellar coordinate, black hole record, spacecraft trajectory, and extragalactic map is grounded in publicly available scientific data (NASA/JPL Horizons, ESA Gaia DR3/DR4, Cosmicflows-4, Event Horizon Telescope, JWST, Hubble, and Chandra), running directly in the browser with Newton–Raphson Keplerian mechanics and no external API keys required for the 3D simulation.
+Every orbital position, stellar coordinate, black hole record, spacecraft trajectory, and extragalactic map is grounded in publicly available scientific data (NASA/JPL Horizons & SBDB, NASA Exoplanet Archive, CDS SIMBAD, ESA Gaia DR3, Cosmicflows-4, Event Horizon Telescope, JWST, Hubble, and Chandra), running directly in the browser with Newton–Raphson Keplerian mechanics and no external API keys required for the 3D simulation.
 
-## Visual Tour: From the Solar System to All 24 Galaxies
+> **Official Documentation:** For the complete engineering architecture, scientific catalog tables, API specification, state model, module directory, and official code review record, see [`DOCUMENTATION.md`](./DOCUMENTATION.md).
+
+## Visual Tour: From the Solar System to 36 Galaxies & the Cosmic Web
 
 ### 1. Solar System & Inner Planetary Architecture
 
@@ -38,14 +40,21 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 | ![Andromeda Galaxy M31 3D Spiral Structure](./celestial-orrery-solar-2028-02-20.png) | ![Local Group Filaments and Andromeda Merger Bridge](./celestial-orrery-solar-2028-01-15.png) |
 | *Interactive 3D model of Andromeda (2.54 Mly, ~1 trillion stars) with authentic inclination, spiral arms, luminous core bulge, and clickable planetary/spectroscopic telemetry.* | *3D Local Group map showing the Milky Way, Magellanic satellites, Triangulum (M33), and the dashed gravitational approach bridge toward Andromeda.* |
 
-### 5. All 24 Galaxies — Local Group to the Virgo Cluster (55 Mly)
+### 5. Milky Way Fermi & eROSITA Bubbles & Cosmic Web Horizon
 
-![All 24 Galaxies and Virgo Cluster Superstructure](./celestial-orrery-solar-2028-01-30.png)
-*Wide 55-million-light-year panoramic view framing all 24 mapped galaxies across the Local Group, Sculptor Group, M81/M82 Group, Centaurus A, Pinwheel (M101), Whirlpool (M51), Sombrero (M104), and Virgo A (M87) with calibrated distance rings, vertical drop-stems, and relativistic AGN jets.*
+| Milky Way — Fermi & eROSITA Bubbles, Black Holes & Halo Clusters | Cosmic Web — Laniakea, Supervoids & JWST Cosmic Dawn (z = 14.44) |
+| :---: | :---: |
+| ![Milky Way Fermi and eROSITA Bubbles with Black Holes and Halo Clusters](./celestial-orrery-milky-way-2029-01-20.png) | ![Cosmic Web Superclusters, Voids, and JWST Cosmic Dawn Frontier](./celestial-orrery-cosmic-web-2030-06-05.png) |
+| *Edge-on 100 kly Milky Way view showcasing the bipolar Fermi gamma-ray and eROSITA X-ray bubbles rising from Sagittarius A\*, alongside Gaia BH1/BH3, V404 Cygni, Westerlund 1, 47 Tucanae, and Rubin-GC1.* | *Large-scale Cosmic Web panorama mapping Laniakea, Virgo, Fornax, Great Attractor, Shapley Concentration, Coma Wall, Boötes Supervoid, Local Void, Abell 3128, and JWST Cosmic Dawn records (`MoM-z14`, `LAP1-B / AMORE6`).* |
+
+### 6. All 36 Galaxies — Local Group to Fornax, Virgo & NGC 4993 (140 Mly)
+
+![All 36 Galaxies Cosmic Panorama spanning 140 Million Light-Years](./celestial-orrery-36-galaxies-2031-02-16.png)
+*Wide 140-million-light-year panoramic view framing all 36 mapped galaxies across the Local Group, ultra-faint Rubin/UNIONS dwarfs (Aquarius IV, Leo VI, Ursa Major III), Sculptor, M81/M82, Centaurus A, Pinwheel (M101), Whirlpool (M51), Sombrero (M104), Fornax A, Virgo A (M87), and the GW170817 kilonova host NGC 4993 with calibrated distance rings, vertical drop-stems, and relativistic AGN jets.*
 
 ## Latest Application Updates
 
-- **24-Galaxy Extragalactic & Milky Way Explorer (`Shift+\`)**: Seamless scale switching between the **Milky Way (100 kly)** (BeSSeL spiral arms, Orion Spur Solar System beacon, Carina Nebula, Omega Centauri) and **All 24 Galaxies (55 Mly)** mapped in Cosmicflows-4 Galactic coordinates with clickable 3D selection, region/search filtering, gravitational filaments, and relativistic jets on M87 and Centaurus A.
+- **36-Galaxy Extragalactic, Milky Way & Cosmic Web Explorer (`Shift+\`)**: Seamless scale switching between the **Milky Way (100 kly)** (BeSSeL spiral arms, bipolar Fermi & eROSITA bubbles, 12 landmarks, and galactic black holes), **All 36 Galaxies (140 Mly)** mapped in Cosmicflows-4 Galactic coordinates with clickable 3D selection, gravitational filaments, and relativistic AGN jets, and the **15-Node Cosmic Web** reaching superclusters, supervoids, and JWST Cosmic Dawn landmarks.
 - **Interactive Galaxy Rotation, 3D Spin & Refined Zoom Gestures**: Toggle disk rotation (`Rotation: On / Off`), adjust rotation speed (`0.5×–4×`), enable 3D turntable spin, and zoom smoothly across scales via wheel/pinch gestures, `−`/`+` controls, logarithmic zoom slider, and one-click **Zoom Out All**.
 - **Planets, Atmospheric & ISM Spectroscopy Data per Galaxy**: Clicking any galaxy displays scientifically grounded planetary status (confirmed Milky Way exoplanets, peer-reviewed extragalactic planet candidates `M51-ULS-1b` and `PA-99-N2 b`, JWST metal-poor protoplanetary disks in the SMC/LMC) alongside metallicity and spectroscopic species data.
 - **Public-Domain Black Holes & Voyager 1 & 2 Interstellar Tracker**: Visualizes public-domain Milky Way and extragalactic black holes (**Sagittarius A\***, **Gaia BH21**, **Gaia BH3**, **Cygnus X-1**, **Omega Centauri IMBH**, **M87\***, **Centaurus A**) with high-resolution event-horizon shadows and Schwarzschild radius metrics, plus a dedicated **Voyager 1 & 2** tab tracking live heliocentric AU, velocity, and one-way light-time across the heliopause.
@@ -57,7 +66,7 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 
 ## Key Features
 
-- **Multi-Scale Universe**: 5 simulatable star systems (**Sol**, **TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**), 50+ nearby stars in **Star Cluster View (`\`)**, the **Milky Way (100 kly)**, and **24 neighboring galaxies (55 Mly)**.
+- **Multi-Scale Universe**: 6 built-in star systems (**Sol**, **TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**, **Barnard's Star**) + live **NASA Exoplanet Archive** imports, 51 nearby stars in **Star Cluster View (`\`)**, the **Milky Way (100 kly)**, **36 neighboring galaxies (140 Mly)**, and **15 Cosmic Web & JWST Cosmic Dawn structures**.
 - **Keplerian Orbital Simulation, Orbit Snap (`Shift+M`) & Fast Travel**: Real-time elliptical orbits, inclination, axial tilt, sidereal spin, moons, logarithmic time-scale playback (`FWD`/`REV`), UTC epoch jumping, and smooth interstellar transitions.
 - **3D Planetary Interior Cutaway (`Shift+Q`) & Exoplanet Surface Viewer (`Shift+I`)**: Animated 90° octant interior cross-sections (core, mantle, metallic hydrogen, oceans, crust) and interactive 3D procedural surface terrain probing.
 - **Discovery Mode (`/`), Mass–Orbit HZ Chart (`Shift+H`) & Bio-Signatures (`Shift+Z`)**: ESI habitable-zone filtering, Recharts Mass–Orbit clustering chart, and atmospheric disequilibrium spectroscopy overlays.
@@ -113,7 +122,7 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 | `npm run build` | Builds the optimized production bundle into `dist/`. |
 | `npm run preview` | Serves the production build from `dist/` locally for verification. |
 | `npm run lint` | Runs TypeScript type-checking (`tsc --noEmit`). |
-| `npm test` | Runs the Vitest unit test suite (19 test files / 186 tests). |
+| `npm test` | Runs the Vitest unit test suite (31 test files / 288 tests). |
 | `npm run clean` | Removes `dist/` build artifacts. |
 
 ## Project Structure & Key Components
@@ -145,8 +154,8 @@ src/
 │   ├── SolarSystemNotesModal.tsx    # Reference catalog, editable field notes & live Google Search grounded updates
 │   └── KeyboardShortcutsModal.tsx   # Interactive reference for all keyboard shortcuts (?)
 ├── data/
-│   ├── __tests__/                   # 19 Vitest suites (186 tests covering orbits, galaxies, voyage, glossary, XR, etc.)
-│   ├── galacticCatalog.ts           # Milky Way spiral arms, landmarks, 24-galaxy catalog & logarithmic zoom math
+│   ├── __tests__/                   # 31 Vitest suites (288 tests covering orbits, galaxies, CR3BP, live APIs, XR, etc.)
+│   ├── galacticCatalog.ts           # Milky Way spiral arms, landmarks, 36-galaxy & 15-node Cosmic Web catalog
 │   ├── blackHoles.ts                # Public-domain Milky Way & extragalactic black hole catalog (Gaia/EHT/Chandra/HST)
 │   ├── voyagerMissions.ts           # NASA/JPL Horizons Voyager 1 & 2 ephemeris & heliopause trajectory solver
 │   ├── celestialVoyage.ts           # 25-stop, 5-chapter guided tour itinerary from Earth to the 24-galaxy panorama
@@ -168,4 +177,4 @@ src/
 
 ## Keyboard Shortcuts
 
-Press `?` inside the app to view all shortcuts, including `Space` (play/pause), `1`–`5` (switch star systems), `←`/`→` (cycle bodies), `Shift+\` (Galaxy & 24-Galaxy Explorer), `\` (Star Cluster View), `Shift+Q` (Planetary Interior Cutaway), `Shift+I` (Exoplanet Surface Viewer), `Shift+H` (Mass–Orbit HZ Chart), `Shift+M` (Orbit Snap lock), `Shift+Z` (Bio-Signatures), `Shift+N` (N-Body Perturbations), `Shift+W` (All Velocity Vectors), `U` (Constellations), `/` (Discovery Mode), `=` (Scale Comparison), `.` (Light-Travel Delay), `Z` (habitable zone), `V` (camera perspective), `S` (PNG screenshot), and `H` (Zen mode).
+Press `?` inside the app to view all shortcuts, including `Space` (play/pause), `1`–`9` (switch built-in & NASA imported star systems), `←`/`→` (cycle bodies), `Shift+\` (Galaxy, 36-Galaxy & Cosmic Web Explorer), `\` (Star Cluster View), `Shift+Q` (Planetary Interior Cutaway), `Shift+I` (Exoplanet Surface Viewer), `Shift+H` (Mass–Orbit HZ Chart), `Shift+M` (Orbit Snap lock), `Shift+Z` (Bio-Signatures), `Shift+N` (N-Body Perturbations), `Shift+W` (All Velocity Vectors), `U` (Constellations), `/` (Discovery Mode), `=` (Scale Comparison), `.` (Light-Travel Delay), `Z` (habitable zone), `V` (camera perspective), `S` (PNG screenshot), and `H` (Zen mode).

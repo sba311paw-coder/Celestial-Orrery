@@ -37,6 +37,11 @@ import {
   formatFastTravelDistanceAU,
   formatFastTravelPeriod,
 } from '../data/fastTravel';
+import {
+  CAMERA_EASING_PRESETS,
+  getCameraEasingPreset,
+  sampleCameraEasingSparkline,
+} from '../data/cameraEasing';
 import { formatLightYears } from '../data/starClusterCatalog';
 import { HabitabilityTier } from '../data/habitability';
 import {
@@ -54,6 +59,11 @@ import {
   MAX_STAR_GLOW_INTENSITY,
   MIN_STAR_GLOW_INTENSITY,
 } from '../data/starGlow';
+import {
+  DEFAULT_LAGRANGE_GLOW_INTENSITY,
+  MAX_LAGRANGE_GLOW_INTENSITY,
+  MIN_LAGRANGE_GLOW_INTENSITY,
+} from '../data/lagrangeNotifications';
 import { LIGHTING_ENVIRONMENT_PRESETS } from '../data/lightingEnvironment';
 import { computeLuminosityClassOpticalProfile } from '../data/stellarBloomOptics';
 import { StarSystemData } from '../data/systems';
@@ -410,6 +420,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     showLagrangeContours,
     showLagrangePath,
     showLagrangeSparklines,
+    lagrangeCrossingGlowIntensity,
     showHaloOrbits,
     showHillSphere,
     showStabilityHeatmap,
@@ -451,7 +462,21 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     vrEnvironmentDesktopPreview,
     arScalePreset,
     arHitTestPlacement,
+    cameraEasingCurve,
+    showTrajectoryParticles,
   } = displaySettings;
+
+  const activeEasingPreset = getCameraEasingPreset(cameraEasingCurve);
+  const activeEasingSparklinePath = useMemo(() => {
+    const samples = sampleCameraEasingSparkline(cameraEasingCurve, 22);
+    return samples
+      .map((y, idx) => {
+        const px = 2 + (idx / (samples.length - 1)) * 44;
+        const py = 18 - y * 14;
+        return `${idx === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
+      })
+      .join(' ');
+  }, [cameraEasingCurve]);
 
   const activeVrEnvPreset = getVrEnvironmentPreset(vrEnvironment);
   const activeArScalePreset = getArScalePreset(arScalePreset);
@@ -459,8 +484,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const isArActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'ar';
 
   const direction = timeScaleDaysPerSec < 0 ? -1 : 1;
-  const isSlowMoEngaged = isPlaying && eclipseDilatedSpeed !== null;
-  const displayedSpeed = isSlowMoEngaged ? eclipseDilatedSpeed : timeScaleDaysPerSec;
   const absSpeed = Math.abs(timeScaleDaysPerSec);
   const sliderVal = speedToSlider(absSpeed);
 
@@ -627,6 +650,87 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   )}
                 </div>
               )}
+
+              {/* Camera Trajectory Easing Curve & Particle Effects */}
+              <div className="pt-1.5 border-t border-slate-800/70 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <svg
+                      width="48"
+                      height="20"
+                      viewBox="0 0 48 20"
+                      aria-hidden="true"
+                      className="shrink-0 rounded border border-slate-800/90 bg-[#050811]"
+                    >
+                      <line
+                        x1="2"
+                        y1="18"
+                        x2="46"
+                        y2="4"
+                        stroke="rgba(148,163,184,0.22)"
+                        strokeWidth="1"
+                        strokeDasharray="2 2"
+                      />
+                      <path
+                        d={activeEasingSparklinePath}
+                        fill="none"
+                        stroke={activeEasingPreset.accentHex}
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-medium text-slate-200 truncate">
+                        Easing · {activeEasingPreset.label}
+                      </div>
+                      <div className="text-[9px] text-slate-500 truncate">
+                        {activeEasingPreset.description}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={showTrajectoryParticles}
+                    onClick={() => onToggleSetting('showTrajectoryParticles')}
+                    title="Toggle camera trajectory stardust & velocity filaments during flights"
+                    className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
+                      showTrajectoryParticles
+                        ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
+                        : 'border-slate-800 bg-[#0a0f1c] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>{showTrajectoryParticles ? 'Particles On' : 'Particles Off'}</span>
+                  </button>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Camera transition easing curve"
+                  className="grid grid-cols-5 gap-1"
+                >
+                  {CAMERA_EASING_PRESETS.map((preset) => {
+                    const active = preset.id === cameraEasingCurve;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onUpdateSettings({ cameraEasingCurve: preset.id })}
+                        title={`${preset.label}: ${preset.description}`}
+                        className={`px-1.5 py-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer truncate border ${
+                          active
+                            ? 'bg-sky-500/20 text-white border-sky-400/60'
+                            : 'bg-[#0a0f1c] text-slate-400 border-slate-800/90 hover:text-slate-200 hover:border-slate-700'
+                        }`}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Destination List (Star Systems + Planets) */}
@@ -1327,6 +1431,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               fastTravelTransit.distanceLy > 0
                 ? `· ${formatLightYears(fastTravelTransit.distanceLy)}`
                 : `· ${fastTravelTransit.systemShortLabel}`}
+              {fastTravelTransit.easingLabel ? ` · ${fastTravelTransit.easingLabel}` : ''}
             </span>
           </div>
         </div>
@@ -2934,6 +3039,49 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 {showLagrangeSparklines ? 'On' : 'Off'}
               </span>
             </button>
+
+            <label
+              htmlFor="lagrange-crossing-glow-slider"
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/80 bg-slate-900/60 text-[11px] text-slate-300 whitespace-nowrap shrink-0"
+              title="Adjust glow intensity of Lagrange potential threshold crossing indicators (3D viewport & HUD)"
+            >
+              <span
+                aria-hidden="true"
+                className="w-2.5 h-2.5 rounded-full shrink-0 border border-amber-300/70"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(254, 240, 138, 0.95) 0%, rgba(251, 191, 36, 0.85) 55%, rgba(56, 189, 248, 0.5) 100%)',
+                  opacity: Math.max(0.35, Math.min(1, 0.35 + lagrangeCrossingGlowIntensity * 0.4)),
+                  boxShadow: `0 0 ${Math.round(3 + lagrangeCrossingGlowIntensity * 5)}px rgba(251, 191, 36, ${Math.min(0.95, 0.32 + lagrangeCrossingGlowIntensity * 0.32)})`,
+                }}
+              />
+              <span>Crossing Glow</span>
+              <input
+                id="lagrange-crossing-glow-slider"
+                type="range"
+                min={MIN_LAGRANGE_GLOW_INTENSITY}
+                max={MAX_LAGRANGE_GLOW_INTENSITY}
+                step={0.05}
+                value={lagrangeCrossingGlowIntensity}
+                aria-label="Lagrange crossing glow intensity"
+                onChange={(e) =>
+                  onUpdateSettings({ lagrangeCrossingGlowIntensity: Number(e.target.value) })
+                }
+                className="orrery-slider w-14 sm:w-16"
+              />
+              <button
+                type="button"
+                onDoubleClick={() =>
+                  onUpdateSettings({
+                    lagrangeCrossingGlowIntensity: DEFAULT_LAGRANGE_GLOW_INTENSITY,
+                  })
+                }
+                title="Double-click to reset Lagrange crossing glow intensity to 100%"
+                className="font-mono-tabular text-[11px] font-medium text-amber-300 w-9 text-right whitespace-nowrap cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 rounded"
+              >
+                {Math.round(lagrangeCrossingGlowIntensity * 100)}%
+              </button>
+            </label>
 
             <button
               type="button"

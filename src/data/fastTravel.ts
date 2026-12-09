@@ -39,6 +39,7 @@ export interface FastTravelTransitState {
   distanceLy?: number;
   isInterstellar?: boolean;
   swatchColor: string;
+  easingLabel?: string;
 }
 
 /**
