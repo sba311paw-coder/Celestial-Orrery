@@ -115,6 +115,15 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
    ```
 5. Open **`http://localhost:3000`** in your browser.
 
+## Android app
+
+Celestial Orrery is ready to be packaged as a full-screen Android **Trusted Web Activity (TWA)** using [PWABuilder](https://www.pwabuilder.com/) against the live deployment (`https://intergalactic-celestial-orrery.ai.studio`).
+
+After generating the Android signing key in PWABuilder (or Play App Signing), configure these server secrets in **Settings > Secrets** so `GET /.well-known/assetlinks.json` verifies the app and removes the browser address bar:
+
+- `ANDROID_PACKAGE_NAME` *(optional)* — Android application ID (defaults to `com.sba311paw.celestialorrery`).
+- `ANDROID_SHA256_FINGERPRINTS` — Comma-separated SHA-256 certificate fingerprints from your signing key(s). When empty, `/.well-known/assetlinks.json` returns `404`.
+
 ## Available Scripts
 
 | Command | Description |

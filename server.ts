@@ -17,6 +17,7 @@ import {
   sanitizeExoplanetQuery,
   sanitizeSbdbQuery,
 } from './src/data/liveAstronomy';
+import { registerAndroidAssetLinksRoute } from './src/utils/assetLinks';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -399,6 +400,9 @@ async function startServer() {
       groundingConfigured: Boolean(resolveGeminiApiKey()),
     });
   });
+
+  // Android Trusted Web Activity Digital Asset Links (registered before static & SPA handlers)
+  registerAndroidAssetLinksRoute(app);
 
   app.post('/api/astronomy/briefing', async (req: Request, res: Response) => {
     if (!checkProxyRateLimit(req)) {
