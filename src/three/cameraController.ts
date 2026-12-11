@@ -6,6 +6,7 @@ import {
   DEFAULT_CAMERA_EASING,
   evaluateCameraEasing,
   evaluateCameraEasingVelocity,
+  evaluateSpringArcEnvelope,
   getCameraEasingPreset,
   ScalarSpringStepResult,
   SpringPhysicsParams,
@@ -635,11 +636,12 @@ export function stepCameraFlightAndTracking(params: {
 
     if (flight.springActive && !prefersReducedMotion) {
       // Moving planetary body pursuit: advance spring equilibrium seamlessly alongside orbiting bodies
-      // so fast inner planets (e.g. Mercury, TRAPPIST-1b) never cause steady-state tracking lag.
+      // with C2 quintic smootherstep weight so fast inner planets (e.g. Mercury, TRAPPIST-1b) lock cleanly.
       if (flight.hasPrevGoal) {
         _goalPosShift.subVectors(goalPosScratch, flight.prevGoalPos);
         _goalTargetShift.subVectors(goalTargetScratch, flight.prevGoalTarget);
-        const pursuitWeight = THREE.MathUtils.clamp(flight.progress * 1.15, 0, 1);
+        const pursuitU = THREE.MathUtils.clamp(flight.progress / 0.85, 0, 1);
+        const pursuitWeight = pursuitU * pursuitU * pursuitU * (pursuitU * (pursuitU * 6 - 15) + 10);
         if (_goalPosShift.lengthSq() > 1e-9 && pursuitWeight > 0) {
           flight.springPos.addScaledVector(_goalPosShift, pursuitWeight);
         }
@@ -680,18 +682,27 @@ export function stepCameraFlightAndTracking(params: {
       controls.target.copy(flight.springTarget);
       camera.position.copy(flight.springPos);
 
-      // Smooth orbital sweep arc peaking mid-flight and decaying cleanly to zero upon capture
-      const arcEnvelope = Math.sin(Math.PI * THREE.MathUtils.clamp(timeProgress, 0, 1)) * (1 - timeProgress * 0.15);
-      if (flight.arcHeight > 0 && arcEnvelope > 1e-4) {
-        camera.position.y += arcEnvelope * flight.arcHeight;
+      // C2 spring-coupled orbital sweep arc peaking near max spring speed and decaying exponentially
+      // at the camera spring's natural frequency ω0 (zero arrival velocity kink, zero premature snap).
+      const activeOmega0 = Math.sqrt(
+        Math.max(1e-4, flight.activePosSpring.stiffness) /
+          Math.max(1e-4, flight.activePosSpring.mass)
+      );
+      const arcEnvelope = evaluateSpringArcEnvelope(flight.elapsedSec, activeOmega0);
+      let arcOffsetY = 0;
+      let arcOffsetLat = 0;
+      if (flight.arcHeight > 0 && arcEnvelope > 1e-5) {
+        arcOffsetY = arcEnvelope * flight.arcHeight;
+        camera.position.y += arcOffsetY;
       }
-      if (flight.lateralArc > 0 && arcEnvelope > 1e-4) {
+      if (flight.lateralArc > 0 && arcEnvelope > 1e-5) {
         _camDelta.subVectors(goalPosScratch, flight.startPos);
         if (_camDelta.lengthSq() > 1e-4) {
           _flightSide.crossVectors(_camDelta, _flightUp);
           if (_flightSide.lengthSq() > 1e-4) {
             _flightSide.normalize();
-            camera.position.addScaledVector(_flightSide, arcEnvelope * flight.lateralArc);
+            arcOffsetLat = arcEnvelope * flight.lateralArc;
+            camera.position.addScaledVector(_flightSide, arcOffsetLat);
           }
         }
       }
@@ -714,15 +725,17 @@ export function stepCameraFlightAndTracking(params: {
 
       const posSpeed = flight.posVelocity.length();
       const targetSpeed = flight.targetVelocity.length();
-      const posTol = Math.max(0.015, flight.travelDist * 0.0008);
-      const velTol = Math.max(0.06, flight.travelDist * 0.004);
+      const arcResidual = Math.hypot(arcOffsetY, arcOffsetLat);
+      const posTol = Math.max(0.01, flight.travelDist * 0.0005);
+      const velTol = Math.max(0.035, flight.travelDist * 0.0018);
       const settled =
-        flight.elapsedSec >= 0.18 &&
+        flight.elapsedSec >= 0.22 &&
         posErr <= posTol &&
         targetErr <= posTol &&
+        arcResidual <= posTol &&
         posSpeed <= velTol &&
         targetSpeed <= velTol;
-      const timedOut = flight.elapsedSec >= Math.max(flight.duration * 2.4, 3.4);
+      const timedOut = flight.elapsedSec >= Math.max(flight.duration * 2.6, 3.8);
 
       if (settled || timedOut) {
         const wasFastTravel = flight.isFastTravel;
@@ -760,7 +773,9 @@ export function stepCameraFlightAndTracking(params: {
     controls.target.lerpVectors(flight.startTarget, goalTargetScratch, eased);
     camera.position.lerpVectors(flight.startPos, goalPosScratch, eased);
 
-    const arcEnvelope = Math.sin(Math.PI * THREE.MathUtils.clamp(eased, 0, 1));
+    // C1-smooth squared sine arc envelope so departure and arrival slopes vanish cleanly
+    const sinArc = Math.sin(Math.PI * THREE.MathUtils.clamp(eased, 0, 1));
+    const arcEnvelope = sinArc * sinArc;
     if (flight.arcHeight > 0) {
       camera.position.y += arcEnvelope * flight.arcHeight;
     }
@@ -828,7 +843,8 @@ export function stepCameraFlightAndTracking(params: {
   controls.minDistance = focusedParallaxStarPos ? 4 : 1.5;
   controls.maxPolarAngle = focusedParallaxStarPos ? Math.PI * 0.985 : Math.PI * 0.92;
   if (focusedParallaxStarPos) {
-    controls.target.lerp(focusedParallaxStarPos, Math.min(1, dt * 8));
+    const safeIdleDt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0.016, 1e-4), 0.1);
+    controls.target.lerp(focusedParallaxStarPos, 1 - Math.exp(-8 * safeIdleDt));
   } else if (focusedMoon && focusedPlanet && !showHillSphere) {
     focusedMoon.mesh.getWorldPosition(_moonWorld);
     const prevM = prevMoonPos.get(focusedMoon.spec.id);

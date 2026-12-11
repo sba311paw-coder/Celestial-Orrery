@@ -10,7 +10,9 @@ import {
   evaluateCameraEasingVelocity,
   evaluateCubicBezier,
   evaluateInterstellarEasingHalf,
+  evaluateSpringArcEnvelope,
   evaluateSpringCurve,
+  evaluateSpringDeceleration,
   getCameraEasingPreset,
   HARMONIC_SPRING_PARAMS,
   ORBITAL_GLIDE_SPRING_PARAMS,
@@ -255,6 +257,97 @@ describe('spring-physics & custom camera easing curves + trajectory particle eff
     expect(flight.active).toBe(false);
     expect(controls.target.distanceTo(jupiterRoot.position)).toBeLessThan(0.05);
     expect(flight.posVelocity.length()).toBe(0);
+  });
+
+  it('decelerates spring-physics focus arcs smoothly to zero velocity with no arrival snap', () => {
+    const omega0 = Math.sqrt(HARMONIC_SPRING_PARAMS.stiffness / HARMONIC_SPRING_PARAMS.mass);
+    const tauPeak = 1.15 / omega0;
+
+    // C2 spring arc envelope: zero value & slope at t=0, unit peak at tauPeak, smooth exponential decay
+    expect(evaluateSpringArcEnvelope(0, omega0)).toBe(0);
+    expect(evaluateSpringArcEnvelope(tauPeak, omega0)).toBeCloseTo(1, 6);
+    expect(evaluateSpringArcEnvelope(0.005, omega0)).toBeLessThan(0.01);
+    const tailEarly = evaluateSpringArcEnvelope(tauPeak * 3, omega0);
+    const tailMid = evaluateSpringArcEnvelope(tauPeak * 5, omega0);
+    const tailLate = evaluateSpringArcEnvelope(tauPeak * 8, omega0);
+    expect(tailEarly).toBeGreaterThan(tailMid);
+    expect(tailMid).toBeGreaterThan(tailLate);
+    expect(tailLate).toBeLessThan(1e-4);
+
+    // Spring deceleration curve: exact endpoints and monotonically decreasing slope
+    expect(evaluateSpringDeceleration(0, HARMONIC_SPRING_PARAMS)).toBe(0);
+    expect(evaluateSpringDeceleration(1, HARMONIC_SPRING_PARAMS)).toBe(1);
+    let prevSlope = Infinity;
+    for (let i = 0; i < 20; i++) {
+      const u0 = i / 20;
+      const u1 = (i + 1) / 20;
+      const slope =
+        (evaluateSpringDeceleration(u1, HARMONIC_SPRING_PARAMS) -
+          evaluateSpringDeceleration(u0, HARMONIC_SPRING_PARAMS)) /
+        (u1 - u0);
+      expect(slope).toBeGreaterThan(0);
+      expect(slope).toBeLessThanOrEqual(prevSlope + 1e-6);
+      prevSlope = slope;
+    }
+
+    // Full cross-system focus flight with vertical & lateral arc: final settling step must be smooth (no snap)
+    const solar = STAR_SYSTEMS[0];
+    const saturnData = solar.planets.find((p) => p.id === 'saturn') ?? solar.planets[5];
+    const saturnRoot = new THREE.Group();
+    saturnRoot.position.set(42, 0, -28);
+    const saturnBuilt = { data: saturnData, root: saturnRoot, moons: [] } as never;
+
+    const camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 2000);
+    camera.position.set(-22, 18, 34);
+    const controls = createMockOrbitControls(new THREE.Vector3(-12, 0, 10));
+    const flight = createCameraFlightState();
+    flight.pendingInit = true;
+
+    const goalTargetScratch = new THREE.Vector3();
+    const goalPosScratch = new THREE.Vector3();
+    const prevPlanetPos = new Map<string, THREE.Vector3>();
+    const prevMoonPos = new Map<string, THREE.Vector3>();
+    const frameSteps: number[] = [];
+
+    for (let i = 0; i < 240 && (flight.active || flight.pendingInit); i++) {
+      const before = camera.position.clone();
+      stepCameraFlightAndTracking({
+        flight,
+        goalInput: {
+          system: solar,
+          viewMode: 'system-follow',
+          focusedBodyId: saturnData.id,
+          focusedPlanet: saturnBuilt,
+          focusedMoon: null,
+          builtStar: null,
+          showHillSphere: false,
+          showHeliopause: false,
+          showVelocityVectors: false,
+          showTidalForces: false,
+          showRings: true,
+          hillRadiusScene: 0,
+        },
+        camera,
+        controls,
+        dt: 1 / 60,
+        isSoftwareGl: false,
+        prefersReducedMotion: false,
+        easingCurve: 'harmonic-spring',
+        prevPlanetPos,
+        prevMoonPos,
+        goalTargetScratch,
+        goalPosScratch,
+      });
+      frameSteps.push(camera.position.distanceTo(before));
+    }
+
+    expect(flight.active).toBe(false);
+    expect(frameSteps.length).toBeGreaterThan(40);
+    const peakStep = Math.max(...frameSteps);
+    const finalStep = frameSteps[frameSteps.length - 1];
+    // Final settling step is a tiny fraction of peak flight speed — zero premature arc snap
+    expect(finalStep).toBeLessThan(0.08);
+    expect(finalStep).toBeLessThan(peakStep * 0.04);
   });
 
   it('samples sparkline arrays with exact endpoints for HUD curve preview', () => {

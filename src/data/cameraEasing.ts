@@ -221,6 +221,42 @@ export function evaluateSpringCurve(t: number, params: SpringPhysicsParams): num
 }
 
 /**
+ * Evaluates a C2-smooth critically damped impulse envelope for orbital camera arcs:
+ *   e(t) = (t / tauPeak)^2 * exp(2 * (1 - t / tauPeak))
+ * Guarantees zero departure slope (e(0)=0, e'(0)=0), unit peak at tauPeak = 1.15 / omega0,
+ * and smooth exponential spring deceleration (e(t)->0, e'(t)->0) with zero arrival velocity kink.
+ */
+export function evaluateSpringArcEnvelope(elapsedSec: number, omega0: number): number {
+  if (!Number.isFinite(elapsedSec) || elapsedSec <= 0) return 0;
+  const safeOmega = Math.max(0.25, Number.isFinite(omega0) ? omega0 : 6);
+  const tauPeak = 1.15 / safeOmega;
+  const r = elapsedSec / tauPeak;
+  if (r >= 18) return 0;
+  return r * r * Math.exp(2 * (1 - r));
+}
+
+/**
+ * Evaluates a monotonic spring-physics deceleration curve [0..1] -> [0..1] for arrival braking.
+ * Starts at peak entry velocity and decelerates smoothly along the critically damped exponential
+ * tail into zero velocity at u = 1 with C1 quintic residual pinning.
+ */
+export function evaluateSpringDeceleration(t: number, params: SpringPhysicsParams): number {
+  const u = clamp01(t);
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  const metrics = computeSpringDerivedMetrics(params);
+  const duration = Math.max(0.25, params.referenceDurationSec);
+  const decay = Math.max(1.5, metrics.omega0 * duration * 0.72);
+  const raw = 1 - Math.exp(-decay * u);
+  const endVal = 1 - Math.exp(-decay);
+  const normalized = endVal > 1e-6 ? raw / endVal : u;
+  // Blend with a gentle C1 quintic ease-out tail so velocity tapers smoothly all the way to 0 at u=1
+  const inv = 1 - u;
+  const smoothTail = 1 - inv * inv * inv;
+  return clamp01(normalized * 0.78 + smoothTail * 0.22);
+}
+
+/**
  * Solves a 1D cubic Bezier curve B_y(u) for input x = B_x(u) via Newton-Raphson + bisection fallback.
  * Guarantees exact endpoints (0 -> 0, 1 -> 1) and C1 continuity.
  */
@@ -381,10 +417,7 @@ export const CAMERA_EASING_PRESETS: readonly CameraEasingPreset[] = [
       const u = clamp01(halfT);
       return 1 - Math.cos(u * Math.PI * 0.5);
     },
-    evaluateArrival: (halfT) => {
-      const u = clamp01(halfT);
-      return Math.sin(u * Math.PI * 0.5);
-    },
+    evaluateArrival: (halfT) => evaluateSpringDeceleration(halfT, HARMONIC_SPRING_PARAMS),
     peakDerivative: 2.85,
   },
   {

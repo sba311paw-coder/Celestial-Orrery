@@ -1389,6 +1389,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ) {
         return;
       }
+      cameraFlightRef.current.flightKind = 'interplanetary';
       cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.isFastTravel = isFastTravelTrigger;
       cameraFlightRef.current.pendingInit = true;
@@ -1402,6 +1403,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (starChanged || toggledWhileFocused) {
       prevFocusedParallaxStarIdRef.current = focusedParallaxStarId;
       prevParallaxViewRef.current = parallaxView;
+      cameraFlightRef.current.flightKind = 'interplanetary';
       cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
     } else {
@@ -1412,6 +1414,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   useEffect(() => {
     if (prevOverviewSignalRef.current !== overviewSignal) {
       prevOverviewSignalRef.current = overviewSignal;
+      cameraFlightRef.current.flightKind = 'interplanetary';
       cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
     }
@@ -1424,6 +1427,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     ) {
       prevCameraViewModeRef.current = cameraViewMode;
       prevCameraViewSignalRef.current = cameraViewSignal;
+      cameraFlightRef.current.flightKind = 'interplanetary';
       cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
     }
@@ -1434,6 +1438,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (prevOrbitSnapRef.current !== orbitSnap) {
       prevOrbitSnapRef.current = orbitSnap;
       if (orbitSnap) {
+        cameraFlightRef.current.flightKind = 'interplanetary';
         cameraFlightRef.current.useCustomGoal = false;
         cameraFlightRef.current.pendingInit = true;
       }
@@ -1728,6 +1733,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (prevShowHillSphereRef.current !== showHillSphere) {
       prevShowHillSphereRef.current = showHillSphere;
       if (focusedBodyId && focusedBodyId !== system.star.id) {
+        cameraFlightRef.current.flightKind = 'interplanetary';
+        cameraFlightRef.current.useCustomGoal = false;
         cameraFlightRef.current.pendingInit = true;
       }
     }
@@ -1737,6 +1744,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (prevShowHeliopauseRef.current !== showHeliopause) {
       prevShowHeliopauseRef.current = showHeliopause;
       if (!focusedBodyId) {
+        cameraFlightRef.current.flightKind = 'interplanetary';
+        cameraFlightRef.current.useCustomGoal = false;
         cameraFlightRef.current.pendingInit = true;
       }
     }
@@ -1746,6 +1755,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (prevShowVelocityVectorsRef.current !== showVelocityVectors) {
       prevShowVelocityVectorsRef.current = showVelocityVectors;
       if (focusedBodyId && focusedBodyId !== system.star.id) {
+        cameraFlightRef.current.flightKind = 'interplanetary';
+        cameraFlightRef.current.useCustomGoal = false;
         cameraFlightRef.current.pendingInit = true;
       }
     }
@@ -1755,6 +1766,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (prevShowTidalForcesRef.current !== showTidalForces) {
       prevShowTidalForcesRef.current = showTidalForces;
       if (focusedBodyId && focusedBodyId !== system.star.id) {
+        cameraFlightRef.current.flightKind = 'interplanetary';
+        cameraFlightRef.current.useCustomGoal = false;
         cameraFlightRef.current.pendingInit = true;
       }
     }
@@ -1764,6 +1777,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     if (prevShowPlanetInteriorRef.current !== showPlanetInterior) {
       prevShowPlanetInteriorRef.current = showPlanetInterior;
       if (focusedBodyId && focusedBodyId !== system.star.id) {
+        cameraFlightRef.current.flightKind = 'interplanetary';
+        cameraFlightRef.current.useCustomGoal = false;
         cameraFlightRef.current.pendingInit = true;
       }
     }
@@ -5933,14 +5948,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
 
-          // Continuously track a focused custom asteroid/comet as it orbits
+          // Continuously track a focused custom asteroid/comet both during spring deceleration and idle orbit
           if (
             customBodiesActive &&
             customSmallBodiesOverlay &&
             curSelectedCustomBodyId &&
-            !curFocus &&
-            !cameraFlightRef.current.active &&
-            !cameraFlightRef.current.pendingInit
+            !curFocus
           ) {
             if (
               customSmallBodiesOverlay.getBodyPosition(
@@ -5951,8 +5964,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               if (prevTrackedCustomBodyId === curSelectedCustomBodyId) {
                 _customBodyDeltaPos.subVectors(_customBodyFocusPos, prevCustomBodyPos);
                 if (_customBodyDeltaPos.lengthSq() < 1600) {
-                  controls.target.add(_customBodyDeltaPos);
-                  camera.position.add(_customBodyDeltaPos);
+                  if (cameraFlightRef.current.active && cameraFlightRef.current.useCustomGoal) {
+                    cameraFlightRef.current.customGoalTarget.add(_customBodyDeltaPos);
+                    cameraFlightRef.current.customGoalPos.add(_customBodyDeltaPos);
+                  } else if (
+                    !cameraFlightRef.current.active &&
+                    !cameraFlightRef.current.pendingInit
+                  ) {
+                    controls.target.add(_customBodyDeltaPos);
+                    camera.position.add(_customBodyDeltaPos);
+                  }
                 }
               }
               prevCustomBodyPos.copy(_customBodyFocusPos);
@@ -5994,6 +6015,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 .addScaledVector(_galaxyDirScratch, standoff * 0.65)
                 .addScaledVector(_galaxyTanScratch, standoff * 0.72);
               cameraFlightRef.current.customGoalPos.y += standoff * 0.36;
+              cameraFlightRef.current.flightKind = 'interplanetary';
               cameraFlightRef.current.useCustomGoal = true;
               cameraFlightRef.current.pendingInit = true;
               prevNasaCraftPos.copy(_nasaCraftFocusPos);
@@ -6001,15 +6023,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
 
-          // Continuously track focused NASA orbiting spacecraft (e.g. Hubble around Earth)
+          // Continuously track focused NASA orbiting spacecraft (e.g. Hubble around Earth) during flight & idle
           if (
             nasaFleetActive &&
             nasaMissionsOverlay &&
             curSelectedNasaSpacecraftId &&
             NASA_ORBITING_FLEET_IDS.includes(curSelectedNasaSpacecraftId) &&
-            !curFocus &&
-            !cameraFlightRef.current.active &&
-            !cameraFlightRef.current.pendingInit
+            !curFocus
           ) {
             if (
               nasaMissionsOverlay.getSpacecraftPosition(
@@ -6020,8 +6040,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               if (prevTrackedNasaCraftId === curSelectedNasaSpacecraftId) {
                 _nasaCraftDeltaPos.subVectors(_nasaCraftFocusPos, prevNasaCraftPos);
                 if (_nasaCraftDeltaPos.lengthSq() < 1600) {
-                  controls.target.add(_nasaCraftDeltaPos);
-                  camera.position.add(_nasaCraftDeltaPos);
+                  if (cameraFlightRef.current.active && cameraFlightRef.current.useCustomGoal) {
+                    cameraFlightRef.current.customGoalTarget.add(_nasaCraftDeltaPos);
+                    cameraFlightRef.current.customGoalPos.add(_nasaCraftDeltaPos);
+                  } else if (
+                    !cameraFlightRef.current.active &&
+                    !cameraFlightRef.current.pendingInit
+                  ) {
+                    controls.target.add(_nasaCraftDeltaPos);
+                    camera.position.add(_nasaCraftDeltaPos);
+                  }
                 }
               }
               prevNasaCraftPos.copy(_nasaCraftFocusPos);
@@ -6133,20 +6161,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 .addScaledVector(_galaxyDirScratch, standoff * 0.55)
                 .addScaledVector(_galaxyTanScratch, standoff * 0.72);
               cameraFlightRef.current.customGoalPos.y += standoff * 0.42;
+              cameraFlightRef.current.flightKind = 'interplanetary';
               cameraFlightRef.current.useCustomGoal = true;
               cameraFlightRef.current.pendingInit = true;
               prevBeltAsteroidPos.copy(_beltAsteroidPos);
               prevTrackedBeltAsteroidId = bIdx;
-            } else if (
-              !curFocus &&
-              !cameraFlightRef.current.active &&
-              !cameraFlightRef.current.pendingInit
-            ) {
+            } else if (!curFocus) {
               if (prevTrackedBeltAsteroidId === bIdx) {
                 _beltAsteroidDeltaPos.subVectors(_beltAsteroidPos, prevBeltAsteroidPos);
                 if (_beltAsteroidDeltaPos.lengthSq() < 25) {
-                  controls.target.add(_beltAsteroidDeltaPos);
-                  camera.position.add(_beltAsteroidDeltaPos);
+                  if (cameraFlightRef.current.active && cameraFlightRef.current.useCustomGoal) {
+                    cameraFlightRef.current.customGoalTarget.add(_beltAsteroidDeltaPos);
+                    cameraFlightRef.current.customGoalPos.add(_beltAsteroidDeltaPos);
+                  } else if (
+                    !cameraFlightRef.current.active &&
+                    !cameraFlightRef.current.pendingInit
+                  ) {
+                    controls.target.add(_beltAsteroidDeltaPos);
+                    camera.position.add(_beltAsteroidDeltaPos);
+                  }
                 }
               }
               prevBeltAsteroidPos.copy(_beltAsteroidPos);
