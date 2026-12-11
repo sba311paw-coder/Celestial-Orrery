@@ -109,28 +109,14 @@ input[type='range'].orrery-slider::-moz-range-thumb {
   background: transparent;
 }
 
-/* Ultra-slim highlighted light-teal horizontal scrollbar for top system switcher ribbon */
-.orrery-nav-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: #5eead4 rgba(20, 184, 166, 0.14);
+/* Hidden horizontal scrollbar for top system switcher strip (still touch-scrollable on narrow viewports) */
+.orrery-nav-scroll-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.orrery-nav-scroll::-webkit-scrollbar {
-  height: 3px;
-}
-
-.orrery-nav-scroll::-webkit-scrollbar-track {
-  background: rgba(20, 184, 166, 0.14);
-  border-radius: 9999px;
-}
-
-.orrery-nav-scroll::-webkit-scrollbar-thumb {
-  background: rgba(94, 234, 212, 0.78);
-  border-radius: 9999px;
-}
-
-.orrery-nav-scroll::-webkit-scrollbar-thumb:hover {
-  background: #99f6e4;
+.orrery-nav-scroll-hidden::-webkit-scrollbar {
+  display: none;
 }
 
 /* Dark theme styling for Epoch date-picker input */

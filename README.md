@@ -108,6 +108,7 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
    ```bash
    cp .env.example .env
    ```
+   > **Mobile wrapper builds (optional):** For native mobile builds packaged outside the web server (such as a Capacitor iOS wrapper), set `VITE_API_BASE` at build time to the full backend origin (for example, `https://celestial-orrery-v1.ai.studio`) so `/api/...` requests reach the server. Leave it unset for standard web builds so API calls stay same-origin.
 4. Start the development server:
    ```bash
    npm run dev

@@ -8,6 +8,8 @@
  * cleanly without CORS issues or GitHub API rate limits.
  */
 
+import { apiUrl } from '../utils/apiUrl';
+
 export type NasaSpacecraftId =
   | 'voyager-probe'
   | 'jwst'
@@ -102,7 +104,7 @@ export interface NasaSupernovaRemnantAsset {
   emissiveBoost: number;
 }
 
-const NASA_PROXY_PREFIX = '/api/nasa-3d/';
+const NASA_PROXY_PREFIX = apiUrl('/api/nasa-3d/');
 
 /**
  * Builds a properly segment-encoded local proxy URL for any NASA-3D-Resources repo path.

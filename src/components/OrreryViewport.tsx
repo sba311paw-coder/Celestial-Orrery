@@ -134,9 +134,11 @@ import { ProceduralTextureLibrary } from '../three/proceduralTextures';
 import { OrreryDisplaySettings } from '../types/displaySettings';
 import {
   CameraViewMode,
+  cancelCameraFlight,
   computeCameraGoalPose,
   createCameraFlightState,
   stepCameraFlightAndTracking,
+  stepFlightDynamicFov,
 } from '../three/cameraController';
 import {
   BASE_CAMERA_FOV_DEG,
@@ -1956,10 +1958,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const cancelTransitionOnUserDrag = () => {
       const wasFastTravel = cameraFlightRef.current.isFastTravel;
       const wasInterstellar = interstellarStateRef.current.active;
-      cameraFlightRef.current.pendingInit = false;
-      cameraFlightRef.current.active = false;
-      cameraFlightRef.current.isFastTravel = false;
-      cameraFlightRef.current.useCustomGoal = false;
+      cancelCameraFlight(cameraFlightRef.current);
       if (wasInterstellar) {
         abortInterstellarTransition(true);
       } else {
@@ -3215,8 +3214,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             orbitDrag.lastHudSyncMs = performance.now();
             hoveredOrbitBodyId = orbitHit.bodyId;
             controls.enabled = false;
-            cameraFlightRef.current.active = false;
-            cameraFlightRef.current.pendingInit = false;
+            cancelCameraFlight(cameraFlightRef.current);
             try {
               renderer.domElement.setPointerCapture(e.pointerId);
             } catch {
@@ -4037,7 +4035,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (systemRoot.scale.x !== 1) {
         systemRoot.scale.setScalar(1);
       }
-      if (!renderer.xr.isPresenting && Math.abs(camera.fov - BASE_CAMERA_FOV_DEG) > 0.02) {
+      if (
+        !renderer.xr.isPresenting &&
+        !cameraFlightRef.current.active &&
+        Math.abs(cameraFlightRef.current.fovVelocity) < 1e-3 &&
+        Math.abs(camera.fov - BASE_CAMERA_FOV_DEG) > 0.02
+      ) {
         camera.fov = BASE_CAMERA_FOV_DEG;
         camera.updateProjectionMatrix();
       }
@@ -4126,10 +4129,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           propsRef.current.onCommitInterstellarSystem?.(destSys.id, req.targetPlanetId);
           propsRef.current.onFastTravelComplete?.();
         } else {
-          cameraFlightRef.current.pendingInit = false;
-          cameraFlightRef.current.active = false;
-          cameraFlightRef.current.isFastTravel = false;
-          cameraFlightRef.current.useCustomGoal = false;
+          cancelCameraFlight(cameraFlightRef.current);
           beginInterstellarTransition(
             interstellarStateRef.current,
             req,
@@ -5295,7 +5295,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         focusedPlanet.root.updateMatrixWorld(true);
       }
 
-      // Eased Quintic Lerp Flight & Moving-Planet Tracking (delegated to cameraController)
+      // Spring-Physics Camera Flight & Moving-Planet Tracking (delegated to cameraController)
 
       let focusedHillRadiusScene = 0;
       if (focusedPlanet && curShowHillSphere) {
@@ -5853,9 +5853,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             );
 
             if (zoomCmd.mode === 'distance') {
-              cameraFlightRef.current.active = false;
-              cameraFlightRef.current.pendingInit = false;
-              cameraFlightRef.current.useCustomGoal = false;
+              cancelCameraFlight(cameraFlightRef.current);
               camera.position
                 .copy(controls.target)
                 .addScaledVector(_galaxyDirScratch, clampedNextDist);
@@ -6194,6 +6192,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               propsRef.current.onFastTravelComplete?.();
             },
           });
+
+          stepFlightDynamicFov(
+            camera,
+            cameraFlightRef.current,
+            BASE_CAMERA_FOV_DEG,
+            dt,
+            Boolean(prefersReducedMotion)
+          );
 
           const flight = cameraFlightRef.current;
           if (
@@ -10319,10 +10325,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         savedDesktopCamQuat.copy(camera.quaternion);
         savedDesktopTarget.copy(controls.target);
 
-        cameraFlightRef.current.pendingInit = false;
-        cameraFlightRef.current.active = false;
-        cameraFlightRef.current.isFastTravel = false;
-        cameraFlightRef.current.useCustomGoal = false;
+        cancelCameraFlight(cameraFlightRef.current);
         controls.enabled = false;
 
         restoreOpaqueSpaceBackdrop();
@@ -10455,10 +10458,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         savedDesktopCamQuat.copy(camera.quaternion);
         savedDesktopTarget.copy(controls.target);
 
-        cameraFlightRef.current.pendingInit = false;
-        cameraFlightRef.current.active = false;
-        cameraFlightRef.current.isFastTravel = false;
-        cameraFlightRef.current.useCustomGoal = false;
+        cancelCameraFlight(cameraFlightRef.current);
         controls.enabled = false;
 
         // Halt desktop loop before handing frame scheduling to WebXR AR

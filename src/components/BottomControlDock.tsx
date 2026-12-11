@@ -40,6 +40,7 @@ import {
 } from '../data/fastTravel';
 import {
   CAMERA_EASING_PRESETS,
+  computeSpringDerivedMetrics,
   getCameraEasingPreset,
   sampleCameraEasingSparkline,
 } from '../data/cameraEasing';
@@ -511,12 +512,17 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   } = displaySettings;
 
   const activeEasingPreset = getCameraEasingPreset(cameraEasingCurve);
+  const activeEasingSpringMetrics = useMemo(
+    () => computeSpringDerivedMetrics(activeEasingPreset.spring),
+    [activeEasingPreset]
+  );
   const activeEasingSparklinePath = useMemo(() => {
-    const samples = sampleCameraEasingSparkline(cameraEasingCurve, 22);
+    const samples = sampleCameraEasingSparkline(cameraEasingCurve, 26);
     return samples
       .map((y, idx) => {
         const px = 2 + (idx / (samples.length - 1)) * 44;
-        const py = 18 - y * 14;
+        // Target y=1 sits at py=5 so subtle underdamped spring overshoot (y > 1) renders cleanly inside the 20px box
+        const py = Math.max(1.5, Math.min(18.5, 18 - y * 13));
         return `${idx === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
       })
       .join(' ');
@@ -892,9 +898,18 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                     >
                       <line
                         x1="2"
+                        y1="5"
+                        x2="46"
+                        y2="5"
+                        stroke="rgba(148,163,184,0.18)"
+                        strokeWidth="0.8"
+                        strokeDasharray="1.5 2"
+                      />
+                      <line
+                        x1="2"
                         y1="18"
                         x2="46"
-                        y2="4"
+                        y2="5"
                         stroke="rgba(148,163,184,0.22)"
                         strokeWidth="1"
                         strokeDasharray="2 2"
@@ -909,8 +924,16 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       />
                     </svg>
                     <div className="min-w-0">
-                      <div className="text-[10px] font-medium text-slate-200 truncate">
-                        Easing · {activeEasingPreset.label}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[10px] font-medium text-slate-200 truncate">
+                          Easing · {activeEasingPreset.label}
+                        </span>
+                        {activeEasingPreset.spring.usePhysicsIntegrator && (
+                          <span className="font-mono-tabular text-[9px] text-emerald-300/90 shrink-0">
+                            ζ {activeEasingSpringMetrics.dampingRatio.toFixed(2)} · k{' '}
+                            {Math.round(activeEasingPreset.spring.stiffness)}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[9px] text-slate-500 truncate">
                         {activeEasingPreset.description}
@@ -936,7 +959,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <div
                   role="group"
                   aria-label="Camera transition easing curve"
-                  className="grid grid-cols-5 gap-1"
+                  className="grid grid-cols-3 gap-1"
                 >
                   {CAMERA_EASING_PRESETS.map((preset) => {
                     const active = preset.id === cameraEasingCurve;

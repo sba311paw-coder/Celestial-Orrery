@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   buildSafeExoplanetAdql,
@@ -356,9 +356,37 @@ function classifyGeminiError(err: unknown): { status: number; message: string } 
   };
 }
 
+const ALLOWED_API_ORIGINS = new Set<string>([
+  'capacitor://localhost',
+  'https://localhost',
+  'https://celestial-orrery-v1.ai.studio',
+]);
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '64kb' }));
+
+  // Strict CORS allowlist for /api/ routes only (Capacitor iOS/Android & own published address)
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const origin = req.headers.origin;
+    if (typeof origin === 'string' && origin.length > 0) {
+      if (ALLOWED_API_ORIGINS.has(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Max-Age', '86400');
+        if (req.method === 'OPTIONS') {
+          res.status(204).end();
+          return;
+        }
+      } else if (req.method === 'OPTIONS') {
+        res.status(403).end();
+        return;
+      }
+    }
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
@@ -921,10 +949,21 @@ export class ErrorOverlay extends HTMLElement {}
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === 'sw.js' || base === 'index.html' || base === 'manifest.webmanifest') {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get(/^\/(?!api\/).*/, (_req: Request, res: Response) => {
       const indexPath = path.join(distDir, 'index.html');
       if (fs.existsSync(indexPath)) {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(indexPath);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');

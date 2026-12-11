@@ -1,3 +1,6 @@
+import { apiUrl } from '../utils/apiUrl';
+import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
+
 export type AstronomyBriefingTopic = 'discoveries' | 'events' | 'missions' | 'custom';
 
 export interface AstronomyBriefingRequest {
@@ -117,12 +120,27 @@ export async function fetchAstronomyBriefing(
   request: AstronomyBriefingRequest,
   signal?: AbortSignal
 ): Promise<AstronomyBriefingResponse> {
-  const response = await fetch('/api/astronomy/briefing', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-    signal,
-  });
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error(OFFLINE_NOTICE_MESSAGE);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(apiUrl('/api/astronomy/briefing'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error(OFFLINE_NOTICE_MESSAGE);
+    }
+    throw err;
+  }
 
   const data = (await response.json().catch(() => ({}))) as Partial<AstronomyBriefingResponse> & {
     error?: string;

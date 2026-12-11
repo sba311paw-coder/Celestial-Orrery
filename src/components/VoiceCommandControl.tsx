@@ -81,18 +81,49 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+export type VoiceTriggerAction =
+  | 'stop'
+  | 'open-and-listen'
+  | 'open-and-prompt'
+  | 'show-prompt'
+  | 'close';
+
+export function resolveVoiceTriggerClickAction(state: {
+  isListening: boolean;
+  panelOpen: boolean;
+  permissionMode: VoicePermissionPreference;
+  showPermissionPrompt: boolean;
+  speechSupported: boolean;
+}): VoiceTriggerAction {
+  if (state.isListening) return 'stop';
+  if (!state.panelOpen) {
+    if (state.permissionMode === 'always' && state.speechSupported) {
+      return 'open-and-listen';
+    }
+    return 'open-and-prompt';
+  }
+  if (state.permissionMode !== 'always' && !state.showPermissionPrompt) {
+    return 'show-prompt';
+  }
+  return 'close';
+}
+
 interface VoiceCommandControlProps {
   onExecuteAction: (action: VoiceCommandAction) => void;
+  initialOpen?: boolean;
+  initialShowPermissionPrompt?: boolean;
 }
 
 export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   onExecuteAction,
+  initialOpen = false,
+  initialShowPermissionPrompt = false,
 }) => {
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(initialOpen);
   const [permissionMode, setPermissionMode] = useState<VoicePermissionPreference>(() =>
     loadStoredVoicePermission()
   );
-  const [showPermissionPrompt, setShowPermissionPrompt] = useState(false);
+  const [showPermissionPrompt, setShowPermissionPrompt] = useState(initialShowPermissionPrompt);
   const [isListening, setIsListening] = useState(false);
   const [continuousMode, setContinuousMode] = useState(false);
   const [spokenFeedback, setSpokenFeedback] = useState(false);
@@ -312,25 +343,23 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   };
 
   const handleTriggerClick = () => {
-    if (isListening) {
+    const action = resolveVoiceTriggerClickAction({
+      isListening,
+      panelOpen,
+      permissionMode,
+      showPermissionPrompt,
+      speechSupported,
+    });
+    if (action === 'stop') {
       stopListening();
-      return;
-    }
-    if (!panelOpen) {
+    } else if (action === 'open-and-listen') {
       setPanelOpen(true);
-      if (permissionMode === 'always') {
-        setShowPermissionPrompt(false);
-        if (speechSupported) {
-          startListening();
-        }
-      } else {
-        // Show the 3 explicit permission choices whenever clicking a muted voice icon
-        setShowPermissionPrompt(true);
-      }
-      return;
-    }
-
-    if (permissionMode !== 'always' && !showPermissionPrompt) {
+      setShowPermissionPrompt(false);
+      startListening();
+    } else if (action === 'open-and-prompt') {
+      setPanelOpen(true);
+      setShowPermissionPrompt(true);
+    } else if (action === 'show-prompt') {
       setShowPermissionPrompt(true);
     } else {
       setPanelOpen(false);

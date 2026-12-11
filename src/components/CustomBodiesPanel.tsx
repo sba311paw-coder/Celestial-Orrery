@@ -39,6 +39,8 @@ import {
   SbdbLookupResult,
   SbdbParseOutcome,
 } from '../data/liveAstronomy';
+import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
+import { apiUrl } from '../utils/apiUrl';
 
 const JPL_QUICK_EXAMPLES = ['Apophis', 'Bennu', '1P/Halley', 'C/2023 A3'] as const;
 
@@ -180,12 +182,19 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
     setSbdbError(null);
     setSbdbCandidates([]);
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSbdbResult(null);
+      setSbdbError(OFFLINE_NOTICE_MESSAGE);
+      setSbdbLoading(false);
+      return;
+    }
+
     try {
       const params = new URLSearchParams({
         q: cleaned,
         simDays: String(Math.round(currentSimDays * 100) / 100),
       });
-      const res = await fetch(`/api/sbdb?${params.toString()}`);
+      const res = await fetch(apiUrl(`/api/sbdb?${params.toString()}`));
       const data = (await res.json().catch(() => null)) as
         | (SbdbParseOutcome & { error?: string })
         | { error?: string }
@@ -222,7 +231,11 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
       );
     } catch {
       setSbdbResult(null);
-      setSbdbError('Unable to reach JPL Small-Body Database right now. Built-in presets remain available.');
+      setSbdbError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? OFFLINE_NOTICE_MESSAGE
+          : 'Unable to reach JPL Small-Body Database right now. Built-in presets remain available.'
+      );
     } finally {
       setSbdbLoading(false);
     }

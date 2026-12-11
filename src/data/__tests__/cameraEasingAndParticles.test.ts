@@ -1,15 +1,28 @@
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { describe, expect, it } from 'vitest';
 import {
   CAMERA_EASING_PRESETS,
+  computeSpringDerivedMetrics,
   DEFAULT_CAMERA_EASING,
+  ELASTIC_CAPTURE_SPRING_PARAMS,
   evaluateCameraEasing,
   evaluateCameraEasingVelocity,
   evaluateCubicBezier,
   evaluateInterstellarEasingHalf,
+  evaluateSpringCurve,
   getCameraEasingPreset,
+  HARMONIC_SPRING_PARAMS,
+  ORBITAL_GLIDE_SPRING_PARAMS,
   sampleCameraEasingSparkline,
+  stepScalarSpringExact,
 } from '../cameraEasing';
+import { STAR_SYSTEMS } from '../systems';
+import {
+  createCameraFlightState,
+  stepCameraFlightAndTracking,
+  stepVector3SpringExact,
+} from '../../three/cameraController';
 import {
   beginInterstellarTransition,
   computeInterstellarTrajectory,
@@ -20,30 +33,55 @@ import {
 } from '../../three/interstellarTransition';
 import { buildCameraTrajectoryParticles } from '../../three/cameraTrajectoryParticles';
 
-describe('custom camera easing curves & trajectory particle effects', () => {
-  it('evaluates exact endpoints, monotonic bounds, and distinct mid-flight velocity profiles for all 5 easing curves', () => {
-    expect(CAMERA_EASING_PRESETS.length).toBe(5);
+function createMockOrbitControls(initialTarget = new THREE.Vector3()): OrbitControls {
+  return {
+    target: initialTarget.clone(),
+    minDistance: 1.5,
+    maxPolarAngle: Math.PI * 0.92,
+    enableDamping: true,
+    enableZoom: true,
+    update: () => true,
+  } as unknown as OrbitControls;
+}
+
+describe('spring-physics & custom camera easing curves + trajectory particle effects', () => {
+  it('evaluates exact endpoints, physical bounds, and distinct mid-flight velocity profiles for all 6 easing curves', () => {
+    expect(CAMERA_EASING_PRESETS.length).toBe(6);
+    expect(DEFAULT_CAMERA_EASING).toBe('harmonic-spring');
     expect(getCameraEasingPreset(undefined).id).toBe(DEFAULT_CAMERA_EASING);
 
     for (const preset of CAMERA_EASING_PRESETS) {
+      const springMetrics = computeSpringDerivedMetrics(preset.spring);
       expect(evaluateCameraEasing(preset.id, 0)).toBeCloseTo(0, 6);
       expect(evaluateCameraEasing(preset.id, 1)).toBeCloseTo(1, 6);
       expect(evaluateCameraEasingVelocity(preset.id, 0)).toBe(0);
       expect(evaluateCameraEasingVelocity(preset.id, 1)).toBe(0);
 
       let maxVel = 0;
-      for (let i = 1; i < 40; i++) {
-        const t = i / 40;
+      let maxVal = 0;
+      for (let i = 1; i < 60; i++) {
+        const t = i / 60;
         const val = evaluateCameraEasing(preset.id, t);
         const vel = evaluateCameraEasingVelocity(preset.id, t);
         expect(Number.isFinite(val)).toBe(true);
         expect(val).toBeGreaterThanOrEqual(0);
-        expect(val).toBeLessThanOrEqual(1);
+        if (springMetrics.regime === 'underdamped' && preset.spring.usePhysicsIntegrator) {
+          // Underdamped spring curve allows bounded physical capture overshoot
+          expect(val).toBeLessThanOrEqual(1.08);
+        } else {
+          expect(val).toBeLessThanOrEqual(1 + 1e-6);
+        }
         expect(vel).toBeGreaterThanOrEqual(0);
         expect(vel).toBeLessThanOrEqual(1);
         if (vel > maxVel) maxVel = vel;
+        if (val > maxVal) maxVal = val;
       }
       expect(maxVel).toBeGreaterThan(0.5);
+      if (preset.id === 'elastic-capture') {
+        // Underdamped spring visibly overshoots 1.0 slightly (~2.4%) before settling
+        expect(maxVal).toBeGreaterThan(1.01);
+        expect(maxVal).toBeLessThan(1.05);
+      }
 
       // Interstellar departure & arrival half-curves obey exact [0..1] endpoints
       expect(evaluateInterstellarEasingHalf(preset.id, 'departing', 0)).toBeCloseTo(0, 5);
@@ -62,11 +100,173 @@ describe('custom camera easing curves & trajectory particle effects', () => {
     expect(evaluateCubicBezier(0.37, 0.25, 0.25, 0.75, 0.75)).toBeCloseTo(0.37, 3);
   });
 
+  it('solves underdamped, critically damped, and overdamped spring physics analytically with exact frame-rate invariance', () => {
+    const regimes = [
+      { params: HARMONIC_SPRING_PARAMS, expectedRegime: 'critically-damped' as const },
+      { params: ELASTIC_CAPTURE_SPRING_PARAMS, expectedRegime: 'underdamped' as const },
+      { params: ORBITAL_GLIDE_SPRING_PARAMS, expectedRegime: 'overdamped' as const },
+    ];
+
+    for (const { params, expectedRegime } of regimes) {
+      const metrics = computeSpringDerivedMetrics(params);
+      expect(metrics.regime).toBe(expectedRegime);
+      expect(metrics.omega0).toBeGreaterThan(1);
+      expect(metrics.settlingTimeSec).toBeGreaterThan(0.3);
+
+      // Frame-rate invariance: 1 large step (dt=0.25s) must match 25 substeps (dt=0.01s) to machine precision
+      const bigStep = stepScalarSpringExact(0, 2.5, 10, 0.25, params);
+      const multi = { position: 0, velocity: 2.5 };
+      for (let i = 0; i < 25; i++) {
+        stepScalarSpringExact(multi.position, multi.velocity, 10, 0.01, params, multi);
+      }
+      expect(bigStep.position).toBeCloseTo(multi.position, 6);
+      expect(bigStep.velocity).toBeCloseTo(multi.velocity, 6);
+
+      // Unconditional stability even for huge software-WebGL frame spikes (dt=10s)
+      const hugeStep = stepScalarSpringExact(0, 50, 10, 10, params);
+      expect(Number.isFinite(hugeStep.position)).toBe(true);
+      expect(hugeStep.position).toBeCloseTo(10, 4);
+      expect(Math.abs(hugeStep.velocity)).toBeLessThan(1e-3);
+
+      // Normalized spring curve obeys endpoints
+      expect(evaluateSpringCurve(0, params)).toBe(0);
+      expect(evaluateSpringCurve(1, params)).toBe(1);
+    }
+
+    // 3D vector spring integrates all axes cleanly with zero NaN
+    const vPos = new THREE.Vector3(0, 10, -20);
+    const vVel = new THREE.Vector3(4, -2, 6);
+    const vTarget = new THREE.Vector3(35, 2, 18);
+    for (let i = 0; i < 180; i++) {
+      stepVector3SpringExact(vPos, vVel, vTarget, 1 / 60, HARMONIC_SPRING_PARAMS);
+    }
+    expect(vPos.distanceTo(vTarget)).toBeLessThan(1e-3);
+    expect(vVel.length()).toBeLessThan(1e-2);
+  });
+
+  it('drives smooth spring-physics camera transitions between planetary bodies with momentum-preserving mid-flight retargeting', () => {
+    const solar = STAR_SYSTEMS[0];
+    const earthData = solar.planets.find((p) => p.id === 'earth') ?? solar.planets[2];
+    const jupiterData = solar.planets.find((p) => p.id === 'jupiter') ?? solar.planets[4];
+
+    const earthRoot = new THREE.Group();
+    earthRoot.position.set(14, 0, 6);
+    const jupiterRoot = new THREE.Group();
+    jupiterRoot.position.set(-34, 0, 22);
+
+    const earthBuilt = { data: earthData, root: earthRoot, moons: [] } as never;
+    const jupiterBuilt = { data: jupiterData, root: jupiterRoot, moons: [] } as never;
+
+    const camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 2000);
+    camera.position.set(0, 28, 45);
+    const controls = createMockOrbitControls(new THREE.Vector3(0, 0, 0));
+    const flight = createCameraFlightState();
+    flight.pendingInit = true;
+
+    const goalTargetScratch = new THREE.Vector3();
+    const goalPosScratch = new THREE.Vector3();
+    const prevPlanetPos = new Map<string, THREE.Vector3>();
+    const prevMoonPos = new Map<string, THREE.Vector3>();
+
+    const makeGoalInput = (planet: never, bodyId: string) => ({
+      system: solar,
+      viewMode: 'system-follow' as const,
+      focusedBodyId: bodyId,
+      focusedPlanet: planet,
+      focusedMoon: null,
+      builtStar: null,
+      showHillSphere: false,
+      showHeliopause: false,
+      showVelocityVectors: false,
+      showTidalForces: false,
+      showRings: true,
+      hillRadiusScene: 0,
+    });
+
+    // Step 15 frames toward Earth (~0.25s) while Earth orbits gently
+    for (let i = 0; i < 15; i++) {
+      earthRoot.position.x += 0.04;
+      earthRoot.position.z -= 0.03;
+      stepCameraFlightAndTracking({
+        flight,
+        goalInput: makeGoalInput(earthBuilt, earthData.id),
+        camera,
+        controls,
+        dt: 1 / 60,
+        isSoftwareGl: false,
+        prefersReducedMotion: false,
+        easingCurve: 'harmonic-spring',
+        prevPlanetPos,
+        prevMoonPos,
+        goalTargetScratch,
+        goalPosScratch,
+      });
+    }
+
+    expect(flight.active).toBe(true);
+    expect(flight.springActive).toBe(true);
+    const midFlightVelocity = flight.posVelocity.clone();
+    expect(midFlightVelocity.length()).toBeGreaterThan(2);
+
+    // Mid-flight retarget to Jupiter: camera must preserve momentum (no sudden stop to zero velocity)
+    flight.pendingInit = true;
+    const preRetargetPos = camera.position.clone();
+    stepCameraFlightAndTracking({
+      flight,
+      goalInput: makeGoalInput(jupiterBuilt, jupiterData.id),
+      camera,
+      controls,
+      dt: 1 / 60,
+      isSoftwareGl: false,
+      prefersReducedMotion: false,
+      easingCurve: 'harmonic-spring',
+      prevPlanetPos,
+      prevMoonPos,
+      goalTargetScratch,
+      goalPosScratch,
+    });
+
+    expect(flight.active).toBe(true);
+    expect(flight.springActive).toBe(true);
+    // Position remains continuous (no teleport pop) and velocity carries forward smoothly
+    expect(camera.position.distanceTo(preRetargetPos)).toBeLessThan(2.5);
+    expect(flight.posVelocity.dot(midFlightVelocity)).toBeGreaterThan(0);
+
+    // Run until spring converges cleanly onto moving Jupiter
+    for (let i = 0; i < 240 && flight.active; i++) {
+      jupiterRoot.position.x += 0.015;
+      jupiterRoot.position.z += 0.01;
+      stepCameraFlightAndTracking({
+        flight,
+        goalInput: makeGoalInput(jupiterBuilt, jupiterData.id),
+        camera,
+        controls,
+        dt: 1 / 60,
+        isSoftwareGl: false,
+        prefersReducedMotion: false,
+        easingCurve: 'harmonic-spring',
+        prevPlanetPos,
+        prevMoonPos,
+        goalTargetScratch,
+        goalPosScratch,
+      });
+    }
+
+    expect(flight.active).toBe(false);
+    expect(controls.target.distanceTo(jupiterRoot.position)).toBeLessThan(0.05);
+    expect(flight.posVelocity.length()).toBe(0);
+  });
+
   it('samples sparkline arrays with exact endpoints for HUD curve preview', () => {
     const samples = sampleCameraEasingSparkline('slingshot-arc', 22);
     expect(samples.length).toBe(22);
     expect(samples[0]).toBeCloseTo(0, 5);
     expect(samples[samples.length - 1]).toBeCloseTo(1, 5);
+
+    const elasticSamples = sampleCameraEasingSparkline('elastic-capture', 26);
+    expect(elasticSamples[0]).toBeCloseTo(0, 5);
+    expect(elasticSamples[elasticSamples.length - 1]).toBeCloseTo(1, 5);
+    expect(Math.max(...elasticSamples)).toBeGreaterThan(1.01);
   });
 
   it('evaluates interstellar camera transitions cleanly across every custom easing curve', () => {

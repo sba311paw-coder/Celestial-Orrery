@@ -26,6 +26,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
+import { apiUrl } from '../utils/apiUrl';
 import {
   BLACK_HOLE_PUBLIC_DOMAIN_ATTRIBUTION,
   BLACK_HOLES_CATALOG,
@@ -438,9 +440,16 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
     setSimbadLoading(true);
     setSimbadError(null);
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSimbadResult(null);
+      setSimbadError(OFFLINE_NOTICE_MESSAGE);
+      setSimbadLoading(false);
+      return;
+    }
+
     try {
       const params = new URLSearchParams({ q: cleaned });
-      const res = await fetch(`/api/catalog/lookup?${params.toString()}`);
+      const res = await fetch(apiUrl(`/api/catalog/lookup?${params.toString()}`));
       const data = (await res.json().catch(() => null)) as {
         found?: boolean;
         result?: CatalogLookupResult;
@@ -458,7 +467,11 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
       setSimbadResult(data.result);
     } catch {
       setSimbadResult(null);
-      setSimbadError('Unable to reach CDS SIMBAD live database right now.');
+      setSimbadError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? OFFLINE_NOTICE_MESSAGE
+          : 'Unable to reach CDS SIMBAD live database right now.'
+      );
     } finally {
       setSimbadLoading(false);
     }

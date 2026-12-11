@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
@@ -28,6 +29,58 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+        },
+      },
+      // Stamps a unique content-hashed cache name and built JS/CSS bundle list
+      // into dist/sw.js so stale caches are evicted on every new deploy.
+      {
+        name: 'stamp-pwa-service-worker',
+        apply: 'build' as const,
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(rootDir, 'dist');
+          const swPath = path.join(distDir, 'sw.js');
+          if (!fs.existsSync(swPath)) {
+            return;
+          }
+          const precacheUrls: string[] = [
+            '/',
+            '/index.html',
+            '/manifest.webmanifest',
+            '/favicon.ico',
+            '/apple-touch-icon.png',
+            '/icons/icon-192.png',
+            '/icons/icon-512.png',
+            '/icons/icon-512-maskable.png',
+          ];
+          const assetsDir = path.join(distDir, 'assets');
+          if (fs.existsSync(assetsDir)) {
+            const entries = fs.readdirSync(assetsDir, {withFileTypes: true});
+            for (const entry of entries) {
+              if (entry.isFile() && /\.(?:js|css)$/i.test(entry.name)) {
+                precacheUrls.push(`/assets/${entry.name}`);
+              }
+            }
+          }
+          precacheUrls.sort();
+          const hasher = crypto.createHash('sha256');
+          const indexPath = path.join(distDir, 'index.html');
+          if (fs.existsSync(indexPath)) {
+            hasher.update(fs.readFileSync(indexPath));
+          }
+          hasher.update(JSON.stringify(precacheUrls));
+          const versionHash = hasher.digest('hex').slice(0, 10);
+          const cacheName = `celestial-orrery-v1-${versionHash}`;
+
+          let swSource = fs.readFileSync(swPath, 'utf8');
+          swSource = swSource.replace('__ORRERY_CACHE_NAME__', cacheName);
+          swSource = swSource.replace(
+            /\/\*__ORRERY_PRECACHE_URLS__\*\/\s*\[[\s\S]*?\];/,
+            `${JSON.stringify(precacheUrls, null, 2)};`
+          );
+          fs.writeFileSync(swPath, swSource, 'utf8');
         },
       },
     ],

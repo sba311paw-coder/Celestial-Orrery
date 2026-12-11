@@ -1,16 +1,54 @@
 /**
- * Custom camera easing curves for interplanetary and interstellar star system transitions.
- * Every curve provides deterministic position easing [0..1] -> [0..1], instantaneous
- * normalized velocity profiles (used to drive camera trajectory particle stretch, glow,
- * and dynamic FOV swell), and specialized departure/arrival halves for 3-phase interstellar jumps.
+ * Spring-physics & custom camera easing curves for interplanetary and interstellar transitions.
+ * Provides an exact closed-form second-order damped harmonic oscillator solver
+ * (m * x'' + c * x' + k * (x - target) = 0) across underdamped, critically damped, and overdamped
+ * regimes, deterministic normalized easing curves [0..1] for sparklines and finite-time previews,
+ * normalized instantaneous velocity profiles for trajectory particles, and specialized
+ * departure/arrival halves for 3-phase interstellar jumps.
  */
 
 export type CameraEasingId =
+  | 'harmonic-spring'
+  | 'elastic-capture'
   | 'orbital-glide'
   | 'slingshot-arc'
   | 'hyperbolic-warp'
-  | 'cinematic-expo'
-  | 'harmonic-spring';
+  | 'cinematic-expo';
+
+export type SpringDampingRegime = 'underdamped' | 'critically-damped' | 'overdamped';
+
+export interface SpringPhysicsParams {
+  /** Spring stiffness constant k (rad^2/s^2 per unit mass) */
+  stiffness: number;
+  /** Viscous damping coefficient c (s^-1 per unit mass) */
+  damping: number;
+  /** Effective camera inertia mass m (default 1.0) */
+  mass: number;
+  /** Reference physical settling horizon (seconds) used to sample normalized [0..1] curves */
+  referenceDurationSec: number;
+  /** Lateral orbital sweep arc factor during interplanetary transitions */
+  lateralArcFactor: number;
+  /** When true, interplanetary flights integrate real-time 3D momentum-preserving spring physics */
+  usePhysicsIntegrator: boolean;
+}
+
+export interface SpringDerivedMetrics {
+  /** Undamped natural angular frequency ω₀ = sqrt(k / m) (rad/s) */
+  omega0: number;
+  /** Dimensionless damping ratio ζ = c / (2 * sqrt(k * m)) */
+  dampingRatio: number;
+  /** Physical damping regime */
+  regime: SpringDampingRegime;
+  /** Estimated 99% settling time (seconds) */
+  settlingTimeSec: number;
+  /** Analytical peak fractional overshoot past target (0 when ζ >= 1) */
+  peakOvershoot: number;
+}
+
+export interface ScalarSpringStepResult {
+  position: number;
+  velocity: number;
+}
 
 export interface CameraEasingPreset {
   id: CameraEasingId;
@@ -18,7 +56,9 @@ export interface CameraEasingPreset {
   shortLabel: string;
   description: string;
   accentHex: string;
-  /** Standard normalized transition curve [0..1] -> [0..1] for interplanetary & scale flights */
+  /** Physical spring-mass-damper parameters backing smooth planetary transitions */
+  spring: SpringPhysicsParams;
+  /** Standard normalized transition curve [0..1] -> response for interplanetary & scale flights */
   evaluate: (t: number) => number;
   /** First-half departure acceleration curve [0..1] -> [0..1] for interstellar jumps */
   evaluateDeparture: (halfT: number) => number;
@@ -28,11 +68,156 @@ export interface CameraEasingPreset {
   peakDerivative: number;
 }
 
-export const DEFAULT_CAMERA_EASING: CameraEasingId = 'orbital-glide';
+export const DEFAULT_CAMERA_EASING: CameraEasingId = 'harmonic-spring';
+
+const CRITICAL_EPSILON = 1e-4;
 
 function clamp01(x: number): number {
   if (!Number.isFinite(x)) return 0;
   return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+/**
+ * Computes physical natural frequency ω₀, damping ratio ζ, regime classification,
+ * theoretical peak overshoot, and 99% settling time for a second-order spring-damper.
+ */
+export function computeSpringDerivedMetrics(params: SpringPhysicsParams): SpringDerivedMetrics {
+  const mass = Math.max(1e-4, Number.isFinite(params.mass) ? params.mass : 1);
+  const stiffness = Math.max(1e-4, Number.isFinite(params.stiffness) ? params.stiffness : 36);
+  const damping = Math.max(0, Number.isFinite(params.damping) ? params.damping : 12);
+
+  const omega0 = Math.sqrt(stiffness / mass);
+  const dampingRatio = damping / (2 * Math.sqrt(stiffness * mass));
+
+  let regime: SpringDampingRegime;
+  if (Math.abs(dampingRatio - 1) <= CRITICAL_EPSILON) {
+    regime = 'critically-damped';
+  } else if (dampingRatio < 1) {
+    regime = 'underdamped';
+  } else {
+    regime = 'overdamped';
+  }
+
+  const peakOvershoot =
+    regime === 'underdamped'
+      ? Math.exp((-Math.PI * dampingRatio) / Math.sqrt(Math.max(1e-8, 1 - dampingRatio * dampingRatio)))
+      : 0;
+
+  let settlingTimeSec: number;
+  if (regime === 'underdamped') {
+    const decayRate = Math.max(1e-4, dampingRatio * omega0);
+    settlingTimeSec = 4.605 / decayRate;
+  } else if (regime === 'critically-damped') {
+    settlingTimeSec = 6.64 / Math.max(1e-4, omega0);
+  } else {
+    const slowDecay = Math.max(
+      1e-4,
+      omega0 * (dampingRatio - Math.sqrt(Math.max(0, dampingRatio * dampingRatio - 1)))
+    );
+    settlingTimeSec = 4.605 / slowDecay;
+  }
+
+  return {
+    omega0,
+    dampingRatio,
+    regime,
+    settlingTimeSec,
+    peakOvershoot,
+  };
+}
+
+/**
+ * Exact closed-form analytical step of a 1D damped harmonic oscillator:
+ *   m * x'' + c * x' + k * (x - target) = 0
+ * Unconditionally stable and frame-rate invariant for any dt >= 0 across all three damping regimes.
+ * Writes directly into `out` when provided to guarantee zero GC allocations in the render loop.
+ */
+export function stepScalarSpringExact(
+  position: number,
+  velocity: number,
+  target: number,
+  dt: number,
+  params: SpringPhysicsParams,
+  out: ScalarSpringStepResult = { position: 0, velocity: 0 }
+): ScalarSpringStepResult {
+  if (!Number.isFinite(dt) || dt <= 0) {
+    out.position = position;
+    out.velocity = velocity;
+    return out;
+  }
+
+  const mass = Math.max(1e-4, params.mass);
+  const stiffness = Math.max(1e-4, params.stiffness);
+  const damping = Math.max(0, params.damping);
+  const omega0 = Math.sqrt(stiffness / mass);
+  const zeta = damping / (2 * Math.sqrt(stiffness * mass));
+  const y0 = position - target;
+  const v0 = velocity;
+
+  if (Math.abs(zeta - 1) <= CRITICAL_EPSILON) {
+    // Critically damped: y(dt) = e^(-ω0*dt) * (y0 + (v0 + ω0*y0) * dt)
+    const expTerm = Math.exp(-omega0 * dt);
+    const c2 = v0 + omega0 * y0;
+    const y = expTerm * (y0 + c2 * dt);
+    const v = expTerm * (v0 - omega0 * c2 * dt);
+    out.position = target + y;
+    out.velocity = v;
+    return out;
+  }
+
+  if (zeta < 1) {
+    // Underdamped: y(dt) = e^(-ζ*ω0*dt) * (A*cos(ωd*dt) + B*sin(ωd*dt))
+    const omegaD = omega0 * Math.sqrt(1 - zeta * zeta);
+    const expTerm = Math.exp(-zeta * omega0 * dt);
+    const cosTerm = Math.cos(omegaD * dt);
+    const sinTerm = Math.sin(omegaD * dt);
+    const a = y0;
+    const b = (v0 + zeta * omega0 * y0) / omegaD;
+    const y = expTerm * (a * cosTerm + b * sinTerm);
+    const v =
+      expTerm *
+      ((b * omegaD - a * zeta * omega0) * cosTerm - (a * omegaD + b * zeta * omega0) * sinTerm);
+    out.position = target + y;
+    out.velocity = v;
+    return out;
+  }
+
+  // Overdamped: y(dt) = c1*e^(r1*dt) + c2*e^(r2*dt)
+  const s = omega0 * Math.sqrt(zeta * zeta - 1);
+  const r1 = -zeta * omega0 + s;
+  const r2 = -zeta * omega0 - s;
+  const invDiff = 1 / Math.max(1e-8, r1 - r2);
+  const c1 = (v0 - r2 * y0) * invDiff;
+  const c2 = y0 - c1;
+  const e1 = Math.exp(r1 * dt);
+  const e2 = Math.exp(r2 * dt);
+  out.position = target + c1 * e1 + c2 * e2;
+  out.velocity = c1 * r1 * e1 + c2 * r2 * e2;
+  return out;
+}
+
+const _curveScratch: ScalarSpringStepResult = { position: 0, velocity: 0 };
+const _curveEndScratch: ScalarSpringStepResult = { position: 0, velocity: 0 };
+
+/**
+ * Evaluates the exact normalized analytical spring-physics curve for t in [0..1]
+ * over the preset's reference duration, with C1 quintic residual pinning so f(0)=0 and f(1)=1.
+ * Underdamped springs naturally retain their physical overshoot (> 1.0) before settling cleanly to 1.0.
+ */
+export function evaluateSpringCurve(t: number, params: SpringPhysicsParams): number {
+  const u = clamp01(t);
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+
+  const duration = Math.max(0.25, params.referenceDurationSec);
+  const tau = u * duration;
+  stepScalarSpringExact(0, 0, 1, tau, params, _curveScratch);
+  stepScalarSpringExact(0, 0, 1, duration, params, _curveEndScratch);
+
+  const residual = 1 - _curveEndScratch.position;
+  const quinticPin = u * u * u * (u * (u * 6 - 15) + 10);
+  const value = _curveScratch.position + residual * quinticPin;
+  return Math.max(0, value);
 }
 
 /**
@@ -87,12 +272,74 @@ export function evaluateCubicBezier(
   return clamp01(sampleY(u));
 }
 
+// Calibrated physical spring configurations for planetary body camera transitions
+export const HARMONIC_SPRING_PARAMS: SpringPhysicsParams = {
+  // Critically damped (ζ = 1.000, ω0 ≈ 6.164 rad/s): fastest smooth convergence, zero overshoot
+  stiffness: 38,
+  damping: 2 * Math.sqrt(38),
+  mass: 1.0,
+  referenceDurationSec: 1.25,
+  lateralArcFactor: 0.055,
+  usePhysicsIntegrator: true,
+};
+
+export const ELASTIC_CAPTURE_SPRING_PARAMS: SpringPhysicsParams = {
+  // Lightly underdamped (ζ ≈ 0.765, ω0 ≈ 6.928 rad/s): ~2.4% organic capture cushion
+  stiffness: 48,
+  damping: 10.6,
+  mass: 1.0,
+  referenceDurationSec: 1.35,
+  lateralArcFactor: 0.07,
+  usePhysicsIntegrator: true,
+};
+
+export const ORBITAL_GLIDE_SPRING_PARAMS: SpringPhysicsParams = {
+  // Gently overdamped (ζ ≈ 1.218, ω0 ≈ 5.831 rad/s): silky viscous orbital lock
+  stiffness: 34,
+  damping: 14.2,
+  mass: 1.0,
+  referenceDurationSec: 1.5,
+  lateralArcFactor: 0.08,
+  usePhysicsIntegrator: true,
+};
+
+const SLINGSHOT_SPRING_PARAMS: SpringPhysicsParams = {
+  stiffness: 52,
+  damping: 2 * Math.sqrt(52),
+  mass: 1.0,
+  referenceDurationSec: 1.35,
+  lateralArcFactor: 0.14,
+  usePhysicsIntegrator: false,
+};
+
+const HYPERBOLIC_SPRING_PARAMS: SpringPhysicsParams = {
+  stiffness: 68,
+  damping: 2 * Math.sqrt(68),
+  mass: 1.0,
+  referenceDurationSec: 1.15,
+  lateralArcFactor: 0,
+  usePhysicsIntegrator: false,
+};
+
+const CINEMATIC_SPRING_PARAMS: SpringPhysicsParams = {
+  stiffness: 28,
+  damping: 12.2,
+  mass: 1.0,
+  referenceDurationSec: 1.55,
+  lateralArcFactor: 0.03,
+  usePhysicsIntegrator: false,
+};
+
+function easeHarmonicSpring(t: number): number {
+  return evaluateSpringCurve(t, HARMONIC_SPRING_PARAMS);
+}
+
+function easeElasticCapture(t: number): number {
+  return evaluateSpringCurve(t, ELASTIC_CAPTURE_SPRING_PARAMS);
+}
+
 function easeOrbitalGlide(t: number): number {
-  const u = clamp01(t);
-  // Smooth asymmetric orbital capture: quintic lift-off blending into cubic Bezier (0.22, 1, 0.36, 1)
-  const bez = evaluateCubicBezier(u, 0.28, 0.92, 0.24, 1.0);
-  const quintic = u * u * u * (u * (u * 6 - 15) + 10);
-  return clamp01(quintic * 0.45 + bez * 0.55);
+  return evaluateSpringCurve(t, ORBITAL_GLIDE_SPRING_PARAMS);
 }
 
 function easeSlingshotArc(t: number): number {
@@ -121,33 +368,54 @@ function easeCinematicExpo(t: number): number {
     : 1 - Math.pow(2, -10 * u + 5) * 0.5;
 }
 
-function easeHarmonicSpring(t: number): number {
-  const u = clamp01(t);
-  if (u <= 0) return 0;
-  if (u >= 1) return 1;
-  // Critically damped harmonic response with silky tail (zero overshoot past 1.0)
-  const decay = Math.exp(-7.2 * u);
-  const base = 1 - decay * (1 + 7.2 * u + 12.5 * u * u * (1 - u));
-  // Normalize exact endpoint so f(1) === 1
-  const endVal = 1 - Math.exp(-7.2) * (1 + 7.2);
-  const smoothStart = u * u * (3 - 2 * u);
-  return clamp01((base / endVal) * (0.35 + 0.65 * smoothStart) + smoothStart * 0.0);
-}
-
 export const CAMERA_EASING_PRESETS: readonly CameraEasingPreset[] = [
+  {
+    id: 'harmonic-spring',
+    label: 'Harmonic Spring',
+    shortLabel: 'Harmonic',
+    description: 'Critically damped 2nd-order spring with momentum continuity and zero overshoot',
+    accentHex: '#34d399',
+    spring: HARMONIC_SPRING_PARAMS,
+    evaluate: easeHarmonicSpring,
+    evaluateDeparture: (halfT) => {
+      const u = clamp01(halfT);
+      return 1 - Math.cos(u * Math.PI * 0.5);
+    },
+    evaluateArrival: (halfT) => {
+      const u = clamp01(halfT);
+      return Math.sin(u * Math.PI * 0.5);
+    },
+    peakDerivative: 2.85,
+  },
+  {
+    id: 'elastic-capture',
+    label: 'Elastic Capture',
+    shortLabel: 'Elastic',
+    description: 'Underdamped spring physics with gentle gravitational capture cushion',
+    accentHex: '#60a5fa',
+    spring: ELASTIC_CAPTURE_SPRING_PARAMS,
+    evaluate: easeElasticCapture,
+    evaluateDeparture: (halfT) => Math.pow(clamp01(halfT), 1.55),
+    evaluateArrival: (halfT) => {
+      const u = clamp01(halfT);
+      return clamp01(evaluateSpringCurve(u, HARMONIC_SPRING_PARAMS));
+    },
+    peakDerivative: 3.4,
+  },
   {
     id: 'orbital-glide',
     label: 'Orbital Glide',
     shortLabel: 'Orbital',
-    description: 'Smooth asymmetric capture with weightless departure and zero-jerk orbital lock',
+    description: 'Overdamped spring glide with weightless departure and zero-jerk orbital lock',
     accentHex: '#38bdf8',
+    spring: ORBITAL_GLIDE_SPRING_PARAMS,
     evaluate: easeOrbitalGlide,
     evaluateDeparture: (halfT) => Math.pow(clamp01(halfT), 1.65),
     evaluateArrival: (halfT) => {
       const inv = 1 - clamp01(halfT);
       return 1 - inv * inv * inv * inv;
     },
-    peakDerivative: 1.95,
+    peakDerivative: 2.55,
   },
   {
     id: 'slingshot-arc',
@@ -155,6 +423,7 @@ export const CAMERA_EASING_PRESETS: readonly CameraEasingPreset[] = [
     shortLabel: 'Slingshot',
     description: 'Periapsis whip acceleration with dramatic mid-flight surge and crisp braking',
     accentHex: '#f59e0b',
+    spring: SLINGSHOT_SPRING_PARAMS,
     evaluate: easeSlingshotArc,
     evaluateDeparture: (halfT) => evaluateCubicBezier(halfT, 0.78, 0.02, 0.92, 0.35),
     evaluateArrival: (halfT) => evaluateCubicBezier(halfT, 0.08, 0.86, 0.22, 1.0),
@@ -166,6 +435,7 @@ export const CAMERA_EASING_PRESETS: readonly CameraEasingPreset[] = [
     shortLabel: 'Hyperbolic',
     description: 'Steep relativistic S-curve surging rapidly through interstellar handoff',
     accentHex: '#a78bfa',
+    spring: HYPERBOLIC_SPRING_PARAMS,
     evaluate: easeHyperbolicWarp,
     evaluateDeparture: (halfT) => {
       const u = clamp01(halfT);
@@ -183,6 +453,7 @@ export const CAMERA_EASING_PRESETS: readonly CameraEasingPreset[] = [
     shortLabel: 'Cinematic',
     description: 'Balanced documentary exponential sweep for panoramic system transitions',
     accentHex: '#2dd4bf',
+    spring: CINEMATIC_SPRING_PARAMS,
     evaluate: easeCinematicExpo,
     evaluateDeparture: (halfT) => {
       const u = clamp01(halfT);
@@ -194,28 +465,17 @@ export const CAMERA_EASING_PRESETS: readonly CameraEasingPreset[] = [
     },
     peakDerivative: 3.1,
   },
-  {
-    id: 'harmonic-spring',
-    label: 'Harmonic Spring',
-    shortLabel: 'Harmonic',
-    description: 'Critically damped orbital spring with rapid launch and delicate settling',
-    accentHex: '#34d399',
-    evaluate: easeHarmonicSpring,
-    evaluateDeparture: (halfT) => {
-      const u = clamp01(halfT);
-      return 1 - Math.cos(u * Math.PI * 0.5);
-    },
-    evaluateArrival: (halfT) => {
-      const u = clamp01(halfT);
-      return Math.sin(u * Math.PI * 0.5);
-    },
-    peakDerivative: 2.3,
-  },
 ] as const;
 
 export function getCameraEasingPreset(id: CameraEasingId | undefined): CameraEasingPreset {
-  if (!id) return CAMERA_EASING_PRESETS[0];
-  return CAMERA_EASING_PRESETS.find((p) => p.id === id) ?? CAMERA_EASING_PRESETS[0];
+  if (!id) {
+    return CAMERA_EASING_PRESETS.find((p) => p.id === DEFAULT_CAMERA_EASING) ?? CAMERA_EASING_PRESETS[0];
+  }
+  return (
+    CAMERA_EASING_PRESETS.find((p) => p.id === id) ??
+    CAMERA_EASING_PRESETS.find((p) => p.id === DEFAULT_CAMERA_EASING) ??
+    CAMERA_EASING_PRESETS[0]
+  );
 }
 
 export function evaluateCameraEasing(id: CameraEasingId | undefined, t: number): number {
@@ -253,7 +513,7 @@ export function evaluateInterstellarEasingHalf(
 }
 
 /**
- * Samples an easing curve into an array of normalized [0..1] heights for UI sparkline previews.
+ * Samples an easing curve into an array of normalized heights for UI sparkline previews.
  */
 export function sampleCameraEasingSparkline(
   id: CameraEasingId | undefined,

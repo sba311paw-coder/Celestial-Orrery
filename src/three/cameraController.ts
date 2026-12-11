@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   CameraEasingId,
+  computeSpringDerivedMetrics,
   DEFAULT_CAMERA_EASING,
   evaluateCameraEasing,
   evaluateCameraEasingVelocity,
+  getCameraEasingPreset,
+  ScalarSpringStepResult,
+  SpringPhysicsParams,
+  stepScalarSpringExact,
 } from '../data/cameraEasing';
 import { computeOrbitSnapDistance, StarSystemData } from '../data/systems';
 import { BuiltMoon, BuiltPlanet, BuiltStar } from './celestialModels';
@@ -30,6 +35,29 @@ export interface CameraFlightState {
   useCustomGoal: boolean;
   customGoalPos: THREE.Vector3;
   customGoalTarget: THREE.Vector3;
+  /** True when the active flight runs the live 3D analytical spring-physics integrator */
+  springActive: boolean;
+  /** Un-arced 3D spring equilibrium position (prevents orbital arc from perturbing spring damping) */
+  springPos: THREE.Vector3;
+  /** 3D spring look-at target */
+  springTarget: THREE.Vector3;
+  /** Current 3D camera position velocity (units/s) preserved across mid-flight retargets */
+  posVelocity: THREE.Vector3;
+  /** Current 3D look-at target velocity (units/s) preserved across mid-flight retargets */
+  targetVelocity: THREE.Vector3;
+  /** Previous frame moving-planet goal position for orbital pursuit feed-forward */
+  prevGoalPos: THREE.Vector3;
+  /** Previous frame moving-planet goal target for orbital pursuit feed-forward */
+  prevGoalTarget: THREE.Vector3;
+  hasPrevGoal: boolean;
+  elapsedSec: number;
+  /** Calibrated peak speed reference used to normalize trajectory particle intensity */
+  peakSpeedRef: number;
+  /** Distance-adaptive spring constants active for the current flight */
+  activePosSpring: SpringPhysicsParams;
+  activeTargetSpring: SpringPhysicsParams;
+  /** Spring velocity (deg/s) for smooth perspective FOV breathing during interplanetary flights */
+  fovVelocity: number;
 }
 
 export interface CameraGoalInput {
@@ -51,15 +79,174 @@ export interface CameraGoalInput {
   hillRadiusScene: number;
 }
 
-// Pre-allocated scratch vectors (zero GC per frame)
+// Pre-allocated scratch helpers (zero GC per frame)
 const _camRadial = new THREE.Vector3();
 const _camTangent = new THREE.Vector3();
 const _camDelta = new THREE.Vector3();
 const _moonWorld = new THREE.Vector3();
 const _flightSide = new THREE.Vector3();
 const _flightUp = new THREE.Vector3(0, 1, 0);
+const _goalPosShift = new THREE.Vector3();
+const _goalTargetShift = new THREE.Vector3();
+const _prevTargetFrame = new THREE.Vector3();
+const _scalarStepOut: ScalarSpringStepResult = { position: 0, velocity: 0 };
+
+const FOV_BREATH_SPRING: SpringPhysicsParams = {
+  // Critically damped (ζ = 1.0, ω0 ≈ 6.48 rad/s) for silky optical FOV swell & recovery
+  stiffness: 42,
+  damping: 2 * Math.sqrt(42),
+  mass: 1.0,
+  referenceDurationSec: 1.0,
+  lateralArcFactor: 0,
+  usePhysicsIntegrator: true,
+};
+
+/**
+ * Cleanly aborts any active or pending camera flight and clears all spring momentum
+ * so user drags, pinch zoom, or mode switches never inherit stale spring velocity.
+ */
+export function cancelCameraFlight(flight: CameraFlightState): void {
+  flight.pendingInit = false;
+  flight.active = false;
+  flight.springActive = false;
+  flight.isFastTravel = false;
+  flight.flightKind = 'interplanetary';
+  flight.useCustomGoal = false;
+  flight.hasPrevGoal = false;
+  flight.velocityNorm = 0;
+  flight.elapsedSec = 0;
+  flight.posVelocity.set(0, 0, 0);
+  flight.targetVelocity.set(0, 0, 0);
+}
+
+/**
+ * Drives subtle, critically damped spring-physics perspective FOV breathing during
+ * interplanetary camera transitions in the Three.js viewport, returning smoothly to baseFovDeg.
+ */
+export function stepFlightDynamicFov(
+  camera: THREE.PerspectiveCamera,
+  flight: CameraFlightState,
+  baseFovDeg: number,
+  dt: number,
+  prefersReducedMotion: boolean
+): void {
+  if (prefersReducedMotion) {
+    flight.fovVelocity = 0;
+    if (Math.abs(camera.fov - baseFovDeg) > 0.02) {
+      camera.fov = baseFovDeg;
+      camera.updateProjectionMatrix();
+    }
+    return;
+  }
+
+  const distFactor = THREE.MathUtils.clamp((flight.travelDist - 3) / 36, 0, 1);
+  const targetFov =
+    flight.active && flight.velocityNorm > 0.01 && distFactor > 0
+      ? baseFovDeg + Math.min(4.8, flight.velocityNorm * distFactor * 4.5)
+      : baseFovDeg;
+
+  const fovDelta = Math.abs(camera.fov - targetFov);
+  if (fovDelta < 0.015 && Math.abs(flight.fovVelocity) < 0.05) {
+    if (camera.fov !== targetFov) {
+      camera.fov = targetFov;
+      camera.updateProjectionMatrix();
+    }
+    flight.fovVelocity = 0;
+    return;
+  }
+
+  const safeDt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0.016, 1e-4), 0.1);
+  stepScalarSpringExact(
+    camera.fov,
+    flight.fovVelocity,
+    targetFov,
+    safeDt,
+    FOV_BREATH_SPRING,
+    _scalarStepOut
+  );
+  camera.fov = THREE.MathUtils.clamp(_scalarStepOut.position, baseFovDeg - 1, baseFovDeg + 6);
+  flight.fovVelocity = _scalarStepOut.velocity;
+  camera.updateProjectionMatrix();
+}
+
+/**
+ * Integrates a 3D Vector3 position & velocity toward `target` using the exact closed-form
+ * second-order spring-damper solution along each axis with zero heap allocations.
+ */
+export function stepVector3SpringExact(
+  position: THREE.Vector3,
+  velocity: THREE.Vector3,
+  target: THREE.Vector3,
+  dt: number,
+  params: SpringPhysicsParams
+): void {
+  stepScalarSpringExact(position.x, velocity.x, target.x, dt, params, _scalarStepOut);
+  position.x = _scalarStepOut.position;
+  velocity.x = _scalarStepOut.velocity;
+
+  stepScalarSpringExact(position.y, velocity.y, target.y, dt, params, _scalarStepOut);
+  position.y = _scalarStepOut.position;
+  velocity.y = _scalarStepOut.velocity;
+
+  stepScalarSpringExact(position.z, velocity.z, target.z, dt, params, _scalarStepOut);
+  position.z = _scalarStepOut.position;
+  velocity.z = _scalarStepOut.velocity;
+}
+
+function cloneSpringParams(src: SpringPhysicsParams): SpringPhysicsParams {
+  return {
+    stiffness: src.stiffness,
+    damping: src.damping,
+    mass: src.mass,
+    referenceDurationSec: src.referenceDurationSec,
+    lateralArcFactor: src.lateralArcFactor,
+    usePhysicsIntegrator: src.usePhysicsIntegrator,
+  };
+}
+
+/**
+ * Scales spring stiffness & damping while preserving exact damping ratio ζ = c / (2*sqrt(k*m)).
+ * Ensures short moon hops stay snappy while cross-system planetary crossings feel weighty and graceful.
+ */
+function configureAdaptiveSpringParams(
+  base: SpringPhysicsParams,
+  travelDist: number,
+  isFastTravel: boolean,
+  flightKind: CameraFlightKind,
+  outPos: SpringPhysicsParams,
+  outTarget: SpringPhysicsParams
+): void {
+  // Shorter distances use slightly brisker ω0; wide cross-system hops relax ω0 gently for cinematic weight
+  const distFactor = THREE.MathUtils.clamp(
+    1.14 - Math.log10(Math.max(1, travelDist) + 1) * 0.19,
+    0.72,
+    1.16
+  );
+  const modeScale =
+    flightKind === 'scale-shift' ? 0.84 : isFastTravel ? 0.94 : 1.0;
+  const omegaScale = distFactor * modeScale;
+  // Scaling ω0 by s requires k -> k * s^2 and c -> c * s to keep ζ invariant
+  const kScale = omegaScale * omegaScale;
+
+  outPos.stiffness = base.stiffness * kScale;
+  outPos.damping = base.damping * omegaScale;
+  outPos.mass = base.mass;
+  outPos.referenceDurationSec = base.referenceDurationSec / omegaScale;
+  outPos.lateralArcFactor = base.lateralArcFactor;
+  outPos.usePhysicsIntegrator = base.usePhysicsIntegrator;
+
+  // Look-at target leads camera position by ~18% higher ω0 so the destination planet centers smoothly ahead of arrival
+  const targetLead = 1.18;
+  outTarget.stiffness = outPos.stiffness * targetLead * targetLead;
+  outTarget.damping = outPos.damping * targetLead;
+  outTarget.mass = base.mass;
+  outTarget.referenceDurationSec = outPos.referenceDurationSec / targetLead;
+  outTarget.lateralArcFactor = 0;
+  outTarget.usePhysicsIntegrator = base.usePhysicsIntegrator;
+}
 
 export function createCameraFlightState(): CameraFlightState {
+  const defaultSpring = getCameraEasingPreset(DEFAULT_CAMERA_EASING).spring;
   return {
     pendingInit: false,
     active: false,
@@ -78,6 +265,19 @@ export function createCameraFlightState(): CameraFlightState {
     useCustomGoal: false,
     customGoalPos: new THREE.Vector3(),
     customGoalTarget: new THREE.Vector3(),
+    springActive: false,
+    springPos: new THREE.Vector3(),
+    springTarget: new THREE.Vector3(),
+    posVelocity: new THREE.Vector3(),
+    targetVelocity: new THREE.Vector3(),
+    prevGoalPos: new THREE.Vector3(),
+    prevGoalTarget: new THREE.Vector3(),
+    hasPrevGoal: false,
+    elapsedSec: 0,
+    peakSpeedRef: 1,
+    activePosSpring: cloneSpringParams(defaultSpring),
+    activeTargetSpring: cloneSpringParams(defaultSpring),
+    fovVelocity: 0,
   };
 }
 
@@ -303,8 +503,11 @@ export function stepCameraFlightAndTracking(params: {
     onFastTravelComplete,
   } = params;
 
+  const preset = getCameraEasingPreset(easingCurve);
+
   if (flight.pendingInit) {
     flight.pendingInit = false;
+    const wasAlreadyFlying = flight.active;
     if (flight.useCustomGoal) {
       goalTargetScratch.copy(flight.customGoalTarget);
       goalPosScratch.copy(flight.customGoalPos);
@@ -314,6 +517,13 @@ export function stepCameraFlightAndTracking(params: {
     flight.startPos.copy(camera.position);
     flight.startTarget.copy(controls.target);
     flight.prevFramePos.copy(camera.position);
+    flight.springPos.copy(camera.position);
+    flight.springTarget.copy(controls.target);
+    flight.prevGoalPos.copy(goalPosScratch);
+    flight.prevGoalTarget.copy(goalTargetScratch);
+    flight.hasPrevGoal = true;
+    flight.elapsedSec = 0;
+
     const travelDist = flight.startPos.distanceTo(goalPosScratch);
     const targetShift = flight.startTarget.distanceTo(goalTargetScratch);
     flight.travelDist = travelDist;
@@ -325,9 +535,13 @@ export function stepCameraFlightAndTracking(params: {
       camera.position.copy(goalPosScratch);
       controls.update();
       flight.active = false;
+      flight.springActive = false;
       flight.isFastTravel = false;
       flight.flightKind = 'interplanetary';
       flight.velocityNorm = 0;
+      flight.posVelocity.set(0, 0, 0);
+      flight.targetVelocity.set(0, 0, 0);
+      flight.hasPrevGoal = false;
       flight.useCustomGoal = false;
       if (wasFastTravel) {
         onFastTravelComplete?.();
@@ -336,6 +550,22 @@ export function stepCameraFlightAndTracking(params: {
       flight.active = true;
       flight.progress = 0;
       flight.velocityNorm = 0;
+
+      // Preserve existing 3D momentum on mid-flight retargets for C1 velocity-continuous turns;
+      // zero velocities when departing from stationary orbit inspection.
+      if (wasAlreadyFlying) {
+        const maxCarrySpeed = Math.max(12, travelDist * 2.4);
+        if (flight.posVelocity.lengthSq() > maxCarrySpeed * maxCarrySpeed) {
+          flight.posVelocity.setLength(maxCarrySpeed);
+        }
+        if (flight.targetVelocity.lengthSq() > maxCarrySpeed * maxCarrySpeed) {
+          flight.targetVelocity.setLength(maxCarrySpeed);
+        }
+      } else {
+        flight.posVelocity.set(0, 0, 0);
+        flight.targetVelocity.set(0, 0, 0);
+      }
+
       _camDelta.subVectors(goalPosScratch, flight.startPos);
       if (_camDelta.lengthSq() > 1e-6) {
         flight.travelTangent.copy(_camDelta).normalize();
@@ -343,14 +573,7 @@ export function stepCameraFlightAndTracking(params: {
         flight.travelTangent.set(0, 0, -1);
       }
 
-      const curveLateralMult =
-        easingCurve === 'slingshot-arc'
-          ? 0.14
-          : easingCurve === 'orbital-glide'
-            ? 0.075
-            : easingCurve === 'harmonic-spring'
-              ? 0.045
-              : 0;
+      const curveLateralMult = preset.spring.lateralArcFactor;
 
       if (flight.isFastTravel) {
         const fastParams = computeFastTravelFlightParams(
@@ -377,6 +600,23 @@ export function stepCameraFlightAndTracking(params: {
             ? 0
             : Math.min(travelDist * curveLateralMult, 11);
       }
+
+      // Engage live 3D analytical spring-physics integrator for spring-backed easing presets
+      flight.springActive = !prefersReducedMotion && preset.spring.usePhysicsIntegrator;
+      if (flight.springActive) {
+        configureAdaptiveSpringParams(
+          preset.spring,
+          travelDist,
+          flight.isFastTravel,
+          flight.flightKind,
+          flight.activePosSpring,
+          flight.activeTargetSpring
+        );
+        const metrics = computeSpringDerivedMetrics(flight.activePosSpring);
+        // Theoretical critically damped peak speed = (1/e) * ω0 * distance (~0.368 * ω0 * D)
+        flight.peakSpeedRef = Math.max(0.5, 0.37 * metrics.omega0 * Math.max(travelDist, 1));
+        flight.duration = THREE.MathUtils.clamp(metrics.settlingTimeSec * 0.92, 0.95, 2.25);
+      }
     }
   }
 
@@ -387,8 +627,128 @@ export function stepCameraFlightAndTracking(params: {
     } else {
       computeCameraGoalPose(goalInput, goalTargetScratch, goalPosScratch);
     }
+
+    const safeDt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0.016, 1e-4), 0.1);
     flight.prevFramePos.copy(camera.position);
-    flight.progress = Math.min(1, flight.progress + dt / flight.duration);
+    _prevTargetFrame.copy(controls.target);
+    flight.elapsedSec += safeDt;
+
+    if (flight.springActive && !prefersReducedMotion) {
+      // Moving planetary body pursuit: advance spring equilibrium seamlessly alongside orbiting bodies
+      // so fast inner planets (e.g. Mercury, TRAPPIST-1b) never cause steady-state tracking lag.
+      if (flight.hasPrevGoal) {
+        _goalPosShift.subVectors(goalPosScratch, flight.prevGoalPos);
+        _goalTargetShift.subVectors(goalTargetScratch, flight.prevGoalTarget);
+        const pursuitWeight = THREE.MathUtils.clamp(flight.progress * 1.15, 0, 1);
+        if (_goalPosShift.lengthSq() > 1e-9 && pursuitWeight > 0) {
+          flight.springPos.addScaledVector(_goalPosShift, pursuitWeight);
+        }
+        if (_goalTargetShift.lengthSq() > 1e-9 && pursuitWeight > 0) {
+          flight.springTarget.addScaledVector(_goalTargetShift, pursuitWeight);
+        }
+      }
+      flight.prevGoalPos.copy(goalPosScratch);
+      flight.prevGoalTarget.copy(goalTargetScratch);
+      flight.hasPrevGoal = true;
+
+      // Exact closed-form 3D spring integration for camera position and look-at target
+      stepVector3SpringExact(
+        flight.springPos,
+        flight.posVelocity,
+        goalPosScratch,
+        safeDt,
+        flight.activePosSpring
+      );
+      stepVector3SpringExact(
+        flight.springTarget,
+        flight.targetVelocity,
+        goalTargetScratch,
+        safeDt,
+        flight.activeTargetSpring
+      );
+
+      // Compute smooth normalized flight progress from elapsed time & spatial convergence
+      const posErr = flight.springPos.distanceTo(goalPosScratch);
+      const targetErr = flight.springTarget.distanceTo(goalTargetScratch);
+      const spatialProgress =
+        flight.travelDist > 1e-4
+          ? THREE.MathUtils.clamp(1 - posErr / flight.travelDist, 0, 1)
+          : 1;
+      const timeProgress = THREE.MathUtils.clamp(flight.elapsedSec / Math.max(0.3, flight.duration), 0, 1);
+      flight.progress = Math.max(flight.progress, timeProgress * 0.55 + spatialProgress * 0.45);
+
+      controls.target.copy(flight.springTarget);
+      camera.position.copy(flight.springPos);
+
+      // Smooth orbital sweep arc peaking mid-flight and decaying cleanly to zero upon capture
+      const arcEnvelope = Math.sin(Math.PI * THREE.MathUtils.clamp(timeProgress, 0, 1)) * (1 - timeProgress * 0.15);
+      if (flight.arcHeight > 0 && arcEnvelope > 1e-4) {
+        camera.position.y += arcEnvelope * flight.arcHeight;
+      }
+      if (flight.lateralArc > 0 && arcEnvelope > 1e-4) {
+        _camDelta.subVectors(goalPosScratch, flight.startPos);
+        if (_camDelta.lengthSq() > 1e-4) {
+          _flightSide.crossVectors(_camDelta, _flightUp);
+          if (_flightSide.lengthSq() > 1e-4) {
+            _flightSide.normalize();
+            camera.position.addScaledVector(_flightSide, arcEnvelope * flight.lateralArc);
+          }
+        }
+      }
+
+      _camDelta.subVectors(camera.position, flight.prevFramePos);
+      const instSpeed = _camDelta.length() / safeDt;
+      if (_camDelta.lengthSq() > 1e-7) {
+        flight.travelTangent.copy(_camDelta).normalize();
+      }
+      flight.velocityNorm = THREE.MathUtils.clamp(
+        instSpeed / Math.max(flight.peakSpeedRef, 1e-4),
+        0,
+        1
+      );
+
+      controls.minDistance = goalInput.focusedParallaxStarPos ? 4 : 1.5;
+      controls.maxPolarAngle = goalInput.focusedParallaxStarPos ? Math.PI * 0.985 : Math.PI * 0.92;
+      controls.enableDamping = false;
+      controls.update();
+
+      const posSpeed = flight.posVelocity.length();
+      const targetSpeed = flight.targetVelocity.length();
+      const posTol = Math.max(0.015, flight.travelDist * 0.0008);
+      const velTol = Math.max(0.06, flight.travelDist * 0.004);
+      const settled =
+        flight.elapsedSec >= 0.18 &&
+        posErr <= posTol &&
+        targetErr <= posTol &&
+        posSpeed <= velTol &&
+        targetSpeed <= velTol;
+      const timedOut = flight.elapsedSec >= Math.max(flight.duration * 2.4, 3.4);
+
+      if (settled || timedOut) {
+        const wasFastTravel = flight.isFastTravel;
+        controls.target.copy(goalTargetScratch);
+        camera.position.copy(goalPosScratch);
+        controls.update();
+        flight.active = false;
+        flight.springActive = false;
+        flight.progress = 1;
+        flight.isFastTravel = false;
+        flight.flightKind = 'interplanetary';
+        flight.velocityNorm = 0;
+        flight.posVelocity.set(0, 0, 0);
+        flight.targetVelocity.set(0, 0, 0);
+        flight.hasPrevGoal = false;
+        flight.useCustomGoal = false;
+        controls.enableDamping = !isSoftwareGl;
+        if (wasFastTravel) {
+          onFastTravelComplete?.();
+        }
+      }
+      return;
+    }
+
+    // Deterministic parametric curve flight (stylized presets & prefers-reduced-motion)
+    flight.progress = Math.min(1, flight.progress + safeDt / flight.duration);
     const t = flight.progress;
     const eased = prefersReducedMotion
       ? t * t * (3 - 2 * t)
@@ -400,7 +760,7 @@ export function stepCameraFlightAndTracking(params: {
     controls.target.lerpVectors(flight.startTarget, goalTargetScratch, eased);
     camera.position.lerpVectors(flight.startPos, goalPosScratch, eased);
 
-    const arcEnvelope = Math.sin(Math.PI * eased);
+    const arcEnvelope = Math.sin(Math.PI * THREE.MathUtils.clamp(eased, 0, 1));
     if (flight.arcHeight > 0) {
       camera.position.y += arcEnvelope * flight.arcHeight;
     }
@@ -415,7 +775,10 @@ export function stepCameraFlightAndTracking(params: {
       }
     }
 
+    // Track instantaneous velocity so switching to a spring preset mid-flight preserves momentum
     _camDelta.subVectors(camera.position, flight.prevFramePos);
+    flight.posVelocity.copy(_camDelta).divideScalar(safeDt);
+    flight.targetVelocity.subVectors(controls.target, _prevTargetFrame).divideScalar(safeDt);
     if (_camDelta.lengthSq() > 1e-7) {
       flight.travelTangent.copy(_camDelta).normalize();
     }
@@ -432,9 +795,13 @@ export function stepCameraFlightAndTracking(params: {
       camera.position.copy(goalPosScratch);
       controls.update();
       flight.active = false;
+      flight.springActive = false;
       flight.isFastTravel = false;
       flight.flightKind = 'interplanetary';
       flight.velocityNorm = 0;
+      flight.posVelocity.set(0, 0, 0);
+      flight.targetVelocity.set(0, 0, 0);
+      flight.hasPrevGoal = false;
       flight.useCustomGoal = false;
       controls.enableDamping = !isSoftwareGl;
       if (wasFastTravel) {
@@ -444,7 +811,12 @@ export function stepCameraFlightAndTracking(params: {
     return;
   }
 
+  // Idle / user-controlled orbit tracking: keep spring velocity clean for next transition
   flight.velocityNorm = 0;
+  flight.springActive = false;
+  flight.hasPrevGoal = false;
+  if (flight.posVelocity.lengthSq() > 0) flight.posVelocity.set(0, 0, 0);
+  if (flight.targetVelocity.lengthSq() > 0) flight.targetVelocity.set(0, 0, 0);
 
   const {
     focusedMoon,

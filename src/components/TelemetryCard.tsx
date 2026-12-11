@@ -71,6 +71,10 @@ import {
 import { LiveBodyTelemetry } from './OrreryViewport';
 import { RealSpaceAudioPlayer } from './RealSpaceAudioPlayer';
 import { copyShareText } from './ShareQrModal';
+import {
+  loadTelemetryCardCollapsedPreference,
+  saveTelemetryCardCollapsedPreference,
+} from '../utils/uiPreferences';
 
 interface TelemetryCardProps {
   system: StarSystemData;
@@ -157,9 +161,16 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   shareUrl = '',
   onOpenShareQr,
 }) => {
-  const [collapsed, setCollapsed] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  const [collapsed, setCollapsed] = useState<boolean>(() =>
+    loadTelemetryCardCollapsedPreference()
   );
+  const handleToggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      saveTelemetryCardCollapsedPreference(next);
+      return next;
+    });
+  };
   const [shareDrawerOpen, setShareDrawerOpen] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -349,7 +360,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             )}
             <button
               type="button"
-              onClick={() => setCollapsed((c) => !c)}
+              onClick={handleToggleCollapsed}
               aria-expanded={!collapsed}
               aria-label={collapsed ? 'Expand system telemetry' : 'Collapse system telemetry'}
               className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
@@ -976,7 +987,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={handleToggleCollapsed}
             aria-expanded={!collapsed}
             title={collapsed ? 'Expand telemetry' : 'Collapse telemetry'}
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"

@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { ExoplanetSystemSummary } from '../data/liveAstronomy';
 import { StarSystemData } from '../data/systems';
+import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
+import { apiUrl } from '../utils/apiUrl';
 
 export interface ExoplanetArchiveModalProps {
   isOpen: boolean;
@@ -59,7 +61,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
     if (!isOpen) return;
     let active = true;
 
-    fetch('/api/exoplanets/count')
+    fetch(apiUrl('/api/exoplanets/count'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { count?: number; live?: boolean } | null) => {
         if (!active || !data || typeof data.count !== 'number') return;
@@ -105,9 +107,18 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
     setLoading(true);
     setError(null);
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setResults([]);
+      setLastQuery(cleaned);
+      setCachedResponse(false);
+      setError(OFFLINE_NOTICE_MESSAGE);
+      setLoading(false);
+      return;
+    }
+
     try {
       const params = new URLSearchParams({ q: cleaned });
-      const res = await fetch(`/api/exoplanets/search?${params.toString()}`);
+      const res = await fetch(apiUrl(`/api/exoplanets/search?${params.toString()}`));
       const data = (await res.json().catch(() => null)) as {
         systems?: ExoplanetSystemSummary[];
         cached?: boolean;
@@ -131,7 +142,11 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
       setResults([]);
       setLastQuery(cleaned);
       setCachedResponse(false);
-      setError('Unable to reach the NASA Exoplanet Archive TAP service right now.');
+      setError(
+        typeof navigator !== 'undefined' && navigator.onLine === false
+          ? OFFLINE_NOTICE_MESSAGE
+          : 'Unable to reach the NASA Exoplanet Archive TAP service right now.'
+      );
     } finally {
       setLoading(false);
     }
