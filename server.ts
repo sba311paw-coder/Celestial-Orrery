@@ -9,7 +9,7 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   buildSafeExoplanetAdql,
   buildSafeSimbadAdql,
-  ExoplanetTapRow,
+  type ExoplanetTapRow,
   groupExoplanetTapRows,
   parseSbdbPayload,
   parseSimbadTapJson,
@@ -360,6 +360,7 @@ const ALLOWED_API_ORIGINS = new Set<string>([
   'capacitor://localhost',
   'https://localhost',
   'https://celestial-orrery-v1.ai.studio',
+  'https://intergalactic-celestial-orrery.ai.studio',
 ]);
 
 async function startServer() {
