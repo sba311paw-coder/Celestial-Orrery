@@ -1,8 +1,8 @@
-export function registerServiceWorker(): void {
-  if (!import.meta.env.PROD) return;
+export function registerServiceWorker(isProd: boolean = import.meta.env.PROD): void {
+  if (!isProd) return;
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
-  window.addEventListener('load', () => {
+  const register = (): void => {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .then((registration) => {
@@ -14,5 +14,15 @@ export function registerServiceWorker(): void {
       .catch(() => {
         // Service worker registration is non-fatal (e.g., restricted iframe or private mode)
       });
-  });
+  };
+
+  if (
+    typeof document === 'undefined' ||
+    document.readyState === 'complete' ||
+    document.readyState === 'interactive'
+  ) {
+    register();
+  } else {
+    document.addEventListener('DOMContentLoaded', register, { once: true });
+  }
 }

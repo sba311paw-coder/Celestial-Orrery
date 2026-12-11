@@ -4,6 +4,7 @@ const CACHE_NAME = '__ORRERY_CACHE_NAME__';
 const PRECACHE_URLS = /*__ORRERY_PRECACHE_URLS__*/ [
   '/',
   '/index.html',
+  '/offline.html',
   '/manifest.webmanifest',
   '/favicon.ico',
   '/apple-touch-icon.png',
@@ -48,18 +49,23 @@ self.addEventListener('fetch', (event) => {
   // Never cache anything under /api/
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
 
-  // Network-first for HTML navigations so fresh deploys are picked up immediately
+  // Network-first for HTML navigations so fresh deploys are picked up immediately;
+  // fall back to the cached page, then to /offline.html, when offline.
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.status === 200 && response.type === 'basic') {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() =>
+          caches
+            .match(request)
+            .then((cached) => cached || caches.match('/offline.html'))
+        )
     );
     return;
   }

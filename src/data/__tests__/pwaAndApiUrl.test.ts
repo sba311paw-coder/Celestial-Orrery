@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiUrl } from '../../utils/apiUrl';
+import { registerServiceWorker } from '../../utils/registerServiceWorker';
 
 const ROOT_DIR = path.resolve(process.cwd());
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -53,20 +54,31 @@ describe('Web App Manifest & PWA assets', () => {
     start_url?: string;
     scope?: string;
     display?: string;
+    orientation?: string;
     background_color?: string;
     theme_color?: string;
+    categories?: string[];
     icons?: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+    screenshots?: Array<{
+      src: string;
+      sizes: string;
+      type: string;
+      form_factor?: string;
+      label?: string;
+    }>;
   };
 
-  it('defines all required PWA manifest fields', () => {
+  it('defines all required PWA manifest fields including orientation and categories', () => {
     expect(manifest.id).toBe('/');
     expect(manifest.name).toBe('Celestial Orrery');
     expect(manifest.short_name).toBe('Orrery');
     expect(manifest.start_url).toBe('/');
     expect(manifest.scope).toBe('/');
     expect(manifest.display).toBe('standalone');
+    expect(manifest.orientation).toBe('any');
     expect(manifest.background_color).toBe('#05070d');
     expect(manifest.theme_color).toBe('#05070d');
+    expect(manifest.categories).toEqual(['education', 'science']);
   });
 
   it('includes 192px, 512px, and 512px maskable icons that exist on disk with exact dimensions', () => {
@@ -87,6 +99,28 @@ describe('Web App Manifest & PWA assets', () => {
     }
   });
 
+  it('includes wide and narrow screenshots that exist on disk with exact real pixel sizes', () => {
+    const screenshots = manifest.screenshots ?? [];
+    const wide = screenshots.find((s) => s.form_factor === 'wide');
+    const narrow = screenshots.find((s) => s.form_factor === 'narrow');
+
+    expect(wide).toBeDefined();
+    expect(narrow).toBeDefined();
+    expect(wide!.src).toBe('/screenshots/wide.png');
+    expect(narrow!.src).toBe('/screenshots/narrow.png');
+
+    for (const shot of [wide!, narrow!]) {
+      expect(shot.type).toBe('image/png');
+      expect(typeof shot.label).toBe('string');
+      expect(shot.label!.trim().length).toBeGreaterThan(0);
+
+      const diskPath = path.join(PUBLIC_DIR, shot.src.replace(/^\/+/, ''));
+      expect(fs.existsSync(diskPath)).toBe(true);
+      const { width, height } = readPngDimensions(diskPath);
+      expect(shot.sizes).toBe(`${width}x${height}`);
+    }
+  });
+
   it('provides a 180x180 apple-touch-icon.png linked alongside the manifest in index.html', () => {
     const appleIconPath = path.join(PUBLIC_DIR, 'apple-touch-icon.png');
     expect(fs.existsSync(appleIconPath)).toBe(true);
@@ -97,9 +131,83 @@ describe('Web App Manifest & PWA assets', () => {
     expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"');
   });
 
-  it('ships a service worker that skips /api/ routes and evicts stale caches', () => {
+  it('provides a self-contained dark offline page', () => {
+    const offlinePath = path.join(PUBLIC_DIR, 'offline.html');
+    expect(fs.existsSync(offlinePath)).toBe(true);
+    const offlineHtml = fs.readFileSync(offlinePath, 'utf8');
+    expect(offlineHtml).toContain('#05070d');
+    expect(offlineHtml).toContain('Celestial Orrery needs an internet connection');
+    expect(offlineHtml).toContain('Try again');
+    expect(offlineHtml).toContain('reload()');
+  });
+
+  it('ships a service worker that precaches /offline.html, falls back to it offline, skips /api/, and evicts stale caches', () => {
     const swSource = fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'), 'utf8');
+    expect(swSource).toContain("'/offline.html'");
+    expect(swSource).toContain("caches.match('/offline.html')");
     expect(swSource).toContain("url.pathname.startsWith('/api/')");
     expect(swSource).toContain('caches.delete');
+
+    const viteConfigSource = fs.readFileSync(path.join(ROOT_DIR, 'vite.config.ts'), 'utf8');
+    expect(viteConfigSource).toContain("'/offline.html'");
+  });
+});
+
+describe('registerServiceWorker', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('does nothing outside production builds', () => {
+    const register = vi.fn();
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { serviceWorker: { register } });
+    vi.stubGlobal('document', { readyState: 'complete', addEventListener: vi.fn() });
+
+    registerServiceWorker(false);
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it.each(['complete', 'interactive'] as const)(
+    'registers /sw.js immediately when document.readyState is "%s"',
+    (readyState) => {
+      const update = vi.fn().mockResolvedValue(undefined);
+      const register = vi.fn().mockResolvedValue({ update });
+      const addEventListener = vi.fn();
+
+      vi.stubGlobal('window', {});
+      vi.stubGlobal('navigator', { serviceWorker: { register } });
+      vi.stubGlobal('document', { readyState, addEventListener });
+
+      registerServiceWorker(true);
+
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
+      expect(addEventListener).not.toHaveBeenCalled();
+    }
+  );
+
+  it('waits for DOMContentLoaded when document.readyState is "loading"', () => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const register = vi.fn().mockResolvedValue({ update });
+    const listeners: Record<string, () => void> = {};
+    const addEventListener = vi.fn((event: string, cb: () => void) => {
+      listeners[event] = cb;
+    });
+
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { serviceWorker: { register } });
+    vi.stubGlobal('document', { readyState: 'loading', addEventListener });
+
+    registerServiceWorker(true);
+
+    expect(register).not.toHaveBeenCalled();
+    expect(addEventListener).toHaveBeenCalledWith('DOMContentLoaded', expect.any(Function), {
+      once: true,
+    });
+
+    listeners.DOMContentLoaded();
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
   });
 });

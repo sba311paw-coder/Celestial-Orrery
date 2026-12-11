@@ -48,6 +48,7 @@ export default defineConfig(() => {
           const precacheUrls: string[] = [
             '/',
             '/index.html',
+            '/offline.html',
             '/manifest.webmanifest',
             '/favicon.ico',
             '/apple-touch-icon.png',
@@ -69,6 +70,10 @@ export default defineConfig(() => {
           const indexPath = path.join(distDir, 'index.html');
           if (fs.existsSync(indexPath)) {
             hasher.update(fs.readFileSync(indexPath));
+          }
+          const offlinePath = path.join(distDir, 'offline.html');
+          if (fs.existsSync(offlinePath)) {
+            hasher.update(fs.readFileSync(offlinePath));
           }
           hasher.update(JSON.stringify(precacheUrls));
           const versionHash = hasher.digest('hex').slice(0, 10);

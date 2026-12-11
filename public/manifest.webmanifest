@@ -6,8 +6,10 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#05070d",
   "theme_color": "#05070d",
+  "categories": ["education", "science"],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -26,6 +28,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/wide.png",
+      "sizes": "3342x2002",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "3D Solar System orrery on desktop"
+    },
+    {
+      "src": "/screenshots/narrow.png",
+      "sizes": "1278x2016",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "3D Solar System orrery on mobile"
     }
   ]
 }
