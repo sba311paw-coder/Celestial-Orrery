@@ -15,11 +15,11 @@ import {
   parseSharedViewParams,
   ShareableViewSnapshot,
 } from '../shareView';
+import { REAL_SPACECRAFT_RECORDINGS } from '../realSpaceAudio';
 import {
-  computeOrbitalHarmonicFrequencies,
-  computeStarDroneFundamentalHz,
   countActiveSoundscapeLayers,
   DEFAULT_SOUNDSCAPE_SETTINGS,
+  resolveRecordingForSoundscapeLayer,
   SOUNDSCAPE_LAYERS,
   SpaceSoundscapeEngine,
 } from '../soundscapeEngine';
@@ -27,7 +27,6 @@ import { STAR_SYSTEMS } from '../systems';
 import { parseVoiceCommand } from '../voiceCommands';
 
 const SOLAR = STAR_SYSTEMS.find((s) => s.id === 'solar')!;
-const TRAPPIST = STAR_SYSTEMS.find((s) => s.id === 'trappist1')!;
 
 const SAMPLE_ORBIT_STATE: OrbitPathShareState = {
   systemId: 'solar',
@@ -50,48 +49,48 @@ const SAMPLE_ORBIT_STATE: OrbitPathShareState = {
   },
 };
 
-describe('Space Soundscape Engine', () => {
-  it('exposes 4 distinct toggleable cosmic audio layers and counts active layers accurately', () => {
+describe('Natural Space Soundscape Engine', () => {
+  it('exposes 4 distinct authentic spacecraft audio layers and counts active layers accurately', () => {
     expect(SOUNDSCAPE_LAYERS).toHaveLength(4);
-    expect(countActiveSoundscapeLayers(DEFAULT_SOUNDSCAPE_SETTINGS)).toBe(4);
+    expect(countActiveSoundscapeLayers(DEFAULT_SOUNDSCAPE_SETTINGS)).toBe(2);
     expect(
       countActiveSoundscapeLayers({
         ...DEFAULT_SOUNDSCAPE_SETTINGS,
-        deepSpaceDrone: false,
-        solarWind: false,
+        martianWind: true,
+        planetaryChorus: true,
+        solarRadio: true,
+        saturnAuroras: true,
       })
-    ).toBe(2);
+    ).toBe(4);
+    expect(
+      countActiveSoundscapeLayers({
+        ...DEFAULT_SOUNDSCAPE_SETTINGS,
+        martianWind: false,
+        planetaryChorus: false,
+      })
+    ).toBe(0);
   });
 
-  it('scales star drone fundamental smoothly with star temperature', () => {
-    const coolM = computeStarDroneFundamentalHz(TRAPPIST.starTempK);
-    const sol = computeStarDroneFundamentalHz(SOLAR.starTempK);
-    const hotA = computeStarDroneFundamentalHz(10000);
-
-    expect(coolM).toBeGreaterThanOrEqual(65);
-    expect(sol).toBeGreaterThan(coolM);
-    expect(hotA).toBeGreaterThan(sol);
-    expect(hotA).toBeLessThanOrEqual(98.5);
-    expect(Number.isFinite(computeStarDroneFundamentalHz(Number.NaN))).toBe(true);
-  });
-
-  it('maps planetary period ratios to pleasant harmonic frequencies within 196–880 Hz', () => {
-    for (const system of [SOLAR, TRAPPIST]) {
-      const freqs = computeOrbitalHarmonicFrequencies(system);
-      expect(freqs.length).toBeGreaterThan(0);
-      expect(freqs.length).toBeLessThanOrEqual(4);
-      for (const f of freqs) {
-        expect(f).toBeGreaterThanOrEqual(196);
-        expect(f).toBeLessThanOrEqual(880);
-      }
+  it('maps every soundscape layer strictly to verified natural spacecraft archive recordings', () => {
+    const validIds = new Set(REAL_SPACECRAFT_RECORDINGS.map((r) => r.id));
+    for (const layer of SOUNDSCAPE_LAYERS) {
+      const rec = resolveRecordingForSoundscapeLayer(layer.key);
+      expect(validIds.has(rec.id)).toBe(true);
+      expect(rec.audioUrl.startsWith('https://')).toBe(true);
     }
+
+    expect(resolveRecordingForSoundscapeLayer('planetaryChorus', 'jupiter').id).toBe(
+      'jupiter-magnetospheric-chorus'
+    );
+    expect(resolveRecordingForSoundscapeLayer('saturnAuroras', 'jupiter', 'europa').id).toBe(
+      'jupiter-europa-juno-waves'
+    );
   });
 
-  it('operates safely as a no-op when AudioContext is unavailable in headless environments', () => {
+  it('operates safely as a no-op when Audio is unavailable in headless environments', () => {
     const engine = new SpaceSoundscapeEngine();
     expect(() => {
-      engine.applyState({ ...DEFAULT_SOUNDSCAPE_SETTINGS, enabled: true }, SOLAR, 12);
-      engine.playEventChime({ ...DEFAULT_SOUNDSCAPE_SETTINGS, enabled: true }, 528);
+      engine.applyState({ ...DEFAULT_SOUNDSCAPE_SETTINGS, enabled: true }, 'mars', null);
       engine.dispose();
     }).not.toThrow();
   });
@@ -231,22 +230,22 @@ describe('Voice Commands for Soundscape & Orbit Path Sharing', () => {
       expect(muteRes.action).toEqual({ type: 'soundscape-toggle', enabled: false });
     }
 
-    const windOff = parseVoiceCommand('Turn off solar wind');
-    expect(windOff.matched).toBe(true);
-    if (windOff.matched) {
-      expect(windOff.action).toEqual({
+    const solarRadioOff = parseVoiceCommand('Turn off solar radio');
+    expect(solarRadioOff.matched).toBe(true);
+    if (solarRadioOff.matched) {
+      expect(solarRadioOff.action).toEqual({
         type: 'soundscape-toggle',
-        layer: 'solarWind',
+        layer: 'solarRadio',
         enabled: false,
       });
     }
 
-    const droneToggle = parseVoiceCommand('Toggle space drone');
-    expect(droneToggle.matched).toBe(true);
-    if (droneToggle.matched) {
-      expect(droneToggle.action).toEqual({
+    const marsWindToggle = parseVoiceCommand('Toggle martian wind');
+    expect(marsWindToggle.matched).toBe(true);
+    if (marsWindToggle.matched) {
+      expect(marsWindToggle.action).toEqual({
         type: 'soundscape-toggle',
-        layer: 'deepSpaceDrone',
+        layer: 'martianWind',
         enabled: undefined,
       });
     }

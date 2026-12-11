@@ -84,6 +84,8 @@ import { LagrangePotentialSparklineOverlay } from './components/LagrangePotentia
 import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
 import { StarClusterPanel } from './components/StarClusterPanel';
 import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
+import { BeltAsteroidInspectorCard } from './components/BeltAsteroidInspectorCard';
+import { BeltAsteroidProfile } from './data/asteroidBeltCatalog';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { OverlayPresence } from './components/OverlayPresence';
 import { TelemetryCard } from './components/TelemetryCard';
@@ -109,6 +111,7 @@ import {
   OrbitPathShareState,
 } from './data/orbitPathShare';
 import {
+  buildViewShareUrl,
   parseSharedViewParams,
   ShareableViewSnapshot,
 } from './data/shareView';
@@ -394,7 +397,6 @@ export default function App() {
     DEFAULT_SOUNDSCAPE_SETTINGS
   );
   const soundscapeEngineRef = useRef<SpaceSoundscapeEngine | null>(null);
-  const prevSoundscapeFocusRef = useRef<{ systemId: string; bodyId: string | null } | null>(null);
   const [transitLogOpen, setTransitLogOpen] = useState<boolean>(false);
   const [observedTransitLog, setObservedTransitLog] = useState<TransitLogEntry[]>(() =>
     loadObservedTransitLog()
@@ -561,9 +563,16 @@ export default function App() {
   const [aimClusterStarSignal, setAimClusterStarSignal] = useState<number>(0);
   const [galaxyScaleMode, setGalaxyScaleMode] = useState<CosmicScaleMode>('milky-way');
   const [selectedGalaxyId, setSelectedGalaxyId] = useState<string | null>('gal-andromeda');
+  const [enteredGalaxyId, setEnteredGalaxyId] = useState<string | null>(null);
+  const [selectedInteriorObjectId, setSelectedInteriorObjectId] = useState<string | null>(null);
+  const [interiorObjectDeepMode, setInteriorObjectDeepMode] = useState<boolean>(false);
   const [selectedLandmarkId, setSelectedLandmarkId] = useState<string | null>('mw-solar-system');
+  const [selectedMilkyWayStructureId, setSelectedMilkyWayStructureId] = useState<string | null>(null);
   const [selectedBlackHoleId, setSelectedBlackHoleId] = useState<string | null>(null);
   const [selectedCosmicWebId, setSelectedCosmicWebId] = useState<string | null>(null);
+  const [selectedBeltAsteroid, setSelectedBeltAsteroid] = useState<BeltAsteroidProfile | null>(null);
+  const [beltAsteroidCloseUp, setBeltAsteroidCloseUp] = useState<boolean>(false);
+  const [beltAsteroidFocusSignal, setBeltAsteroidFocusSignal] = useState<number>(0);
   const [selectedVoyagerId, setSelectedVoyagerId] = useState<VoyagerId | null>('voyager-1');
   const [voyagerFocusSignal, setVoyagerFocusSignal] = useState<number>(0);
   const [galaxyFilters, setGalaxyFilters] = useState<GalaxyFilters>(DEFAULT_GALAXY_FILTERS);
@@ -711,16 +720,6 @@ export default function App() {
 
   const lookaheadDays = useMemo(() => getEventLookaheadDays(activeSystem), [activeSystem]);
 
-  useEffect(() => {
-    if (!Number.isFinite(displayDays)) return;
-    if (
-      displayDays < eventAnchorDays - 0.05 ||
-      displayDays > eventAnchorDays + lookaheadDays * 0.35
-    ) {
-      setEventAnchorDays(displayDays);
-    }
-  }, [displayDays, eventAnchorDays, lookaheadDays]);
-
   const upcomingEvents = useMemo(
     () => computeUpcomingOrbitalEvents(activeSystem, eventAnchorDays, 24),
     [activeSystem, eventAnchorDays]
@@ -731,146 +730,45 @@ export default function App() {
     [upcomingEvents, displayDays]
   );
 
-  useEffect(() => {
-    if (!isPlaying) {
-      eclipseHoldRef.current = null;
-      setActiveEclipses(detectActiveEclipses(activeSystem, simDaysRef.current));
-    }
-  }, [isPlaying, activeSystem]);
+  // Refs mirroring latest state so telemetry callbacks process epoch-driven alerts/logs
+  // in the same React batch instead of scheduling cascading setState calls inside useEffect.
+  const activeSystemRef = useRef<StarSystemData>(activeSystem);
+  activeSystemRef.current = activeSystem;
+  const activeSystemResonancesRef = useRef(activeSystemResonances);
+  activeSystemResonancesRef.current = activeSystemResonances;
+  const upcomingEventsRef = useRef(upcomingEvents);
+  upcomingEventsRef.current = upcomingEvents;
+  const eventAnchorDaysRef = useRef<number>(eventAnchorDays);
+  eventAnchorDaysRef.current = eventAnchorDays;
+  const lookaheadDaysRef = useRef<number>(lookaheadDays);
+  lookaheadDaysRef.current = lookaheadDays;
+  const transitAlertSettingsRef = useRef<TransitAlertSettings>(transitAlertSettings);
+  transitAlertSettingsRef.current = transitAlertSettings;
+  const timeScaleDaysPerSecRef = useRef<number>(timeScaleDaysPerSec);
+  timeScaleDaysPerSecRef.current = timeScaleDaysPerSec;
+  const focusedBodyIdRef = useRef<string | null>(focusedBodyId);
+  focusedBodyIdRef.current = focusedBodyId;
+  const showLagrangePathRef = useRef<boolean>(displaySettings.showLagrangePath);
+  showLagrangePathRef.current = displaySettings.showLagrangePath;
+  const observedTransitLogRef = useRef<TransitLogEntry[]>(observedTransitLog);
+  observedTransitLogRef.current = observedTransitLog;
+  const activeEclipsesSigRef = useRef<string>('');
 
-  const syncEclipsesForEpoch = useCallback((system: StarSystemData, simDays: number) => {
-    eclipseHoldRef.current = null;
-    setActiveEclipses(detectActiveEclipses(system, simDays));
+  const buildEclipsesSignature = (list: ActiveEclipseTelemetry[]): string =>
+    list.length === 0
+      ? ''
+      : list
+          .map((e) => `${e.id}:${e.status}:${e.phase}:${Math.round(e.impactParam * 100)}`)
+          .join('|');
+
+  const commitActiveEclipsesIfChanged = useCallback((nextList: ActiveEclipseTelemetry[]) => {
+    const nextSig = buildEclipsesSignature(nextList);
+    if (nextSig === activeEclipsesSigRef.current) return;
+    activeEclipsesSigRef.current = nextSig;
+    setActiveEclipses((prev) =>
+      prev.length === 0 && nextList.length === 0 ? prev : nextList
+    );
   }, []);
-
-  // Automatically record live-detected eclipses into the persistent Transit & Eclipse Event Log
-  useEffect(() => {
-    const liveEclipses = activeEclipses.filter((ae) => ae.status !== 'imminent');
-    if (liveEclipses.length === 0) return;
-    setObservedTransitLog((prev) => {
-      let next = prev;
-      for (const eclipse of liveEclipses) {
-        const entry = createObservedTransitEntry(activeSystem, eclipse);
-        next = appendObservedTransitEntry(next, entry);
-      }
-      if (next !== prev) {
-        saveObservedTransitLog(next);
-      }
-      return next;
-    });
-  }, [activeEclipses, activeSystem]);
-
-  // Turn off direct galaxy drag-to-position mode when leaving Galaxy View
-  useEffect(() => {
-    if (!displaySettings.galaxyView && galaxyPositionMode) {
-      setGalaxyPositionMode(false);
-    }
-  }, [displaySettings.galaxyView, galaxyPositionMode]);
-
-  // Reset resonance, Lagrange & transit orbit alert state cleanly when switching star systems
-  useEffect(() => {
-    resonanceTrackerRef.current = createResonanceNotificationTracker();
-    prevResonanceDaysRef.current = null;
-    setResonanceNotifications((prev) => (prev.length === 0 ? prev : []));
-    lagrangeTrackerRef.current = createLagrangeNotificationTracker();
-    setLagrangeNotifications((prev) => (prev.length === 0 ? prev : []));
-    lastLagrangeCrossingSigRef.current = '';
-    setActiveLagrangeCrossings((prev) => (prev.length === 0 ? prev : []));
-    transitAlertTrackerRef.current = createTransitAlertTracker();
-    setTransitAlerts((prev) => (prev.length === 0 ? prev : []));
-    setRecentTransitAlerts((prev) => (prev.length === 0 ? prev : []));
-    setSelectedResonanceChainLinkId(null);
-    setHoveredResonanceChainLinkId(null);
-  }, [activeSystem.id]);
-
-  // Monitor live & approaching Transit Orbit Alerts (eclipses, primary transits & occultations)
-  useEffect(() => {
-    if (!transitAlertSettings.enabled) {
-      setTransitAlerts((prev) => (prev.length === 0 ? prev : []));
-      return;
-    }
-    const candidates = evaluateTransitOrbitAlerts(
-      activeSystem,
-      displayDays,
-      activeEclipses,
-      upcomingEvents,
-      transitAlertSettings
-    );
-    const newlyTriggered = selectNewTransitOrbitAlerts(
-      candidates,
-      transitAlertTrackerRef.current,
-      performance.now()
-    );
-    if (newlyTriggered.length > 0 && !zenMode) {
-      setTransitAlerts((prev) => {
-        const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
-        const kept = prev.filter((item) => !incomingKeys.has(item.key));
-        return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_TRANSIT_ALERTS);
-      });
-      setRecentTransitAlerts((prev) => {
-        const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
-        const kept = prev.filter((item) => !incomingKeys.has(item.key));
-        return [...newlyTriggered, ...kept].slice(0, 6);
-      });
-      if (
-        transitAlertSettings.playChimeOnAlert &&
-        soundscapeSettings.enabled &&
-        soundscapeSettings.eventChimes
-      ) {
-        if (!soundscapeEngineRef.current) {
-          soundscapeEngineRef.current = new SpaceSoundscapeEngine();
-        }
-        const hasLive = newlyTriggered.some((a) => a.phase === 'in-transit');
-        soundscapeEngineRef.current.playEventChime(
-          soundscapeSettings,
-          hasLive ? 659.25 : 523.25
-        );
-      }
-    }
-  }, [
-    activeEclipses,
-    activeSystem,
-    displayDays,
-    soundscapeSettings,
-    transitAlertSettings,
-    upcomingEvents,
-    zenMode,
-  ]);
-
-  // Monitor approaching orbital resonance points in the currently viewed system
-  useEffect(() => {
-    if (activeSystemResonances.length === 0) {
-      prevResonanceDaysRef.current = displayDays;
-      return;
-    }
-
-    const prevDays = prevResonanceDaysRef.current;
-    prevResonanceDaysRef.current = displayDays;
-
-    // Ignore large manual epoch jumps for interval sign-crossing checks so single-point eval is used
-    const jumped =
-      prevDays !== null && Math.abs(displayDays - prevDays) > Math.max(45, Math.abs(timeScaleDaysPerSec) * 2.5);
-
-    const approaches = evaluateResonanceApproaches(activeSystem, displayDays, {
-      prevSimDays: prevDays !== null && !jumped ? prevDays : undefined,
-      timeDirection: timeScaleDaysPerSec < 0 ? -1 : 1,
-      resonances: activeSystemResonances,
-    });
-
-    const newlyTriggered = selectNewResonanceNotifications(
-      approaches,
-      resonanceTrackerRef.current,
-      performance.now()
-    );
-
-    if (newlyTriggered.length > 0 && !zenMode) {
-      setResonanceNotifications((prev) => {
-        const incomingKeys = new Set(newlyTriggered.map((n) => n.key));
-        const kept = prev.filter((item) => !incomingKeys.has(item.key));
-        return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_RESONANCE_NOTIFICATIONS);
-      });
-    }
-  }, [activeSystem, activeSystemResonances, displayDays, timeScaleDaysPerSec, zenMode]);
 
   const handleLagrangeThresholdEntries = useCallback(
     (entries: LagrangeThresholdEntryEvent[]) => {
@@ -898,15 +796,174 @@ export default function App() {
     []
   );
 
-  // Fallback automated Lagrange stability-threshold monitor when the 3D Lagrange Point Path overlay is off
+  // Batch epoch-driven updates (event anchor, transit log, alerts, resonances, Lagrange)
+  // directly inside telemetry & epoch handlers rather than cascading passive useEffects.
+  const processEpochTelemetryEffects = useCallback(
+    (
+      system: StarSystemData,
+      simDays: number,
+      resolvedEclipses: ActiveEclipseTelemetry[],
+      options?: { isSystemSwitch?: boolean }
+    ) => {
+      if (!Number.isFinite(simDays)) return;
+
+      // 1. Keep upcoming-events lookahead window anchored near current epoch
+      if (
+        simDays < eventAnchorDaysRef.current - 0.05 ||
+        simDays > eventAnchorDaysRef.current + lookaheadDaysRef.current * 0.35
+      ) {
+        eventAnchorDaysRef.current = simDays;
+        setEventAnchorDays(simDays);
+      }
+
+      // 2. Record live-detected eclipses into the persistent Transit & Eclipse Event Log
+      const liveEclipses = resolvedEclipses.filter((ae) => ae.status !== 'imminent');
+      if (liveEclipses.length > 0) {
+        const prevLog = observedTransitLogRef.current;
+        let nextLog = prevLog;
+        for (const eclipse of liveEclipses) {
+          const entry = createObservedTransitEntry(system, eclipse);
+          nextLog = appendObservedTransitEntry(nextLog, entry);
+        }
+        if (nextLog !== prevLog) {
+          observedTransitLogRef.current = nextLog;
+          saveObservedTransitLog(nextLog);
+          setObservedTransitLog(nextLog);
+        }
+      }
+
+      // 3. Monitor live & approaching Transit Orbit Alerts
+      const alertSettings = transitAlertSettingsRef.current;
+      if (alertSettings.enabled && !zenModeRef.current) {
+        const candidates = evaluateTransitOrbitAlerts(
+          system,
+          simDays,
+          resolvedEclipses,
+          upcomingEventsRef.current,
+          alertSettings
+        );
+        const newlyTriggered = selectNewTransitOrbitAlerts(
+          candidates,
+          transitAlertTrackerRef.current,
+          performance.now()
+        );
+        if (newlyTriggered.length > 0) {
+          setTransitAlerts((prev) => {
+            const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
+            const kept = prev.filter((item) => !incomingKeys.has(item.key));
+            return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_TRANSIT_ALERTS);
+          });
+          setRecentTransitAlerts((prev) => {
+            const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
+            const kept = prev.filter((item) => !incomingKeys.has(item.key));
+            return [...newlyTriggered, ...kept].slice(0, 6);
+          });
+        }
+      }
+
+      // 4. Monitor approaching orbital resonance points in the currently viewed system
+      const resonances =
+        system.id === activeSystemRef.current.id ? activeSystemResonancesRef.current : [];
+      if (resonances.length === 0) {
+        prevResonanceDaysRef.current = simDays;
+      } else {
+        const prevDays = options?.isSystemSwitch ? null : prevResonanceDaysRef.current;
+        prevResonanceDaysRef.current = simDays;
+        const speed = timeScaleDaysPerSecRef.current;
+        const jumped =
+          prevDays !== null && Math.abs(simDays - prevDays) > Math.max(45, Math.abs(speed) * 2.5);
+        const approaches = evaluateResonanceApproaches(system, simDays, {
+          prevSimDays: prevDays !== null && !jumped ? prevDays : undefined,
+          timeDirection: speed < 0 ? -1 : 1,
+          resonances,
+        });
+        const newlyTriggered = selectNewResonanceNotifications(
+          approaches,
+          resonanceTrackerRef.current,
+          performance.now()
+        );
+        if (newlyTriggered.length > 0 && !zenModeRef.current) {
+          setResonanceNotifications((prev) => {
+            const incomingKeys = new Set(newlyTriggered.map((n) => n.key));
+            const kept = prev.filter((item) => !incomingKeys.has(item.key));
+            return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_RESONANCE_NOTIFICATIONS);
+          });
+        }
+      }
+
+      // 5. Fallback automated Lagrange stability-threshold monitor when 3D Lagrange Path is off
+      if (!showLagrangePathRef.current) {
+        const entries = evaluateSystemLagrangeThresholdEntries(
+          system,
+          focusedBodyIdRef.current,
+          simDays
+        );
+        handleLagrangeThresholdEntries(entries);
+      }
+    },
+    [handleLagrangeThresholdEntries]
+  );
+
+  useEffect(() => {
+    if (!isPlaying) {
+      eclipseHoldRef.current = null;
+      const detected = detectActiveEclipses(activeSystem, simDaysRef.current);
+      commitActiveEclipsesIfChanged(detected);
+    }
+  }, [isPlaying, activeSystem, commitActiveEclipsesIfChanged]);
+
+  const syncEclipsesForEpoch = useCallback(
+    (system: StarSystemData, simDays: number) => {
+      eclipseHoldRef.current = null;
+      const detected = detectActiveEclipses(system, simDays);
+      commitActiveEclipsesIfChanged(detected);
+      processEpochTelemetryEffects(system, simDays, detected);
+    },
+    [commitActiveEclipsesIfChanged, processEpochTelemetryEffects]
+  );
+
+  // Clear active transit alert toasts immediately when the user disables Transit Orbit Alerts
+  useEffect(() => {
+    if (!transitAlertSettings.enabled) {
+      setTransitAlerts((prev) => (prev.length === 0 ? prev : []));
+    }
+  }, [transitAlertSettings.enabled]);
+
+  // Turn off direct galaxy drag-to-position mode when leaving Galaxy View
+  useEffect(() => {
+    if (!displaySettings.galaxyView && galaxyPositionMode) {
+      setGalaxyPositionMode(false);
+    }
+  }, [displaySettings.galaxyView, galaxyPositionMode]);
+
+  // Reset resonance, Lagrange & transit orbit alert state cleanly when switching star systems
+  useEffect(() => {
+    resonanceTrackerRef.current = createResonanceNotificationTracker();
+    prevResonanceDaysRef.current = null;
+    setResonanceNotifications((prev) => (prev.length === 0 ? prev : []));
+    lagrangeTrackerRef.current = createLagrangeNotificationTracker();
+    setLagrangeNotifications((prev) => (prev.length === 0 ? prev : []));
+    lastLagrangeCrossingSigRef.current = '';
+    setActiveLagrangeCrossings((prev) => (prev.length === 0 ? prev : []));
+    transitAlertTrackerRef.current = createTransitAlertTracker();
+    setTransitAlerts((prev) => (prev.length === 0 ? prev : []));
+    setRecentTransitAlerts((prev) => (prev.length === 0 ? prev : []));
+    setSelectedResonanceChainLinkId(null);
+    setHoveredResonanceChainLinkId(null);
+  }, [activeSystem.id]);
+
+  // Refresh fallback Lagrange stability-threshold monitor on discrete focus/system/overlay toggles
   useEffect(() => {
     if (displaySettings.showLagrangePath) return;
-    const entries = evaluateSystemLagrangeThresholdEntries(activeSystem, focusedBodyId, displayDays);
+    const entries = evaluateSystemLagrangeThresholdEntries(
+      activeSystem,
+      focusedBodyId,
+      simDaysRef.current
+    );
     handleLagrangeThresholdEntries(entries);
   }, [
     activeSystem,
     focusedBodyId,
-    displayDays,
     displaySettings.showLagrangePath,
     handleLagrangeThresholdEntries,
   ]);
@@ -954,6 +1011,8 @@ export default function App() {
         interstellarReqIdRef.current += 1;
         setFocusedParallaxStarId(null);
         setSelectedCustomBodyId(null);
+        setSelectedBeltAsteroid(null);
+        setBeltAsteroidCloseUp(false);
         setFastTravelTransit({
           systemId: targetSys.id,
           planetId: null,
@@ -1071,6 +1130,8 @@ export default function App() {
     setFocusedMoonId(null);
     setFocusedParallaxStarId(null);
     setSelectedCustomBodyId(null);
+    setSelectedBeltAsteroid(null);
+    setBeltAsteroidCloseUp(false);
     setHighlightedInteriorLayerId(null);
     setFocusSignal((n) => n + 1);
   }, []);
@@ -1267,8 +1328,14 @@ export default function App() {
       setFocusedBodyId(null);
       setFocusedMoonId(null);
       setFocusedParallaxStarId(null);
+      setSelectedBeltAsteroid(null);
+      setBeltAsteroidCloseUp(false);
       setSelectedGalaxyId(null);
+      setEnteredGalaxyId(null);
+      setSelectedInteriorObjectId(null);
+      setInteriorObjectDeepMode(false);
       setSelectedLandmarkId(null);
+      setSelectedMilkyWayStructureId(null);
       setSelectedBlackHoleId(null);
       setSelectedCosmicWebId(null);
       setGalaxyScaleMode('local-group');
@@ -1280,18 +1347,29 @@ export default function App() {
       }));
       return;
     }
+    setEnteredGalaxyId(null);
+    setSelectedInteriorObjectId(null);
+    setInteriorObjectDeepMode(false);
     setDisplaySettings((prev) => ({ ...prev, galaxyView: false }));
     setOverviewSignal((n) => n + 1);
   }, [displaySettings.galaxyView]);
 
   const handleZoomOutGalaxyOverview = useCallback(() => {
+    if (enteredGalaxyId) {
+      setSelectedInteriorObjectId(null);
+      setInteriorObjectDeepMode(false);
+      setGalaxyScreenPos({ x: 0, y: 0 });
+      setGalaxyFocusSignal((n) => n + 1);
+      return;
+    }
     setSelectedGalaxyId(null);
     setSelectedLandmarkId(null);
+    setSelectedMilkyWayStructureId(null);
     setSelectedBlackHoleId(null);
     setSelectedCosmicWebId(null);
     setGalaxyScreenPos({ x: 0, y: 0 });
     setGalaxyFocusSignal((n) => n + 1);
-  }, []);
+  }, [enteredGalaxyId]);
 
   const handleChangeGalaxyScreenPos = useCallback((pos: { x: number; y: number }) => {
     setGalaxyScreenPos({
@@ -1331,6 +1409,10 @@ export default function App() {
   );
 
   const handleChangeGalaxyScaleMode = useCallback((mode: CosmicScaleMode) => {
+    setEnteredGalaxyId(null);
+    setSelectedInteriorObjectId(null);
+    setInteriorObjectDeepMode(false);
+    setSelectedMilkyWayStructureId(null);
     setGalaxyScaleMode(mode);
   }, []);
 
@@ -1339,14 +1421,52 @@ export default function App() {
     setGalaxyFocusSignal((n) => n + 1);
   }, []);
 
+  const handleEnterGalaxy = useCallback((galaxyId: string | null) => {
+    if (galaxyId === 'gal-milky-way') {
+      setEnteredGalaxyId(null);
+      setSelectedInteriorObjectId(null);
+      setInteriorObjectDeepMode(false);
+      setGalaxyScaleMode('milky-way');
+      setGalaxyFocusSignal((n) => n + 1);
+      return;
+    }
+    setEnteredGalaxyId(galaxyId);
+    setSelectedInteriorObjectId(null);
+    setInteriorObjectDeepMode(false);
+    if (galaxyId) {
+      setSelectedGalaxyId(galaxyId);
+    }
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectInteriorObject = useCallback((objectId: string | null, goInside?: boolean) => {
+    setSelectedInteriorObjectId(objectId);
+    setInteriorObjectDeepMode(Boolean(objectId && goInside));
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleToggleInteriorObjectDeepMode = useCallback(() => {
+    setInteriorObjectDeepMode((prev) => !prev);
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
   const handleSelectLandmark = useCallback((landmarkId: string | null) => {
     setSelectedBlackHoleId(null);
+    setSelectedMilkyWayStructureId(null);
     setSelectedLandmarkId(landmarkId);
+    setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectMilkyWayStructure = useCallback((structureId: string | null) => {
+    setSelectedLandmarkId(null);
+    setSelectedBlackHoleId(null);
+    setSelectedMilkyWayStructureId(structureId);
     setGalaxyFocusSignal((n) => n + 1);
   }, []);
 
   const handleSelectBlackHole = useCallback((blackHoleId: string | null) => {
     setSelectedLandmarkId(null);
+    setSelectedMilkyWayStructureId(null);
     setSelectedBlackHoleId(blackHoleId);
     setGalaxyFocusSignal((n) => n + 1);
   }, []);
@@ -1354,6 +1474,31 @@ export default function App() {
   const handleSelectCosmicWeb = useCallback((nodeId: string | null) => {
     setSelectedCosmicWebId(nodeId);
     setGalaxyFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleSelectBeltAsteroid = useCallback((profile: BeltAsteroidProfile | null) => {
+    if (profile) {
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setSelectedCustomBodyId(null);
+      setSelectedBeltAsteroid(profile);
+      setBeltAsteroidCloseUp(false);
+      setBeltAsteroidFocusSignal((n) => n + 1);
+    } else {
+      setSelectedBeltAsteroid(null);
+      setBeltAsteroidCloseUp(false);
+      setOverviewSignal((n) => n + 1);
+    }
+  }, []);
+
+  const handleToggleBeltAsteroidCloseUp = useCallback(() => {
+    setBeltAsteroidCloseUp((prev) => !prev);
+    setBeltAsteroidFocusSignal((n) => n + 1);
+  }, []);
+
+  const handleRecenterBeltAsteroid = useCallback(() => {
+    setBeltAsteroidFocusSignal((n) => n + 1);
   }, []);
 
   const handleOpenBlackHolesView = useCallback(() => {
@@ -1410,6 +1555,12 @@ export default function App() {
 
   const handleReturnToSolarSystem = useCallback(() => {
     setCelestialVoyageActive(false);
+    setEnteredGalaxyId(null);
+    setSelectedInteriorObjectId(null);
+    setInteriorObjectDeepMode(false);
+    setSelectedMilkyWayStructureId(null);
+    setSelectedBeltAsteroid(null);
+    setBeltAsteroidCloseUp(false);
     setDisplaySettings((prev) => ({ ...prev, galaxyView: false }));
     if (activeSystemId !== 'solar') {
       setActiveSystemId('solar');
@@ -1757,7 +1908,7 @@ export default function App() {
     }
   }, [applyVoyageStop]);
 
-  // Procedural Web Audio Space Soundscape Engine lifecycle & live parameter sync
+  // Natural Spacecraft Audio Soundscape lifecycle & live target sync
   useEffect(() => {
     return () => {
       soundscapeEngineRef.current?.dispose();
@@ -1770,26 +1921,8 @@ export default function App() {
     if (!soundscapeEngineRef.current) {
       soundscapeEngineRef.current = new SpaceSoundscapeEngine();
     }
-    soundscapeEngineRef.current.applyState(
-      soundscapeSettings,
-      activeSystem,
-      Math.abs(timeScaleDaysPerSec)
-    );
-  }, [soundscapeSettings, activeSystem, timeScaleDaysPerSec]);
-
-  useEffect(() => {
-    const prev = prevSoundscapeFocusRef.current;
-    prevSoundscapeFocusRef.current = { systemId: activeSystemId, bodyId: focusedBodyId };
-    if (!prev) return;
-    if (!soundscapeSettings.enabled || !soundscapeSettings.eventChimes) return;
-    if (prev.systemId !== activeSystemId || (focusedBodyId && prev.bodyId !== focusedBodyId)) {
-      if (!soundscapeEngineRef.current) {
-        soundscapeEngineRef.current = new SpaceSoundscapeEngine();
-      }
-      const pitch = prev.systemId !== activeSystemId ? 440 : 587.33;
-      soundscapeEngineRef.current.playEventChime(soundscapeSettings, pitch);
-    }
-  }, [activeSystemId, focusedBodyId, soundscapeSettings]);
+    soundscapeEngineRef.current.applyState(soundscapeSettings, focusedBodyId, focusedMoonId);
+  }, [soundscapeSettings, focusedBodyId, focusedMoonId]);
 
   const handleToggleSoundscapeMaster = useCallback(() => {
     setSoundscapeSettings((prev) => ({ ...prev, enabled: !prev.enabled }));
@@ -1808,34 +1941,16 @@ export default function App() {
     setSoundscapeSettings((prev) => ({
       ...prev,
       enabled: true,
-      deepSpaceDrone: true,
-      orbitalHarmonics: true,
-      solarWind: true,
-      eventChimes: true,
+      martianWind: true,
+      planetaryChorus: true,
+      solarRadio: true,
+      saturnAuroras: true,
     }));
   }, []);
 
   const handleMuteSoundscape = useCallback(() => {
     setSoundscapeSettings((prev) => ({ ...prev, enabled: false }));
   }, []);
-
-  const handleTestSoundscapeChime = useCallback(() => {
-    if (!soundscapeEngineRef.current) {
-      soundscapeEngineRef.current = new SpaceSoundscapeEngine();
-    }
-    const nextSettings: SoundscapeSettings = {
-      ...soundscapeSettings,
-      enabled: true,
-      eventChimes: true,
-    };
-    setSoundscapeSettings(nextSettings);
-    soundscapeEngineRef.current.applyState(
-      nextSettings,
-      activeSystem,
-      Math.abs(timeScaleDaysPerSec)
-    );
-    soundscapeEngineRef.current.playEventChime(nextSettings, 528);
-  }, [activeSystem, soundscapeSettings, timeScaleDaysPerSec]);
 
   const prevVoyageActiveRef = useRef(false);
 
@@ -1936,6 +2051,12 @@ export default function App() {
       voyageStopIndex,
     ]
   );
+
+  const telemetryShareUrl = useMemo(() => {
+    const baseHref =
+      typeof window !== 'undefined' ? window.location.href : 'https://celestial-orrery.local/';
+    return buildViewShareUrl(baseHref, shareViewSnapshot, { includeOrbitPath: true });
+  }, [shareViewSnapshot]);
 
   useEffect(() => {
     return () => {
@@ -2238,6 +2359,8 @@ export default function App() {
     setFocusedBodyId(bodyId);
     setFocusedMoonId(moonId);
     setFocusedParallaxStarId(null);
+    setSelectedBeltAsteroid(null);
+    setBeltAsteroidCloseUp(false);
     setFocusSignal((n) => n + 1);
   }, []);
 
@@ -2256,6 +2379,8 @@ export default function App() {
     setFocusedMoonId(null);
     setFocusedParallaxStarId(null);
     setSelectedCustomBodyId(null);
+    setSelectedBeltAsteroid(null);
+    setBeltAsteroidCloseUp(false);
     setOverviewSignal((n) => n + 1);
   }, []);
 
@@ -2534,6 +2659,7 @@ export default function App() {
   const handleClearObservedTransitLog = useCallback(() => {
     setObservedTransitLog((prev) => {
       const remaining = prev.filter((item) => item.systemId !== activeSystem.id);
+      observedTransitLogRef.current = remaining;
       saveObservedTransitLog(remaining);
       return remaining;
     });
@@ -2562,24 +2688,27 @@ export default function App() {
       setDisplayDays(simDays);
       setLiveTelemetry(telemetry);
       const now = performance.now();
+      let resolvedEclipses: ActiveEclipseTelemetry[];
       if (detectedEclipses.length > 0) {
         eclipseHoldRef.current = {
           eclipses: detectedEclipses,
           expiresAtMs: now + 2400,
         };
-        setActiveEclipses(detectedEclipses);
+        resolvedEclipses = detectedEclipses;
       } else if (
         isPlayingRef.current &&
         eclipseHoldRef.current &&
         now < eclipseHoldRef.current.expiresAtMs
       ) {
-        setActiveEclipses(eclipseHoldRef.current.eclipses);
+        resolvedEclipses = eclipseHoldRef.current.eclipses;
       } else {
         eclipseHoldRef.current = null;
-        setActiveEclipses((prev) => (prev.length === 0 ? prev : []));
+        resolvedEclipses = [];
       }
+      commitActiveEclipsesIfChanged(resolvedEclipses);
+      processEpochTelemetryEffects(activeSystemRef.current, simDays, resolvedEclipses);
     },
-    []
+    [commitActiveEclipsesIfChanged, processEpochTelemetryEffects]
   );
 
   const handleChangeCameraViewMode = useCallback((mode: CameraViewMode) => {
@@ -3754,7 +3883,11 @@ export default function App() {
         galaxyNodes={allGalaxyNodes}
         galaxyVisibleIds={visibleGalaxyIds}
         selectedGalaxyId={selectedGalaxyId}
+        enteredGalaxyId={enteredGalaxyId}
+        selectedInteriorObjectId={selectedInteriorObjectId}
+        interiorObjectDeepMode={interiorObjectDeepMode}
         selectedLandmarkId={selectedLandmarkId}
+        selectedMilkyWayStructureId={selectedMilkyWayStructureId}
         selectedBlackHoleId={selectedBlackHoleId}
         cosmicWebNodes={allCosmicWebNodes}
         cosmicWebVisibleIds={visibleCosmicWebIds}
@@ -3768,11 +3901,18 @@ export default function App() {
         onToggleGalaxyPositionMode={handleToggleGalaxyPositionMode}
         onGalaxyCameraDistanceChange={setGalaxyCameraDistance}
         onSelectGalaxy={handleSelectGalaxy}
+        onEnterGalaxy={handleEnterGalaxy}
+        onSelectInteriorObject={handleSelectInteriorObject}
         onSelectLandmark={handleSelectLandmark}
+        onSelectMilkyWayStructure={handleSelectMilkyWayStructure}
         onSelectBlackHole={handleSelectBlackHole}
         onSelectCosmicWeb={handleSelectCosmicWeb}
         onChangeGalaxyScaleMode={handleChangeGalaxyScaleMode}
         onReturnToSolarSystem={handleReturnToSolarSystem}
+        selectedBeltAsteroidId={selectedBeltAsteroid?.instanceId ?? null}
+        beltAsteroidCloseUp={beltAsteroidCloseUp}
+        beltAsteroidFocusSignal={beltAsteroidFocusSignal}
+        onSelectBeltAsteroid={handleSelectBeltAsteroid}
         selectedVoyagerId={selectedVoyagerId}
         voyagerFocusSignal={voyagerFocusSignal}
         onSelectVoyager={setSelectedVoyagerId}
@@ -3917,40 +4057,6 @@ export default function App() {
                 zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
               }`}
             >
-              <label
-                htmlFor="epoch-date-picker"
-                title="Jump to a specific calendar date (UTC)"
-                className="hidden xl:flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 hover:border-slate-700 focus-within:border-cyan-400/70 focus-within:ring-1 focus-within:ring-cyan-400/30 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span className="hidden 2xl:inline text-slate-400 select-none">Epoch</span>
-                <input
-                  id="epoch-date-picker"
-                  type="date"
-                  min="0001-01-01"
-                  max="9999-12-31"
-                  aria-label="Jump to simulation epoch date"
-                  value={isEditingDate ? draftDate : formattedEpoch}
-                  onFocus={() => {
-                    setIsEditingDate(true);
-                    setDraftDate(formattedEpoch);
-                  }}
-                  onBlur={() => {
-                    setIsEditingDate(false);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setDraftDate(nextVal);
-                    handleJumpToDate(nextVal);
-                  }}
-                  className="orrery-date-input bg-transparent font-mono-tabular font-medium text-slate-100 text-xs focus:outline-none cursor-pointer"
-                />
-              </label>
-
               <button
                 type="button"
                 aria-pressed={displaySettings.starClusterView}
@@ -4005,14 +4111,13 @@ export default function App() {
 
               <SoundscapeControl
                 settings={soundscapeSettings}
-                systemLabel={activeSystem.shortLabel}
-                starTempK={activeSystem.starTempK}
+                focusedBodyId={focusedBodyId}
+                focusedMoonId={focusedMoonId}
                 onToggleMaster={handleToggleSoundscapeMaster}
                 onChangeVolume={handleChangeSoundscapeVolume}
                 onToggleLayer={handleToggleSoundscapeLayer}
                 onEnableAllLayers={handleEnableAllSoundscapeLayers}
                 onMuteAll={handleMuteSoundscape}
-                onTestChime={handleTestSoundscapeChime}
               />
 
               <VoiceCommandControl onExecuteAction={handleExecuteVoiceCommand} />
@@ -4071,18 +4176,19 @@ export default function App() {
                 aria-label="Observatory tools and utilities"
                 className="absolute right-0 top-full mt-2 w-[296px] sm:w-[320px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50"
               >
-                {/* Epoch Picker for screens < xl */}
-                <div className="xl:hidden px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+                {/* Simulation Epoch Picker */}
+                <div className="px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
                   <label
-                    htmlFor="epoch-date-picker-menu"
+                    htmlFor="epoch-date-picker"
                     className="flex items-center justify-between gap-2 text-xs text-slate-300"
                   >
-                    <span className="text-slate-400">Epoch (UTC)</span>
+                    <span className="text-slate-400 font-medium">Epoch (UTC)</span>
                     <input
-                      id="epoch-date-picker-menu"
+                      id="epoch-date-picker"
                       type="date"
                       min="0001-01-01"
                       max="9999-12-31"
+                      aria-label="Jump to simulation epoch date"
                       value={isEditingDate ? draftDate : formattedEpoch}
                       onFocus={() => {
                         setIsEditingDate(true);
@@ -4097,7 +4203,7 @@ export default function App() {
                         setDraftDate(nextVal);
                         handleJumpToDate(nextVal);
                       }}
-                      className="orrery-date-input bg-slate-900 border border-slate-700/90 rounded px-2 py-1 font-mono-tabular font-medium text-slate-100 text-xs focus:outline-none focus:border-cyan-400/70"
+                      className="orrery-date-input bg-slate-900 border border-slate-700/90 rounded px-2 py-1 font-mono-tabular font-medium text-slate-100 text-xs focus:outline-none focus:border-teal-400/70 cursor-pointer"
                     />
                   </label>
                 </div>
@@ -4580,7 +4686,7 @@ export default function App() {
           <div className="h-4 w-px bg-slate-800/90 shrink-0" aria-hidden="true" />
 
           {/* Scrollable Galaxy, Sol System, Voyager 1 & 2, A Celestial Voyage + Exoplanet Tabs */}
-          <div className="flex items-center gap-1 overflow-x-auto orrery-scroll min-w-0 flex-1">
+          <div className="flex items-center gap-1 overflow-x-auto orrery-scroll orrery-nav-scroll pb-1 min-w-0 flex-1">
             <button
               type="button"
               aria-pressed={displaySettings.galaxyView && !celestialVoyageActive}
@@ -4789,6 +4895,8 @@ export default function App() {
           onOpenNotes={() => setNotesOpen(true)}
           onOpenExport={() => setExportModalOpen(true)}
           onOpenSurfaceViewer={() => setSurfaceViewerOpen(true)}
+          shareUrl={telemetryShareUrl}
+          onOpenShareQr={handleOpenOrbitPathShareQr}
         />
       </div>
 
@@ -4916,6 +5024,11 @@ export default function App() {
           !displaySettings.galaxyView &&
           !displaySettings.starClusterView;
         const showGalaxyPanel = !celestialVoyageActive && displaySettings.galaxyView;
+        const showBeltAsteroidCard =
+          !celestialVoyageActive &&
+          !displaySettings.galaxyView &&
+          !displaySettings.starClusterView &&
+          Boolean(selectedBeltAsteroid);
         return (
           <div
             aria-hidden={zenMode}
@@ -5068,6 +5181,17 @@ export default function App() {
                 onClose={() => handleUpdateDisplaySettings({ showVoyagerTrajectories: false })}
               />
             </OverlayPresence>
+            <OverlayPresence show={showBeltAsteroidCard} direction="right" collapseOnExit>
+              {selectedBeltAsteroid ? (
+                <BeltAsteroidInspectorCard
+                  asteroid={selectedBeltAsteroid}
+                  closeUp={beltAsteroidCloseUp}
+                  onToggleCloseUp={handleToggleBeltAsteroidCloseUp}
+                  onRecenter={handleRecenterBeltAsteroid}
+                  onClose={() => handleSelectBeltAsteroid(null)}
+                />
+              ) : null}
+            </OverlayPresence>
             <OverlayPresence show={showGalaxyPanel} direction="right" collapseOnExit>
               <GalaxyExplorerPanel
                 scaleMode={galaxyScaleMode}
@@ -5075,7 +5199,11 @@ export default function App() {
                 allGalaxyNodes={allGalaxyNodes}
                 filteredGalaxyNodes={filteredGalaxyNodes}
                 selectedGalaxyId={selectedGalaxyId}
+                enteredGalaxyId={enteredGalaxyId}
+                selectedInteriorObjectId={selectedInteriorObjectId}
+                interiorObjectDeepMode={interiorObjectDeepMode}
                 selectedLandmarkId={selectedLandmarkId}
+                selectedMilkyWayStructureId={selectedMilkyWayStructureId}
                 selectedBlackHoleId={selectedBlackHoleId}
                 allCosmicWebNodes={allCosmicWebNodes}
                 filteredCosmicWebNodes={filteredCosmicWebNodes}
@@ -5087,7 +5215,11 @@ export default function App() {
                 onChangeCosmicWebFilters={setCosmicWebFilters}
                 onChangeLayerOptions={handleUpdateGalaxyLayerOptions}
                 onSelectGalaxy={handleSelectGalaxy}
+                onEnterGalaxy={handleEnterGalaxy}
+                onSelectInteriorObject={handleSelectInteriorObject}
+                onToggleInteriorObjectDeepMode={handleToggleInteriorObjectDeepMode}
                 onSelectLandmark={handleSelectLandmark}
+                onSelectMilkyWayStructure={handleSelectMilkyWayStructure}
                 onSelectBlackHole={handleSelectBlackHole}
                 onSelectCosmicWeb={handleSelectCosmicWeb}
                 onFlyToTarget={handleFlyToGalaxyTarget}

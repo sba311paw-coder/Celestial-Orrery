@@ -396,13 +396,19 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
 
   if (
     containsPhrase(text, 'soundscape') ||
-    containsPhrase(text, 'space drone') ||
-    containsPhrase(text, 'deep space drone') ||
-    containsPhrase(text, 'orbital harmonics') ||
+    containsPhrase(text, 'martian wind') ||
+    containsPhrase(text, 'mars wind') ||
+    containsPhrase(text, 'magnetosphere chorus') ||
+    containsPhrase(text, 'planetary chorus') ||
+    containsPhrase(text, 'earth chorus') ||
+    containsPhrase(text, 'jupiter chorus') ||
+    containsPhrase(text, 'solar radio') ||
     containsPhrase(text, 'solar wind') ||
-    containsPhrase(text, 'event chimes') ||
+    containsPhrase(text, 'saturn aurora') ||
+    containsPhrase(text, 'saturn radio') ||
+    containsPhrase(text, 'europa waves') ||
     containsPhrase(text, 'space audio') ||
-    containsPhrase(text, 'ambient audio')
+    containsPhrase(text, 'natural audio')
   ) {
     const muteExplicit =
       containsPhrase(text, 'mute') ||
@@ -418,38 +424,53 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
       containsPhrase(text, 'play');
     const explicitEnabled = muteExplicit ? false : enableExplicit ? true : undefined;
 
-    if (containsPhrase(text, 'space drone') || containsPhrase(text, 'deep space drone')) {
+    if (containsPhrase(text, 'martian wind') || containsPhrase(text, 'mars wind')) {
       return {
         matched: true,
         transcript: trimmed,
         summary:
-          explicitEnabled === false ? 'Muted Deep Space Drone' : 'Toggled Deep Space Drone',
-        action: { type: 'soundscape-toggle', layer: 'deepSpaceDrone', enabled: explicitEnabled },
+          explicitEnabled === false ? 'Muted Martian Surface Wind' : 'Toggled Martian Surface Wind',
+        action: { type: 'soundscape-toggle', layer: 'martianWind', enabled: explicitEnabled },
       };
     }
-    if (containsPhrase(text, 'orbital harmonics')) {
+    if (
+      containsPhrase(text, 'magnetosphere chorus') ||
+      containsPhrase(text, 'planetary chorus') ||
+      containsPhrase(text, 'earth chorus') ||
+      containsPhrase(text, 'jupiter chorus')
+    ) {
       return {
         matched: true,
         transcript: trimmed,
         summary:
-          explicitEnabled === false ? 'Muted Orbital Harmonics' : 'Toggled Orbital Harmonics',
-        action: { type: 'soundscape-toggle', layer: 'orbitalHarmonics', enabled: explicitEnabled },
+          explicitEnabled === false ? 'Muted Magnetosphere Chorus' : 'Toggled Magnetosphere Chorus',
+        action: { type: 'soundscape-toggle', layer: 'planetaryChorus', enabled: explicitEnabled },
       };
     }
-    if (containsPhrase(text, 'solar wind')) {
+    if (containsPhrase(text, 'solar radio') || containsPhrase(text, 'solar wind')) {
       return {
         matched: true,
         transcript: trimmed,
-        summary: explicitEnabled === false ? 'Muted Solar Wind' : 'Toggled Solar Wind',
-        action: { type: 'soundscape-toggle', layer: 'solarWind', enabled: explicitEnabled },
+        summary:
+          explicitEnabled === false
+            ? 'Muted Solar Corona Radio Waves'
+            : 'Toggled Solar Corona Radio Waves',
+        action: { type: 'soundscape-toggle', layer: 'solarRadio', enabled: explicitEnabled },
       };
     }
-    if (containsPhrase(text, 'event chimes')) {
+    if (
+      containsPhrase(text, 'saturn aurora') ||
+      containsPhrase(text, 'saturn radio') ||
+      containsPhrase(text, 'europa waves')
+    ) {
       return {
         matched: true,
         transcript: trimmed,
-        summary: explicitEnabled === false ? 'Muted Event Chimes' : 'Toggled Event Chimes',
-        action: { type: 'soundscape-toggle', layer: 'eventChimes', enabled: explicitEnabled },
+        summary:
+          explicitEnabled === false
+            ? 'Muted Saturn & Europa Waves'
+            : 'Toggled Saturn & Europa Waves',
+        action: { type: 'soundscape-toggle', layer: 'saturnAuroras', enabled: explicitEnabled },
       };
     }
 
@@ -458,10 +479,10 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
       transcript: trimmed,
       summary:
         explicitEnabled === false
-          ? 'Muted Space Soundscape'
+          ? 'Muted Natural Space Soundscape'
           : explicitEnabled === true
-            ? 'Enabled Space Soundscape'
-            : 'Toggled Space Soundscape',
+            ? 'Enabled Natural Space Soundscape'
+            : 'Toggled Natural Space Soundscape',
       action: { type: 'soundscape-toggle', enabled: explicitEnabled },
     };
   }

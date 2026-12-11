@@ -1,0 +1,308 @@
+/**
+ * NASA Active & Historic Solar System Spacecraft Fleet Overlay
+ *
+ * Renders authentic NASA 3D Resources (.glb) spacecraft orbiting their real Solar System hosts:
+ * - Parker Solar Probe (inner coronal flyby around Sol)
+ * - Hubble Space Telescope (Low Earth Orbit)
+ * - TESS (2:1 lunar-resonant High Earth Orbit)
+ * - Kepler Space Telescope (Earth-trailing heliocentric orbit)
+ * - Juno (polar orbit around Jupiter)
+ * - Cassini–Huygens (ring-grazing inclined orbit around Saturn)
+ *
+ * Each spacecraft displays a lightweight procedural placeholder while its NASA .glb loads
+ * asynchronously, accompanied by a delicate inclined orbital track and subtle beacon glow.
+ */
+
+import * as THREE from 'three';
+import {
+  buildNasaAssetProxyUrl,
+  NASA_ORBITING_FLEET_IDS,
+  NASA_SPACECRAFT_ASSETS,
+  NasaSpacecraftAsset,
+  NasaSpacecraftId,
+} from '../data/nasa3dResources';
+import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+
+export interface NasaFleetHostBodyState {
+  position: THREE.Vector3;
+  visualRadius: number;
+  orbitRadiusScene: number;
+}
+
+export interface BuiltNasaMissionsOverlay {
+  root: THREE.Group;
+  getSpacecraftPosition: (id: NasaSpacecraftId, out: THREE.Vector3) => boolean;
+  update: (params: {
+    simDays: number;
+    elapsedSec: number;
+    camera: THREE.Camera;
+    hosts: Readonly<Record<string, NasaFleetHostBodyState>>;
+    visible: boolean;
+  }) => void;
+  dispose: () => void;
+}
+
+interface FleetCraftNode {
+  asset: NasaSpacecraftAsset;
+  orbitGroup: THREE.Group;
+  orbitLine: THREE.LineLoop;
+  orbitMat: THREE.LineBasicMaterial;
+  craftPivot: THREE.Group;
+  placeholder: THREE.Group;
+  nasaModel: THREE.Group | null;
+  beaconSprite: THREE.Sprite;
+  beaconMat: THREE.SpriteMaterial;
+  worldPos: THREE.Vector3;
+  phaseOffsetRad: number;
+}
+
+const ORBIT_RING_SEGMENTS = 72;
+const _origin = new THREE.Vector3(0, 0, 0);
+const _tmpWorld = new THREE.Vector3();
+
+function createFleetBeaconTexture(hexColor: string): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const c = size / 2;
+    const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+    grad.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.3, `${hexColor}cc`);
+    grad.addColorStop(0.65, `${hexColor}2a`);
+    grad.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createPlaceholderCraft(colorHex: string): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#e2e8f0'),
+    metalness: 0.7,
+    roughness: 0.3,
+    emissive: new THREE.Color(colorHex),
+    emissiveIntensity: 0.3,
+  });
+  const panelMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#1d4ed8'),
+    metalness: 0.55,
+    roughness: 0.25,
+    emissive: new THREE.Color('#38bdf8'),
+    emissiveIntensity: 0.2,
+  });
+
+  const bus = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), bodyMat);
+  g.add(bus);
+
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.34), panelMat);
+  g.add(wing);
+
+  const dish = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.14, 12, 1, true), bodyMat);
+  dish.position.z = 0.26;
+  dish.rotation.x = Math.PI / 2;
+  g.add(dish);
+
+  return g;
+}
+
+function createUnitOrbitLoop(colorHex: string): {
+  line: THREE.LineLoop;
+  material: THREE.LineBasicMaterial;
+} {
+  const pts = new Float32Array(ORBIT_RING_SEGMENTS * 3);
+  for (let i = 0; i < ORBIT_RING_SEGMENTS; i++) {
+    const a = (i / ORBIT_RING_SEGMENTS) * Math.PI * 2;
+    pts[i * 3] = Math.cos(a);
+    pts[i * 3 + 1] = 0;
+    pts[i * 3 + 2] = Math.sin(a);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(colorHex),
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const line = new THREE.LineLoop(geo, mat);
+  line.renderOrder = 3;
+  return { line, material: mat };
+}
+
+export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
+  const root = new THREE.Group();
+  root.name = 'nasa-missions-fleet-overlay';
+  root.visible = false;
+
+  let disposed = false;
+  let modelsLoadedRequested = false;
+  const beaconTextures: THREE.CanvasTexture[] = [];
+  const nodes = new Map<NasaSpacecraftId, FleetCraftNode>();
+
+  NASA_ORBITING_FLEET_IDS.forEach((id, idx) => {
+    const asset = NASA_SPACECRAFT_ASSETS[id];
+    const orbitGroup = new THREE.Group();
+    orbitGroup.name = `nasa-mission-${id}`;
+    orbitGroup.rotation.x = THREE.MathUtils.degToRad(asset.inclinationDeg ?? 0);
+    orbitGroup.rotation.z = THREE.MathUtils.degToRad((idx * 37) % 180) * 0.18;
+
+    const { line: orbitLine, material: orbitMat } = createUnitOrbitLoop(asset.colorHex);
+    orbitGroup.add(orbitLine);
+
+    const craftPivot = new THREE.Group();
+    const placeholder = createPlaceholderCraft(asset.colorHex);
+    craftPivot.add(placeholder);
+
+    const bTex = createFleetBeaconTexture(asset.colorHex);
+    beaconTextures.push(bTex);
+    const beaconMat = new THREE.SpriteMaterial({
+      map: bTex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const beaconSprite = new THREE.Sprite(beaconMat);
+    beaconSprite.scale.set(2.2, 2.2, 1);
+    craftPivot.add(beaconSprite);
+
+    orbitGroup.add(craftPivot);
+    root.add(orbitGroup);
+
+    nodes.set(id, {
+      asset,
+      orbitGroup,
+      orbitLine,
+      orbitMat,
+      craftPivot,
+      placeholder,
+      nasaModel: null,
+      beaconSprite,
+      beaconMat,
+      worldPos: new THREE.Vector3(),
+      phaseOffsetRad: idx * 1.17 + 0.45,
+    });
+  });
+
+  function ensureModelsRequested() {
+    if (modelsLoadedRequested || disposed) return;
+    modelsLoadedRequested = true;
+
+    nodes.forEach((node) => {
+      const url = buildNasaAssetProxyUrl(node.asset.repoPath);
+      void loadNormalizedGlbModel(url, {
+        targetRadius: 0.85,
+        emissiveLift: 0.2,
+        emissiveTintHex: node.asset.colorHex,
+      }).then((model) => {
+        if (!model || disposed) {
+          if (model) disposeClonedModelTree(model, false);
+          return;
+        }
+        node.nasaModel = model;
+        node.craftPivot.add(model);
+        node.placeholder.visible = false;
+      });
+    });
+  }
+
+  return {
+    root,
+    getSpacecraftPosition: (id, out) => {
+      const node = nodes.get(id);
+      if (!node || !root.visible) return false;
+      out.copy(node.worldPos);
+      return true;
+    },
+    update: ({ simDays, elapsedSec, camera, hosts, visible }) => {
+      root.visible = visible;
+      if (!visible) return;
+
+      ensureModelsRequested();
+
+      nodes.forEach((node) => {
+        const { asset } = node;
+        const host = hosts[asset.hostId];
+        if (!host) {
+          node.orbitGroup.visible = false;
+          return;
+        }
+        node.orbitGroup.visible = true;
+
+        if (asset.hostType === 'heliocentric') {
+          // Kepler trails Earth along ~1.01 AU heliocentric ring
+          node.orbitGroup.position.set(0, 0, 0);
+          const orbitR = host.orbitRadiusScene * 1.035;
+          node.orbitLine.scale.setScalar(orbitR);
+          const earthAngle = Math.atan2(host.position.z, host.position.x);
+          const trailLagRad = 0.34 + 0.04 * Math.sin(elapsedSec * 0.25);
+          const ang = earthAngle - trailLagRad;
+          node.craftPivot.position.set(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR);
+        } else {
+          node.orbitGroup.position.copy(host.position);
+          const orbitR = host.visualRadius * (asset.orbitRadiusFactor ?? 1.6);
+          node.orbitLine.scale.setScalar(orbitR);
+          const period = Math.max(0.5, asset.orbitalPeriodDays ?? 10);
+          // Smooth orbital progression combining simulation time and gentle real-time motion
+          const ang =
+            node.phaseOffsetRad +
+            (simDays / period) * Math.PI * 2 +
+            elapsedSec * (0.28 / Math.sqrt(period));
+          // Slight eccentricity for Parker Solar Probe & TESS
+          const ecc =
+            asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.26 : 0.0;
+          const r = orbitR * (1 - ecc * Math.cos(ang));
+          node.craftPivot.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+        }
+
+        // Compute world position for camera-adaptive scaling & HUD labels
+        node.orbitGroup.updateMatrixWorld();
+        node.craftPivot.getWorldPosition(_tmpWorld);
+        node.worldPos.copy(_tmpWorld);
+
+        // Orient Parker heat shield toward the Sun, others toward host/Sun
+        if (asset.id === 'parker-solar-probe') {
+          node.craftPivot.lookAt(_origin);
+        } else {
+          node.craftPivot.lookAt(host.position);
+          node.craftPivot.rotateY(elapsedSec * 0.18);
+        }
+
+        const camDist = Math.max(1.2, camera.position.distanceTo(_tmpWorld));
+        // Subtle when zoomed far out; rich crisp NASA 3D spacecraft detail when zoomed into host
+        const distFactor = THREE.MathUtils.clamp(camDist * 0.015, 0.34, 1.35);
+        const s = asset.sceneScale * distFactor;
+        node.craftPivot.scale.setScalar(s);
+
+        // Fade orbit ring and beacon softly at far overview distances to avoid visual clutter
+        const nearBoost = THREE.MathUtils.clamp(1.2 - camDist / 72, 0.22, 1.0);
+        node.orbitMat.opacity = 0.12 + nearBoost * 0.34;
+        node.beaconMat.opacity = 0.32 + nearBoost * 0.56;
+      });
+    },
+    dispose: () => {
+      disposed = true;
+      beaconTextures.forEach((t) => t.dispose());
+      nodes.forEach((node) => {
+        node.orbitLine.geometry.dispose();
+        node.orbitMat.dispose();
+        node.beaconMat.dispose();
+        disposeClonedModelTree(node.placeholder, true);
+        if (node.nasaModel) {
+          disposeClonedModelTree(node.nasaModel, false);
+        }
+      });
+      nodes.clear();
+    },
+  };
+}

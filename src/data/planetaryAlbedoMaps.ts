@@ -1,4 +1,10 @@
 import { StarSystemData } from './systems';
+import { buildNasaAssetProxyUrl, NASA_SURFACE_MAPS } from './nasa3dResources';
+
+function nasaMapUrl(bodyId: string): string | undefined {
+  const entry = NASA_SURFACE_MAPS[bodyId];
+  return entry ? buildNasaAssetProxyUrl(entry.repoPath) : undefined;
+}
 
 export type SurfaceMaterialSource = 'procedural' | 'albedo-map';
 export type BodyMaterialOverride = 'global' | SurfaceMaterialSource;
@@ -21,7 +27,7 @@ export interface PlanetaryAlbedoDescriptor {
   bodyId: string;
   bodyName: string;
   category: 'planet' | 'moon';
-  /** Local high-resolution equirectangular photographic asset URL when available */
+  /** High-resolution equirectangular photographic asset URL when available */
   assetUrl?: string;
   mapKind: AlbedoMapKind;
   missionSource: string;
@@ -37,13 +43,13 @@ export interface PlanetaryAlbedoDescriptor {
 
 /**
  * Curated catalog of real-world planetary albedo map descriptors for all 8 major
- * Solar System planets and 8 major natural satellites (16 major Solar System bodies).
+ * Solar System planets and all 11 simulated Solar System moons (19 Solar System bodies).
  *
- * Earth, Jupiter, Saturn, and Mercury load local high-resolution equirectangular
- * photographic albedo maps with automatic antimeridian seam-blending and derived
- * photometric roughness/relief maps. Mars, Luna, Venus, Uranus, Neptune, and the
- * outer moons synthesize high-resolution mission-calibrated equirectangular albedo
- * maps from real planetary cartography and Voyager/Cassini/Galileo/LRO photometry.
+ * Earth, Jupiter, Saturn, and Mercury load bundled high-resolution equirectangular
+ * photographic albedo maps; Venus, Mars, Neptune, Luna, Phobos, Deimos, Io, Europa,
+ * Ganymede, Callisto, Titan, Enceladus, Titania, and Triton load authentic NASA 3D
+ * Resources photographic equirectangular mosaics with automatic antimeridian
+ * seam-blending, derived photometric roughness/relief maps, and calibrated instant fallbacks.
  */
 export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDescriptor>> = {
   mercury: {
@@ -69,16 +75,17 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'venus',
     bodyName: 'Venus',
     category: 'planet',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'JAXA Akatsuki / Mariner 10 UV Cloud Albedo',
-    shortDatasetLabel: 'Akatsuki UV Albedo',
+    assetUrl: nasaMapUrl('venus'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Magellan / Mariner 10 Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Magellan',
     geometricAlbedo: 0.689,
     bondAlbedo: 0.76,
-    spectralNote: 'High-albedo H2SO4 cloud decks with retrograde Y-wave absorbers',
+    spectralNote: 'High-albedo H2SO4 cloud decks & radar-mapped volcanic highlands',
     pbrCalibration: {
       roughness: 0.76,
       metalness: 0.0,
-      bumpScaleFactor: 0.22,
+      bumpScaleFactor: 0.28,
       cloudOpacityFactor: 0.42,
       atmosphereOpacityFactor: 0.9,
     },
@@ -106,9 +113,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'mars',
     bodyName: 'Mars',
     category: 'planet',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Viking Orbiter / MGS MOC Albedo Mosaic',
-    shortDatasetLabel: 'Viking / MGS MOC',
+    assetUrl: nasaMapUrl('mars'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Viking / MGS Global Color Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Viking/MGS',
     geometricAlbedo: 0.17,
     bondAlbedo: 0.25,
     spectralNote: 'Ferric-oxide dust provinces, dark basaltic Syrtis Major & MOLA relief',
@@ -180,9 +188,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'neptune',
     bodyName: 'Neptune',
     category: 'planet',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'Voyager 2 / HST Deep-Azure Albedo Profile',
-    shortDatasetLabel: 'Voyager 2 / HST',
+    assetUrl: nasaMapUrl('neptune'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Voyager 2 Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Voyager 2',
     geometricAlbedo: 0.442,
     bondAlbedo: 0.29,
     spectralNote: 'Deep azure CH4 cloud deck, Great Dark Spot & high-altitude cirrus',
@@ -198,9 +207,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'moon',
     bodyName: 'Luna',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA LRO LROC WAC Selenographic Albedo',
-    shortDatasetLabel: 'LRO LROC WAC',
+    assetUrl: nasaMapUrl('moon'),
+    mapKind: 'photographic',
+    missionSource: 'NASA LRO LROC Global Albedo Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA LRO LROC',
     geometricAlbedo: 0.136,
     bondAlbedo: 0.11,
     spectralNote: 'Dark basaltic lunar maria vs. bright anorthositic highlands & Tycho rays',
@@ -212,13 +222,52 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
       atmosphereOpacityFactor: 1.0,
     },
   },
+  phobos: {
+    bodyId: 'phobos',
+    bodyName: 'Phobos',
+    category: 'moon',
+    assetUrl: nasaMapUrl('phobos'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Viking / MRO HiRISE Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Viking/MRO',
+    geometricAlbedo: 0.071,
+    bondAlbedo: 0.021,
+    spectralNote: 'Dark carbonaceous regolith scarred by Stickney Crater and tidal grooves',
+    pbrCalibration: {
+      roughness: 0.96,
+      metalness: 0.02,
+      bumpScaleFactor: 1.05,
+      cloudOpacityFactor: 1.0,
+      atmosphereOpacityFactor: 1.0,
+    },
+  },
+  deimos: {
+    bodyId: 'deimos',
+    bodyName: 'Deimos',
+    category: 'moon',
+    assetUrl: nasaMapUrl('deimos'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Viking / MRO Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Viking/MRO',
+    geometricAlbedo: 0.068,
+    bondAlbedo: 0.025,
+    spectralNote: 'Smooth dust-blanketed dark C/D-type outer Martian moon',
+    pbrCalibration: {
+      roughness: 0.95,
+      metalness: 0.02,
+      bumpScaleFactor: 0.9,
+      cloudOpacityFactor: 1.0,
+      atmosphereOpacityFactor: 1.0,
+    },
+  },
   io: {
     bodyId: 'io',
     bodyName: 'Io',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Galileo / Voyager Volcanic Albedo Map',
-    shortDatasetLabel: 'Galileo SSI',
+    assetUrl: nasaMapUrl('io'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Galileo / Voyager Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Galileo',
     geometricAlbedo: 0.63,
     bondAlbedo: 0.52,
     spectralNote: 'Sulfur-allotrope frost plains, dark silicate patera & Pele plume ring',
@@ -234,9 +283,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'europa',
     bodyName: 'Europa',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Galileo SSI Global Ice Albedo',
-    shortDatasetLabel: 'Galileo SSI',
+    assetUrl: nasaMapUrl('europa'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Galileo SSI Global Ice Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Galileo SSI',
     geometricAlbedo: 0.67,
     bondAlbedo: 0.68,
     spectralNote: 'High-albedo water-ice shell laced with hydrated-salt lineae',
@@ -252,9 +302,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'ganymede',
     bodyName: 'Ganymede',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Galileo / Voyager Global Albedo Mosaic',
-    shortDatasetLabel: 'Galileo / Voyager',
+    assetUrl: nasaMapUrl('ganymede'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Galileo / Voyager Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Galileo',
     geometricAlbedo: 0.43,
     bondAlbedo: 0.43,
     spectralNote: 'Dark cratered Galileo Regio contrasted with bright grooved sulci',
@@ -270,9 +321,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'callisto',
     bodyName: 'Callisto',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Galileo / Voyager Dark-Crust Albedo',
-    shortDatasetLabel: 'Galileo / Voyager',
+    assetUrl: nasaMapUrl('callisto'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Galileo / Voyager Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Galileo',
     geometricAlbedo: 0.22,
     bondAlbedo: 0.17,
     spectralNote: 'Ancient dark carbonaceous crust & bright Valhalla ice-impact rings',
@@ -288,9 +340,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'titan',
     bodyName: 'Titan',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Cassini ISS / Huygens Tholin Haze Albedo',
-    shortDatasetLabel: 'Cassini ISS',
+    assetUrl: nasaMapUrl('titan'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Cassini ISS / RADAR Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Cassini ISS',
     geometricAlbedo: 0.22,
     bondAlbedo: 0.27,
     spectralNote: 'Dense golden-amber organic tholin haze with north polar hood',
@@ -306,9 +359,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'enceladus',
     bodyName: 'Enceladus',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Cassini ISS High-Albedo Ice Mosaic',
-    shortDatasetLabel: 'Cassini ISS',
+    assetUrl: nasaMapUrl('enceladus'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Cassini ISS Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Cassini ISS',
     geometricAlbedo: 1.375,
     bondAlbedo: 0.81,
     spectralNote: 'Fresh cryo-plume water-ice frost & cyan south-polar tiger stripes',
@@ -320,13 +374,33 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
       atmosphereOpacityFactor: 1.0,
     },
   },
+  titania: {
+    bodyId: 'titania',
+    bodyName: 'Titania',
+    category: 'moon',
+    assetUrl: nasaMapUrl('titania'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Voyager 2 Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Voyager 2',
+    geometricAlbedo: 0.27,
+    bondAlbedo: 0.17,
+    spectralNote: 'Water-ice and silicate crust riven by Messina Chasma fault canyons',
+    pbrCalibration: {
+      roughness: 0.72,
+      metalness: 0.02,
+      bumpScaleFactor: 0.8,
+      cloudOpacityFactor: 1.0,
+      atmosphereOpacityFactor: 1.0,
+    },
+  },
   triton: {
     bodyId: 'triton',
     bodyName: 'Triton',
     category: 'moon',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'NASA Voyager 2 Nitrogen-Frost Albedo',
-    shortDatasetLabel: 'Voyager 2 ISS',
+    assetUrl: nasaMapUrl('triton'),
+    mapKind: 'photographic',
+    missionSource: 'NASA Voyager 2 Global Mosaic (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Voyager 2',
     geometricAlbedo: 0.76,
     bondAlbedo: 0.72,
     spectralNote: 'Pinkish N2/CH4 cantaloupe terrain & dark cryovolcanic streaks',
@@ -353,12 +427,15 @@ export const MAJOR_ALBEDO_PLANET_IDS: ReadonlyArray<string> = [
 
 export const MAJOR_ALBEDO_MOON_IDS: ReadonlyArray<string> = [
   'moon',
+  'phobos',
+  'deimos',
   'io',
   'europa',
   'ganymede',
   'callisto',
   'titan',
   'enceladus',
+  'titania',
   'triton',
 ];
 

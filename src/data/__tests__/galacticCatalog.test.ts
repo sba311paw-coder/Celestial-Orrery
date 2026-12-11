@@ -35,6 +35,8 @@ import {
   MILKY_WAY_SUMMARY,
   NEIGHBOR_GALAXIES_CATALOG,
 } from '../galacticCatalog';
+import { getBeltAsteroidProfile } from '../asteroidBeltCatalog';
+import { getGalaxyInteriorObjects } from '../galaxyInteriors';
 import { buildViewShareUrl, parseSharedViewParams } from '../shareView';
 import { STAR_SYSTEMS } from '../systems';
 import { getActiveSpatialOuterRadius, getXrVrMaxFlightRadius } from '../../three/webXrController';
@@ -77,12 +79,12 @@ describe('galacticCatalog', () => {
     }
   });
 
-  it('evaluates Milky Way logarithmic spiral arms, 12 landmarks, and 4 3D anatomical structures with Gaia DR4 values', () => {
+  it('evaluates Milky Way logarithmic spiral arms, 18 landmarks, and 4 3D anatomical structures with Gaia DR4 values', () => {
     expect(MILKY_WAY_SUMMARY.solarRadiusKly).toBeCloseTo(26.996, 2);
     expect(MILKY_WAY_SUMMARY.smbhMassSolar).toContain('4.30');
     expect(MILKY_WAY_SUMMARY.notes).toContain('Gaia DR4');
     expect(MILKY_WAY_SPIRAL_ARMS.length).toBeGreaterThanOrEqual(5);
-    expect(MILKY_WAY_LANDMARKS.length).toBe(12);
+    expect(MILKY_WAY_LANDMARKS.length).toBe(18);
     expect(MILKY_WAY_STRUCTURES.length).toBe(4);
 
     for (const arm of MILKY_WAY_SPIRAL_ARMS) {
@@ -103,6 +105,12 @@ describe('galacticCatalog', () => {
       'mw-crab-nebula',
       'mw-47-tuc',
       'mw-rubin-gc1',
+      'mw-pillars-of-creation',
+      'mw-cassiopeia-a',
+      'mw-cygnus-loop',
+      'mw-g292',
+      'mw-euclid-bulge',
+      'mw-sgr-b2',
     ]) {
       expect(landmarkIds.has(id)).toBe(true);
     }
@@ -114,8 +122,8 @@ describe('galacticCatalog', () => {
     expect(mapMilkyWayKlyToScene(MILKY_WAY_DISK_RADIUS_KLY)).toBeCloseTo(MILKY_WAY_SCENE_RADIUS, 3);
   });
 
-  it('builds a scientifically grounded 36-galaxy catalog from Milky Way to NGC 4993', () => {
-    expect(NEIGHBOR_GALAXIES_CATALOG.length).toBe(36);
+  it('builds a scientifically grounded 44-galaxy catalog from Milky Way to NGC 6505', () => {
+    expect(NEIGHBOR_GALAXIES_CATALOG.length).toBe(44);
     const ids = new Set(NEIGHBOR_GALAXIES_CATALOG.map((g) => g.id));
     expect(ids.size).toBe(NEIGHBOR_GALAXIES_CATALOG.length);
 
@@ -127,6 +135,7 @@ describe('galacticCatalog', () => {
       'gal-aquarius4',
       'gal-leo6',
       'gal-sextans2',
+      'gal-leo1',
       'gal-andromeda',
       'gal-triangulum',
       'gal-m81',
@@ -136,17 +145,24 @@ describe('galacticCatalog', () => {
       'gal-m64',
       'gal-m106',
       'gal-m63',
+      'gal-ngc6744',
+      'gal-ngc628',
       'gal-m87',
+      'gal-ngc1365',
       'gal-ngc1300',
       'gal-ngc1316',
       'gal-antennae',
       'gal-ngc4993',
+      'gal-arp220',
+      'gal-stephans-quintet',
+      'gal-cartwheel',
+      'gal-ngc6505',
     ]) {
       expect(ids.has(keyId)).toBe(true);
     }
 
     const nodes = buildGalaxySceneNodes();
-    expect(nodes.length).toBe(36);
+    expect(nodes.length).toBe(44);
     expect(nodes[0].galaxy.id).toBe('gal-milky-way');
     expect(nodes[0].isMilkyWay).toBe(true);
     expect(nodes[0].sceneX).toBe(0);
@@ -277,9 +293,14 @@ describe('galacticCatalog', () => {
   });
 
   it('builds and filters the Laniakea & Cosmic Web 3D catalog, flows, and JWST Cosmic Dawn horizon', () => {
-    expect(COSMIC_WEB_NODES.length).toBe(15);
+    expect(COSMIC_WEB_NODES.length).toBe(18);
     const nodes = buildCosmicWebSceneNodes();
-    expect(nodes.length).toBe(15);
+    expect(nodes.length).toBe(18);
+
+    const cwIds = new Set(COSMIC_WEB_NODES.map((n) => n.id));
+    expect(cwIds.has('cw-euclid-edf-s')).toBe(true);
+    expect(cwIds.has('cw-abell-2744-lrd')).toBe(true);
+    expect(cwIds.has('cw-jades-z14')).toBe(true);
 
     const origin = nodes.find((n) => n.record.id === 'cw-local-group')!;
     expect(origin.isOrigin).toBe(true);
@@ -375,5 +396,75 @@ describe('galacticCatalog', () => {
       atlasPreset!.draft.eccentricity,
       3
     );
+  });
+
+  it('generates deep-inside explorable objects with anatomy layers and asteroid belts for every galaxy', () => {
+    for (const galaxy of NEIGHBOR_GALAXIES_CATALOG) {
+      const objects = getGalaxyInteriorObjects(galaxy);
+      expect(objects.length).toBeGreaterThanOrEqual(3);
+      expect(objects.some((o) => o.category === 'asteroid-belt')).toBe(true);
+      for (const obj of objects) {
+        expect(obj.galaxyId).toBe(galaxy.id);
+        expect(obj.interiorLayers.length).toBeGreaterThanOrEqual(2);
+        expect(obj.summary.length).toBeGreaterThan(15);
+      }
+    }
+
+    const ngc6505 = NEIGHBOR_GALAXIES_CATALOG.find((g) => g.id === 'gal-ngc6505')!;
+    const ngc6505Objects = getGalaxyInteriorObjects(ngc6505);
+    expect(ngc6505Objects.some((o) => o.category === 'lensing-ring')).toBe(true);
+
+    const m87 = NEIGHBOR_GALAXIES_CATALOG.find((g) => g.id === 'gal-m87')!;
+    const m87Objects = getGalaxyInteriorObjects(m87);
+    expect(m87Objects.some((o) => o.category === 'smbh')).toBe(true);
+  });
+
+  it('provides curated and deterministic asteroid profiles with internal cutaways for every belt rock', () => {
+    const ceres = getBeltAsteroidProfile({
+      instanceId: 0,
+      systemId: 'solar',
+      systemName: 'Solar System',
+      starMassSolar: 1,
+      sceneRadius: 15,
+      innerSceneR: 12,
+      outerSceneR: 18,
+    });
+    expect(ceres.name).toContain('Ceres');
+    expect(ceres.interiorLayers.length).toBeGreaterThanOrEqual(3);
+
+    const psyche = getBeltAsteroidProfile({
+      instanceId: 4,
+      systemId: 'solar',
+      systemName: 'Solar System',
+      starMassSolar: 1,
+      sceneRadius: 15.5,
+      innerSceneR: 12,
+      outerSceneR: 18,
+    });
+    expect(psyche.name).toContain('Psyche');
+    expect(psyche.spectralType).toBe('M-type');
+
+    const procA = getBeltAsteroidProfile({
+      instanceId: 245,
+      systemId: 'solar',
+      systemName: 'Solar System',
+      starMassSolar: 1,
+      sceneRadius: 16.2,
+      innerSceneR: 12,
+      outerSceneR: 18,
+    });
+    const procB = getBeltAsteroidProfile({
+      instanceId: 245,
+      systemId: 'solar',
+      systemName: 'Solar System',
+      starMassSolar: 1,
+      sceneRadius: 16.2,
+      innerSceneR: 12,
+      outerSceneR: 18,
+    });
+    expect(procA).toEqual(procB);
+    expect(procA.diameterKm).toBeGreaterThan(0);
+    expect(procA.orbitalPeriodYr).toBeGreaterThan(0);
+    expect(procA.interiorLayers.length).toBeGreaterThanOrEqual(3);
   });
 });

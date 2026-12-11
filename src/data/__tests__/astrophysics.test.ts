@@ -3488,9 +3488,9 @@ describe('CR3BP 3D Halo Orbit trajectories & Three.js overlay layer', () => {
 });
 
 describe('Dynamic surface material system (Procedural vs. Real-World Planetary Albedo Maps)', () => {
-  it('registers all 8 Solar System planets and 8 major moons with calibrated albedo telemetry', () => {
+  it('registers all 8 Solar System planets and 11 major moons with calibrated albedo telemetry', () => {
     expect(MAJOR_ALBEDO_PLANET_IDS.length).toBe(8);
-    expect(MAJOR_ALBEDO_MOON_IDS.length).toBe(8);
+    expect(MAJOR_ALBEDO_MOON_IDS.length).toBe(11);
 
     for (const id of [...MAJOR_ALBEDO_PLANET_IDS, ...MAJOR_ALBEDO_MOON_IDS]) {
       const desc = getPlanetaryAlbedoDescriptor(id);
@@ -3513,8 +3513,8 @@ describe('Dynamic surface material system (Procedural vs. Real-World Planetary A
     const trappist = STAR_SYSTEMS.find((s) => s.id === 'trappist1')!;
     const solarCov = getSystemAlbedoCoverage(solar);
     expect(solarCov.supportedPlanets).toBe(8);
-    expect(solarCov.supportedMoons).toBe(8);
-    expect(solarCov.supportedCount).toBe(16);
+    expect(solarCov.supportedMoons).toBe(11);
+    expect(solarCov.supportedCount).toBe(19);
 
     const trapCov = getSystemAlbedoCoverage(trappist);
     expect(trapCov.supportedCount).toBe(0);

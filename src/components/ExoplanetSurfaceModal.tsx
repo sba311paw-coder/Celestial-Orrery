@@ -4,9 +4,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   Compass,
+  Cpu,
   Globe,
   Grid3x3,
   Layers,
+  Loader2,
   MapPin,
   Mountain,
   RefreshCw,
@@ -28,9 +30,19 @@ import {
   TopographyGeometryMode,
 } from '../data/surfaceTopography';
 import {
+  buildNasaTerrainScanAssembly,
   buildSurfaceTerrainAssembly,
+  BuiltNasaTerrainScan,
   BuiltSurfaceTerrain,
 } from '../three/surfaceTerrainMesh';
+import {
+  buildNasaAssetProxyUrl,
+  NASA_TERRAIN_SCAN_MODELS,
+  NasaTerrainScanId,
+} from '../data/nasa3dResources';
+import { loadNormalizedStlGeometry } from '../three/nasaAssetLoader';
+
+type SurfaceViewMode = TopographyGeometryMode | 'nasa-scan';
 
 interface ExoplanetSurfaceModalProps {
   isOpen: boolean;
@@ -117,7 +129,11 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
   onClose,
 }) => {
   const [geometryMode, setGeometryMode] =
-    useState<TopographyGeometryMode>('terrain-block');
+    useState<SurfaceViewMode>('terrain-block');
+  const [selectedNasaScanId, setSelectedNasaScanId] =
+    useState<NasaTerrainScanId>('moon-aristarchus');
+  const [nasaScanLoading, setNasaScanLoading] = useState<boolean>(false);
+  const [nasaScanError, setNasaScanError] = useState<string | null>(null);
   const [colorMode, setColorMode] = useState<TopographyColorMode>('true-color');
   const [exaggeration, setExaggeration] = useState<number>(2.2);
   const [sunElevationDeg, setSunElevationDeg] = useState<number>(32);
@@ -132,6 +148,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const terrainRef = useRef<BuiltSurfaceTerrain | null>(null);
+  const nasaScanRef = useRef<BuiltNasaTerrainScan | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -143,6 +160,25 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
   const activePlanet: CelestialBodyData | null = useMemo(() => {
     return pickDefaultSurfacePlanet(system, focusedBodyId);
   }, [system, focusedBodyId]);
+
+  const activeNasaScan = useMemo(() => {
+    return (
+      NASA_TERRAIN_SCAN_MODELS.find((s) => s.id === selectedNasaScanId) ??
+      NASA_TERRAIN_SCAN_MODELS[0]
+    );
+  }, [selectedNasaScanId]);
+
+  // Auto-align default NASA scan when opening on Mars vs Earth/other bodies
+  useEffect(() => {
+    if (!activePlanet) return;
+    if (activePlanet.id === 'mars') {
+      setSelectedNasaScanId((prev) =>
+        prev === 'mars-gale-crater' ? prev : 'mars-valles-marineris'
+      );
+    } else if (activePlanet.id === 'earth') {
+      setSelectedNasaScanId('moon-aristarchus');
+    }
+  }, [activePlanet]);
 
   const planetRadiusKm = activePlanet
     ? Math.max(500, activePlanet.radiusKm)
@@ -159,7 +195,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
   // Keep latest values in refs for event listeners without rebuilding WebGL context
   const heightmapRef = useRef<PlanetHeightmapData | null>(heightmap);
   heightmapRef.current = heightmap;
-  const geometryModeRef = useRef<TopographyGeometryMode>(geometryMode);
+  const geometryModeRef = useRef<SurfaceViewMode>(geometryMode);
   geometryModeRef.current = geometryMode;
   const planetRadiusKmRef = useRef<number>(planetRadiusKm);
   planetRadiusKmRef.current = planetRadiusKm;
@@ -185,14 +221,14 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, onClose]);
 
-  const resetCameraForMode = useCallback((mode: TopographyGeometryMode) => {
+  const resetCameraForMode = useCallback((mode: SurfaceViewMode) => {
     const cam = cameraRef.current;
     const controls = controlsRef.current;
     if (!cam || !controls) return;
-    if (mode === 'terrain-block') {
+    if (mode === 'terrain-block' || mode === 'nasa-scan') {
       cam.position.set(8.8, 7.4, 9.4);
       controls.target.set(0, -0.1, 0);
-      controls.minDistance = 4.5;
+      controls.minDistance = 4.2;
       controls.maxDistance = 26;
       controls.maxPolarAngle = Math.PI * 0.49;
     } else {
@@ -478,6 +514,11 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
         terrainRef.current.dispose();
         terrainRef.current = null;
       }
+      if (nasaScanRef.current) {
+        scene.remove(nasaScanRef.current.root);
+        nasaScanRef.current.dispose();
+        nasaScanRef.current = null;
+      }
       scene.environment = null;
       envTarget.dispose();
       controls.dispose();
@@ -493,17 +534,70 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     };
   }, [isOpen]);
 
-  // Build or rebuild terrain assembly when heightmap or geometry mode changes
+  // Build or rebuild terrain assembly when heightmap, geometry mode, or NASA STL scan changes
   useEffect(() => {
     if (!isOpen || !heightmap) return;
     const scene = sceneRef.current;
     if (!scene) return;
 
-    if (terrainRef.current) {
-      scene.remove(terrainRef.current.root);
-      terrainRef.current.dispose();
-      terrainRef.current = null;
+    let cancelled = false;
+
+    const clearCurrentMeshes = () => {
+      if (terrainRef.current) {
+        scene.remove(terrainRef.current.root);
+        terrainRef.current.dispose();
+        terrainRef.current = null;
+      }
+      if (nasaScanRef.current) {
+        scene.remove(nasaScanRef.current.root);
+        nasaScanRef.current.dispose();
+        nasaScanRef.current = null;
+      }
+    };
+
+    if (geometryMode === 'nasa-scan') {
+      clearCurrentMeshes();
+      setHoverProbe(null);
+      setNasaScanError(null);
+      setNasaScanLoading(true);
+      requestRenderRef.current();
+
+      const stlUrl = buildNasaAssetProxyUrl(activeNasaScan.repoPath);
+      void loadNormalizedStlGeometry(stlUrl, { rotateFlatUp: true }).then((geo) => {
+        if (cancelled || sceneRef.current !== scene) {
+          geo?.dispose();
+          return;
+        }
+        setNasaScanLoading(false);
+        if (!geo) {
+          setNasaScanError(
+            `Unable to stream ${activeNasaScan.name} STL from NASA 3D Resources. Check network connectivity or choose another scan.`
+          );
+          return;
+        }
+        const builtScan = buildNasaTerrainScanAssembly(
+          geo,
+          activeNasaScan,
+          exaggeration,
+          colorMode,
+          showContours,
+          showWireframe
+        );
+        scene.add(builtScan.root);
+        nasaScanRef.current = builtScan;
+        resetCameraForMode('nasa-scan');
+        updateSunLight(sunElevationDeg, sunAzimuthDeg);
+        requestRenderRef.current();
+      });
+
+      return () => {
+        cancelled = true;
+      };
     }
+
+    setNasaScanLoading(false);
+    setNasaScanError(null);
+    clearCurrentMeshes();
 
     const built = buildSurfaceTerrainAssembly(
       heightmap,
@@ -526,26 +620,44 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     resetCameraForMode(geometryMode);
     updateSunLight(sunElevationDeg, sunAzimuthDeg);
     requestRenderRef.current();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, heightmap, geometryMode]);
+  }, [isOpen, heightmap, geometryMode, activeNasaScan]);
 
   // In-place updates for exaggeration, colors, contours, wireframe, lighting, auto-orbit
   useEffect(() => {
-    if (!isOpen || !terrainRef.current) return;
-    terrainRef.current.updateVerticalExaggeration(exaggeration);
-    requestRenderRef.current();
+    if (!isOpen) return;
+    if (terrainRef.current) {
+      terrainRef.current.updateVerticalExaggeration(exaggeration);
+      requestRenderRef.current();
+    } else if (nasaScanRef.current) {
+      nasaScanRef.current.updateVerticalExaggeration(exaggeration);
+      requestRenderRef.current();
+    }
   }, [isOpen, exaggeration]);
 
   useEffect(() => {
-    if (!isOpen || !terrainRef.current) return;
-    terrainRef.current.updateColors(colorMode, showContours);
-    requestRenderRef.current();
+    if (!isOpen) return;
+    if (terrainRef.current) {
+      terrainRef.current.updateColors(colorMode, showContours);
+      requestRenderRef.current();
+    } else if (nasaScanRef.current) {
+      nasaScanRef.current.updateColors(colorMode, showContours);
+      requestRenderRef.current();
+    }
   }, [isOpen, colorMode, showContours]);
 
   useEffect(() => {
-    if (!isOpen || !terrainRef.current) return;
-    terrainRef.current.setWireframeVisible(showWireframe);
-    requestRenderRef.current();
+    if (!isOpen) return;
+    if (terrainRef.current) {
+      terrainRef.current.setWireframeVisible(showWireframe);
+      requestRenderRef.current();
+    } else if (nasaScanRef.current) {
+      nasaScanRef.current.setWireframeVisible(showWireframe);
+      requestRenderRef.current();
+    }
   }, [isOpen, showWireframe]);
 
   useEffect(() => {
@@ -698,18 +810,33 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                 <Globe className="w-3.5 h-3.5" />
                 <span>3D Globe</span>
               </button>
+              <button
+                type="button"
+                aria-pressed={geometryMode === 'nasa-scan'}
+                onClick={() => setGeometryMode('nasa-scan')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  geometryMode === 'nasa-scan'
+                    ? 'bg-teal-500/20 text-teal-200 border border-teal-400/45'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5" />
+                <span>NASA 3D Scans</span>
+              </button>
             </div>
 
             {/* New Survey Sector */}
-            <button
-              type="button"
-              onClick={() => setSeedOffset((s) => s + 1)}
-              title="Generate procedural heightmap for a new planetary survey quadrangle"
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="hidden sm:inline">New Sector</span>
-            </button>
+            {geometryMode !== 'nasa-scan' && (
+              <button
+                type="button"
+                onClick={() => setSeedOffset((s) => s + 1)}
+                title="Generate procedural heightmap for a new planetary survey quadrangle"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="hidden sm:inline">New Sector</span>
+              </button>
+            )}
 
             {/* Reset Camera View */}
             <button
@@ -751,30 +878,67 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
               </div>
             )}
 
+            {geometryMode === 'nasa-scan' && nasaScanLoading && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#050811]/75 text-center px-6">
+                <Loader2 className="w-6 h-6 text-teal-300 animate-spin" />
+                <div className="text-xs font-medium text-slate-100">
+                  Streaming NASA Orbital Elevation Mesh ({activeNasaScan.approxSizeMB.toFixed(1)} MB)
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {activeNasaScan.name} · {activeNasaScan.instrument}
+                </div>
+              </div>
+            )}
+
+            {geometryMode === 'nasa-scan' && nasaScanError && !nasaScanLoading && (
+              <div className="absolute inset-0 flex items-center justify-center p-6 bg-[#050811]/85 text-center">
+                <p className="text-xs text-rose-300 max-w-md">{nasaScanError}</p>
+              </div>
+            )}
+
             {/* Top-left coordinate & interaction metadata */}
             <div className="pointer-events-none absolute top-3 left-3 max-w-[78%] px-2.5 py-1.5 rounded-md border border-slate-800/90 bg-[#060912]/90">
-              <div className="text-[11px] font-mono-tabular text-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="text-cyan-300 font-medium">
-                  Sector #{seedOffset + 1}
-                </span>
-                <span className="text-slate-600" aria-hidden="true">
-                  |
-                </span>
-                <span>
-                  Center {formatLatLon(heightmap.centerLatDeg, heightmap.centerLonDeg)}
-                </span>
-                <span className="text-slate-600" aria-hidden="true">
-                  |
-                </span>
-                <span>
-                  {geometryMode === 'terrain-block'
-                    ? `${Math.round(heightmap.regionSpanKm).toLocaleString()} × ${Math.round(heightmap.regionSpanKm).toLocaleString()} km`
-                    : `Global Relief · R = ${Math.round(planetRadiusKm).toLocaleString()} km`}
-                </span>
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                Drag to rotate · Scroll to zoom · Right-drag to pan · Hover surface to probe elevation
-              </div>
+              {geometryMode === 'nasa-scan' ? (
+                <>
+                  <div className="text-[11px] font-mono-tabular text-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-teal-300 font-medium">
+                      NASA 3D STL Scan
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">
+                      |
+                    </span>
+                    <span>{activeNasaScan.name}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    {activeNasaScan.instrument} · {activeNasaScan.coordinatesLabel}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="text-[11px] font-mono-tabular text-slate-200 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-cyan-300 font-medium">
+                      Sector #{seedOffset + 1}
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">
+                      |
+                    </span>
+                    <span>
+                      Center {formatLatLon(heightmap.centerLatDeg, heightmap.centerLonDeg)}
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">
+                      |
+                    </span>
+                    <span>
+                      {geometryMode === 'terrain-block'
+                        ? `${Math.round(heightmap.regionSpanKm).toLocaleString()} × ${Math.round(heightmap.regionSpanKm).toLocaleString()} km`
+                        : `Global Relief · R = ${Math.round(planetRadiusKm).toLocaleString()} km`}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    Drag to rotate · Scroll to zoom · Right-drag to pan · Hover surface to probe elevation
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Top-right Auto-Orbit Button */}
@@ -796,33 +960,83 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
             </div>
 
             {/* Bottom-left Live Terrain Probe Readout */}
-            <div className="pointer-events-none absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-[540px] px-3 py-2 rounded-md border border-slate-800/90 bg-[#060912]/92">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px]">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Compass className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span className="font-medium text-white truncate">
-                    {readoutLabel}
-                  </span>
-                  <span className="text-slate-500" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="text-cyan-300 truncate">{readoutUnit}</span>
+            <div className="pointer-events-none absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-[560px] px-3 py-2 rounded-md border border-slate-800/90 bg-[#060912]/92">
+              {geometryMode === 'nasa-scan' ? (
+                <div className="text-[11px] text-slate-200 leading-relaxed">
+                  <span className="text-teal-300 font-medium">{activeNasaScan.bodyName}: </span>
+                  {activeNasaScan.summary}
                 </div>
-                <div className="flex items-center gap-3 font-mono-tabular text-slate-200 shrink-0">
-                  <span>{formatLatLon(readoutLat, readoutLon)}</span>
-                  <span className="text-emerald-300 font-medium">
-                    {formatSignedKm(readoutElevKm)}
-                  </span>
-                  <span className="text-amber-300">
-                    {readoutSlopeDeg.toFixed(1)}° slope
-                  </span>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px]">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Compass className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span className="font-medium text-white truncate">
+                      {readoutLabel}
+                    </span>
+                    <span className="text-slate-500" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-cyan-300 truncate">{readoutUnit}</span>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono-tabular text-slate-200 shrink-0">
+                    <span>{formatLatLon(readoutLat, readoutLon)}</span>
+                    <span className="text-emerald-300 font-medium">
+                      {formatSignedKm(readoutElevKm)}
+                    </span>
+                    <span className="text-amber-300">
+                      {readoutSlopeDeg.toFixed(1)}° slope
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 
           {/* Right Geophysical Controls & Telemetry Sidebar */}
           <aside className="w-full lg:w-[320px] shrink-0 border-t lg:border-t-0 lg:border-l border-slate-800 bg-[#080d18] overflow-y-auto orrery-scroll p-4 space-y-4">
+            {/* NASA 3D Orbital Terrain Scans Selector */}
+            {geometryMode === 'nasa-scan' && (
+              <section className="space-y-2 pb-3.5 border-b border-slate-800/80">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-medium uppercase tracking-wider text-teal-300">
+                    NASA 3D Elevation Scans
+                  </h3>
+                  <span className="text-[10px] font-mono-tabular text-slate-500">
+                    4 Real STL Meshes
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {NASA_TERRAIN_SCAN_MODELS.map((scan) => {
+                    const active = scan.id === activeNasaScan.id;
+                    return (
+                      <button
+                        key={scan.id}
+                        type="button"
+                        onClick={() => setSelectedNasaScanId(scan.id)}
+                        className={`w-full text-left px-2.5 py-2 rounded-md border transition-colors cursor-pointer ${
+                          active
+                            ? 'border-teal-400/60 bg-teal-500/14'
+                            : 'border-slate-800/90 bg-[#0b1120] hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-white truncate">
+                            {scan.name}
+                          </span>
+                          <span className="text-[10px] font-mono-tabular text-teal-300 shrink-0">
+                            {scan.approxSizeMB.toFixed(1)} MB
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                          {scan.instrument}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Shading Mode + Color Scale Legend */}
             <section className="space-y-2">
               <div className="flex items-center justify-between">
@@ -830,7 +1044,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                   Surface Shading
                 </h3>
                 <span className="text-[11px] text-slate-500 font-mono-tabular">
-                  {heightmap.gridSize}² DEM
+                  {geometryMode === 'nasa-scan' ? 'NASA STL Mesh' : `${heightmap.gridSize}² DEM`}
                 </span>
               </div>
 

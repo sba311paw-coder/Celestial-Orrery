@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -720,6 +722,138 @@ async function startServer() {
           : 'Unable to reach CDS SIMBAD right now.',
       });
     }
+  });
+
+  // ── NASA 3D Resources Public-Domain Binary Asset Proxy (GLB / STL / JPG) ──
+  const NASA_ASSET_CACHE_DIR = path.join(os.tmpdir(), 'celestial-orrery-nasa-3d-cache');
+  try {
+    fs.mkdirSync(NASA_ASSET_CACHE_DIR, { recursive: true });
+  } catch {
+    // Non-fatal; falls back to direct streaming without disk cache
+  }
+  const ALLOWED_NASA_EXT_CONTENT_TYPES: Record<string, string> = {
+    '.glb': 'model/gltf-binary',
+    '.stl': 'model/stl',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+  };
+  const MAX_NASA_ASSET_BYTES = 45 * 1024 * 1024;
+  const nasaInFlightFetches = new Map<string, Promise<Buffer | null>>();
+
+  app.get(/^\/api\/nasa-3d\/(.+)$/, async (req: Request, res: Response) => {
+    const rawRelPath = req.params[0] ?? '';
+    let decodedSegments: string[];
+    try {
+      decodedSegments = rawRelPath
+        .split('/')
+        .filter((s) => s.length > 0)
+        .map((s) => decodeURIComponent(s));
+    } catch {
+      res.status(400).json({ error: 'Malformed NASA 3D resource path.' });
+      return;
+    }
+
+    if (
+      decodedSegments.length < 2 ||
+      decodedSegments.length > 6 ||
+      decodedSegments.some(
+        (seg) =>
+          seg === '.' ||
+          seg === '..' ||
+          seg.includes('\\') ||
+          seg.includes('\0') ||
+          /[\r\n]/.test(seg)
+      )
+    ) {
+      res.status(400).json({ error: 'Invalid NASA 3D resource path.' });
+      return;
+    }
+
+    const allowedTopDirs = new Set(['3D Models', '3D Printing', 'Images and Textures']);
+    if (!allowedTopDirs.has(decodedSegments[0])) {
+      res.status(403).json({ error: 'NASA 3D resource folder is not allowlisted.' });
+      return;
+    }
+
+    const ext = path.extname(decodedSegments[decodedSegments.length - 1]).toLowerCase();
+    const contentType = ALLOWED_NASA_EXT_CONTENT_TYPES[ext];
+    if (!contentType) {
+      res.status(403).json({ error: 'Unsupported NASA 3D asset file extension.' });
+      return;
+    }
+
+    const normalizedRepoPath = decodedSegments.join('/');
+    const hash = crypto.createHash('sha256').update(normalizedRepoPath).digest('hex');
+    const cacheFile = path.join(NASA_ASSET_CACHE_DIR, `${hash}${ext}`);
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    // Fast path: serve from local disk cache
+    try {
+      if (fs.existsSync(cacheFile)) {
+        const stat = fs.statSync(cacheFile);
+        if (stat.size > 0 && stat.size <= MAX_NASA_ASSET_BYTES) {
+          res.sendFile(cacheFile);
+          return;
+        }
+      }
+    } catch {
+      // Proceed to upstream fetch
+    }
+
+    // Deduplicate concurrent fetches for the same NASA asset
+    let pending = nasaInFlightFetches.get(normalizedRepoPath);
+    if (!pending) {
+      const upstreamPath = decodedSegments.map((s) => encodeURIComponent(s)).join('/');
+      const upstreamUrl = `https://raw.githubusercontent.com/nasa/NASA-3D-Resources/master/${upstreamPath}`;
+
+      pending = (async (): Promise<Buffer | null> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 30_000);
+        try {
+          const upstreamRes = await fetch(upstreamUrl, {
+            headers: {
+              'User-Agent': 'Celestial-Orrery/1.0 (+https://celestial-orrery.local)',
+            },
+            signal: controller.signal,
+          });
+          if (!upstreamRes.ok) return null;
+          const contentLen = Number(upstreamRes.headers.get('content-length'));
+          if (Number.isFinite(contentLen) && contentLen > MAX_NASA_ASSET_BYTES) {
+            return null;
+          }
+          const arrBuf = await upstreamRes.arrayBuffer();
+          if (arrBuf.byteLength === 0 || arrBuf.byteLength > MAX_NASA_ASSET_BYTES) {
+            return null;
+          }
+          const buf = Buffer.from(arrBuf);
+          try {
+            const tmpPath = `${cacheFile}.${process.pid}.tmp`;
+            fs.writeFileSync(tmpPath, buf);
+            fs.renameSync(tmpPath, cacheFile);
+          } catch {
+            // Disk cache write is best-effort
+          }
+          return buf;
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timer);
+          nasaInFlightFetches.delete(normalizedRepoPath);
+        }
+      })();
+      nasaInFlightFetches.set(normalizedRepoPath, pending);
+    }
+
+    const buf = await pending;
+    if (!buf) {
+      res.status(502).json({ error: 'Unable to fetch NASA 3D resource from upstream.' });
+      return;
+    }
+    res.send(buf);
   });
 
   if (!IS_PROD) {

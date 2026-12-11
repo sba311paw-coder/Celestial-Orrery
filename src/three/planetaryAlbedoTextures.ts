@@ -185,7 +185,17 @@ function processEquirectangularPhotoToMaps(
   const rData = roughImg.data;
 
   const isEarth = bodyId === 'earth';
-  const isGasGiant = bodyId === 'jupiter' || bodyId === 'saturn';
+  const isGasOrCloud =
+    bodyId === 'jupiter' ||
+    bodyId === 'saturn' ||
+    bodyId === 'neptune' ||
+    bodyId === 'venus' ||
+    bodyId === 'titan';
+  const isIcyMoon =
+    bodyId === 'europa' ||
+    bodyId === 'enceladus' ||
+    bodyId === 'triton' ||
+    bodyId === 'titania';
 
   for (let y = 0; y < h; y++) {
     const rowOff = y * w;
@@ -214,12 +224,22 @@ function processEquirectangularPhotoToMaps(
           bumpVal = 0.34 + luma * 0.62;
           roughVal = 0.88;
         }
-      } else if (isGasGiant) {
-        // Subtle cloud-deck altitude modulation (bright ammonia zones sit slightly higher)
+      } else if (isGasOrCloud) {
+        // Subtle cloud-deck altitude modulation (bright cloud zones sit slightly higher)
         bumpVal = 0.35 + luma * 0.35;
         roughVal = 0.72 - luma * 0.08;
+      } else if (isIcyMoon) {
+        // Bright fresh water-ice frost is smoother/glintier than dark fractured lineae/chasmata
+        const nx = (x + 1) % w;
+        const nIdx = (rowOff + nx) * 4;
+        const nLuma =
+          0.299 * (out[nIdx] / 255) +
+          0.587 * (out[nIdx + 1] / 255) +
+          0.114 * (out[nIdx + 2] / 255);
+        bumpVal = Math.max(0, Math.min(1, luma * 0.62 + (luma - nLuma) * 1.4 + 0.2));
+        roughVal = Math.max(0.32, Math.min(0.84, 0.8 - luma * 0.44));
       } else {
-        // Rocky cratered bodies (Mercury): luminance + local contrast approximates relief
+        // Rocky cratered bodies (Mercury, Mars, Luna, Phobos, Deimos, Io, Ganymede, Callisto)
         const nx = (x + 1) % w;
         const nIdx = (rowOff + nx) * 4;
         const nLuma =
@@ -282,12 +302,15 @@ function synthesizeCalibratedAlbedoMaps(
 } {
   const isMoon =
     bodyId === 'moon' ||
+    bodyId === 'phobos' ||
+    bodyId === 'deimos' ||
     bodyId === 'io' ||
     bodyId === 'europa' ||
     bodyId === 'ganymede' ||
     bodyId === 'callisto' ||
     bodyId === 'titan' ||
     bodyId === 'enceladus' ||
+    bodyId === 'titania' ||
     bodyId === 'triton';
 
   const w = isMoon ? 512 : 1024;
@@ -636,6 +659,24 @@ function synthesizeCalibratedAlbedoMaps(
         bb = lerp(176, 200, n1) + southCap * 4 - streak * 62;
         bump = 0.5 + (n2 - 0.5) * 0.32;
         rough = 0.62;
+      } else if (bodyId === 'phobos' || bodyId === 'deimos') {
+        const n1 = fbm(sx * 5.0, sy * 5.0 + sz * 5.0, bodyId === 'phobos' ? 331 : 347, 4);
+        const n2 = fbm(sx * 16.0, sz * 16.0 - sy * 14.0, 353, 3);
+        const base = bodyId === 'phobos' ? lerp(88, 128, n1) : lerp(108, 148, n1);
+        rr = base * 1.04 + (n2 - 0.5) * 18;
+        gg = base * 0.98 + (n2 - 0.5) * 16;
+        bb = base * 0.91 + (n2 - 0.5) * 14;
+        bump = 0.5 + (n2 - 0.5) * 0.4;
+        rough = 0.95;
+      } else if (bodyId === 'titania') {
+        const n1 = fbm(sx * 4.5, sy * 4.5 + sz * 4.5, 367, 4);
+        const n2 = fbm(sx * 14.0, sy * 14.0 + sz * 14.0, 373, 3);
+        const canyon = smoothstep(0.08, 0.0, Math.abs(Math.sin((lonRad * 1.5 + latRad * 2.2) * Math.PI)));
+        rr = lerp(136, 178, n1) - canyon * 44;
+        gg = lerp(138, 180, n1) - canyon * 40;
+        bb = lerp(146, 188, n1) - canyon * 34;
+        bump = 0.52 - canyon * 0.28 + (n2 - 0.5) * 0.28;
+        rough = 0.72;
       }
 
       cd[idx] = clampByte(rr);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Gauge, Moon, Pause, Play, Sun } from 'lucide-react';
 import { MoonPhaseSnapshot, computePlanetMoonPhases } from '../data/moonPhases';
 import {
@@ -175,12 +175,6 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
   const [collapsed, setCollapsed] = useState(false);
   const [readoutHeld, setReadoutHeld] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
-  const [sampledSimDays, setSampledSimDays] = useState<number>(simDays);
-  const [sampledEclipses, setSampledEclipses] = useState<ActiveEclipseTelemetry[]>(activeEclipses);
-
-  const lastSampleMsRef = useRef<number>(0);
-  const prevSimDaysRef = useRef<number>(simDays);
-  const prevContextKeyRef = useRef<string>(`${system.id}:${planet.id}`);
 
   const fastestMoonPeriodDays = useMemo(() => {
     const moons = planet.moons ?? [];
@@ -196,43 +190,40 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
   const recommendedMoonPace = fastestMoonPeriodDays < 2.5 ? 0.2 : 0.5;
   const isHighMoonSpeed = isPlaying && maxCyclesPerSec > 0.25;
 
-  useEffect(() => {
-    const contextKey = `${system.id}:${planet.id}`;
-    const contextChanged = contextKey !== prevContextKeyRef.current;
-    const prevDays = prevSimDaysRef.current;
-    prevSimDaysRef.current = simDays;
-
-    const jumpedEpoch = Math.abs(simDays - prevDays) > Math.max(0.8, absSpeed * 0.7);
-    const now = performance.now();
-
-    if (contextChanged || !isPlaying || jumpedEpoch) {
-      prevContextKeyRef.current = contextKey;
-      lastSampleMsRef.current = now;
-      setSampledSimDays(simDays);
-      setSampledEclipses(activeEclipses);
-      return;
-    }
-
-    if (readoutHeld || isHovered) {
-      return;
-    }
-
-    if (now - lastSampleMsRef.current >= sampleIntervalMs) {
-      lastSampleMsRef.current = now;
-      setSampledSimDays(simDays);
-      setSampledEclipses(activeEclipses);
-    }
-  }, [
-    system.id,
-    planet.id,
+  const sampleCacheRef = useRef<{
+    simDays: number;
+    eclipses: ActiveEclipseTelemetry[];
+    lastSampleMs: number;
+    prevSimDays: number;
+    prevContextKey: string;
+  }>({
     simDays,
-    activeEclipses,
-    isPlaying,
-    absSpeed,
-    readoutHeld,
-    isHovered,
-    sampleIntervalMs,
-  ]);
+    eclipses: activeEclipses,
+    lastSampleMs: 0,
+    prevSimDays: simDays,
+    prevContextKey: `${system.id}:${planet.id}`,
+  });
+
+  const contextKey = `${system.id}:${planet.id}`;
+  const sampleCache = sampleCacheRef.current;
+  const contextChanged = contextKey !== sampleCache.prevContextKey;
+  const jumpedEpoch = Math.abs(simDays - sampleCache.prevSimDays) > Math.max(0.8, absSpeed * 0.7);
+  sampleCache.prevSimDays = simDays;
+  const nowSampleMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  if (contextChanged || !isPlaying || jumpedEpoch) {
+    sampleCache.prevContextKey = contextKey;
+    sampleCache.lastSampleMs = nowSampleMs;
+    sampleCache.simDays = simDays;
+    sampleCache.eclipses = activeEclipses;
+  } else if (!readoutHeld && !isHovered && nowSampleMs - sampleCache.lastSampleMs >= sampleIntervalMs) {
+    sampleCache.lastSampleMs = nowSampleMs;
+    sampleCache.simDays = simDays;
+    sampleCache.eclipses = activeEclipses;
+  }
+
+  const sampledSimDays = sampleCache.simDays;
+  const sampledEclipses = sampleCache.eclipses;
 
   const summary = useMemo(
     () => computePlanetMoonPhases(system, planet, sampledSimDays, sampledEclipses),

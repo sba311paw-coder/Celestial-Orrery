@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import {
   evaluateTerrainVertexColor,
+  GeologicalArchetype,
   PlanetHeightmapData,
   TopographyColorMode,
   TopographyGeometryMode,
 } from '../data/surfaceTopography';
+import { NasaTerrainScanAsset } from '../data/nasa3dResources';
 
 export const TERRAIN_BLOCK_SIZE = 10;
 export const TERRAIN_BASE_RELIEF = 0.85;
@@ -564,6 +566,148 @@ export function buildSurfaceTerrainAssembly(
     },
     dispose: () => {
       probe.dispose();
+      disposableGeos.forEach((g) => g.dispose());
+      disposableMats.forEach((m) => m.dispose());
+    },
+  };
+}
+
+export interface BuiltNasaTerrainScan {
+  root: THREE.Group;
+  updateVerticalExaggeration: (exaggeration: number) => void;
+  updateColors: (colorMode: TopographyColorMode, showContours: boolean) => void;
+  setWireframeVisible: (visible: boolean) => void;
+  dispose: () => void;
+}
+
+/**
+ * Builds an interactive 3D terrain assembly from an authentic NASA 3D Resources (.stl)
+ * orbital laser-altimetry / stereo-topography scan (Moon Aristarchus, Mars Valles Marineris,
+ * Mars Gale Crater, 4 Vesta Rheasilvia), supporting True Color, Hypsometric, Slope, Contours,
+ * Wireframe, and Vertical Exaggeration controls.
+ */
+export function buildNasaTerrainScanAssembly(
+  stlGeometry: THREE.BufferGeometry,
+  scanAsset: NasaTerrainScanAsset,
+  initialExaggeration: number,
+  initialColorMode: TopographyColorMode,
+  initialContours: boolean,
+  initialWireframe: boolean
+): BuiltNasaTerrainScan {
+  const root = new THREE.Group();
+  root.name = `nasa-terrain-scan-${scanAsset.id}`;
+
+  const disposableGeos: THREE.BufferGeometry[] = [stlGeometry];
+  const disposableMats: THREE.Material[] = [];
+
+  stlGeometry.computeBoundingBox();
+  const bb = stlGeometry.boundingBox;
+  const minY = bb ? bb.min.y : -0.5;
+  const maxY = bb ? bb.max.y : 0.5;
+  const spanY = Math.max(1e-4, maxY - minY);
+
+  const posAttr = stlGeometry.getAttribute('position') as THREE.BufferAttribute;
+  const normAttr = stlGeometry.getAttribute('normal') as THREE.BufferAttribute;
+  const vertCount = posAttr.count;
+
+  const hNorms = new Float32Array(vertCount);
+  const slopesDeg = new Float32Array(vertCount);
+  const colors = new Float32Array(vertCount * 3);
+
+  for (let i = 0; i < vertCount; i++) {
+    const y = posAttr.getY(i);
+    hNorms[i] = Math.min(1, Math.max(0, (y - minY) / spanY));
+    const ny = normAttr ? Math.abs(normAttr.getY(i)) : 1;
+    const clampedNy = Math.min(1, Math.max(0, ny));
+    slopesDeg[i] = Math.acos(clampedNy) * (180 / Math.PI);
+  }
+  stlGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const archetype: GeologicalArchetype =
+    scanAsset.bodyId === 'mars' && scanAsset.id !== 'vesta-rheasilvia'
+      ? 'arid-rust'
+      : 'barren-cratered';
+
+  const meshMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+  disposableMats.push(meshMat);
+
+  const meshGroup = new THREE.Group();
+  const baseScale = TERRAIN_BLOCK_SIZE * 0.48;
+  const scanMesh = new THREE.Mesh(stlGeometry, meshMat);
+  scanMesh.castShadow = true;
+  scanMesh.receiveShadow = true;
+  meshGroup.add(scanMesh);
+
+  const wireMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.16,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  disposableMats.push(wireMat);
+  const wireMesh = new THREE.Mesh(stlGeometry, wireMat);
+  wireMesh.visible = initialWireframe;
+  meshGroup.add(wireMesh);
+
+  root.add(meshGroup);
+
+  const gridFloorY = -1.15;
+  const gridHelper = new THREE.GridHelper(
+    TERRAIN_BLOCK_SIZE * 1.18,
+    12,
+    0x1e3a5f,
+    0x111c30
+  );
+  gridHelper.position.y = gridFloorY;
+  root.add(gridHelper);
+  disposableGeos.push(gridHelper.geometry);
+  if (Array.isArray(gridHelper.material)) {
+    gridHelper.material.forEach((m) => disposableMats.push(m));
+  } else {
+    disposableMats.push(gridHelper.material);
+  }
+
+  const applyExaggeration = (exag: number) => {
+    const yScale = baseScale * (0.45 + exag * 0.32);
+    meshGroup.scale.set(baseScale, yScale, baseScale);
+    // Keep base of the scan seated gracefully just above the coordinate grid
+    meshGroup.position.y = gridFloorY + 0.08 - minY * yScale;
+  };
+
+  const applyColors = (colorMode: TopographyColorMode, showContours: boolean) => {
+    const colAttr = stlGeometry.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i < vertCount; i++) {
+      const [r, g, b] = evaluateTerrainVertexColor(
+        archetype,
+        colorMode,
+        hNorms[i],
+        slopesDeg[i],
+        showContours
+      );
+      colAttr.setXYZ(i, r, g, b);
+    }
+    colAttr.needsUpdate = true;
+  };
+
+  applyExaggeration(initialExaggeration);
+  applyColors(initialColorMode, initialContours);
+
+  return {
+    root,
+    updateVerticalExaggeration: applyExaggeration,
+    updateColors: applyColors,
+    setWireframeVisible: (v: boolean) => {
+      wireMesh.visible = v;
+    },
+    dispose: () => {
       disposableGeos.forEach((g) => g.dispose());
       disposableMats.forEach((m) => m.dispose());
     },

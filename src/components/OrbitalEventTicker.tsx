@@ -84,6 +84,8 @@ function getEclipseIdentity(ae: ActiveEclipseTelemetry): string {
   return `${ae.kind}:${ae.planetId}:${ae.moonId}`;
 }
 
+const EMPTY_RECENT_TRANSIT_ALERTS: ActiveTransitOrbitAlert[] = [];
+
 export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   systemLabel,
   events,
@@ -96,7 +98,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   fastForwardActive = false,
   transitAlertSettings,
   activeTransitAlertCount = 0,
-  recentTransitAlerts = [],
+  recentTransitAlerts = EMPTY_RECENT_TRANSIT_ALERTS,
   formatEpochDate,
   onJumpToEvent,
   onSelectActiveEclipse,
@@ -131,30 +133,34 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   }, [alertsPopoverOpen]);
 
   // Calm 1Hz countdown readout clock (instant on pause, system switch, or manual epoch jump)
-  const [displaySimDays, setDisplaySimDays] = useState<number>(currentSimDays);
-  const lastCountdownMsRef = useRef<number>(0);
-  const prevSimDaysRef = useRef<number>(currentSimDays);
-  const prevSystemRef = useRef<string>(systemLabel);
-
-  useEffect(() => {
-    const now = performance.now();
-    const systemChanged = prevSystemRef.current !== systemLabel;
-    const prevDays = prevSimDaysRef.current;
-    prevSimDaysRef.current = currentSimDays;
-
-    const jumped = Math.abs(currentSimDays - prevDays) > 25;
-    if (systemChanged || !isPlaying || jumped) {
-      prevSystemRef.current = systemLabel;
-      lastCountdownMsRef.current = now;
-      setDisplaySimDays(currentSimDays);
-      return;
-    }
-
-    if (now - lastCountdownMsRef.current >= COUNTDOWN_REFRESH_MS) {
-      lastCountdownMsRef.current = now;
-      setDisplaySimDays(currentSimDays);
-    }
-  }, [currentSimDays, isPlaying, systemLabel]);
+  // Computed via a ref throttle during render so 10Hz telemetry updates never trigger extra passive-effect re-renders.
+  const countdownClockRef = useRef<{
+    displaySimDays: number;
+    lastCountdownMs: number;
+    prevSimDays: number;
+    prevSystem: string;
+  }>({
+    displaySimDays: currentSimDays,
+    lastCountdownMs: 0,
+    prevSimDays: currentSimDays,
+    prevSystem: systemLabel,
+  });
+  const nowClockMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const clockMeta = countdownClockRef.current;
+  const clockSystemChanged = clockMeta.prevSystem !== systemLabel;
+  const clockJumped = Math.abs(currentSimDays - clockMeta.prevSimDays) > 25;
+  clockMeta.prevSimDays = currentSimDays;
+  if (
+    clockSystemChanged ||
+    !isPlaying ||
+    clockJumped ||
+    nowClockMs - clockMeta.lastCountdownMs >= COUNTDOWN_REFRESH_MS
+  ) {
+    clockMeta.prevSystem = systemLabel;
+    clockMeta.lastCountdownMs = nowClockMs;
+    clockMeta.displaySimDays = currentSimDays;
+  }
+  const displaySimDays = clockMeta.displaySimDays;
 
   const transitEclipseEvents = useMemo(
     () => events.filter((ev) => ev.kind === 'transit' || ev.kind === 'eclipse'),
@@ -185,11 +191,15 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
   const latchMetaRef = useRef<{
     id: string;
+    sig: string;
     systemLabel: string;
     shownAtMs: number;
     lastValueUpdateMs: number;
   }>({
     id: sortedActiveEclipses[0] ? getEclipseIdentity(sortedActiveEclipses[0]) : '',
+    sig: sortedActiveEclipses
+      .map((e) => `${getEclipseIdentity(e)}:${e.phase}:${e.impactParam.toFixed(2)}`)
+      .join('|'),
     systemLabel,
     shownAtMs: 0,
     lastValueUpdateMs: 0,
@@ -199,19 +209,22 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     const now = performance.now();
     const incomingPrimary = sortedActiveEclipses[0] ?? null;
     const incomingId = incomingPrimary ? getEclipseIdentity(incomingPrimary) : '';
+    const incomingSig = sortedActiveEclipses
+      .map((e) => `${getEclipseIdentity(e)}:${e.phase}:${e.impactParam.toFixed(2)}`)
+      .join('|');
     const systemChanged = latchMetaRef.current.systemLabel !== systemLabel;
 
     // Immediate sync when switching star system or when simulation is paused
     if (systemChanged || !isPlaying) {
-      const bothEmpty =
-        !systemChanged && !incomingPrimary && !latchMetaRef.current.id;
+      const unchanged = !systemChanged && incomingSig === latchMetaRef.current.sig;
       latchMetaRef.current = {
         id: incomingId,
+        sig: incomingSig,
         systemLabel,
         shownAtMs: now,
         lastValueUpdateMs: now,
       };
-      if (!bothEmpty) {
+      if (!unchanged) {
         setLatchedEclipseState({
           primary: incomingPrimary,
           extraCount: Math.max(0, sortedActiveEclipses.length - 1),
@@ -238,6 +251,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     if (!currentId && incomingPrimary) {
       latchMetaRef.current = {
         id: incomingId,
+        sig: incomingSig,
         systemLabel,
         shownAtMs: now,
         lastValueUpdateMs: now,
@@ -250,9 +264,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       return;
     }
 
-    // Same eclipse still active -> gently refresh b-value at calm 850ms cadence
+    // Same eclipse still active -> gently refresh b-value at calm 850ms cadence when signature changed
     if (currentId && incomingPrimary && currentId === incomingId) {
-      if (now - latchMetaRef.current.lastValueUpdateMs >= ECLIPSE_VALUE_REFRESH_MS) {
+      if (
+        incomingSig !== latchMetaRef.current.sig &&
+        now - latchMetaRef.current.lastValueUpdateMs >= ECLIPSE_VALUE_REFRESH_MS
+      ) {
+        latchMetaRef.current.sig = incomingSig;
         latchMetaRef.current.lastValueUpdateMs = now;
         setLatchedEclipseState({
           primary: incomingPrimary,
@@ -272,6 +290,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       const ts = performance.now();
       latchMetaRef.current = {
         id: incomingId,
+        sig: incomingSig,
         systemLabel,
         shownAtMs: ts,
         lastValueUpdateMs: ts,
@@ -507,11 +526,6 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                         key: 'includeSecondaryEclipses',
                         label: 'Secondary Eclipses',
                         desc: 'Alert when worlds pass behind the host star',
-                      },
-                      {
-                        key: 'playChimeOnAlert',
-                        label: 'Soundscape Alert Chime',
-                        desc: 'Play resonant tone when Soundscape is active',
                       },
                     ] as const
                   ).map((row) => {

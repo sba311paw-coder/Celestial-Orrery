@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
@@ -10,6 +11,7 @@ import {
   Database,
   ExternalLink,
   Globe2,
+  Layers,
   Loader2,
   Move,
   Orbit,
@@ -61,6 +63,12 @@ import {
   MILKY_WAY_SUMMARY,
 } from '../data/galacticCatalog';
 import { CatalogLookupResult } from '../data/liveAstronomy';
+import {
+  GalaxyInteriorObject,
+  getGalaxyInteriorObjects,
+  InteriorAnatomyLayer,
+} from '../data/galaxyInteriors';
+import { getNasaSupernovaAssetByLandmarkId } from '../data/nasa3dResources';
 
 const SIMBAD_QUICK_EXAMPLES = ['NGC 1275', '3C 273', 'Abell 2218', 'Betelgeuse'] as const;
 
@@ -70,7 +78,11 @@ interface GalaxyExplorerPanelProps {
   allGalaxyNodes: GalaxySceneNode[];
   filteredGalaxyNodes: GalaxySceneNode[];
   selectedGalaxyId: string | null;
+  enteredGalaxyId?: string | null;
+  selectedInteriorObjectId?: string | null;
+  interiorObjectDeepMode?: boolean;
   selectedLandmarkId: string | null;
+  selectedMilkyWayStructureId?: string | null;
   selectedBlackHoleId?: string | null;
   allCosmicWebNodes?: CosmicWebSceneNode[];
   filteredCosmicWebNodes?: CosmicWebSceneNode[];
@@ -82,7 +94,11 @@ interface GalaxyExplorerPanelProps {
   onChangeCosmicWebFilters?: (next: CosmicWebFilters) => void;
   onChangeLayerOptions: (patch: Partial<GalaxyLayerOptions>) => void;
   onSelectGalaxy: (galaxyId: string | null) => void;
+  onEnterGalaxy?: (galaxyId: string | null) => void;
+  onSelectInteriorObject?: (objectId: string | null, goInside?: boolean) => void;
+  onToggleInteriorObjectDeepMode?: () => void;
   onSelectLandmark: (landmarkId: string | null) => void;
+  onSelectMilkyWayStructure?: (structureId: string | null) => void;
   onSelectBlackHole?: (blackHoleId: string | null) => void;
   onSelectCosmicWeb?: (nodeId: string | null) => void;
   onFlyToTarget: () => void;
@@ -248,16 +264,134 @@ const PlanetaryAtmosphereTelemetry: React.FC<{
   );
 };
 
+const InteriorAnatomyViewer: React.FC<{
+  layers: InteriorAnatomyLayer[];
+  autoExpanded?: boolean;
+  objectKey: string;
+}> = ({ layers, autoExpanded = false, objectKey }) => {
+  const [expanded, setExpanded] = useState(autoExpanded);
+  const [activeLayerId, setActiveLayerId] = useState<string>(layers[0]?.id ?? '');
+
+  const firstLayerId = layers[0]?.id ?? '';
+  useEffect(() => {
+    setActiveLayerId((prev) => (prev === firstLayerId ? prev : firstLayerId));
+  }, [objectKey, firstLayerId]);
+
+  useEffect(() => {
+    if (autoExpanded) setExpanded(true);
+  }, [autoExpanded]);
+
+  if (layers.length === 0) return null;
+  const activeLayer = layers.find((l) => l.id === activeLayerId) ?? layers[0];
+
+  return (
+    <div className="rounded-lg border border-cyan-500/35 bg-[#070d19] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 text-left hover:bg-cyan-500/10 transition-colors cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-cyan-200">
+          <Layers className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+          <span>Inside Cutaway ({layers.length} layers)</span>
+        </span>
+        {expanded ? (
+          <ChevronUp className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+        ) : (
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+        )}
+      </button>
+
+      {expanded && (
+        <div className="px-2.5 pb-2.5 pt-1 space-y-2 border-t border-slate-800/80">
+          <div
+            className="flex h-2.5 w-full rounded overflow-hidden border border-slate-700/80"
+            role="group"
+            aria-label="Object internal structure layers"
+          >
+            {layers.map((layer) => {
+              const isAct = activeLayer.id === layer.id;
+              return (
+                <button
+                  key={layer.id}
+                  type="button"
+                  onClick={() => setActiveLayerId(layer.id)}
+                  title={layer.name}
+                  style={{ backgroundColor: layer.colorHex }}
+                  className={`flex-1 transition-opacity cursor-pointer ${
+                    isAct
+                      ? 'opacity-100 ring-1 ring-inset ring-white'
+                      : 'opacity-70 hover:opacity-95'
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          <div className="space-y-1">
+            {layers.map((layer, idx) => {
+              const isAct = activeLayer.id === layer.id;
+              return (
+                <button
+                  key={layer.id}
+                  type="button"
+                  onClick={() => setActiveLayerId(layer.id)}
+                  className={`w-full text-left px-2 py-1.5 rounded border transition-colors cursor-pointer ${
+                    isAct
+                      ? 'border-cyan-400/60 bg-cyan-500/15 text-white'
+                      : 'border-slate-800/80 bg-[#0b1222] hover:border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[10.5px] font-medium truncate">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: layer.colorHex }}
+                      />
+                      <span className="truncate">
+                        {idx + 1}. {layer.name}
+                      </span>
+                    </span>
+                    <span className="text-[9.5px] font-mono-tabular text-cyan-300/90 shrink-0">
+                      {layer.scaleLabel}
+                    </span>
+                  </div>
+                  {isAct && (
+                    <div className="mt-1 pt-1 border-t border-slate-800/70 space-y-0.5 text-[10px]">
+                      <div className="text-amber-200/90 font-mono-tabular">
+                        {layer.temperatureOrEnergy}
+                      </div>
+                      <p className="text-slate-300 leading-snug">{layer.composition}</p>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const EMPTY_COSMIC_WEB_NODES: CosmicWebSceneNode[] = [];
+const DEFAULT_GALAXY_SCREEN_POS = { x: 0, y: 0 };
+
 export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   scaleMode,
   onChangeScaleMode,
   allGalaxyNodes,
   filteredGalaxyNodes,
   selectedGalaxyId,
+  enteredGalaxyId = null,
+  selectedInteriorObjectId = null,
+  interiorObjectDeepMode = false,
   selectedLandmarkId,
+  selectedMilkyWayStructureId = null,
   selectedBlackHoleId = null,
-  allCosmicWebNodes = [],
-  filteredCosmicWebNodes = [],
+  allCosmicWebNodes = EMPTY_COSMIC_WEB_NODES,
+  filteredCosmicWebNodes = EMPTY_COSMIC_WEB_NODES,
   selectedCosmicWebId = null,
   cosmicWebFilters = DEFAULT_COSMIC_WEB_FILTERS,
   filters,
@@ -266,7 +400,11 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   onChangeCosmicWebFilters,
   onChangeLayerOptions,
   onSelectGalaxy,
+  onEnterGalaxy,
+  onSelectInteriorObject,
+  onToggleInteriorObjectDeepMode,
   onSelectLandmark,
+  onSelectMilkyWayStructure,
   onSelectBlackHole,
   onSelectCosmicWeb,
   onFlyToTarget,
@@ -274,7 +412,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   galaxyCameraDistance,
   onGalaxyZoomStep,
   onGalaxyZoomSetDistance,
-  galaxyScreenPos = { x: 0, y: 0 },
+  galaxyScreenPos = DEFAULT_GALAXY_SCREEN_POS,
   galaxyPositionMode = false,
   onChangeGalaxyScreenPos,
   onToggleGalaxyPositionMode,
@@ -342,18 +480,48 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   const isGalaxyCentered =
     Math.abs(galaxyScreenPos.x) < 0.015 && Math.abs(galaxyScreenPos.y) < 0.015;
 
-  // Auto-expand when user clicks a galaxy, landmark, black hole, or cosmic web node in the 3D canvas
+  // Auto-expand when user clicks any galaxy, interior object, landmark, structure, black hole, or cosmic web node in 3D
   useEffect(() => {
-    if (selectedGalaxyId || selectedLandmarkId || selectedBlackHoleId || selectedCosmicWebId) {
+    if (
+      selectedGalaxyId ||
+      enteredGalaxyId ||
+      selectedInteriorObjectId ||
+      selectedLandmarkId ||
+      selectedMilkyWayStructureId ||
+      selectedBlackHoleId ||
+      selectedCosmicWebId
+    ) {
       setCollapsed(false);
     }
-  }, [selectedGalaxyId, selectedLandmarkId, selectedBlackHoleId, selectedCosmicWebId]);
+  }, [
+    selectedGalaxyId,
+    enteredGalaxyId,
+    selectedInteriorObjectId,
+    selectedLandmarkId,
+    selectedMilkyWayStructureId,
+    selectedBlackHoleId,
+    selectedCosmicWebId,
+  ]);
+
+  const enteredGalaxyNode = enteredGalaxyId
+    ? allGalaxyNodes.find((n) => n.galaxy.id === enteredGalaxyId) ?? null
+    : null;
+  const enteredGalaxyObjects: GalaxyInteriorObject[] = useMemo(
+    () => (enteredGalaxyNode ? getGalaxyInteriorObjects(enteredGalaxyNode.galaxy) : []),
+    [enteredGalaxyNode]
+  );
+  const selectedInteriorObject = selectedInteriorObjectId
+    ? enteredGalaxyObjects.find((obj) => obj.id === selectedInteriorObjectId) ?? null
+    : null;
 
   const selectedGalaxyNode = selectedGalaxyId
     ? allGalaxyNodes.find((n) => n.galaxy.id === selectedGalaxyId) ?? null
     : null;
   const selectedLandmark = selectedLandmarkId
     ? MILKY_WAY_LANDMARKS.find((l) => l.id === selectedLandmarkId) ?? null
+    : null;
+  const selectedMwStructure = selectedMilkyWayStructureId
+    ? MILKY_WAY_STRUCTURES.find((s) => s.id === selectedMilkyWayStructureId) ?? null
     : null;
   const selectedBlackHole: BlackHoleRecord | null = selectedBlackHoleId
     ? BLACK_HOLES_CATALOG.find((bh) => bh.id === selectedBlackHoleId) ?? null
@@ -391,15 +559,25 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
           <div className="flex items-center gap-2">
             <Orbit className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white truncate">
-              {scaleMode === 'milky-way'
-                ? 'Milky Way Galaxy'
-                : scaleMode === 'local-group'
-                  ? 'Local Group & Neighbors'
-                  : 'Laniakea & Cosmic Web'}
+              {enteredGalaxyNode
+                ? `Inside ${enteredGalaxyNode.galaxy.name}`
+                : scaleMode === 'milky-way'
+                  ? 'Milky Way Galaxy'
+                  : scaleMode === 'local-group'
+                    ? 'Local Group & Neighbors'
+                    : 'Laniakea & Cosmic Web'}
             </h2>
           </div>
           <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
-            {scaleMode === 'milky-way' ? (
+            {enteredGalaxyNode ? (
+              <>
+                <span>{enteredGalaxyNode.galaxy.morphology}</span>
+                <span aria-hidden="true"> · </span>
+                <span className="text-cyan-300 font-medium">
+                  {enteredGalaxyObjects.length} clickable objects
+                </span>
+              </>
+            ) : scaleMode === 'milky-way' ? (
               <>
                 <span>ESA Gaia DR4 · BeSSeL · EHT</span>
                 <span aria-hidden="true"> · </span>
@@ -407,7 +585,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               </>
             ) : scaleMode === 'local-group' ? (
               <>
-                <span>Cosmicflows-4 · Gaia DR4 · JWST</span>
+                <span>Cosmicflows-4 · Euclid · JWST</span>
                 <span aria-hidden="true"> · </span>
                 <span className="text-violet-300 font-medium">
                   {filteredGalaxyNodes.length}/{allGalaxyNodes.length} clickable
@@ -492,11 +670,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               </button>
               <button
                 type="button"
-                aria-pressed={scaleMode === 'local-group'}
-                onClick={() => onChangeScaleMode('local-group')}
-                title={`All ${allGalaxyNodes.length} Galaxies (140 Mly)`}
+                aria-pressed={scaleMode === 'local-group' && !enteredGalaxyNode}
+                onClick={() => {
+                  onEnterGalaxy?.(null);
+                  onChangeScaleMode('local-group');
+                }}
+                title={`All ${allGalaxyNodes.length} Galaxies (up to 590 Mly)`}
                 className={`px-1.5 py-1.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  scaleMode === 'local-group'
+                  scaleMode === 'local-group' && !enteredGalaxyNode
                     ? 'bg-violet-500/25 text-violet-100 border border-violet-400/55'
                     : 'text-slate-400 border border-transparent hover:text-slate-200'
                 }`}
@@ -1123,7 +1304,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               )}
             </div>
 
-            {scaleMode === 'local-group' && (
+            {scaleMode === 'local-group' && !enteredGalaxyNode && (
               <>
                 {/* Search Input */}
                 <div className="relative">
@@ -1236,8 +1417,206 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
             )}
           </div>
 
+          {/* Deep-Inside Galaxy Explorer View (when user enters ANY galaxy) */}
+          {enteredGalaxyNode && (
+            <div className="p-3.5 border-b border-slate-800/80 bg-[#070b14]/90 space-y-3">
+              {/* Exit Breadcrumb Banner */}
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onEnterGalaxy?.(null)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-cyan-400/50 bg-cyan-500/14 hover:bg-cyan-500/25 text-[11px] font-medium text-cyan-100 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Back to {allGalaxyNodes.length} Galaxies</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectInteriorObject?.(null, false)}
+                  className="text-[10px] text-slate-400 hover:text-white px-2 py-1 rounded border border-slate-800 hover:border-slate-600 cursor-pointer"
+                >
+                  Galaxy Overview
+                </button>
+              </div>
+
+              {/* Galaxy Interior Summary Header */}
+              <div className="rounded-lg border border-slate-800/85 bg-[#0b1222] p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white truncate">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: enteredGalaxyNode.galaxy.colorHex }}
+                    />
+                    <span className="truncate">{enteredGalaxyNode.galaxy.name}</span>
+                  </span>
+                  <span className="text-[10px] font-mono-tabular text-violet-300 shrink-0">
+                    {formatGalacticDistance(enteredGalaxyNode.galaxy.distanceMly)}
+                  </span>
+                </div>
+                <div className="text-[10px] font-mono-tabular text-slate-400">
+                  {enteredGalaxyNode.galaxy.catalogId} · {enteredGalaxyNode.galaxy.diameterKly.toFixed(0)} kly ·{' '}
+                  {enteredGalaxyNode.galaxy.massLabel}
+                </div>
+                <p className="text-[10.5px] text-slate-300 leading-snug">
+                  Click any visible nebula, star cluster, black hole, planet disk, or asteroid belt in 3D to fly close and inspect inside.
+                </p>
+              </div>
+
+              {/* Active Interior Object Telemetry + Cutaway Card */}
+              {selectedInteriorObject && (
+                <div className="rounded-lg border border-cyan-400/45 bg-[#091223] p-3 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/20"
+                          style={{ backgroundColor: selectedInteriorObject.colorHex }}
+                        />
+                        <h3 className="text-xs font-semibold text-white truncate">
+                          {selectedInteriorObject.name}
+                        </h3>
+                      </div>
+                      <p className="text-[10px] text-cyan-300/90 font-mono-tabular mt-0.5 truncate">
+                        {selectedInteriorObject.categoryLabel} · {selectedInteriorObject.catalogTag}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectInteriorObject?.(null, false)}
+                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                    >
+                      Overview
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[10.5px]">
+                    <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Scale / Mass</div>
+                      <div className="text-amber-200 font-medium truncate">
+                        {selectedInteriorObject.massOrScaleLabel}
+                      </div>
+                    </div>
+                    <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">From Core</div>
+                      <div className="text-sky-200 font-medium truncate">
+                        {selectedInteriorObject.distanceFromCoreKly === 0
+                          ? 'Galactic Core'
+                          : `${selectedInteriorObject.distanceFromCoreKly.toFixed(1)} kly`}
+                      </div>
+                    </div>
+                    <div className="col-span-2 px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
+                      <div className="text-[9px] text-slate-500">Age / Physical State</div>
+                      <div className="text-violet-200 font-medium truncate">
+                        {selectedInteriorObject.ageOrStateLabel}
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {selectedInteriorObject.summary}
+                  </p>
+
+                  <div className="flex flex-wrap gap-1">
+                    {selectedInteriorObject.composition.map((comp) => (
+                      <span
+                        key={comp}
+                        className="px-1.5 py-0.5 rounded bg-[#070b14] border border-slate-800 text-[9.5px] font-mono-tabular text-slate-300"
+                      >
+                        {comp}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="text-[9.5px] font-mono-tabular text-emerald-300/80 truncate">
+                    Source: {selectedInteriorObject.observatorySource}
+                  </div>
+
+                  {/* Interactive Internal Cutaway Structure */}
+                  <InteriorAnatomyViewer
+                    layers={selectedInteriorObject.interiorLayers}
+                    autoExpanded={interiorObjectDeepMode}
+                    objectKey={selectedInteriorObject.id}
+                  />
+
+                  <div className="flex items-center gap-1.5">
+                    {selectedInteriorObject.canGoInside && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleInteriorObjectDeepMode?.()}
+                        aria-pressed={interiorObjectDeepMode}
+                        className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          interiorObjectDeepMode
+                            ? 'border-cyan-300/75 bg-cyan-500/26 text-cyan-100'
+                            : 'border-cyan-400/55 bg-cyan-500/16 hover:bg-cyan-500/26 text-cyan-100'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{interiorObjectDeepMode ? 'Inside Object' : 'Go Inside Object'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onFlyToTarget}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-violet-400/50 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Fly Close</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Clickable List of Every Object Inside This Galaxy */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Objects Inside {enteredGalaxyNode.galaxy.name} ({enteredGalaxyObjects.length})</span>
+                  <span className="font-mono-tabular text-[10px] text-cyan-300/80">
+                    All clickable
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {enteredGalaxyObjects.map((obj) => {
+                    const isSel = selectedInteriorObjectId === obj.id;
+                    return (
+                      <button
+                        key={obj.id}
+                        type="button"
+                        onClick={() => onSelectInteriorObject?.(obj.id, false)}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          isSel
+                            ? 'border-cyan-400/70 bg-cyan-500/18 text-white'
+                            : 'border-slate-800/80 bg-[#070b14] hover:border-cyan-500/45 hover:bg-slate-800/45 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
+                            style={{ backgroundColor: obj.colorHex }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{obj.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono-tabular truncate">
+                              <span className="text-cyan-300/90">{obj.categoryLabel}</span>
+                              <span aria-hidden="true"> · </span>
+                              <span>{obj.massOrScaleLabel}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                          {obj.distanceFromCoreKly === 0
+                            ? 'Core'
+                            : `${obj.distanceFromCoreKly.toFixed(1)} kly`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Selected Target Scientific Telemetry Card (Milky Way Mode) */}
-          {scaleMode === 'milky-way' && (
+          {!enteredGalaxyNode && scaleMode === 'milky-way' && (
             <div className="p-3.5 border-b border-slate-800/80 bg-[#070b14]/80 space-y-2.5">
               {selectedBlackHole && selectedBlackHole.scope === 'milky-way' ? (
                 <>
@@ -1323,11 +1702,51 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     <span>Center Black Hole</span>
                   </button>
                 </>
-              ) : selectedLandmark ? (
+              ) : selectedMwStructure ? (
                 <>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: selectedMwStructure.colorHex }}
+                        />
+                        <h3 className="text-xs font-semibold text-white truncate">
+                          {selectedMwStructure.name}
+                        </h3>
+                      </div>
+                      <p className="text-[10px] text-pink-300/90 font-mono-tabular mt-0.5 truncate">
+                        3D Galactic Structure · {selectedMwStructure.scaleLabel}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSelectMilkyWayStructure?.(null)}
+                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                    >
+                      Overview
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    {selectedMwStructure.summary}
+                  </p>
+                  <div className="text-[10px] font-mono-tabular text-emerald-300/80">
+                    Source: {selectedMwStructure.source}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onFlyToTarget}
+                    className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-pink-400/55 bg-pink-500/18 hover:bg-pink-500/28 text-xs font-medium text-pink-100 transition-colors cursor-pointer"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>Center Structure</span>
+                  </button>
+                </>
+              ) : selectedLandmark ? (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: selectedLandmark.colorHex }}
@@ -1335,6 +1754,17 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                         <h3 className="text-xs font-semibold text-white truncate">
                           {selectedLandmark.name}
                         </h3>
+                        {getNasaSupernovaAssetByLandmarkId(selectedLandmark.id) && (
+                          <span
+                            title={
+                              getNasaSupernovaAssetByLandmarkId(selectedLandmark.id)
+                                ?.observatorySource
+                            }
+                            className="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-400/35 text-[9px] font-mono-tabular text-teal-200 shrink-0"
+                          >
+                            NASA 3D Shell
+                          </span>
+                        )}
                       </div>
                       <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5">
                         {selectedLandmark.massLabel} · {selectedLandmark.ageOrPeriodLabel}
@@ -1443,7 +1873,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
           )}
 
           {/* Selected Galaxy Telemetry + Planets & Atmospheric Data (Local Group Mode) */}
-          {scaleMode === 'local-group' && selectedGalaxyNode && (
+          {!enteredGalaxyNode && scaleMode === 'local-group' && selectedGalaxyNode && (
             <div className="p-3.5 border-b border-slate-800/80 bg-[#070b14]/80 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1530,13 +1960,23 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   <Crosshair className="w-3.5 h-3.5" />
                   <span>Fly To Galaxy</span>
                 </button>
-                {selectedGalaxyNode.isMilkyWay && (
+                {selectedGalaxyNode.isMilkyWay ? (
                   <button
                     type="button"
                     onClick={() => onChangeScaleMode('milky-way')}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-sky-400/55 bg-sky-500/18 hover:bg-sky-500/28 text-xs font-medium text-sky-100 transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-cyan-400/60 bg-cyan-500/20 hover:bg-cyan-500/30 text-xs font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <span>Explore Disk</span>
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Go Deep Inside</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onEnterGalaxy?.(selectedGalaxyNode.galaxy.id)}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-cyan-400/60 bg-cyan-500/20 hover:bg-cyan-500/30 text-xs font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Go Deep Inside</span>
                   </button>
                 )}
                 {companionGalaxyNode && (
@@ -1557,7 +1997,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
           )}
 
           {/* Selected Cosmic Web Structure Inspector (Cosmic Web Mode) */}
-          {scaleMode === 'cosmic-web' && selectedCosmicWebNode && (
+          {!enteredGalaxyNode && scaleMode === 'cosmic-web' && selectedCosmicWebNode && (
             <div className="p-3.5 border-b border-slate-800/80 bg-[#070b14]/80 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1656,7 +2096,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
           )}
 
           {/* Catalog List */}
-          {scaleMode === 'milky-way' ? (
+          {enteredGalaxyNode ? null : scaleMode === 'milky-way' ? (
             <div className="p-3.5 space-y-3">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -1686,7 +2126,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                             style={{ backgroundColor: lm.colorHex }}
                           />
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">{lm.name}</div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-semibold truncate">{lm.name}</span>
+                              {getNasaSupernovaAssetByLandmarkId(lm.id) && (
+                                <span className="px-1 py-0.5 rounded bg-teal-500/15 border border-teal-400/30 text-[8.5px] font-mono-tabular text-teal-200 shrink-0">
+                                  3D
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
                               <span className={pColor}>
                                 {formatPlanetStatusCompact(lm.planetaryData)}
@@ -1795,40 +2242,54 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
               </div>
 
-              {/* 3D Galactic Structures Anatomy Legend */}
+              {/* 3D Galactic Structures Anatomy Legend (All Clickable) */}
               <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
                 <div className="flex items-center justify-between text-[11px] text-pink-200/90">
-                  <span>3D Galactic Structures</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">
-                    {layerOptions.showGalacticStructures ? 'Visible in 3D' : 'Hidden'}
+                  <span>3D Galactic Structures ({MILKY_WAY_STRUCTURES.length})</span>
+                  <span className="font-mono-tabular text-[10px] text-slate-400">
+                    {layerOptions.showGalacticStructures ? 'Click to fly' : 'Hidden'}
                   </span>
                 </div>
                 <div className="space-y-1">
-                  {MILKY_WAY_STRUCTURES.map((st) => (
-                    <div
-                      key={st.id}
-                      className="px-2.5 py-2 rounded-lg border border-slate-800/75 bg-[#070b14]/85 space-y-0.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: st.colorHex }}
-                          />
-                          <span className="text-[11px] font-semibold text-slate-100 truncate">
-                            {st.name}
+                  {MILKY_WAY_STRUCTURES.map((st) => {
+                    const isSel = selectedMilkyWayStructureId === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => {
+                          if (!layerOptions.showGalacticStructures) {
+                            onChangeLayerOptions({ showGalacticStructures: true });
+                          }
+                          onSelectMilkyWayStructure?.(st.id);
+                        }}
+                        className={`w-full text-left px-2.5 py-2 rounded-lg border space-y-0.5 transition-colors cursor-pointer ${
+                          isSel
+                            ? 'border-pink-400/65 bg-pink-500/18 text-white'
+                            : 'border-slate-800/75 bg-[#070b14]/85 hover:border-pink-400/45 hover:bg-slate-800/45'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: st.colorHex }}
+                            />
+                            <span className="text-[11px] font-semibold text-slate-100 truncate">
+                              {st.name}
+                            </span>
+                          </div>
+                          <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                            {st.scaleLabel}
                           </span>
                         </div>
-                        <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
-                          {st.scaleLabel}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-400 leading-snug">{st.summary}</p>
-                      <div className="text-[9.5px] font-mono-tabular text-slate-500">
-                        {st.source}
-                      </div>
-                    </div>
-                  ))}
+                        <p className="text-[10px] text-slate-400 leading-snug">{st.summary}</p>
+                        <div className="text-[9.5px] font-mono-tabular text-slate-500">
+                          {st.source}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1974,11 +2435,11 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     <Compass className="w-3 h-3" aria-hidden="true" />
                     3D J2000 Galactic (l, b)
                   </span>
-                  <span>Click any galaxy in 3D or list</span>
+                  <span>Double-click any galaxy to go inside</span>
                 </div>
                 <div className="flex items-start gap-1.5 leading-snug">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>Public Domain &amp; Open Science · NASA Exoplanet Archive (Dec 2026) · ESA Gaia DR4 · JWST · EHT</span>
+                  <span>Public Domain &amp; Open Science · NASA Exoplanet Archive (2026) · ESA Gaia DR4 · Euclid · Vera C. Rubin · JWST · EHT</span>
                 </div>
               </div>
               </div>

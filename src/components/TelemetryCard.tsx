@@ -1,20 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Compass,
-  FileJson,
+  Download,
+  Link2,
   Moon,
   Mountain,
   Pause,
   Play,
+  QrCode,
   Rewind,
   RotateCcw,
   RotateCw,
+  Share2,
   Sun,
   X,
 } from 'lucide-react';
@@ -66,6 +70,7 @@ import {
 } from '../data/planetaryAlbedoMaps';
 import { LiveBodyTelemetry } from './OrreryViewport';
 import { RealSpaceAudioPlayer } from './RealSpaceAudioPlayer';
+import { copyShareText } from './ShareQrModal';
 
 interface TelemetryCardProps {
   system: StarSystemData;
@@ -91,7 +96,37 @@ interface TelemetryCardProps {
   onOpenNotes?: () => void;
   onOpenExport?: () => void;
   onOpenSurfaceViewer?: () => void;
+  shareUrl?: string;
+  onOpenShareQr?: () => void;
 }
+
+const TelemetryCardIcon: React.FC<{ color: string; isStar?: boolean }> = ({
+  color,
+  isStar = false,
+}) => (
+  <span className="telemetry-card-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="w-[22px] h-[22px] overflow-visible">
+      <g className="telemetry-card-icon-ring">
+        <circle
+          cx="12"
+          cy="12"
+          r="9.2"
+          fill="none"
+          stroke={color}
+          strokeOpacity="0.42"
+          strokeWidth="1.15"
+          strokeDasharray={isStar ? '18 6 4 6' : '24 8'}
+          strokeLinecap="round"
+        />
+        <circle cx="21.2" cy="12" r="1.75" fill={color} fillOpacity="0.95" />
+      </g>
+      <g className="telemetry-card-icon-core">
+        <circle cx="12" cy="12" r={isStar ? '5.4' : '4.6'} fill={color} fillOpacity="0.22" />
+        <circle cx="12" cy="12" r={isStar ? '3.8' : '3.3'} fill={color} />
+      </g>
+    </svg>
+  </span>
+);
 
 const EMPTY_BODY_MATERIAL_OVERRIDES: Record<string, SurfaceMaterialSource> = {};
 
@@ -119,15 +154,36 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   onOpenNotes,
   onOpenExport,
   onOpenSurfaceViewer,
+  shareUrl = '',
+  onOpenShareQr,
 }) => {
   const [collapsed, setCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
+  const [shareDrawerOpen, setShareDrawerOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const [userNotes, setUserNotes] = useState<Record<string, string>>(() => loadUserPlanetNotes());
   const activeNoteTargetId = focusedMoonId ?? focusedBodyId ?? '';
   const [draftNote, setDraftNote] = useState<string>(() =>
     activeNoteTargetId ? userNotes[activeNoteTargetId] ?? '' : ''
   );
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyShareUrl = async () => {
+    if (!shareUrl) return;
+    const ok = await copyShareText(shareUrl);
+    if (ok) {
+      setLinkCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setLinkCopied(false), 2200);
+    }
+  };
 
   useEffect(() => {
     if (focusedBodyId || focusedMoonId) {
@@ -222,15 +278,19 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     return (
       <aside
         key={`overview-${system.id}`}
-        className="telemetry-card-enter pointer-events-auto w-[min(310px,calc(100vw-1.5rem))] sm:w-[336px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl overflow-hidden"
+        data-collapsed={collapsed ? 'true' : 'false'}
+        className={`telemetry-card-shell telemetry-card-enter ${
+          collapsed ? 'telemetry-card-collapsed' : 'telemetry-card-expanded'
+        } pointer-events-auto w-[min(310px,calc(100vw-1.5rem))] sm:w-[336px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 text-slate-100 overflow-hidden`}
       >
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80 shrink-0">
+        <div
+          className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-300 ${
+            collapsed && !shareDrawerOpen ? 'border-b-transparent' : 'border-slate-800/80'
+          }`}
+        >
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: system.star.swatchColor }}
-              />
+              <TelemetryCardIcon color={system.star.swatchColor} isStar />
               <h2 className="font-display text-sm font-semibold text-white truncate">
                 {system.name}
               </h2>
@@ -251,15 +311,42 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 : `${system.distanceLightYears.toFixed(2)} ly`}
             </p>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={() => handleStep(1)}
               title="Inspect first planet"
-              className="px-2 py-1 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors whitespace-nowrap"
+              className="px-2 py-1 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors whitespace-nowrap cursor-pointer"
             >
               Inspect
             </button>
+            {onOpenExport && (
+              <button
+                type="button"
+                onClick={onOpenExport}
+                title="Export telemetry & orbital data (JSON / PDF)"
+                aria-label="Export telemetry and orbital data"
+                className="p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {(shareUrl || onOpenShareQr) && (
+              <button
+                type="button"
+                onClick={() => setShareDrawerOpen((open) => !open)}
+                aria-expanded={shareDrawerOpen}
+                title="Share link or QR code for this view"
+                aria-label="Share link or QR code for this view"
+                className={`p-1.5 rounded transition-colors cursor-pointer ${
+                  shareDrawerOpen
+                    ? 'text-cyan-200 bg-cyan-500/20'
+                    : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/70'
+                }`}
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setCollapsed((c) => !c)}
@@ -268,7 +355,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
             >
               <ChevronUp
-                className={`w-4 h-4 transition-transform duration-200 ease-out ${
+                className={`w-4 h-4 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                   collapsed ? 'rotate-180' : 'rotate-0'
                 }`}
               />
@@ -276,8 +363,73 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           </div>
         </div>
 
+        {(shareUrl || onOpenShareQr) && (
+          <div
+            aria-hidden={!shareDrawerOpen}
+            inert={!shareDrawerOpen}
+            className={`telemetry-share-drawer shrink-0 ${
+              shareDrawerOpen ? 'telemetry-share-drawer-open' : 'telemetry-share-drawer-closed'
+            }`}
+          >
+            <div className="telemetry-share-drawer-inner">
+              <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-[#070b14]/85 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-medium text-cyan-200">Shareable View Link</span>
+                  <span className="text-[10px] text-slate-400">System · Epoch · Layers</span>
+                </div>
+                {shareUrl && (
+                  <input
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    aria-label="Generated shareable URL"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full rounded-md border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 font-mono-tabular text-[11px] text-slate-200 focus:outline-none focus:border-cyan-400/60"
+                  />
+                )}
+                <div className="flex items-center gap-1.5">
+                  {shareUrl && (
+                    <button
+                      type="button"
+                      onClick={handleCopyShareUrl}
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer ${
+                        linkCopied
+                          ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                          : 'border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100'
+                      }`}
+                    >
+                      {linkCopied ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-300" />
+                          <span>Link Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-3 h-3 text-cyan-300" />
+                          <span>Copy URL</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {onOpenShareQr && (
+                    <button
+                      type="button"
+                      onClick={onOpenShareQr}
+                      className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 hover:border-cyan-400/45 text-[11px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <QrCode className="w-3 h-3 text-cyan-300" />
+                      <span>QR Code</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div
           aria-hidden={collapsed}
+          inert={collapsed}
           className={`min-h-0 telemetry-body-collapse ${
             collapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
           }`}
@@ -575,9 +727,47 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   onClick={onOpenExport}
                   className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-xs font-medium text-cyan-200 transition-colors cursor-pointer"
                 >
-                  <FileJson className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>Export Keplerian JSON</span>
+                  <Download className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Export Telemetry (JSON / PDF)</span>
                 </button>
+              )}
+              {(shareUrl || onOpenShareQr) && (
+                <div className="flex items-center gap-1.5">
+                  {shareUrl && (
+                    <button
+                      type="button"
+                      onClick={handleCopyShareUrl}
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        linkCopied
+                          ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                          : 'border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 hover:border-cyan-400/45 text-slate-200'
+                      }`}
+                    >
+                      {linkCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>Link Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>Copy Share URL</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {onOpenShareQr && (
+                    <button
+                      type="button"
+                      onClick={onOpenShareQr}
+                      title="Open scannable QR code & share options"
+                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 hover:border-cyan-400/45 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <QrCode className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>QR Code</span>
+                    </button>
+                  )}
+                </div>
               )}
               {onOpenCompare && (
                 <button
@@ -680,9 +870,12 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   return (
     <aside
       key={`body-${system.id}-${activeBody.id}`}
-      className={`telemetry-card-enter pointer-events-auto w-[min(316px,calc(100vw-1.5rem))] sm:w-[344px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border bg-[#0a0f1c]/94 text-slate-100 shadow-2xl overflow-hidden transition-colors ${
+      data-collapsed={collapsed ? 'true' : 'false'}
+      className={`telemetry-card-shell telemetry-card-enter ${
+        collapsed ? 'telemetry-card-collapsed' : 'telemetry-card-expanded'
+      } pointer-events-auto w-[min(316px,calc(100vw-1.5rem))] sm:w-[344px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border text-slate-100 overflow-hidden ${
         isApparentRetrograde
-          ? 'border-rose-500/65 shadow-[0_0_24px_rgba(244,63,94,0.14)]'
+          ? 'border-rose-500/65 ring-1 ring-rose-500/20'
           : isApparentStationary
             ? 'border-amber-500/55'
             : 'border-slate-800/90'
@@ -690,20 +883,19 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     >
       {/* Header */}
       <div
-        className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 ${
-          isApparentRetrograde
-            ? 'border-rose-500/35 bg-rose-950/15'
-            : isApparentStationary
-              ? 'border-amber-500/30 bg-amber-950/10'
-              : 'border-slate-800/80'
+        className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-300 ${
+          collapsed && !shareDrawerOpen
+            ? 'border-b-transparent'
+            : isApparentRetrograde
+              ? 'border-rose-500/35 bg-rose-950/15'
+              : isApparentStationary
+                ? 'border-amber-500/30 bg-amber-950/10'
+                : 'border-slate-800/80'
         }`}
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: activeBody.swatchColor }}
-            />
+            <TelemetryCardIcon color={activeBody.swatchColor} isStar={isStarBody} />
             <h2 className="font-display text-base font-semibold text-white truncate">
               {activeBody.name}
             </h2>
@@ -739,33 +931,38 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          {onOpenSurfaceViewer && !isStarBody && (
-            <button
-              type="button"
-              onClick={onOpenSurfaceViewer}
-              title="Open Exoplanet Surface Viewer 3D topography (Shift+I)"
-              aria-label="Open Exoplanet Surface Viewer 3D topography"
-              className="p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-            >
-              <Mountain className="w-3.5 h-3.5" />
-            </button>
-          )}
           {onOpenExport && (
             <button
               type="button"
               onClick={onOpenExport}
-              title="Export orbital paths & Keplerian telemetry as JSON (Shift+S)"
-              aria-label="Export orbital paths and Keplerian telemetry as JSON"
+              title="Export orbital paths & Keplerian telemetry (JSON / PDF) (Shift+S)"
+              aria-label="Export orbital paths and Keplerian telemetry"
               className="p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
             >
-              <FileJson className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {(shareUrl || onOpenShareQr) && (
+            <button
+              type="button"
+              onClick={() => setShareDrawerOpen((open) => !open)}
+              aria-expanded={shareDrawerOpen}
+              title="Share link or QR code for this view"
+              aria-label="Share link or QR code for this view"
+              className={`p-1.5 rounded transition-colors cursor-pointer ${
+                shareDrawerOpen
+                  ? 'text-cyan-200 bg-cyan-500/20'
+                  : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/70'
+              }`}
+            >
+              <Share2 className="w-3.5 h-3.5" />
             </button>
           )}
           <button
             type="button"
             onClick={() => handleStep(-1)}
             title="Previous body"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -773,7 +970,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             type="button"
             onClick={() => handleStep(1)}
             title="Next body"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -785,7 +982,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
             <ChevronUp
-              className={`w-4 h-4 transition-transform duration-200 ease-out ${
+              className={`w-4 h-4 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                 collapsed ? 'rotate-180' : 'rotate-0'
               }`}
             />
@@ -801,9 +998,76 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
         </div>
       </div>
 
+      {(shareUrl || onOpenShareQr) && (
+        <div
+          aria-hidden={!shareDrawerOpen}
+          inert={!shareDrawerOpen}
+          className={`telemetry-share-drawer shrink-0 ${
+            shareDrawerOpen ? 'telemetry-share-drawer-open' : 'telemetry-share-drawer-closed'
+          }`}
+        >
+          <div className="telemetry-share-drawer-inner">
+            <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-[#070b14]/85 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-medium text-cyan-200">Shareable View Link</span>
+                <span className="text-[10px] text-slate-400">
+                  {activeBody.name} · Epoch &amp; Layers
+                </span>
+              </div>
+              {shareUrl && (
+                <input
+                  type="text"
+                  readOnly
+                  value={shareUrl}
+                  aria-label="Generated shareable URL"
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full rounded-md border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 font-mono-tabular text-[11px] text-slate-200 focus:outline-none focus:border-cyan-400/60"
+                />
+              )}
+              <div className="flex items-center gap-1.5">
+                {shareUrl && (
+                  <button
+                    type="button"
+                    onClick={handleCopyShareUrl}
+                    className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer ${
+                      linkCopied
+                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                        : 'border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100'
+                    }`}
+                  >
+                    {linkCopied ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-300" />
+                        <span>Link Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3 h-3 text-cyan-300" />
+                        <span>Copy URL</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                {onOpenShareQr && (
+                  <button
+                    type="button"
+                    onClick={onOpenShareQr}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 hover:border-cyan-400/45 text-[11px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode className="w-3 h-3 text-cyan-300" />
+                    <span>QR Code</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Body Telemetry */}
       <div
         aria-hidden={collapsed}
+        inert={collapsed}
         className={`min-h-0 telemetry-body-collapse ${
           collapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
         }`}
@@ -2547,6 +2811,54 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <Mountain className="w-3.5 h-3.5 text-cyan-300" />
                 <span>Inspect 3D Surface Topography</span>
               </button>
+            )}
+            {onOpenExport && (
+              <button
+                type="button"
+                onClick={onOpenExport}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 hover:bg-cyan-500/20 text-xs font-medium text-cyan-200 transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Export Telemetry (JSON / PDF)</span>
+              </button>
+            )}
+            {(shareUrl || onOpenShareQr) && (
+              <div className="flex items-center gap-1.5">
+                {shareUrl && (
+                  <button
+                    type="button"
+                    onClick={handleCopyShareUrl}
+                    className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      linkCopied
+                        ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                        : 'border-slate-700/80 bg-slate-900/80 hover:bg-slate-800 hover:border-cyan-400/45 text-slate-200'
+                    }`}
+                  >
+                    {linkCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>Link Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Copy Share URL</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                {onOpenShareQr && (
+                  <button
+                    type="button"
+                    onClick={onOpenShareQr}
+                    title="Open scannable QR code & share options"
+                    className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 hover:bg-slate-800 hover:border-cyan-400/45 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>QR Code</span>
+                  </button>
+                )}
+              </div>
             )}
             <button
               type="button"

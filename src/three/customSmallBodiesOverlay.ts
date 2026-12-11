@@ -27,6 +27,8 @@ import {
   syncOrbitalTrailAppearance,
   syncOrbitalTrailDepthUniforms,
 } from './celestialModels';
+import { buildNasaAssetProxyUrl, matchNasaAsteroidShape } from '../data/nasa3dResources';
+import { loadNormalizedStlGeometry } from './nasaAssetLoader';
 
 export interface CustomSmallBodiesUpdateParams {
   system: StarSystemData;
@@ -240,6 +242,7 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
   const comaTexture = createComaTexture();
   const nodes = new Map<string, BuiltCustomBodyNode>();
   const snapshots: Record<string, CustomBodyLiveState> = {};
+  let overlayDisposed = false;
 
   // Reusable draft preview orbit (dashed ghost line + periapsis pip)
   const draftPositions = new Float32Array((ORBIT_SEGMENTS + 1) * 3);
@@ -376,6 +379,38 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       const glintMesh = new THREE.Mesh(glintGeo, glintMat);
       glintMesh.position.set(-0.24 * visualScale, 0.16 * visualScale, 0.18 * visualScale);
       nucleusPivot.add(glintMesh);
+
+      // If this asteroid matches a verified NASA 3D STL radar/mission scan (Bennu, Kleopatra, Eros, Itokawa, Toutatis, Vesta),
+      // asynchronously upgrade the procedural polyhedron to the authentic NASA 3D shape mesh.
+      const nasaShape = matchNasaAsteroidShape(body.name);
+      if (nasaShape) {
+        const bodyId = body.id;
+        const stlUrl = buildNasaAssetProxyUrl(nasaShape.repoPath);
+        void loadNormalizedStlGeometry(stlUrl).then((stlGeo) => {
+          if (!stlGeo || overlayDisposed || !nodes.has(bodyId)) {
+            stlGeo?.dispose();
+            return;
+          }
+          const isMetallic = nasaShape.id === 'kleopatra';
+          const stlMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(body.colorHex).lerp(
+              new THREE.Color(isMetallic ? '#cbd5e1' : '#9c9288'),
+              0.58
+            ),
+            roughness: isMetallic ? 0.52 : 0.88,
+            metalness: isMetallic ? 0.58 : 0.12,
+            emissive: new THREE.Color(body.colorHex),
+            emissiveIntensity: 0.16,
+          });
+          const stlMesh = new THREE.Mesh(stlGeo, stlMat);
+          stlMesh.scale.setScalar(0.62 * visualScale);
+          // Hide procedural fallback lobes while keeping them cleanly disposable via parent traversal
+          mainMesh.visible = false;
+          lobeMesh.visible = false;
+          glintMesh.visible = false;
+          nucleusPivot.add(stlMesh);
+        });
+      }
     } else {
       // Dark porous icy-carbonaceous comet nucleus
       const nucGeo = createIrregularNucleusGeometry(0.34 * visualScale, body.id);
@@ -774,6 +809,7 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
   }
 
   function dispose(): void {
+    overlayDisposed = true;
     for (const id of Array.from(nodes.keys())) {
       removeNode(id);
     }

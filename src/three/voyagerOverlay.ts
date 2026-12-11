@@ -6,6 +6,8 @@ import {
   VoyagerEpochSnapshot,
   VoyagerId,
 } from '../data/voyagerMissions';
+import { buildNasaAssetProxyUrl, NASA_SPACECRAFT_ASSETS } from '../data/nasa3dResources';
+import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 
 export interface BuiltVoyagerOverlay {
   root: THREE.Group;
@@ -118,6 +120,8 @@ interface BuiltVoyagerTrack {
   hpMarker: THREE.Mesh;
   hpMarkerMat: THREE.MeshBasicMaterial;
   craftPivot: THREE.Group;
+  proceduralCraft: THREE.Group;
+  nasaCraftGroup: THREE.Group | null;
   beaconSprite: THREE.Sprite;
   beaconMat: THREE.SpriteMaterial;
   beaconTex: THREE.CanvasTexture;
@@ -132,6 +136,7 @@ export function buildVoyagerOverlay(
 ): BuiltVoyagerOverlay {
   const root = new THREE.Group();
   root.name = 'voyager-missions-overlay';
+  let disposed = false;
 
   const sharedPickGeo = new THREE.SphereGeometry(4.2, 12, 10);
   const sharedPickMat = new THREE.MeshBasicMaterial({
@@ -220,7 +225,7 @@ export function buildVoyagerOverlay(
     const hpMarker = new THREE.Mesh(sharedHpGeo, hpMarkerMat);
     root.add(hpMarker);
 
-    // 5. Spacecraft 3D silhouette + luminous additive beacon
+    // 5. Spacecraft 3D silhouette (immediate fallback) + authentic NASA Voyager GLB + luminous additive beacon
     const craftPivot = new THREE.Group();
     craftPivot.name = `craft-${mission.id}`;
     const craftMesh = createVoyagerCraftMesh(mission.colorHex);
@@ -247,7 +252,7 @@ export function buildVoyagerOverlay(
 
     root.add(craftPivot);
 
-    tracks.set(mission.id, {
+    const trackEntry: BuiltVoyagerTrack = {
       id: mission.id,
       colorHex: mission.colorHex,
       historyLine,
@@ -262,11 +267,30 @@ export function buildVoyagerOverlay(
       hpMarker,
       hpMarkerMat,
       craftPivot,
+      proceduralCraft: craftMesh,
+      nasaCraftGroup: null,
       beaconSprite,
       beaconMat,
       beaconTex,
       pickSphere,
       position: new THREE.Vector3(),
+    };
+    tracks.set(mission.id, trackEntry);
+
+    // Asynchronously upgrade procedural probe to NASA's real Voyager 3D GLB model
+    const voyagerAsset = NASA_SPACECRAFT_ASSETS['voyager-probe'];
+    void loadNormalizedGlbModel(buildNasaAssetProxyUrl(voyagerAsset.repoPath), {
+      targetRadius: 1.45,
+      emissiveLift: 0.22,
+      emissiveTintHex: mission.colorHex,
+    }).then((nasaModel) => {
+      if (!nasaModel || disposed) {
+        if (nasaModel) disposeClonedModelTree(nasaModel, false);
+        return;
+      }
+      trackEntry.nasaCraftGroup = nasaModel;
+      trackEntry.craftPivot.add(nasaModel);
+      trackEntry.proceduralCraft.visible = false;
     });
   }
 
@@ -355,11 +379,17 @@ export function buildVoyagerOverlay(
       }
     },
     dispose: () => {
+      disposed = true;
       sharedPickGeo.dispose();
       sharedPickMat.dispose();
       sharedHpGeo.dispose();
       tracks.forEach((track) => {
         track.beaconTex.dispose();
+        if (track.nasaCraftGroup) {
+          track.craftPivot.remove(track.nasaCraftGroup);
+          disposeClonedModelTree(track.nasaCraftGroup, false);
+          track.nasaCraftGroup = null;
+        }
       });
       root.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {

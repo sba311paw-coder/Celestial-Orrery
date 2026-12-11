@@ -83,7 +83,13 @@ export interface GalaxyPlanetaryData {
 export interface MilkyWayLandmarkRecord {
   id: string;
   name: string;
-  category: 'solar-system' | 'galactic-core' | 'globular-cluster' | 'star-forming' | 'spiral-arm';
+  category:
+    | 'solar-system'
+    | 'galactic-core'
+    | 'globular-cluster'
+    | 'star-forming'
+    | 'spiral-arm'
+    | 'supernova-remnant';
   /** Galactocentric coordinates in thousands of light-years (kly); Galactic Center = (0,0,0) */
   galX_kly: number;
   galY_kly: number; // height above Galactic midplane (+Y = North Galactic Pole)
@@ -720,12 +726,174 @@ export const MILKY_WAY_LANDMARKS: MilkyWayLandmarkRecord[] = [
         'First generation of faint outer-halo clusters unlocked by Rubin’s wide-field survey; extreme age, low metallicity, and 101 kly distance place planets beyond reach.',
     },
   },
+  {
+    id: 'mw-pillars-of-creation',
+    name: 'Pillars of Creation (Eagle Nebula M16)',
+    category: 'star-forming',
+    galX_kly: -21.2,
+    galY_kly: 0.09,
+    galZ_kly: 1.9,
+    distanceFromSunKly: 6.5,
+    distanceFromCenterKly: 21.3,
+    colorHex: '#f59e0b',
+    massLabel: '~1.2 × 10⁴ M☉ molecular pillars',
+    ageOrPeriodLabel: '~1–2 Myr (JWST NIRCam/MIRI)',
+    highlights:
+      'Iconic multi-light-year molecular dust pillars in the Sagittarius–Carina Arm; JWST NIRCam & MIRI penetrated the dense trunks to reveal embedded protostars, outflow jets, and protoplanetary disks.',
+    planetaryData: {
+      planetStatus: 'disks-observed',
+      planetStatusLabel: 'Embedded Protostars & EGG Disks',
+      confirmedCountLabel: '0 mature planets · Dozens of JWST protostellar disks',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · PAH & Silicate Dust',
+      metallicityLabel: '~1.1 Z☉',
+      detectedSpecies: ['H₂', 'CO', 'PAH', 'H₂O Ice', 'Silicate Dust', '[Fe II] Jets'],
+      spectroscopySource: 'JWST NIRCam/MIRI, HST, VLT MUSE',
+      summary:
+        'Dense evaporating gaseous globules (EGGs) at the tips of M16’s pillars shelter nascent solar systems and planetesimal dust disks while UV winds from NGC 6611 sculpt the surrounding cavity.',
+    },
+  },
+  {
+    id: 'mw-cassiopeia-a',
+    name: 'Cassiopeia A (NASA 3D Supernova)',
+    category: 'supernova-remnant',
+    galX_kly: -31.0,
+    galY_kly: -0.4,
+    galZ_kly: 10.2,
+    distanceFromSunKly: 11.0,
+    distanceFromCenterKly: 32.6,
+    colorHex: '#34d399',
+    massLabel: '~3 M☉ Ejecta + Neutron Star',
+    ageOrPeriodLabel: '~340 yr (SN ~1680 CE)',
+    highlights:
+      'Youngest known core-collapse supernova remnant in the Milky Way, rendered with NASA’s 2025 Chandra + JWST volumetric 3D ejecta shell featuring the "Green Monster" filamentary wall and fresh silicate dust factories.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'None (Fresh Planet-Building Dust)',
+      confirmedCountLabel: '0 planets · ~0.5 M☉ freshly forged dust',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Supernova Ejecta',
+      metallicityLabel: 'O/Si/Ar/Fe-rich ejecta',
+      detectedSpecies: ['[Ar II]', '[Ne II]', '[O IV]', 'CO', 'Silicate & Carbon Dust'],
+      spectroscopySource: 'NASA Chandra + JWST NIRCam/MIRI (2025), IXPE',
+      summary:
+        'Click Fly To to orbit NASA’s real 3D volumetric tomography of Cassiopeia A, resolving shock-heated shells of oxygen, argon, neon, and freshly condensed rocky dust.',
+    },
+  },
+  {
+    id: 'mw-cygnus-loop',
+    name: 'Cygnus Loop / Veil Nebula (NASA 3D)',
+    category: 'supernova-remnant',
+    galX_kly: -26.35,
+    galY_kly: -0.3,
+    galZ_kly: 2.28,
+    distanceFromSunKly: 2.4,
+    distanceFromCenterKly: 26.5,
+    colorHex: '#38bdf8',
+    massLabel: '~20 M☉ Progenitor · 130 ly Shell',
+    ageOrPeriodLabel: '~20,000 yr Remnant',
+    highlights:
+      'Vast, glowing multi-wavelength blast bubble in Cygnus (the Veil Nebula), rendered with NASA’s volumetric 3D supernova shell where expanding shock waves sculpt ionized oxygen and hydrogen arcs across 130 light-years.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'None (Expanding Shock Front)',
+      confirmedCountLabel: '0 planets · 130 ly shock-compressed ISM shell',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Ionized Shock Gas',
+      metallicityLabel: 'Shock-heated O/S/H filaments',
+      detectedSpecies: ['[O III]', 'Hα', '[S II]', 'UV Shock Plasma', 'X-ray Thermal Shell'],
+      spectroscopySource: 'NASA Chandra, Hubble, GALEX, ROSAT',
+      summary:
+        'At just 2,400 light-years away along the Orion–Cygnus Spur, the Cygnus Loop’s blast wave compresses surrounding molecular clouds—triggering new generations of star and planet formation.',
+    },
+  },
+  {
+    id: 'mw-g292',
+    name: 'G292.0+1.8 Remnant (NASA 3D)',
+    category: 'supernova-remnant',
+    galX_kly: -19.51,
+    galY_kly: 0.7,
+    galZ_kly: -18.53,
+    distanceFromSunKly: 20.0,
+    distanceFromCenterKly: 26.9,
+    colorHex: '#a78bfa',
+    massLabel: '~25–35 M☉ Progenitor + Pulsar',
+    ageOrPeriodLabel: '~3,000 yr Oxygen-Rich SNR',
+    highlights:
+      'One of only three known oxygen-rich core-collapse supernova remnants in the Milky Way, visualized with NASA Chandra’s 3D X-ray tomography showing an asymmetric expanding shell of oxygen, neon, magnesium, and silicon.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'None (Oxygen-Rich Ejecta Factory)',
+      confirmedCountLabel: '0 planets · Massive O/Ne/Mg/Si synthesis site',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · X-Ray Ejecta Shell',
+      metallicityLabel: 'Extreme O/Ne/Mg/Si enrichment',
+      detectedSpecies: ['O VII/VIII', 'Ne IX/X', 'Mg XI', 'Si XIII', 'Pulsar Wind Torus'],
+      spectroscopySource: 'NASA Chandra X-ray Observatory 3D Model',
+      summary:
+        'Explosions like G292.0+1.8 forge the vast majority of the oxygen, silicon, and magnesium required to build rocky mantles and breathable planetary atmospheres across the Milky Way.',
+    },
+  },
+  {
+    id: 'mw-euclid-bulge',
+    name: 'Euclid Milky Way Bulge Field',
+    category: 'galactic-core',
+    galX_kly: -2.1,
+    galY_kly: -0.45,
+    galZ_kly: 0.4,
+    distanceFromSunKly: 25.0,
+    distanceFromCenterKly: 2.2,
+    colorHex: '#38bdf8',
+    massLabel: '~60M+ stars surveyed (Euclid)',
+    ageOrPeriodLabel: '8–11 Gyr Galactic Bar',
+    highlights:
+      'Deep wide-field near-infrared census of the dense Milky Way Bulge and Baade’s Window captured by ESA Euclid (2025–2026), resolving tens of millions of stars and microlensing sightlines.',
+    planetaryData: {
+      planetStatus: 'confirmed',
+      planetStatusLabel: 'Microlensing Exoplanet Sightlines',
+      confirmedCountLabel: '100+ gravitational microlensing planets along bulge line of sight',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'Bulge Stellar & ISM Dust Extinction',
+      metallicityLabel: '~0.6–2.0 Z☉ (broad bulge spread)',
+      detectedSpecies: ['CO', 'Silicate Dust', 'H I', 'Fe/α-enhanced Bulge Stars'],
+      spectroscopySource: 'ESA Euclid (2025–2026), OGLE, KMTNet, Gaia DR4',
+      summary:
+        'Euclid’s razor-sharp infrared mosaic through low-extinction bulge windows maps stellar populations and lays the astrometric baseline for Roman & Euclid microlensing exoplanet discoveries.',
+    },
+  },
+  {
+    id: 'mw-sgr-b2',
+    name: 'Sagittarius B2 Molecular Cloud',
+    category: 'galactic-core',
+    galX_kly: 0.28,
+    galY_kly: -0.02,
+    galZ_kly: 0.27,
+    distanceFromSunKly: 26.8,
+    distanceFromCenterKly: 0.39,
+    colorHex: '#fb923c',
+    massLabel: '3.0 × 10⁶ M☉ dense gas',
+    ageOrPeriodLabel: 'Central Molecular Zone Nursery',
+    highlights:
+      'Most massive star-forming giant molecular cloud near the Galactic Center, famed as the richest known reservoir of complex prebiotic organic molecules in the Milky Way.',
+    planetaryData: {
+      planetStatus: 'disks-observed',
+      planetStatusLabel: 'Hyper-Compact Protostellar Cores',
+      confirmedCountLabel: '0 mature planets · 50+ ALMA hot molecular cores',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Prebiotic Organics',
+      metallicityLabel: '~1.6–2.0 Z☉ (metal-rich CMZ)',
+      detectedSpecies: ['H₂O', 'CH₃OH', 'Ethyl Formate', 'Glycolaldehyde', 'Amino Acetonitrile', 'CO'],
+      spectroscopySource: 'ALMA, JWST, Green Bank Telescope, Herschel',
+      summary:
+        'ALMA and radio telescopes have detected over 100 distinct organic species—including amino-acid precursors and sugar-related molecules—seeded directly into nascent protoplanetary envelopes.',
+    },
+  },
 ];
 
 /**
- * Curated 36-galaxy catalog centered on the Milky Way spanning MW Satellites (including
+ * Curated 44-galaxy catalog centered on the Milky Way spanning MW Satellites (including
  * 2024–2026 Rubin/DELVE/UNIONS ultra-faint dwarfs), the full Local Group, Nearby Galaxy
- * Groups, and the Virgo, Fornax, & GW170817 shells (TRGB / Cepheid / Gaia DR4 / Cosmicflows-4).
+ * Groups, Virgo/Fornax/PHANGS-JWST spirals, and landmark Euclid & JWST deep galaxies.
  * Kept strictly sorted by ascending heliocentric distanceMly.
  */
 export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
@@ -1113,6 +1281,41 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
       spectroscopySource: 'VLT, Magellan, ATCA H I',
       summary:
         'More metal-enriched than Draco/Sculptor due to extended star formation until ~200 Myr ago, allowing small-planet formation in principle, though no planets or planetary spectra are detectable at 480 kly.',
+    },
+  },
+  {
+    id: 'gal-leo1',
+    name: 'Leo I Dwarf Spheroidal',
+    catalogId: 'Leo I · DDO 74 · Overmassive SMBH Dwarf',
+    region: 'mw-satellites',
+    groupName: 'Milky Way Outer Halo',
+    morphology: 'dSph (Overmassive Core BH)',
+    morphologyCategory: 'dwarf-spheroidal',
+    galLonDeg: 225.99,
+    galLatDeg: 49.11,
+    distanceMly: 0.82,
+    diameterKly: 2.0,
+    massLabel: '2.2 × 10⁷ M☉ (+3.3M M☉ BH)',
+    starCountLabel: '~5M stars',
+    radialVelocityKmS: 283,
+    inclinationDeg: 38,
+    positionAngleDeg: 79,
+    colorHex: '#fbbf24',
+    coreColorHex: '#fef3c7',
+    companionId: 'gal-milky-way',
+    notes:
+      'Most distant classical Milky Way dwarf satellite; McDonald/VLT kinematics revealed an astonishing ~3.3 × 10⁶ M☉ central black hole nearly as massive as Sagittarius A* inside a tiny dwarf.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 820 kly',
+      atmosphereStatus: 'gas-depleted',
+      atmosphereStatusLabel: 'No Planet Spectra · Gas-Depleted',
+      metallicityLabel: '~0.04 Z☉ ([Fe/H] ≈ −1.4)',
+      detectedSpecies: ['Red-giant stellar Fe/α lines', 'Tidal debris halo'],
+      spectroscopySource: 'VLT, Keck, HST, Chandra',
+      summary:
+        'Ram-pressure stripping during a past Milky Way pericenter passage removed its neutral gas, leaving an astonishingly overmassive central black hole surrounded by old stars.',
     },
   },
   // --- Local Group Major Galaxies & M31 Subgroup ---
@@ -1783,8 +1986,42 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
       metallicityLabel: '~1.1 Z☉',
       detectedSpecies: ['Warped H I Disk', 'CO', 'PAH', 'Hα'],
       spectroscopySource: 'HST, Spitzer, VLA THINGS',
-      summary:
+    summary:
         'Multiple feathery spiral arm segments house ~400 billion stars with solar-like metallicity, but 29.3 Mly distance prevents resolving individual planets.',
+    },
+  },
+  {
+    id: 'gal-ngc6744',
+    name: 'NGC 6744 (Milky Way Twin)',
+    catalogId: 'NGC 6744 · ESA Euclid ERO Showcase',
+    region: 'nearby-groups',
+    groupName: 'Virgo II Southern Cloud',
+    morphology: 'SAB(r)bc Milky Way Analog',
+    morphologyCategory: 'barred-spiral',
+    galLonDeg: 332.22,
+    galLatDeg: -26.15,
+    distanceMly: 31.0,
+    diameterKly: 175.0,
+    massLabel: '6.0 × 10¹¹ M☉',
+    starCountLabel: '~400B stars',
+    radialVelocityKmS: 841,
+    inclinationDeg: 50,
+    positionAngleDeg: 15,
+    colorHex: '#60a5fa',
+    coreColorHex: '#fef3c7',
+    notes:
+      'Closest structural look-alike to the Milky Way in the nearby universe; ESA Euclid Early Release Observations resolved its dusty bar, feathery spiral arms, and companion dwarf NGC 6744A.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed · Closest Milky Way structural twin',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Dust & H II Arms',
+      metallicityLabel: '~1.0 Z☉ (solar-like spiral)',
+      detectedSpecies: ['H I', 'CO', 'Hα Star-Forming Knots', 'PAH Dust'],
+      spectroscopySource: 'ESA Euclid ERO (2024–2025), ESO/MPG, ATCA',
+      summary:
+        'Euclid mapped dust lanes and hundreds of thousands of star clusters across this Milky Way twin, showing abundant solar-metallicity zones for rocky planets at 31 Mly.',
     },
   },
   {
@@ -1822,6 +2059,40 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     },
   },
   {
+    id: 'gal-ngc628',
+    name: 'Phantom Galaxy (M74 / NGC 628)',
+    catalogId: 'M74 · NGC 628 · PHANGS-JWST Flagship',
+    region: 'nearby-groups',
+    groupName: 'M74 Group (Pisces)',
+    morphology: 'SA(s)c Grand-Design Face-On Spiral',
+    morphologyCategory: 'spiral',
+    galLonDeg: 138.62,
+    galLatDeg: -45.7,
+    distanceMly: 32.0,
+    diameterKly: 95.0,
+    massLabel: '1.5 × 10¹¹ M☉',
+    starCountLabel: '~100B stars',
+    radialVelocityKmS: 657,
+    inclinationDeg: 9,
+    positionAngleDeg: 25,
+    colorHex: '#c084fc',
+    coreColorHex: '#f5d0fe',
+    notes:
+      'Near-perfect face-on grand-design spiral; JWST MIRI & NIRCam stripped away starlight to unveil a luminous skeletal lattice of gas bubbles, supernova cavities, and dusty spiral arms.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed · ~100B stars',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · JWST PAH Filament Web',
+      metallicityLabel: '~1.0 Z☉',
+      detectedSpecies: ['PAH Filaments', 'CO', 'H₂', '[O III]', 'Hα Bubbles'],
+      spectroscopySource: 'JWST PHANGS (MIRI/NIRCam), ALMA, VLT MUSE, HST',
+      summary:
+        'PHANGS-JWST mapped thousands of young embedded star clusters and superbubble cavities carving the interstellar medium where rocky planetesimals form.',
+    },
+  },
+  {
     id: 'gal-m87',
     name: 'Virgo A (Messier 87)',
     catalogId: 'M87 · NGC 4486',
@@ -1854,6 +2125,42 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
       spectroscopySource: 'Chandra, XMM-Newton, EHT, JWST',
       summary:
         'Despite hosting ~1 trillion metal-rich old stars that likely retain ancient planetary systems, 53.5 Mly distance and its hot X-ray intracluster atmosphere place planetary detection and atmospheres far beyond current instruments.',
+    },
+  },
+  {
+    id: 'gal-ngc1365',
+    name: 'Great Barred Spiral (NGC 1365)',
+    catalogId: 'NGC 1365 · Fornax Flagship Barred Spiral',
+    region: 'virgo-active',
+    groupName: 'Fornax Cluster',
+    morphology: 'SB(s)b Seyfert Barred Spiral',
+    morphologyCategory: 'barred-spiral',
+    galLonDeg: 237.95,
+    galLatDeg: -54.6,
+    distanceMly: 56.0,
+    diameterKly: 200.0,
+    massLabel: '4.0 × 10¹¹ M☉',
+    starCountLabel: '~300B stars',
+    radialVelocityKmS: 1636,
+    inclinationDeg: 40,
+    positionAngleDeg: 32,
+    colorHex: '#38bdf8',
+    coreColorHex: '#fde68a',
+    hasRelativisticJet: true,
+    companionId: 'gal-ngc1316',
+    notes:
+      'Colossal double-barred spiral in the Fornax Cluster; JWST PHANGS resolved cavern-like dusty starburst rings feeding a rapidly spinning ~2 × 10⁶ M☉ active supermassive black hole.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 56.0 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Starburst Bar & AGN',
+      metallicityLabel: '~1.2 Z☉ (metal-rich nuclear ring)',
+      detectedSpecies: ['CO', 'PAH', 'HCN', 'X-ray Relativistic Fe Kα'],
+      spectroscopySource: 'JWST PHANGS, NuSTAR, XMM-Newton, ALMA',
+      summary:
+        'JWST revealed dozens of super-star clusters igniting along its inner starburst ring while X-ray reflection spectroscopy measured its central black hole spinning near the relativistic limit.',
     },
   },
   {
@@ -1994,6 +2301,144 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
         'Spectroscopy of kilonova AT 2017gfo inside NGC 4993 proved neutron-star mergers forge heavy r-process elements like gold, platinum, and strontium that enrich rocky planets.',
     },
   },
+  {
+    id: 'gal-arp220',
+    name: 'Arp 220 (Ultra-Luminous Merger)',
+    catalogId: 'Arp 220 · IC 4553 · JWST ULIRG',
+    region: 'virgo-active',
+    groupName: 'Serpens Deep Merger Shell',
+    morphology: 'ULIRG Dual-Core Merger',
+    morphologyCategory: 'irregular',
+    galLonDeg: 36.63,
+    galLatDeg: 53.03,
+    distanceMly: 250.0,
+    diameterKly: 95.0,
+    massLabel: '4.5 × 10¹¹ M☉',
+    starCountLabel: '~200B stars (200+ starburst clusters)',
+    radialVelocityKmS: 5434,
+    inclinationDeg: 58,
+    positionAngleDeg: 95,
+    colorHex: '#fb7185',
+    coreColorHex: '#fff1f2',
+    hasRelativisticJet: true,
+    notes:
+      'Nearest ultra-luminous infrared galaxy (>10¹² L☉): two colliding spiral nuclei separated by just 1,200 ly blaze behind thick dust rings imaged in dazzling diffraction spikes by JWST NIRCam & MIRI.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed · Extreme starburst merger at 250 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Dense Dust & Megamasers',
+      metallicityLabel: '~1.4 Z☉ (supernova-enriched)',
+      detectedSpecies: ['OH Megamaser', 'CO', 'HCN', 'H₂O Vapor', 'PAH'],
+      spectroscopySource: 'JWST NIRCam/MIRI, ALMA, VLBI',
+      summary:
+        'Compressed gas equal to the entire Milky Way’s molecular reservoir is packed into a 5,000-ly core, igniting stars at >100× the Milky Way rate.',
+    },
+  },
+  {
+    id: 'gal-stephans-quintet',
+    name: "Stephan's Quintet (NGC 7317–7320)",
+    catalogId: 'HCG 92 · JWST Compact Group',
+    region: 'virgo-active',
+    groupName: 'Pegasus Compact Group',
+    morphology: 'Colliding 5-Galaxy Compact Group',
+    morphologyCategory: 'spiral',
+    galLonDeg: 93.26,
+    galLatDeg: -21.0,
+    distanceMly: 290.0,
+    diameterKly: 280.0,
+    massLabel: '1.8 × 10¹² M☉ (Group)',
+    starCountLabel: '~500B stars across 5 galaxies',
+    radialVelocityKmS: 6600,
+    inclinationDeg: 45,
+    positionAngleDeg: 120,
+    colorHex: '#f59e0b',
+    coreColorHex: '#fef3c7',
+    hasRelativisticJet: true,
+    notes:
+      'Iconic compact galaxy group mapped in JWST’s largest early mosaic: intruder NGC 7318b slams through intergalactic gas at >800 km/s, igniting a 120-kly shockwave beside NGC 7319’s 24M M☉ feeding AGN.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 290 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Giant Intergalactic Shock',
+      metallicityLabel: '~1.0 Z☉',
+      detectedSpecies: ['Shocked Warm H₂', 'CO', 'Hot X-ray Plasma', 'Ionized Fe/Ne AGN Wind'],
+      spectroscopySource: 'JWST NIRCam/MIRI/NIRSpec, Chandra, ALMA',
+      summary:
+        'JWST NIRSpec probed ionized gas outflows around NGC 7319’s active black hole and mapped molecular hydrogen cooling behind the intergalactic sonic boom.',
+    },
+  },
+  {
+    id: 'gal-cartwheel',
+    name: 'Cartwheel Galaxy (ESO 350-40)',
+    catalogId: 'ESO 350-40 · JWST Collisional Ring',
+    region: 'virgo-active',
+    groupName: 'Cartwheel Group (Sculptor)',
+    morphology: 'S pec Collisional Ring Galaxy',
+    morphologyCategory: 'spiral',
+    galLonDeg: 263.5,
+    galLatDeg: -82.7,
+    distanceMly: 500.0,
+    diameterKly: 144.0,
+    massLabel: '4.0 × 10¹¹ M☉',
+    starCountLabel: '~300B stars',
+    radialVelocityKmS: 9050,
+    inclinationDeg: 42,
+    positionAngleDeg: 165,
+    colorHex: '#38bdf8',
+    coreColorHex: '#fde68a',
+    notes:
+      'Bullseye galaxy forged ~400 Myr ago when a smaller intruder punched straight through its disk; JWST NIRCam & MIRI resolved glowing hydrocarbon-dust spokes and an outer starburst ring expanding at ~200 km/s.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets at 500 Mly',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Hydrocarbon Spokes & Ring',
+      metallicityLabel: '~0.4–0.9 Z☉ (pristine outer ring)',
+      detectedSpecies: ['Hydrocarbon Silicate Dust', 'Hα Starburst Ring', 'X-ray Binaries', 'CO'],
+      spectroscopySource: 'JWST NIRCam/MIRI, Chandra, HST',
+      summary:
+        'Dozens of ultraluminous X-ray black-hole binaries light up the expanding outer ring as shock waves compress pristine gas into new generations of stars and planets.',
+    },
+  },
+  {
+    id: 'gal-ngc6505',
+    name: 'NGC 6505 (Euclid Einstein Ring)',
+    catalogId: 'NGC 6505 · ESA Euclid 2025 Lens',
+    region: 'virgo-active',
+    groupName: 'Draco Strong-Lens Foreground',
+    morphology: 'E/S0 Elliptical + Perfect Einstein Ring',
+    morphologyCategory: 'elliptical',
+    galLonDeg: 95.32,
+    galLatDeg: 30.89,
+    distanceMly: 590.0,
+    diameterKly: 72.0,
+    massLabel: '5.5 × 10¹¹ M☉ (Lens Core)',
+    starCountLabel: '~150B stars (+ z=0.406 lensed ring)',
+    radialVelocityKmS: 12600,
+    inclinationDeg: 20,
+    positionAngleDeg: 40,
+    colorHex: '#22d3ee',
+    coreColorHex: '#fef3c7',
+    notes:
+      'Headline 2025 ESA Euclid discovery: despite being cataloged since 1884 just 590 Mly away, Euclid’s sharp optics revealed a near-perfect Einstein Ring warping light from a 4.4-billion-ly background galaxy.',
+    planetaryData: {
+      planetStatus: 'none-detected',
+      planetStatusLabel: 'No Confirmed Planets',
+      confirmedCountLabel: '0 confirmed planets · Dark-matter lens benchmark',
+      atmosphereStatus: 'ism-disk-spectra',
+      atmosphereStatusLabel: 'No Planet Spectra · Gravitationally Lensed Arc',
+      metallicityLabel: '~1.2 Z☉ (elliptical lens)',
+      detectedSpecies: ['Lensed [O II]/Hα (z=0.406)', 'Old Elliptical Stellar Continuum'],
+      spectroscopySource: 'ESA Euclid VIS/NISP (2025), Keck KCWI, DESI',
+      summary:
+        'Precisely measures dark-matter mass distribution in the core of NGC 6505 (~11% dark matter inside the Einstein radius) while magnifying an unnamed background galaxy 4.4 billion light-years away.',
+    },
+  },
 ];
 
 export const GALAXY_GROUP_LINKS: GalaxyGroupLink[] = [
@@ -2003,6 +2448,7 @@ export const GALAXY_GROUP_LINKS: GalaxyGroupLink[] = [
   { fromId: 'gal-lmc', toId: 'gal-smc', kind: 'satellite', label: 'Magellanic Bridge' },
   { fromId: 'gal-milky-way', toId: 'gal-aquarius4', kind: 'satellite', label: 'Rubin EDP2 Halo Satellite' },
   { fromId: 'gal-milky-way', toId: 'gal-fornax', kind: 'satellite', label: 'Outer MW Halo' },
+  { fromId: 'gal-milky-way', toId: 'gal-leo1', kind: 'satellite', label: 'Leo I Outer Halo Orbit' },
   { fromId: 'gal-milky-way', toId: 'gal-andromeda', kind: 'merger-path', label: 'MW–M31 Gravitational Bridge' },
   { fromId: 'gal-andromeda', toId: 'gal-triangulum', kind: 'group-bridge', label: 'M31–M33 Subgroup' },
   { fromId: 'gal-andromeda', toId: 'gal-m32', kind: 'satellite', label: 'M31 Satellite' },
@@ -2012,7 +2458,9 @@ export const GALAXY_GROUP_LINKS: GalaxyGroupLink[] = [
   { fromId: 'gal-m51', toId: 'gal-m63', kind: 'group-bridge', label: 'M51 Group' },
   { fromId: 'gal-milky-way', toId: 'gal-m87', kind: 'supercluster', label: 'Local Sheet → Virgo Core' },
   { fromId: 'gal-ngc1316', toId: 'gal-ngc1300', kind: 'group-bridge', label: 'Fornax–Eridanus Cloud' },
+  { fromId: 'gal-ngc1316', toId: 'gal-ngc1365', kind: 'group-bridge', label: 'Fornax Cluster Core' },
   { fromId: 'gal-m87', toId: 'gal-antennae', kind: 'supercluster', label: 'Southern Virgo Extension' },
+  { fromId: 'gal-m87', toId: 'gal-ngc6505', kind: 'supercluster', label: 'Euclid Deep Lens Sightline' },
 ];
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -2041,15 +2489,15 @@ export function galacticToCartesianMly(
 }
 
 /**
- * Maps physical extragalactic distance (0.03 Mly .. 140 Mly) monotonically onto the
+ * Maps physical extragalactic distance (0.03 Mly .. 600 Mly) monotonically onto the
  * 3D navigable Local Group & Extragalactic shell [GALAXY_SHELL_MIN_RADIUS .. GALAXY_SHELL_MAX_RADIUS]
  * using a logarithmic distance compression so MW satellites, M31/M33, Nearby Groups, Virgo,
- * Fornax, and NGC 4993 remain simultaneously legible in 3D space without colliding with the Milky Way.
+ * Fornax, Cartwheel, and NGC 6505 remain simultaneously legible in 3D space without colliding with the Milky Way.
  */
 export function mapDistanceMlyToSceneRadius(distanceMly: number): number {
   if (distanceMly <= 0) return 0;
   const minLog = Math.log10(0.02 + 0.04);
-  const maxLog = Math.log10(140 + 0.04);
+  const maxLog = Math.log10(600 + 0.04);
   const valLog = Math.log10(distanceMly + 0.04);
   const norm = Math.min(1, Math.max(0, (valLog - minLog) / (maxLog - minLog)));
   const shaped = Math.pow(norm, 0.92);
@@ -2602,6 +3050,69 @@ export const COSMIC_WEB_NODES: CosmicWebRecord[] = [
       'Spectroscopically confirmed by JWST NIRSpec (2025–2026) at redshift z = 14.44—observed just 280 million years after the Big Bang, surprisingly bright and nitrogen-enriched.',
     dataSource: 'NASA/ESA/CSA JWST Mirage or Miracle (MoM)',
   },
+  {
+    id: 'cw-euclid-edf-s',
+    name: 'Euclid Deep Field South (EDF-S Web)',
+    catalogId: 'ESA Euclid Q1 / DR1 · 26M Galaxies',
+    category: 'supercluster',
+    categoryLabel: 'Euclid Deep Web',
+    basinLabel: 'Southern Cosmic Web Filament',
+    galLonDeg: 250.2,
+    galLatDeg: -48.6,
+    distanceMly: 840,
+    distanceLabel: '840 Mly – z > 2 · 23 deg²',
+    redshift: 0.065,
+    diameterMly: 180,
+    massOrDensityLabel: '26M+ Galaxies & 500+ Strong Lenses',
+    flowSummary: 'Maps dark-energy growth across billions of years of cosmic filaments',
+    colorHex: '#38bdf8',
+    coreColorHex: '#e0f2fe',
+    notes:
+      'Released in ESA Euclid Quick Release 1 (2025) & DR1: deep wide-field mosaic tracing dark-matter filaments, galaxy clusters, and hundreds of newly discovered strong gravitational lenses.',
+    dataSource: 'ESA Euclid Q1 / DR1 (2025–2026)',
+  },
+  {
+    id: 'cw-abell-2744-lrd',
+    name: 'Abell 2744-QSO1 ("Little Red Dot")',
+    catalogId: 'JWST Overmassive SMBH · z = 7.04',
+    category: 'jwst-horizon',
+    categoryLabel: 'JWST Little Red Dot',
+    basinLabel: 'Early Black Hole Frontier (~750 Myr)',
+    galLonDeg: 9.0,
+    galLatDeg: -81.2,
+    distanceMly: 29100,
+    distanceLabel: 'z = 7.04 · 13.0 Gyr Lookback',
+    redshift: 7.04,
+    diameterMly: 10,
+    massOrDensityLabel: '~4 × 10⁷ M☉ SMBH (10–30% Host Mass)',
+    flowSummary: 'Triply lensed JWST "Little Red Dot" compact early black-hole galaxy',
+    colorHex: '#fb7185',
+    coreColorHex: '#ffe4e6',
+    notes:
+      'Signature JWST 2024–2026 discovery: compact dust-reddened "Little Red Dot" hosting an overmassive black hole weighing a huge fraction of its host galaxy’s stellar mass, challenging early SMBH seeding theories.',
+    dataSource: 'NASA/ESA/CSA JWST UNCOVER / NIRSpec (2024–2026)',
+  },
+  {
+    id: 'cw-jades-z14',
+    name: 'JADES-GS-z14-0 (ALMA Oxygen Dawn)',
+    catalogId: 'JADES-GS-z14-0 · z = 14.18 · 290 Myr',
+    category: 'jwst-horizon',
+    categoryLabel: 'JWST + ALMA Dawn',
+    basinLabel: 'Early Metal-Enriched Universe',
+    galLonDeg: 223.6,
+    galLatDeg: -54.4,
+    distanceMly: 33600,
+    distanceLabel: 'z = 14.18 · 290 Myr Post-Big Bang',
+    redshift: 14.18,
+    diameterMly: 14,
+    massOrDensityLabel: '~5 × 10⁸ M☉ + Confirmed [O III]',
+    flowSummary: 'ALMA 2025 confirmed oxygen just 290 Myr after the Big Bang (~33.6 Gly)',
+    colorHex: '#f59e0b',
+    coreColorHex: '#fef3c7',
+    notes:
+      'Breakthrough 2025 ALMA follow-up of JWST’s luminous z = 14.18 galaxy detected doubly ionized oxygen [O III], proving heavy planet-building elements formed 10× faster than predicted.',
+    dataSource: 'JWST JADES & ESO/NAOJ/NRAO ALMA (2025)',
+  },
 ];
 
 export const COSMIC_WEB_FLOWS: CosmicWebFlowLink[] = [
@@ -2618,11 +3129,14 @@ export const COSMIC_WEB_FLOWS: CosmicWebFlowLink[] = [
   { fromId: 'cw-virgo', toId: 'cw-coma', kind: 'cosmic-filament', label: 'Virgo–Coma Great Wall Filament' },
   { fromId: 'cw-local-group', toId: 'cw-perseus-pisces', kind: 'cosmic-filament', label: 'Perseus–Pisces Watershed Bridge' },
   { fromId: 'cw-fornax', toId: 'cw-abell-3128', kind: 'cosmic-filament', label: 'Euclid Southern Filament' },
+  { fromId: 'cw-abell-3128', toId: 'cw-euclid-edf-s', kind: 'cosmic-filament', label: 'Euclid EDF-S Deep Web' },
   { fromId: 'cw-coma', toId: 'cw-shapley', kind: 'cosmic-filament', label: 'Northern Supercluster Web' },
   // Repulsive Local Void push
   { fromId: 'cw-local-void', toId: 'cw-local-group', kind: 'void-repulsion', label: 'Local Void Repulsion (~260 km/s)' },
   // Deep JWST Cosmic Dawn sightlines
   { fromId: 'cw-local-group', toId: 'cw-mom-z14', kind: 'horizon-ray', label: 'JWST z=14.44 Sightline' },
+  { fromId: 'cw-local-group', toId: 'cw-jades-z14', kind: 'horizon-ray', label: 'JWST + ALMA z=14.18 Sightline' },
+  { fromId: 'cw-local-group', toId: 'cw-abell-2744-lrd', kind: 'horizon-ray', label: 'JWST Little Red Dot Sightline' },
   { fromId: 'cw-local-group', toId: 'cw-lap1b', kind: 'horizon-ray', label: 'JWST Pop III Sightline' },
 ];
 

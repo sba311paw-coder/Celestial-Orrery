@@ -6,11 +6,14 @@ import {
   SunEarthLagrangePointMeta,
 } from '../data/sunEarthLagrange';
 import { computeLagrangeMarkerPulse } from '../data/lagrangePath';
+import { buildNasaAssetProxyUrl, NASA_SPACECRAFT_ASSETS } from '../data/nasa3dResources';
+import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 
 export interface BuiltSunEarthLagrangeMarker {
   meta: SunEarthLagrangePointMeta;
   sprite: THREE.Sprite;
   position: THREE.Vector3;
+  spacecraftPivot?: THREE.Group;
 }
 
 export interface BuiltSunEarthLagrangeOverlay {
@@ -28,6 +31,7 @@ export interface BuiltSunEarthLagrangeOverlay {
     reducedMotion?: boolean,
     hoveredId?: SunEarthLagrangeId | null
   ) => boolean;
+  dispose?: () => void;
 }
 
 const ARC_SEGMENTS = 48;
@@ -37,6 +41,7 @@ const _uVec = new THREE.Vector3();
 const _nVec = new THREE.Vector3();
 const _tVec = new THREE.Vector3();
 const _aheadVec = new THREE.Vector3();
+const _originVec = new THREE.Vector3(0, 0, 0);
 
 /**
  * Generates a subtle, crisp 128x128 celestial-cartography marker icon texture:
@@ -147,12 +152,16 @@ function createSubtleLagrangeMarkerTexture(
 }
 
 /**
- * Builds the subtle Sun–Earth L1–L5 Lagrange point marker overlay for the Solar System.
+ * Builds the subtle Sun–Earth L1–L5 Lagrange point marker overlay for the Solar System,
+ * enhanced with authentic NASA 3D GLB models of DSCOVR at L1 and JWST at L2.
  */
 export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
   const root = new THREE.Group();
   root.name = 'sun-earth-lagrange-overlay';
   root.visible = false;
+  let disposed = false;
+  let lagrangeModelsRequested = false;
+  const loadedSpacecraftModels: THREE.Group[] = [];
 
   const markers: BuiltSunEarthLagrangeMarker[] = SUN_EARTH_LAGRANGE_POINTS.map((meta) => {
     const tex = createSubtleLagrangeMarkerTexture(meta.stability, meta.cssHex);
@@ -168,12 +177,62 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     sprite.scale.set(1.8, 1.8, 1);
     root.add(sprite);
 
+    let spacecraftPivot: THREE.Group | undefined;
+    if (meta.id === 'L1' || meta.id === 'L2') {
+      spacecraftPivot = new THREE.Group();
+      spacecraftPivot.name = `lagrange-spacecraft-${meta.id}`;
+      root.add(spacecraftPivot);
+    }
+
     return {
       meta,
       sprite,
       position: new THREE.Vector3(),
+      spacecraftPivot,
     };
   });
+
+  function ensureLagrangeNasaModelsLoaded() {
+    if (lagrangeModelsRequested || disposed) return;
+    lagrangeModelsRequested = true;
+
+    const l1Marker = markers.find((m) => m.meta.id === 'L1');
+    const l2Marker = markers.find((m) => m.meta.id === 'L2');
+
+    if (l1Marker?.spacecraftPivot) {
+      const dscovrAsset = NASA_SPACECRAFT_ASSETS.dscovr;
+      void loadNormalizedGlbModel(buildNasaAssetProxyUrl(dscovrAsset.repoPath), {
+        targetRadius: 0.72,
+        emissiveLift: 0.22,
+        emissiveTintHex: dscovrAsset.colorHex,
+      }).then((model) => {
+        if (!model || disposed || !l1Marker.spacecraftPivot) {
+          if (model) disposeClonedModelTree(model, false);
+          return;
+        }
+        l1Marker.spacecraftPivot.add(model);
+        loadedSpacecraftModels.push(model);
+      });
+    }
+
+    if (l2Marker?.spacecraftPivot) {
+      const jwstAsset = NASA_SPACECRAFT_ASSETS.jwst;
+      void loadNormalizedGlbModel(buildNasaAssetProxyUrl(jwstAsset.repoPath), {
+        targetRadius: 0.92,
+        emissiveLift: 0.24,
+        emissiveTintHex: jwstAsset.colorHex,
+      }).then((model) => {
+        if (!model || disposed || !l2Marker.spacecraftPivot) {
+          if (model) disposeClonedModelTree(model, false);
+          return;
+        }
+        // Orient JWST sunshield toward the Sun (+Z faces origin after lookAt)
+        model.rotation.y = Math.PI * 0.5;
+        l2Marker.spacecraftPivot.add(model);
+        loadedSpacecraftModels.push(model);
+      });
+    }
+  }
 
   // 1. Whisper-thin collinear Sun–Earth syzygy axis: L3 -> Sun -> L1 -> Earth -> L2
   const collinearGeo = new THREE.BufferGeometry();
@@ -258,6 +317,8 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
       return false;
     }
 
+    ensureLagrangeNasaModelsLoaded();
+
     const rScene = Math.hypot(earthPos.x, earthPos.y, earthPos.z);
 
     // Update subtle marker icon sprites with gentle camera-distance scaling
@@ -280,6 +341,16 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
             : 1.0;
       const s = baseScale * gentleBreath;
       m.sprite.scale.set(s, s, 1);
+
+      if (m.spacecraftPivot) {
+        // Gentle halo/Lissajous vertical float around L1/L2 equilibrium point
+        const bob = reducedMotion ? 0 : Math.sin(elapsedSec * 1.4 + i * 1.7) * 0.14;
+        m.spacecraftPivot.position.set(m.position.x, m.position.y + bob, m.position.z);
+        m.spacecraftPivot.lookAt(_originVec);
+        const craftScale =
+          THREE.MathUtils.clamp(dCam * 0.022, 0.42, 1.45) * (isSelected || isHovered ? 1.22 : 1.0);
+        m.spacecraftPivot.scale.setScalar(craftScale);
+      }
 
       const mat = m.sprite.material as THREE.SpriteMaterial;
       mat.opacity = isHovered
@@ -347,9 +418,18 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     return true;
   };
 
+  const dispose = () => {
+    disposed = true;
+    loadedSpacecraftModels.forEach((model) => {
+      disposeClonedModelTree(model, false);
+    });
+    loadedSpacecraftModels.length = 0;
+  };
+
   return {
     root,
     markers,
     update,
+    dispose,
   };
 }
