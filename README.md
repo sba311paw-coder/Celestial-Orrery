@@ -104,7 +104,7 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
    ```bash
    npm install
    ```
-3. *(Optional)* Copy `.env.example` to `.env` and set `GEMINI_API_KEY` if you want live **Google Search Grounding** briefings inside the Review Notes modal (the 3D simulation runs completely offline without any keys):
+3. *(Optional)* Copy `.env.example` to `.env` and set `ORRERY_GEMINI_KEY` (or `GEMINI_API_KEY` as fallback) if you want live **Google Search Grounding** briefings inside the Review Notes modal (the 3D simulation runs completely offline without any keys):
    ```bash
    cp .env.example .env
    ```

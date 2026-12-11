@@ -193,8 +193,12 @@ async function fetchAllowlistedJson(
   }
 }
 
+function resolveGeminiApiKey(): string {
+  return process.env.ORRERY_GEMINI_KEY?.trim() || process.env.GEMINI_API_KEY?.trim() || '';
+}
+
 function createGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = resolveGeminiApiKey();
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
@@ -392,7 +396,7 @@ async function startServer() {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
-      groundingConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      groundingConfigured: Boolean(resolveGeminiApiKey()),
     });
   });
 
