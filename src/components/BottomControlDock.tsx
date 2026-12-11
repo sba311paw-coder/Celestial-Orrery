@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Scan,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   TrendingUp,
@@ -64,7 +65,15 @@ import {
   MAX_LAGRANGE_GLOW_INTENSITY,
   MIN_LAGRANGE_GLOW_INTENSITY,
 } from '../data/lagrangeNotifications';
-import { LIGHTING_ENVIRONMENT_PRESETS } from '../data/lightingEnvironment';
+import {
+  DEFAULT_AMBIENT_LIGHT_INTENSITY,
+  DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY,
+  LIGHTING_ENVIRONMENT_PRESETS,
+  MAX_AMBIENT_LIGHT_INTENSITY,
+  MAX_DIRECTIONAL_SUNLIGHT_INTENSITY,
+  MIN_AMBIENT_LIGHT_INTENSITY,
+  MIN_DIRECTIONAL_SUNLIGHT_INTENSITY,
+} from '../data/lightingEnvironment';
 import { computeLuminosityClassOpticalProfile } from '../data/stellarBloomOptics';
 import { StarSystemData } from '../data/systems';
 import {
@@ -226,6 +235,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const speedPresetsPopoverRef = useRef<HTMLDivElement | null>(null);
   const speedPresetsBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  const [lightingFineTuneOpen, setLightingFineTuneOpen] = useState(false);
+  const lightingFineTunePopoverRef = useRef<HTMLDivElement | null>(null);
+  const lightingFineTuneBtnRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (dockCollapsed) {
       setFastTravelOpen(false);
@@ -233,8 +246,37 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       setVrEnvOpen(false);
       setArHubOpen(false);
       setSpeedPresetsOpen(false);
+      setLightingFineTuneOpen(false);
     }
   }, [dockCollapsed]);
+
+  useEffect(() => {
+    if (!lightingFineTuneOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !lightingFineTunePopoverRef.current?.contains(target) &&
+        !lightingFineTuneBtnRef.current?.contains(target)
+      ) {
+        setLightingFineTuneOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setLightingFineTuneOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [lightingFineTuneOpen]);
 
   useEffect(() => {
     if (!speedPresetsOpen) return;
@@ -431,6 +473,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     showDopplerShift,
     parallaxView,
     sunIntensity,
+    ambientLightIntensity,
+    directionalSunlightIntensity,
     starGlowIntensity,
     showBloomLensFlares,
     lightingEnvironment,
@@ -557,8 +601,192 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     });
   };
 
+  const isLightingCustomized =
+    Math.abs(ambientLightIntensity - DEFAULT_AMBIENT_LIGHT_INTENSITY) > 0.01 ||
+    Math.abs(directionalSunlightIntensity - DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY) > 0.01 ||
+    !ambientLightEnabled;
+
   return (
     <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem))] sm:w-[min(1260px,96vw)]">
+      {/* Lighting Fine-Tune Popover (unclipped above the dock) */}
+      {lightingFineTuneOpen && !dockCollapsed && (
+        <div className="flex justify-center sm:justify-start mb-2 px-0.5">
+          <div
+            ref={lightingFineTunePopoverRef}
+            role="dialog"
+            aria-label="Scene lighting fine-tuning controls"
+            className="pointer-events-auto w-[min(368px,calc(100vw-1.5rem))] rounded-xl border border-amber-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <h3 className="font-display text-xs font-semibold text-white truncate">
+                    Lighting Fine-Tune
+                  </h3>
+                  <p className="text-[10px] text-slate-400 truncate">
+                    Calibrate ambient fill &amp; directional sunlight intensity
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      ambientLightIntensity: DEFAULT_AMBIENT_LIGHT_INTENSITY,
+                      directionalSunlightIntensity: DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY,
+                      sunIntensity: 1.0,
+                      ambientLightEnabled: true,
+                    })
+                  }
+                  title="Reset ambient lighting and directional sunlight to 100%"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-[10px] font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightingFineTuneOpen(false)}
+                  aria-label="Close lighting fine-tune panel"
+                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3.5 space-y-3.5">
+              {/* Ambient Lighting Intensity */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <label
+                    htmlFor="ambient-lighting-intensity-slider"
+                    className="font-medium text-slate-200"
+                  >
+                    Ambient Lighting
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-tabular text-xs font-medium text-cyan-300">
+                      {ambientLightEnabled ? `${Math.round(ambientLightIntensity * 100)}%` : 'Muted'}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={ambientLightEnabled}
+                      onClick={() => onToggleSetting('ambientLightEnabled')}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                        ambientLightEnabled
+                          ? 'border-cyan-400/55 bg-cyan-500/18 text-cyan-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {ambientLightEnabled ? 'On' : 'Off'}
+                    </button>
+                  </div>
+                </div>
+                <input
+                  id="ambient-lighting-intensity-slider"
+                  type="range"
+                  min={MIN_AMBIENT_LIGHT_INTENSITY}
+                  max={MAX_AMBIENT_LIGHT_INTENSITY}
+                  step={0.05}
+                  value={ambientLightEnabled ? ambientLightIntensity : 0}
+                  aria-label="Ambient lighting intensity"
+                  onChange={(e) => {
+                    const nextVal = Number(e.target.value);
+                    onUpdateSettings({
+                      ambientLightIntensity: nextVal,
+                      ambientLightEnabled: nextVal > 0,
+                    });
+                  }}
+                  className="orrery-slider w-full"
+                />
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span>Deep vacuum night sides</span>
+                  <span>Bright observatory fill</span>
+                </div>
+              </div>
+
+              {/* Directional Sunlight Intensity */}
+              <div className="space-y-1.5 pt-2.5 border-t border-slate-800/80">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <label
+                    htmlFor="directional-sunlight-intensity-slider"
+                    className="font-medium text-slate-200"
+                  >
+                    Directional Sunlight
+                  </label>
+                  <span className="font-mono-tabular text-xs font-medium text-amber-300">
+                    {Math.round(directionalSunlightIntensity * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="directional-sunlight-intensity-slider"
+                  type="range"
+                  min={MIN_DIRECTIONAL_SUNLIGHT_INTENSITY}
+                  max={MAX_DIRECTIONAL_SUNLIGHT_INTENSITY}
+                  step={0.05}
+                  value={directionalSunlightIntensity}
+                  aria-label="Directional sunlight intensity"
+                  onChange={(e) =>
+                    onUpdateSettings({ directionalSunlightIntensity: Number(e.target.value) })
+                  }
+                  className="orrery-slider w-full"
+                />
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span>Soft diffuse rays</span>
+                  <span>Crisp high-key solar beam</span>
+                </div>
+              </div>
+
+              {/* Quick Environment Preset Selector & Shadows */}
+              <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                    Environment Base
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={dynamicLighting}
+                    onClick={() => onToggleSetting('dynamicLighting')}
+                    className={`px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                      dynamicLighting
+                        ? 'border-amber-400/55 bg-amber-500/18 text-amber-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Dynamic Shadows: {dynamicLighting ? 'On' : 'Off'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {LIGHTING_ENVIRONMENT_PRESETS.map((preset) => {
+                    const active = lightingEnvironment === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onUpdateSettings({ lightingEnvironment: preset.id })}
+                        className={`px-2 py-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer truncate ${
+                          active
+                            ? preset.activeButtonClass
+                            : 'border border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Fast Travel Destination Picker Popover (unclipped above the dock) */}
       {fastTravelOpen && !dockCollapsed && (
         <div className="flex justify-start mb-2 px-0.5">
@@ -2616,6 +2844,34 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   );
                 })}
               </div>
+              <button
+                ref={lightingFineTuneBtnRef}
+                type="button"
+                aria-expanded={lightingFineTuneOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setFastTravelOpen(false);
+                  setOrbitColorsOpen(false);
+                  setVrEnvOpen(false);
+                  setArHubOpen(false);
+                  setSpeedPresetsOpen(false);
+                  setLightingFineTuneOpen((o) => !o);
+                }}
+                title="Fine-tune ambient lighting and directional sunlight intensity"
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                  lightingFineTuneOpen || isLightingCustomized
+                    ? 'bg-amber-500/18 text-amber-100 border-amber-400/55'
+                    : 'bg-[#070b14] text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+                <span>Fine-Tune</span>
+                {isLightingCustomized && (
+                  <span className="font-mono-tabular text-[10px] text-amber-300">
+                    · {Math.round(ambientLightIntensity * 100)}/{Math.round(directionalSunlightIntensity * 100)}
+                  </span>
+                )}
+              </button>
             </div>
 
             <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />

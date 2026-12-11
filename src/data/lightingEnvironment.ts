@@ -169,37 +169,76 @@ export function getNextLightingEnvironmentPreset(
   return LIGHTING_ENVIRONMENT_PRESETS[(idx + 1) % LIGHTING_ENVIRONMENT_PRESETS.length].id;
 }
 
+export const MIN_AMBIENT_LIGHT_INTENSITY = 0.0;
+export const MAX_AMBIENT_LIGHT_INTENSITY = 2.5;
+export const DEFAULT_AMBIENT_LIGHT_INTENSITY = 1.0;
+
+export const MIN_DIRECTIONAL_SUNLIGHT_INTENSITY = 0.0;
+export const MAX_DIRECTIONAL_SUNLIGHT_INTENSITY = 2.5;
+export const DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY = 1.0;
+
+export function clampLightingIntensity(
+  value: number,
+  min = 0.0,
+  max = 2.5,
+  fallback = 1.0
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
 /**
  * Resolve exact target Three.js lighting rig values for a given lighting
- * environment preset, ambient starlight toggle, and sun intensity scalar.
+ * environment preset, ambient starlight toggle, sun intensity scalar, and
+ * optional fine-tuned ambient / directional sunlight multipliers.
  */
 export function resolveLightingRigTargets(
   presetId: LightingEnvironmentPresetId,
   ambientLightEnabled: boolean,
   sunIntensity: number,
-  baseStarIntensity: number
+  baseStarIntensity: number,
+  ambientIntensityScale = DEFAULT_AMBIENT_LIGHT_INTENSITY,
+  directionalSunlightScale = DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY
 ): ResolvedLightingRigTargets {
   const preset = getLightingEnvironmentPreset(presetId);
   const clampedSun = Math.max(0, sunIntensity);
   const clampedBase = Math.max(0, baseStarIntensity);
+  const clampedAmbientScale = clampLightingIntensity(
+    ambientIntensityScale,
+    MIN_AMBIENT_LIGHT_INTENSITY,
+    MAX_AMBIENT_LIGHT_INTENSITY,
+    DEFAULT_AMBIENT_LIGHT_INTENSITY
+  );
+  const clampedDirectionalScale = clampLightingIntensity(
+    directionalSunlightScale,
+    MIN_DIRECTIONAL_SUNLIGHT_INTENSITY,
+    MAX_DIRECTIONAL_SUNLIGHT_INTENSITY,
+    DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY
+  );
   // Keep subtle directional rim even at low sun settings while scaling smoothly with Sun slider
-  const dirSunFactor = 0.25 + 0.75 * clampedSun;
+  const dirSunFactor = (0.25 + 0.75 * clampedSun) * clampedDirectionalScale;
 
   return {
     presetId: preset.id,
     ambientColorHex: preset.ambientColorHex,
     ambientIntensity: ambientLightEnabled
-      ? preset.ambientIntensity
+      ? preset.ambientIntensity * clampedAmbientScale
       : preset.ambientMutedIntensity,
     hemiSkyColorHex: preset.hemiSkyColorHex,
     hemiGroundColorHex: preset.hemiGroundColorHex,
-    hemiIntensity: ambientLightEnabled ? preset.hemiIntensity : preset.hemiMutedIntensity,
+    hemiIntensity: ambientLightEnabled
+      ? preset.hemiIntensity * clampedAmbientScale
+      : preset.hemiMutedIntensity,
     directionalColorHex: preset.directionalColorHex,
     directionalIntensity: preset.directionalIntensity * dirSunFactor,
     directionalPosition: preset.directionalPosition,
-    starPointIntensity: clampedBase * preset.starPointMultiplier * clampedSun,
+    starPointIntensity:
+      clampedBase *
+      preset.starPointMultiplier *
+      clampedSun *
+      (0.4 + 0.6 * clampedDirectionalScale),
     environmentIntensity: ambientLightEnabled
-      ? preset.environmentIntensity
+      ? preset.environmentIntensity * clampedAmbientScale
       : preset.environmentMutedIntensity,
     toneMappingExposure: preset.toneMappingExposure,
   };

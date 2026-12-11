@@ -38,6 +38,8 @@ export interface BuiltNasaMissionsOverlay {
     camera: THREE.Camera;
     hosts: Readonly<Record<string, NasaFleetHostBodyState>>;
     visible: boolean;
+    selectedId?: NasaSpacecraftId | null;
+    reducedMotion?: boolean;
   }) => void;
   dispose: () => void;
 }
@@ -45,8 +47,8 @@ export interface BuiltNasaMissionsOverlay {
 interface FleetCraftNode {
   asset: NasaSpacecraftAsset;
   orbitGroup: THREE.Group;
-  orbitLine: THREE.LineLoop;
-  orbitMat: THREE.LineBasicMaterial;
+  orbitLine: THREE.Line;
+  orbitMat: THREE.ShaderMaterial;
   craftPivot: THREE.Group;
   placeholder: THREE.Group;
   nasaModel: THREE.Group | null;
@@ -56,7 +58,7 @@ interface FleetCraftNode {
   phaseOffsetRad: number;
 }
 
-const ORBIT_RING_SEGMENTS = 72;
+const ORBIT_RING_SEGMENTS = 96;
 const _origin = new THREE.Vector3(0, 0, 0);
 const _tmpWorld = new THREE.Vector3();
 
@@ -113,27 +115,67 @@ function createPlaceholderCraft(colorHex: string): THREE.Group {
   return g;
 }
 
-function createUnitOrbitLoop(colorHex: string): {
-  line: THREE.LineLoop;
-  material: THREE.LineBasicMaterial;
+function createUnitOrbitLoop(
+  colorHex: string,
+  phaseSeed: number
+): {
+  line: THREE.Line;
+  material: THREE.ShaderMaterial;
 } {
-  const pts = new Float32Array(ORBIT_RING_SEGMENTS * 3);
-  for (let i = 0; i < ORBIT_RING_SEGMENTS; i++) {
-    const a = (i / ORBIT_RING_SEGMENTS) * Math.PI * 2;
+  const pts = new Float32Array((ORBIT_RING_SEGMENTS + 1) * 3);
+  const phases = new Float32Array(ORBIT_RING_SEGMENTS + 1);
+  for (let i = 0; i <= ORBIT_RING_SEGMENTS; i++) {
+    const t = i / ORBIT_RING_SEGMENTS;
+    const a = t * Math.PI * 2;
     pts[i * 3] = Math.cos(a);
     pts[i * 3 + 1] = 0;
     pts[i * 3 + 2] = Math.sin(a);
+    phases[i] = t;
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-  const mat = new THREE.LineBasicMaterial({
-    color: new THREE.Color(colorHex),
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: 0.36 },
+      uCraftPhase: { value: 0.0 },
+      uTime: { value: 0.0 },
+      uAnimStrength: { value: 1.0 },
+      uPhaseSeed: { value: phaseSeed },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aPhase;
+      varying float vPhase;
+      void main() {
+        vPhase = aPhase;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uCraftPhase;
+      uniform float uTime;
+      uniform float uAnimStrength;
+      uniform float uPhaseSeed;
+      varying float vPhase;
+      void main() {
+        const float TAU = 6.28318530718;
+        float trailAge = fract(uCraftPhase - vPhase);
+        float wake = exp(-trailAge * 4.2);
+        float flowWave = pow(0.5 + 0.5 * cos(TAU * (vPhase * 2.0 - uTime * 0.28 + uPhaseSeed)), 5.0);
+        float pulse = uAnimStrength * (0.55 * wake + 0.45 * flowWave);
+        vec3 col = mix(uColor, vec3(1.0), pulse * 0.42);
+        float alpha = clamp(uOpacity * (0.52 + 0.85 * wake + 0.55 * uAnimStrength * flowWave), 0.0, 0.96);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
     transparent: true,
-    opacity: 0.32,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const line = new THREE.LineLoop(geo, mat);
+  const line = new THREE.Line(geo, mat);
   line.renderOrder = 3;
   return { line, material: mat };
 }
@@ -155,7 +197,10 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     orbitGroup.rotation.x = THREE.MathUtils.degToRad(asset.inclinationDeg ?? 0);
     orbitGroup.rotation.z = THREE.MathUtils.degToRad((idx * 37) % 180) * 0.18;
 
-    const { line: orbitLine, material: orbitMat } = createUnitOrbitLoop(asset.colorHex);
+    const { line: orbitLine, material: orbitMat } = createUnitOrbitLoop(
+      asset.colorHex,
+      idx * 0.23
+    );
     orbitGroup.add(orbitLine);
 
     const craftPivot = new THREE.Group();
@@ -224,7 +269,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       out.copy(node.worldPos);
       return true;
     },
-    update: ({ simDays, elapsedSec, camera, hosts, visible }) => {
+    update: ({ simDays, elapsedSec, camera, hosts, visible, selectedId = null, reducedMotion = false }) => {
       root.visible = visible;
       if (!visible) return;
 
@@ -239,6 +284,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         }
         node.orbitGroup.visible = true;
 
+        let craftPhase01 = 0;
         if (asset.hostType === 'heliocentric') {
           // Kepler trails Earth along ~1.01 AU heliocentric ring
           node.orbitGroup.position.set(0, 0, 0);
@@ -247,6 +293,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
           const earthAngle = Math.atan2(host.position.z, host.position.x);
           const trailLagRad = 0.34 + 0.04 * Math.sin(elapsedSec * 0.25);
           const ang = earthAngle - trailLagRad;
+          craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
           node.craftPivot.position.set(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR);
         } else {
           node.orbitGroup.position.copy(host.position);
@@ -258,6 +305,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             node.phaseOffsetRad +
             (simDays / period) * Math.PI * 2 +
             elapsedSec * (0.28 / Math.sqrt(period));
+          craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
           // Slight eccentricity for Parker Solar Probe & TESS
           const ecc =
             asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.26 : 0.0;
@@ -278,16 +326,22 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
           node.craftPivot.rotateY(elapsedSec * 0.18);
         }
 
+        const isSelected = selectedId === asset.id;
         const camDist = Math.max(1.2, camera.position.distanceTo(_tmpWorld));
         // Subtle when zoomed far out; rich crisp NASA 3D spacecraft detail when zoomed into host
-        const distFactor = THREE.MathUtils.clamp(camDist * 0.015, 0.34, 1.35);
+        const distFactor = isSelected
+          ? THREE.MathUtils.clamp(camDist * 0.045, 0.58, 1.45)
+          : THREE.MathUtils.clamp(camDist * 0.015, 0.34, 1.35);
         const s = asset.sceneScale * distFactor;
         node.craftPivot.scale.setScalar(s);
 
-        // Fade orbit ring and beacon softly at far overview distances to avoid visual clutter
+        // Animate directional orbital pulse & highlight when focused
         const nearBoost = THREE.MathUtils.clamp(1.2 - camDist / 72, 0.22, 1.0);
-        node.orbitMat.opacity = 0.12 + nearBoost * 0.34;
-        node.beaconMat.opacity = 0.32 + nearBoost * 0.56;
+        node.orbitMat.uniforms.uOpacity.value = isSelected ? 0.85 : 0.16 + nearBoost * 0.38;
+        node.orbitMat.uniforms.uCraftPhase.value = craftPhase01;
+        node.orbitMat.uniforms.uTime.value = elapsedSec;
+        node.orbitMat.uniforms.uAnimStrength.value = reducedMotion ? 0.0 : 1.0;
+        node.beaconMat.opacity = isSelected ? 0.92 : 0.32 + nearBoost * 0.56;
       });
     },
     dispose: () => {

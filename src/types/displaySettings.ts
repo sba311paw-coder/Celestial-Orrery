@@ -40,6 +40,8 @@ export interface OrreryDisplaySettings {
   showDopplerShift: boolean;
   parallaxView: boolean;
   sunIntensity: number;
+  ambientLightIntensity: number;
+  directionalSunlightIntensity: number;
   starGlowIntensity: number;
   showBloomLensFlares: boolean;
   lightingEnvironment: LightingEnvironmentPresetId;
@@ -111,6 +113,8 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   showDopplerShift: false,
   parallaxView: false,
   sunIntensity: 1.0,
+  ambientLightIntensity: 1.0,
+  directionalSunlightIntensity: 1.0,
   starGlowIntensity: 1.0,
   showBloomLensFlares: true,
   lightingEnvironment: DEFAULT_LIGHTING_ENVIRONMENT,

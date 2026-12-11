@@ -1,0 +1,243 @@
+import React, { useMemo } from 'react';
+import { ArrowRight, Eclipse, ScrollText, Timer, X } from 'lucide-react';
+import { ActiveEclipseTelemetry, OrbitalEvent } from '../data/orbitalEvents';
+
+interface LiveEclipsePanelProps {
+  systemLabel: string;
+  activeEclipses: ActiveEclipseTelemetry[];
+  upcomingEvents: OrbitalEvent[];
+  currentSimDays: number;
+  eclipseAutoSlow: boolean;
+  formatEpochDate: (simDays: number) => string;
+  onSelectActiveEclipse: (eclipse: ActiveEclipseTelemetry) => void;
+  onJumpToEvent: (event: OrbitalEvent) => void;
+  onToggleEclipseAutoSlow: () => void;
+  onOpenTransitLog: () => void;
+  onClose: () => void;
+}
+
+function formatEclipsePhase(phase: ActiveEclipseTelemetry['phase']): string {
+  switch (phase) {
+    case 'total':
+      return 'Total';
+    case 'partial':
+      return 'Partial';
+    case 'penumbral':
+      return 'Penumbral';
+  }
+}
+
+function formatCountdown(deltaDays: number): string {
+  const safe = Math.max(0, deltaDays);
+  if (safe < 0.02) return 'Now';
+  if (safe < 1) return `T-${(safe * 24).toFixed(1)}h`;
+  if (safe < 100) return `T-${safe.toFixed(1)}d`;
+  return `T-${Math.round(safe)}d`;
+}
+
+export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
+  systemLabel,
+  activeEclipses,
+  upcomingEvents,
+  currentSimDays,
+  eclipseAutoSlow,
+  formatEpochDate,
+  onSelectActiveEclipse,
+  onJumpToEvent,
+  onToggleEclipseAutoSlow,
+  onOpenTransitLog,
+  onClose,
+}) => {
+  const liveEclipses = useMemo(
+    () => activeEclipses.filter((e) => e.status !== 'imminent'),
+    [activeEclipses]
+  );
+  const imminentEclipses = useMemo(
+    () => activeEclipses.filter((e) => e.status === 'imminent'),
+    [activeEclipses]
+  );
+  const upcomingEclipses = useMemo(
+    () =>
+      upcomingEvents
+        .filter(
+          (ev) =>
+            ev.category === 'solar-eclipse' ||
+            ev.category === 'lunar-eclipse' ||
+            ev.category === 'secondary-eclipse' ||
+            ev.category === 'planetary-eclipse'
+        )
+        .slice(0, 6),
+    [upcomingEvents]
+  );
+
+  return (
+    <section
+      aria-label="Live Eclipse Telemetry Monitor"
+      className="pointer-events-auto w-full rounded-xl border border-amber-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+        <div className="flex items-center gap-2 min-w-0">
+          <Eclipse className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <h2 className="font-display text-xs font-semibold text-white truncate">
+              Live Eclipse Data
+            </h2>
+            <p className="text-[10px] text-slate-400 truncate">
+              {systemLabel} · {liveEclipses.length} active · {imminentEclipses.length} imminent
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Live Eclipse Data panel"
+          className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/75 transition-colors cursor-pointer shrink-0"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Live & Imminent Eclipses */}
+      <div className="max-h-[300px] overflow-y-auto orrery-scroll divide-y divide-slate-800/80">
+        <div className="p-3 space-y-2">
+          <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
+            <span>Active Now</span>
+            <span className="font-mono-tabular text-amber-300">
+              {liveEclipses.length + imminentEclipses.length}
+            </span>
+          </div>
+
+          {liveEclipses.length === 0 && imminentEclipses.length === 0 ? (
+            <p className="text-[11px] text-slate-400 leading-relaxed py-1">
+              No solar or lunar eclipses are currently in progress in {systemLabel}. Jump to an
+              upcoming alignment below to inspect one live.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {[...liveEclipses, ...imminentEclipses].map((eclipse) => {
+                const isSolar = eclipse.kind === 'solar-eclipse';
+                const isImminent = eclipse.status === 'imminent';
+                return (
+                  <button
+                    key={`${eclipse.kind}:${eclipse.planetId}:${eclipse.moonId}`}
+                    type="button"
+                    onClick={() => onSelectActiveEclipse(eclipse)}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer group ${
+                      isSolar
+                        ? 'border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/18'
+                        : 'border-rose-400/40 bg-rose-500/10 hover:bg-rose-500/18'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`text-[11px] font-semibold truncate ${
+                            isSolar ? 'text-amber-300' : 'text-rose-300'
+                          }`}
+                        >
+                          {eclipse.label}
+                        </span>
+                        <span className="text-slate-600" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="font-mono-tabular text-[10px] text-slate-300 shrink-0">
+                          {isImminent ? 'Imminent' : 'Live'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-medium text-white truncate mt-0.5">
+                        {eclipse.planetName} · {eclipse.moonName}
+                      </div>
+                      <div className="font-mono-tabular text-[10px] text-slate-400 mt-0.5">
+                        {formatEclipsePhase(eclipse.phase)} · b={eclipse.impactParam.toFixed(2)}
+                      </div>
+                    </div>
+                    <ArrowRight
+                      className="w-3.5 h-3.5 text-slate-500 group-hover:text-white transition-colors shrink-0"
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Upcoming Predicted Eclipses */}
+        {upcomingEclipses.length > 0 && (
+          <div className="p-3 space-y-1.5 bg-[#070c17]/75">
+            <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              <span>Upcoming Eclipses</span>
+              <span className="font-mono-tabular text-slate-500">{upcomingEclipses.length}</span>
+            </div>
+            <div className="space-y-1">
+              {upcomingEclipses.map((ev) => {
+                const deltaDays = ev.simDays - currentSimDays;
+                const isSolar = ev.category === 'solar-eclipse';
+                return (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => onJumpToEvent(ev)}
+                    title={`Jump simulation to ${ev.label}: ${ev.title}`}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a1020] hover:border-cyan-400/50 text-left transition-colors cursor-pointer group"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[11px] min-w-0">
+                        <span
+                          className={`font-medium shrink-0 ${
+                            isSolar ? 'text-amber-300' : 'text-rose-300'
+                          }`}
+                        >
+                          {ev.label}
+                        </span>
+                        <span className="text-slate-600" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-slate-200 truncate">{ev.title}</span>
+                      </div>
+                      <div className="font-mono-tabular text-[10px] text-slate-500">
+                        {formatEpochDate(ev.simDays)}
+                        {ev.detail ? ` · ${ev.detail}` : ''}
+                      </div>
+                    </div>
+                    <span className="font-mono-tabular text-[10px] text-cyan-300 shrink-0">
+                      {formatCountdown(deltaDays)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Footer Controls */}
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-800/90 bg-[#070b14]">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={eclipseAutoSlow}
+          onClick={onToggleEclipseAutoSlow}
+          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+            eclipseAutoSlow
+              ? 'border-amber-400/55 bg-amber-500/18 text-amber-100'
+              : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Timer className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>Auto-Slow: {eclipseAutoSlow ? 'On' : 'Off'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenTransitLog}
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+        >
+          <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>Full Event Log</span>
+        </button>
+      </div>
+    </section>
+  );
+};

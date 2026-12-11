@@ -18,6 +18,7 @@ import {
   CircleDot,
   Compass,
   Database,
+  Eclipse,
   Eye,
   EyeOff,
   FastForward,
@@ -85,7 +86,24 @@ import { SolarSystemNotesModal } from './components/SolarSystemNotesModal';
 import { StarClusterPanel } from './components/StarClusterPanel';
 import { GalaxyExplorerPanel } from './components/GalaxyExplorerPanel';
 import { BeltAsteroidInspectorCard } from './components/BeltAsteroidInspectorCard';
+import { LiveEclipsePanel } from './components/LiveEclipsePanel';
+import { NasaSpacecraftInspectorCard } from './components/NasaSpacecraftInspectorCard';
 import { BeltAsteroidProfile } from './data/asteroidBeltCatalog';
+import {
+  buildCelestialSearchItems,
+  CelestialSearchItem,
+  filterCelestialSearchItems,
+} from './data/celestialSearch';
+import {
+  NASA_ORBITING_FLEET_IDS,
+  NASA_SPACECRAFT_ASSETS,
+  NasaSpacecraftId,
+} from './data/nasa3dResources';
+import {
+  clampLightingIntensity,
+  DEFAULT_AMBIENT_LIGHT_INTENSITY,
+  DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY,
+} from './data/lightingEnvironment';
 import { SystemComparisonModal } from './components/SystemComparisonModal';
 import { OverlayPresence } from './components/OverlayPresence';
 import { TelemetryCard } from './components/TelemetryCard';
@@ -370,9 +388,72 @@ export default function App() {
     () => filterStarSystems(allStarSystems, systemSearchQuery),
     [allStarSystems, systemSearchQuery]
   );
-  const [displaySettings, setDisplaySettings] = useState<OrreryDisplaySettings>(
-    DEFAULT_DISPLAY_SETTINGS
+  const celestialSearchItems = useMemo(
+    () => buildCelestialSearchItems(allStarSystems),
+    [allStarSystems]
   );
+  const celestialSearchResults = useMemo(
+    () => filterCelestialSearchItems(celestialSearchItems, systemSearchQuery, 12),
+    [celestialSearchItems, systemSearchQuery]
+  );
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState<boolean>(false);
+  const [searchActiveIndex, setSearchActiveIndex] = useState<number>(0);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const searchDropdownRef = useRef<HTMLDivElement | null>(null);
+  const [searchDropdownRect, setSearchDropdownRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+  } | null>(null);
+  const [displaySettings, setDisplaySettings] = useState<OrreryDisplaySettings>(() => {
+    if (typeof window === 'undefined') return DEFAULT_DISPLAY_SETTINGS;
+    try {
+      const saved = window.localStorage.getItem('orrery.lightingFineTune.v1');
+      if (!saved) return DEFAULT_DISPLAY_SETTINGS;
+      const parsed = JSON.parse(saved) as Partial<{
+        ambientLightIntensity: number;
+        directionalSunlightIntensity: number;
+      }>;
+      return {
+        ...DEFAULT_DISPLAY_SETTINGS,
+        ambientLightIntensity: clampLightingIntensity(
+          Number(parsed.ambientLightIntensity),
+          0,
+          2.5,
+          DEFAULT_AMBIENT_LIGHT_INTENSITY
+        ),
+        directionalSunlightIntensity: clampLightingIntensity(
+          Number(parsed.directionalSunlightIntensity),
+          0,
+          2.5,
+          DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY
+        ),
+      };
+    } catch {
+      return DEFAULT_DISPLAY_SETTINGS;
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        'orrery.lightingFineTune.v1',
+        JSON.stringify({
+          ambientLightIntensity: displaySettings.ambientLightIntensity,
+          directionalSunlightIntensity: displaySettings.directionalSunlightIntensity,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    displaySettings.ambientLightIntensity,
+    displaySettings.directionalSunlightIntensity,
+  ]);
+  const [liveEclipsePanelOpen, setLiveEclipsePanelOpen] = useState<boolean>(false);
+  const [selectedNasaSpacecraftId, setSelectedNasaSpacecraftId] =
+    useState<NasaSpacecraftId | null>(null);
+  const [nasaSpacecraftFocusSignal, setNasaSpacecraftFocusSignal] = useState<number>(0);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -496,6 +577,7 @@ export default function App() {
     (surfaceViewerOpen ? 1 : 0) +
     (hzChartOpen ? 1 : 0) +
     (comparisonOpen ? 1 : 0) +
+    (liveEclipsePanelOpen ? 1 : 0) +
     (transitLogOpen ? 1 : 0) +
     (fastForwardOpen ? 1 : 0) +
     (customBodiesOpen ? 1 : 0) +
@@ -1130,6 +1212,7 @@ export default function App() {
     setFocusedMoonId(null);
     setFocusedParallaxStarId(null);
     setSelectedCustomBodyId(null);
+    setSelectedNasaSpacecraftId(null);
     setSelectedBeltAsteroid(null);
     setBeltAsteroidCloseUp(false);
     setHighlightedInteriorLayerId(null);
@@ -1544,10 +1627,212 @@ export default function App() {
 
   const handleFocusVoyager = useCallback((id: VoyagerId) => {
     setSelectedVoyagerId(id);
+    setSelectedNasaSpacecraftId(null);
     setFocusedBodyId(null);
     setFocusedMoonId(null);
     setVoyagerFocusSignal((n) => n + 1);
   }, []);
+
+  const handleSelectNasaSpacecraft = useCallback(
+    (craftId: NasaSpacecraftId | null) => {
+      if (!craftId) {
+        setSelectedNasaSpacecraftId(null);
+        return;
+      }
+      setCelestialVoyageActive(false);
+      if (activeSystemId !== 'solar') {
+        setActiveSystemId('solar');
+        simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+        setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
+      }
+      setFocusedBodyId(null);
+      setFocusedMoonId(null);
+      setFocusedParallaxStarId(null);
+      setSelectedBeltAsteroid(null);
+      setBeltAsteroidCloseUp(false);
+      setSelectedCustomBodyId(null);
+      setDisplaySettings((prev) => ({
+        ...prev,
+        galaxyView: false,
+        starClusterView: false,
+        parallaxView: false,
+      }));
+      setSelectedNasaSpacecraftId(craftId);
+      setNasaSpacecraftFocusSignal((n) => n + 1);
+    },
+    [activeSystemId]
+  );
+
+  const handleSelectCelestialSearchItem = useCallback(
+    (item: CelestialSearchItem) => {
+      setSearchDropdownOpen(false);
+      setSystemSearchQuery('');
+      setSearchActiveIndex(0);
+      setCelestialVoyageActive(false);
+
+      if (item.kind === 'spacecraft' && item.spacecraftId) {
+        if (item.spacecraftId === 'voyager-1' || item.spacecraftId === 'voyager-2') {
+          if (activeSystemId !== 'solar') {
+            setActiveSystemId('solar');
+            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
+          }
+          setDisplaySettings((prev) => ({
+            ...prev,
+            showVoyagerTrajectories: true,
+            showHeliopause: true,
+            galaxyView: false,
+            starClusterView: false,
+            parallaxView: false,
+          }));
+          handleFocusVoyager(item.spacecraftId);
+          return;
+        }
+        if (item.spacecraftId === 'jwst' || item.spacecraftId === 'dscovr') {
+          if (activeSystemId !== 'solar') {
+            setActiveSystemId('solar');
+            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
+          }
+          setDisplaySettings((prev) => ({
+            ...prev,
+            showSunEarthLagrange: true,
+            showLagrangePoints: true,
+            galaxyView: false,
+            starClusterView: false,
+            parallaxView: false,
+          }));
+          setSelectedNasaSpacecraftId(null);
+          setFocusedBodyId('earth');
+          setFocusedMoonId(null);
+          setFocusSignal((n) => n + 1);
+          return;
+        }
+        handleSelectNasaSpacecraft(item.spacecraftId);
+        return;
+      }
+
+      if (item.kind === 'system' && item.systemId) {
+        setSelectedNasaSpacecraftId(null);
+        handleSelectSystem(item.systemId);
+        return;
+      }
+
+      if ((item.kind === 'planet' || item.kind === 'star') && item.systemId && item.bodyId) {
+        setSelectedNasaSpacecraftId(null);
+        if (item.systemId !== activeSystemId) {
+          handleSelectSystem(item.systemId, { instant: true });
+        } else {
+          setDisplaySettings((prev) =>
+            prev.galaxyView || prev.starClusterView || prev.parallaxView
+              ? { ...prev, galaxyView: false, starClusterView: false, parallaxView: false }
+              : prev
+          );
+        }
+        handleSelectBody(item.bodyId);
+        return;
+      }
+
+      if (item.kind === 'moon' && item.systemId && item.bodyId && item.moonId) {
+        setSelectedNasaSpacecraftId(null);
+        if (item.systemId !== activeSystemId) {
+          handleSelectSystem(item.systemId, { instant: true });
+        } else {
+          setDisplaySettings((prev) =>
+            prev.galaxyView || prev.starClusterView || prev.parallaxView
+              ? { ...prev, galaxyView: false, starClusterView: false, parallaxView: false }
+              : prev
+          );
+        }
+        setFocusedBodyId(item.bodyId);
+        setFocusedMoonId(item.moonId);
+        setFocusSignal((n) => n + 1);
+        return;
+      }
+
+      if (item.kind === 'galaxy' && item.galaxyId) {
+        setSelectedNasaSpacecraftId(null);
+        setFocusedBodyId(null);
+        setFocusedMoonId(null);
+        setGalaxyScaleMode('local-group');
+        setSelectedGalaxyId(item.galaxyId);
+        setEnteredGalaxyId(null);
+        setDisplaySettings((prev) => ({
+          ...prev,
+          galaxyView: true,
+          starClusterView: false,
+          parallaxView: false,
+        }));
+        setGalaxyFocusSignal((n) => n + 1);
+        return;
+      }
+
+      if (item.kind === 'landmark' && item.landmarkId) {
+        setSelectedNasaSpacecraftId(null);
+        setFocusedBodyId(null);
+        setFocusedMoonId(null);
+        setGalaxyScaleMode('milky-way');
+        setSelectedLandmarkId(item.landmarkId);
+        setSelectedBlackHoleId(null);
+        setDisplaySettings((prev) => ({
+          ...prev,
+          galaxyView: true,
+          starClusterView: false,
+          parallaxView: false,
+        }));
+        setGalaxyFocusSignal((n) => n + 1);
+      }
+    },
+    [
+      activeSystemId,
+      handleFocusVoyager,
+      handleSelectBody,
+      handleSelectNasaSpacecraft,
+      handleSelectSystem,
+    ]
+  );
+
+  useEffect(() => {
+    setSearchActiveIndex(0);
+  }, [systemSearchQuery]);
+
+  useEffect(() => {
+    if (!searchDropdownOpen) return;
+    const syncRect = () => {
+      const box = searchBoxRef.current;
+      if (!box) return;
+      const r = box.getBoundingClientRect();
+      const desiredWidth = Math.min(372, window.innerWidth - 24);
+      const clampedLeft = Math.max(12, Math.min(r.left, window.innerWidth - desiredWidth - 12));
+      setSearchDropdownRect({
+        left: clampedLeft,
+        top: r.bottom + 6,
+        width: desiredWidth,
+      });
+    };
+    syncRect();
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !searchBoxRef.current?.contains(target) &&
+        !searchDropdownRef.current?.contains(target)
+      ) {
+        setSearchDropdownOpen(false);
+      }
+    };
+    window.addEventListener('resize', syncRect);
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    return () => {
+      window.removeEventListener('resize', syncRect);
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+    };
+  }, [searchDropdownOpen, systemSearchQuery]);
 
   const handleFlyToGalaxyTarget = useCallback(() => {
     setGalaxyFocusSignal((n) => n + 1);
@@ -3916,6 +4201,9 @@ export default function App() {
         selectedVoyagerId={selectedVoyagerId}
         voyagerFocusSignal={voyagerFocusSignal}
         onSelectVoyager={setSelectedVoyagerId}
+        selectedNasaSpacecraftId={selectedNasaSpacecraftId}
+        nasaSpacecraftFocusSignal={nasaSpacecraftFocusSignal}
+        onSelectNasaSpacecraft={handleSelectNasaSpacecraft}
         customSmallBodies={customSmallBodies}
         customBodyDraftPreview={customBodiesOpen ? customBodyDraftPreview : null}
         selectedCustomBodyId={selectedCustomBodyId}
@@ -4441,6 +4729,31 @@ export default function App() {
                     <button
                       type="button"
                       role="menuitemcheckbox"
+                      aria-checked={liveEclipsePanelOpen}
+                      onClick={() => {
+                        setLiveEclipsePanelOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        liveEclipsePanelOpen
+                          ? 'border-amber-400/65 bg-amber-500/20 text-amber-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-amber-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Eclipse className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span className="truncate">Live Eclipse Data</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-amber-300/90">
+                        {activeEclipses.filter((e) => e.status !== 'imminent').length > 0
+                          ? `${activeEclipses.filter((e) => e.status !== 'imminent').length} live`
+                          : 'Monitor'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
                       aria-checked={transitLogOpen}
                       onClick={() => {
                         setTransitLogOpen((o) => !o);
@@ -4633,48 +4946,81 @@ export default function App() {
             zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
           }`}
         >
-          {/* Compact Pinned Search Input */}
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-950/85 focus-within:border-cyan-400/65 focus-within:ring-1 focus-within:ring-cyan-400/25 w-[112px] sm:w-[122px] shrink-0 transition-colors">
+          {/* Universal Celestial Search Input (with unclipped floating results dropdown) */}
+          <div
+            ref={searchBoxRef}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-950/85 focus-within:border-cyan-400/65 focus-within:ring-1 focus-within:ring-cyan-400/25 w-[132px] sm:w-[158px] shrink-0 transition-colors"
+          >
             <Search className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
             <input
               type="text"
-              role="searchbox"
+              role="combobox"
+              aria-expanded={searchDropdownOpen && systemSearchQuery.trim().length > 0}
+              aria-controls="celestial-search-results"
+              aria-autocomplete="list"
               value={systemSearchQuery}
-              onChange={(e) => setSystemSearchQuery(e.target.value)}
+              onFocus={() => setSearchDropdownOpen(true)}
+              onChange={(e) => {
+                setSystemSearchQuery(e.target.value);
+                setSearchDropdownOpen(true);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   e.stopPropagation();
-                  if (systemSearchQuery) {
+                  if (searchDropdownOpen) {
+                    setSearchDropdownOpen(false);
+                  } else if (systemSearchQuery) {
                     setSystemSearchQuery('');
                   } else {
                     e.currentTarget.blur();
                   }
-                } else if (e.key === 'Enter' && filteredStarSystems.length > 0) {
+                } else if (e.key === 'ArrowDown' && celestialSearchResults.length > 0) {
                   e.preventDefault();
-                  handleSelectSystem(filteredStarSystems[0].id);
-                  e.currentTarget.blur();
+                  setSearchDropdownOpen(true);
+                  setSearchActiveIndex((idx) => (idx + 1) % celestialSearchResults.length);
+                } else if (e.key === 'ArrowUp' && celestialSearchResults.length > 0) {
+                  e.preventDefault();
+                  setSearchDropdownOpen(true);
+                  setSearchActiveIndex(
+                    (idx) => (idx - 1 + celestialSearchResults.length) % celestialSearchResults.length
+                  );
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const targetItem =
+                    celestialSearchResults[searchActiveIndex] ?? celestialSearchResults[0];
+                  if (targetItem) {
+                    handleSelectCelestialSearchItem(targetItem);
+                    e.currentTarget.blur();
+                  } else if (filteredStarSystems.length > 0) {
+                    handleSelectSystem(filteredStarSystems[0].id);
+                    setSearchDropdownOpen(false);
+                    e.currentTarget.blur();
+                  }
                 }
               }}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Name or class…"
-              aria-label="Filter star systems by name or spectral class"
-              title="Filter star systems by name or spectral class (e.g. TRAPPIST, G2V, M, K2V)"
+              placeholder="Search worlds, Hubble…"
+              aria-label="Search planets, moons, NASA spacecraft like Hubble, star systems, and galaxies"
+              title="Search planets, moons, Hubble & NASA spacecraft, star systems, or galaxies"
               className="bg-transparent text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none min-w-0 flex-1"
             />
             {systemSearchQuery.trim().length > 0 && (
               <>
                 <span
                   aria-live="polite"
-                  className="font-mono-tabular text-[10px] text-slate-400 shrink-0 select-none"
+                  className="font-mono-tabular text-[10px] text-cyan-300 shrink-0 select-none"
                 >
-                  {filteredStarSystems.length}/{allStarSystems.length}
+                  {celestialSearchResults.length}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSystemSearchQuery('')}
-                  aria-label="Clear star system filter"
-                  title="Clear filter"
+                  onClick={() => {
+                    setSystemSearchQuery('');
+                    setSearchDropdownOpen(false);
+                  }}
+                  aria-label="Clear search query"
+                  title="Clear search"
                   className="p-0.5 rounded text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
@@ -4705,19 +5051,7 @@ export default function App() {
               <span>Galaxy</span>
             </button>
 
-            {filteredStarSystems.length === 0 ? (
-              <div className="flex items-center gap-2 px-2 py-1 text-[11px] text-slate-400 whitespace-nowrap shrink-0">
-                <span>No matching systems</span>
-                <button
-                  type="button"
-                  onClick={() => setSystemSearchQuery('')}
-                  className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2 transition-colors cursor-pointer"
-                >
-                  Reset
-                </button>
-              </div>
-            ) : (
-              filteredStarSystems.map((sys) => {
+            {(filteredStarSystems.length > 0 ? filteredStarSystems : allStarSystems).map((sys) => {
                 const isSelected =
                   sys.id === activeSystem.id &&
                   !displaySettings.galaxyView &&
@@ -4816,8 +5150,7 @@ export default function App() {
                     )}
                   </div>
                 );
-              })
-            )}
+              })}
 
             <button
               type="button"
@@ -5029,6 +5362,21 @@ export default function App() {
           !displaySettings.galaxyView &&
           !displaySettings.starClusterView &&
           Boolean(selectedBeltAsteroid);
+        const activeNasaCraftAsset =
+          selectedNasaSpacecraftId && NASA_ORBITING_FLEET_IDS.includes(selectedNasaSpacecraftId)
+            ? NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId]
+            : null;
+        const showNasaCraftCard =
+          !celestialVoyageActive &&
+          !displaySettings.galaxyView &&
+          !displaySettings.starClusterView &&
+          activeSystem.id === 'solar' &&
+          Boolean(activeNasaCraftAsset);
+        const showLiveEclipseCard =
+          liveEclipsePanelOpen &&
+          !celestialVoyageActive &&
+          !displaySettings.galaxyView &&
+          !displaySettings.starClusterView;
         return (
           <div
             aria-hidden={zenMode}
@@ -5180,6 +5528,35 @@ export default function App() {
                 onSwitchToSolarSystem={handleReturnToSolarSystem}
                 onClose={() => handleUpdateDisplaySettings({ showVoyagerTrajectories: false })}
               />
+            </OverlayPresence>
+            <OverlayPresence show={showLiveEclipseCard} direction="right" collapseOnExit>
+              <LiveEclipsePanel
+                systemLabel={activeSystem.shortLabel}
+                activeEclipses={activeEclipses}
+                upcomingEvents={visibleUpcomingEvents}
+                currentSimDays={displayDays}
+                eclipseAutoSlow={eclipseAutoSlow}
+                formatEpochDate={formatSimEpoch}
+                onSelectActiveEclipse={handleSelectActiveEclipse}
+                onJumpToEvent={handleJumpToEvent}
+                onToggleEclipseAutoSlow={() => setEclipseAutoSlow((v) => !v)}
+                onOpenTransitLog={() => setTransitLogOpen(true)}
+                onClose={() => setLiveEclipsePanelOpen(false)}
+              />
+            </OverlayPresence>
+            <OverlayPresence show={showNasaCraftCard} direction="right" collapseOnExit>
+              {activeNasaCraftAsset ? (
+                <NasaSpacecraftInspectorCard
+                  asset={activeNasaCraftAsset}
+                  onRecenter={() => setNasaSpacecraftFocusSignal((n) => n + 1)}
+                  onFocusHost={() => {
+                    const hostId = activeNasaCraftAsset.hostId;
+                    setSelectedNasaSpacecraftId(null);
+                    handleSelectBody(hostId);
+                  }}
+                  onClose={() => setSelectedNasaSpacecraftId(null)}
+                />
+              ) : null}
             </OverlayPresence>
             <OverlayPresence show={showBeltAsteroidCard} direction="right" collapseOnExit>
               {selectedBeltAsteroid ? (
@@ -5355,6 +5732,7 @@ export default function App() {
           systemLabel={activeSystem.shortLabel}
           events={visibleUpcomingEvents}
           activeEclipses={activeEclipses}
+          showLiveEclipseBadge={liveEclipsePanelOpen}
           focusedBodyId={focusedBodyId}
           currentSimDays={displayDays}
           isPlaying={isPlaying}
@@ -5457,12 +5835,102 @@ export default function App() {
           />
         )}
 
+      {/* Unclipped Universal Search Results Dropdown */}
+      {!zenMode &&
+        searchDropdownOpen &&
+        systemSearchQuery.trim().length > 0 &&
+        searchDropdownRect && (
+          <div
+            ref={searchDropdownRef}
+            id="celestial-search-results"
+            role="listbox"
+            aria-label="Search results"
+            style={{
+              left: `${searchDropdownRect.left}px`,
+              top: `${searchDropdownRect.top}px`,
+              width: `${searchDropdownRect.width}px`,
+            }}
+            className="fixed z-[80] rounded-xl border border-cyan-400/45 bg-[#080d1a] text-slate-100 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/90 bg-[#060a14] text-[10px] text-slate-400">
+              <span>
+                {celestialSearchResults.length > 0
+                  ? `${celestialSearchResults.length} match${celestialSearchResults.length === 1 ? '' : 'es'} · Enter to fly directly`
+                  : 'No celestial objects found'}
+              </span>
+              <span className="font-mono-tabular text-slate-500">↑↓ · ↵</span>
+            </div>
+            {celestialSearchResults.length === 0 ? (
+              <div className="px-3.5 py-4 text-xs text-slate-400">
+                Try searching for <span className="text-slate-200">Hubble</span>,{' '}
+                <span className="text-slate-200">JWST</span>,{' '}
+                <span className="text-slate-200">Mars</span>,{' '}
+                <span className="text-slate-200">Europa</span>,{' '}
+                <span className="text-slate-200">TRAPPIST-1</span>, or{' '}
+                <span className="text-slate-200">Andromeda</span>.
+              </div>
+            ) : (
+              <div className="max-h-[340px] overflow-y-auto orrery-scroll divide-y divide-slate-800/70">
+                {celestialSearchResults.map((item, idx) => {
+                  const isActive = idx === searchActiveIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectCelestialSearchItem(item);
+                      }}
+                      onMouseEnter={() => setSearchActiveIndex(idx)}
+                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-cyan-500/18 text-white'
+                          : 'hover:bg-slate-800/70 text-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/25"
+                          style={{ backgroundColor: item.colorHex }}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {item.subtitle}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular text-[10px] text-cyan-300 shrink-0">
+                        {item.badge}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
       {/* Bottom-Right Transit Orbit Alerts, Orbital Resonance & Lagrange Stability Stack */}
       <ResonanceNotificationPanel
         notifications={resonanceNotifications}
         lagrangeNotifications={lagrangeNotifications}
         lagrangeCrossingGlowIntensity={displaySettings.lagrangeCrossingGlowIntensity}
-        transitAlerts={transitAlerts}
+        transitAlerts={
+          liveEclipsePanelOpen
+            ? transitAlerts
+            : transitAlerts.filter(
+                (a) =>
+                  a.kind !== 'solar-eclipse' &&
+                  a.kind !== 'lunar-eclipse' &&
+                  a.kind !== 'secondary-eclipse'
+              )
+        }
         dockCollapsed={dockCollapsed}
         zenMode={zenMode}
         onDismiss={handleDismissResonanceNotification}

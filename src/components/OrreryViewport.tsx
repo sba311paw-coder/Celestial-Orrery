@@ -426,7 +426,12 @@ import {
   BuiltNasaMissionsOverlay,
   NasaFleetHostBodyState,
 } from '../three/nasaMissionsOverlay';
-import { buildNasaAssetProxyUrl } from '../data/nasa3dResources';
+import {
+  buildNasaAssetProxyUrl,
+  NASA_ORBITING_FLEET_IDS,
+  NASA_SPACECRAFT_ASSETS,
+  NasaSpacecraftId,
+} from '../data/nasa3dResources';
 import { loadNormalizedStlGeometry } from '../three/nasaAssetLoader';
 
 export type { CameraViewMode };
@@ -511,6 +516,9 @@ export interface OrreryViewportProps {
   selectedVoyagerId?: VoyagerId | null;
   voyagerFocusSignal?: number;
   onSelectVoyager?: (voyagerId: VoyagerId | null) => void;
+  selectedNasaSpacecraftId?: NasaSpacecraftId | null;
+  nasaSpacecraftFocusSignal?: number;
+  onSelectNasaSpacecraft?: (spacecraftId: NasaSpacecraftId | null) => void;
   customSmallBodies?: CustomSmallBody[];
   customBodyDraftPreview?: CustomSmallBodyDraft | null;
   selectedCustomBodyId?: string | null;
@@ -743,6 +751,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   selectedVoyagerId = null,
   voyagerFocusSignal = 0,
   onSelectVoyager,
+  selectedNasaSpacecraftId = null,
+  nasaSpacecraftFocusSignal = 0,
+  onSelectNasaSpacecraft,
   customSmallBodies = EMPTY_CUSTOM_SMALL_BODIES,
   customBodyDraftPreview = null,
   selectedCustomBodyId = null,
@@ -830,6 +841,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const heliopauseLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const voyagerLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const voyagerAuSpanRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const nasaSpacecraftLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const customBodyLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const customBodyAuSpanRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const zodiacLabelRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -1127,6 +1139,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onSelectBeltAsteroid,
     selectedVoyagerId,
     onSelectVoyager,
+    selectedNasaSpacecraftId,
+    onSelectNasaSpacecraft,
     customSmallBodies,
     customBodyDraftPreview,
     selectedCustomBodyId,
@@ -1196,6 +1210,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onSelectBeltAsteroid,
     selectedVoyagerId,
     onSelectVoyager,
+    selectedNasaSpacecraftId,
+    onSelectNasaSpacecraft,
     customSmallBodies,
     customBodyDraftPreview,
     selectedCustomBodyId,
@@ -1271,6 +1287,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const prevShowVoyagerRef = useRef<boolean>(showVoyagerTrajectories);
   const prevVoyagerFocusSignalRef = useRef<number>(voyagerFocusSignal);
   const pendingVoyagerFocusRef = useRef<VoyagerId | 'overview' | null>(null);
+  const prevNasaSpacecraftFocusSignalRef = useRef<number>(nasaSpacecraftFocusSignal);
+  const pendingNasaSpacecraftFocusRef = useRef<NasaSpacecraftId | null>(null);
   const prevCustomBodyFocusSignalRef = useRef<number>(customBodyFocusSignal);
   const pendingCustomBodyFocusRef = useRef<string | null>(null);
   const prevShowVelocityVectorsRef = useRef<boolean>(showVelocityVectors);
@@ -1655,6 +1673,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   }, [customBodyFocusSignal, selectedCustomBodyId, galaxyView, starClusterView]);
 
   useEffect(() => {
+    const focusChanged =
+      prevNasaSpacecraftFocusSignalRef.current !== nasaSpacecraftFocusSignal;
+    prevNasaSpacecraftFocusSignalRef.current = nasaSpacecraftFocusSignal;
+    if (
+      !focusChanged ||
+      !selectedNasaSpacecraftId ||
+      system.id !== 'solar' ||
+      galaxyView ||
+      starClusterView
+    ) {
+      return;
+    }
+    pendingNasaSpacecraftFocusRef.current = selectedNasaSpacecraftId;
+  }, [
+    nasaSpacecraftFocusSignal,
+    selectedNasaSpacecraftId,
+    system.id,
+    galaxyView,
+    starClusterView,
+  ]);
+
+  useEffect(() => {
     if (prevResetTrailsSignalRef.current !== resetTrailsSignal) {
       prevResetTrailsSignalRef.current = resetTrailsSignal;
       resetTrailsPendingRef.current = true;
@@ -2006,7 +2046,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       propsRef.current.displaySettings.lightingEnvironment,
       propsRef.current.displaySettings.ambientLightEnabled,
       propsRef.current.displaySettings.sunIntensity,
-      3.6
+      3.6,
+      propsRef.current.displaySettings.ambientLightIntensity,
+      propsRef.current.displaySettings.directionalSunlightIntensity
     );
     renderer.toneMappingExposure = initialLighting.toneMappingExposure;
     scene.environmentIntensity = initialLighting.environmentIntensity;
@@ -2230,6 +2272,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const _customBodyDeltaPos = new THREE.Vector3();
     const prevCustomBodyPos = new THREE.Vector3();
     let prevTrackedCustomBodyId: string | null = null;
+    const _nasaCraftPickVec = new THREE.Vector3();
+    const _nasaCraftFocusPos = new THREE.Vector3();
+    const _nasaCraftDeltaPos = new THREE.Vector3();
+    const prevNasaCraftPos = new THREE.Vector3();
+    let prevTrackedNasaCraftId: NasaSpacecraftId | null = null;
+    let orbitAnimElapsedSec = 0;
     const _beltAsteroidPos = new THREE.Vector3();
     const _beltAsteroidDeltaPos = new THREE.Vector3();
     const prevBeltAsteroidPos = new THREE.Vector3();
@@ -2385,7 +2433,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         propsRef.current.displaySettings.lightingEnvironment,
         propsRef.current.displaySettings.ambientLightEnabled,
         propsRef.current.displaySettings.sunIntensity,
-        baseStarIntensity
+        baseStarIntensity,
+        propsRef.current.displaySettings.ambientLightIntensity,
+        propsRef.current.displaySettings.directionalSunlightIntensity
       ).starPointIntensity;
       sunLensFlare.setStarColors(starGlowPalette.coreHex, starGlowPalette.flareHex);
       activeHostStarOptics = computeLuminosityClassOpticalProfile(
@@ -4174,6 +4224,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         galaxyLayerOptions: curGalaxyLayerOptions,
         selectedBeltAsteroidId: curSelectedBeltAsteroidId,
         selectedVoyagerId: curSelectedVoyagerId,
+        selectedNasaSpacecraftId: curSelectedNasaSpacecraftId,
         customSmallBodies: curCustomSmallBodies,
         customBodyDraftPreview: curCustomBodyDraftPreview,
         selectedCustomBodyId: curSelectedCustomBodyId,
@@ -4217,6 +4268,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         showDopplerShift: curShowDopplerShift,
         parallaxView: curParallaxView,
         sunIntensity: curSunIntensity,
+        ambientLightIntensity: curAmbientLightIntensity,
+        directionalSunlightIntensity: curDirectionalSunlightIntensity,
         starGlowIntensity: curStarGlowIntensity,
         showBloomLensFlares: curBloomLensFlares,
         lightingEnvironment: curLightingEnvironment,
@@ -4347,8 +4400,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         curLightingEnvironment,
         curAmbientEnabled,
         curSunIntensity,
-        baseStarIntensity
+        baseStarIntensity,
+        curAmbientLightIntensity,
+        curDirectionalSunlightIntensity
       );
+      if (!prefersReducedMotion) {
+        const orbitFlowRate = playing ? 1.0 : 0.24;
+        orbitAnimElapsedSec += dt * orbitFlowRate;
+      }
       const lightLerp = 1 - Math.exp(-7.5 * dt);
 
       _ambientTargetColor.set(lightTargets.ambientColorHex);
@@ -4883,6 +4942,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               ? -1.0
               : 1.0;
         bp.orbitMaterial.uniforms.uDirection.value = activeFlowDir;
+        bp.orbitMaterial.uniforms.uTime.value = orbitAnimElapsedSec;
+        bp.orbitMaterial.uniforms.uAnimStrength.value = prefersReducedMotion ? 0.0 : 1.0;
         bp.ringShadowPosUniform?.value.set(kState.x, kState.y, kState.z);
         if (bp.ringDynamicLightingUniform) {
           bp.ringDynamicLightingUniform.value = curDynamicLighting ? 1.0 : 0.0;
@@ -5156,6 +5217,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           camera,
           hosts: nasaFleetHosts,
           visible: true,
+          selectedId: curSelectedNasaSpacecraftId,
+          reducedMotion: Boolean(prefersReducedMotion),
         });
       } else if (nasaMissionsOverlay) {
         nasaMissionsOverlay.root.visible = false;
@@ -5901,6 +5964,75 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           } else if (!curSelectedCustomBodyId || curFocus) {
             prevTrackedCustomBodyId = null;
+          }
+
+          // Resolve pending NASA 3D Spacecraft (Hubble, Parker, TESS, Kepler, Juno, Cassini) camera flight
+          if (nasaFleetActive && nasaMissionsOverlay && pendingNasaSpacecraftFocusRef.current) {
+            const craftReqId = pendingNasaSpacecraftFocusRef.current;
+            if (nasaMissionsOverlay.getSpacecraftPosition(craftReqId, _nasaCraftFocusPos)) {
+              pendingNasaSpacecraftFocusRef.current = null;
+              const asset = NASA_SPACECRAFT_ASSETS[craftReqId];
+              const hostInfo = nasaFleetHosts[asset.hostId];
+              cameraFlightRef.current.customGoalTarget.copy(_nasaCraftFocusPos);
+              if (hostInfo) {
+                _galaxyDirScratch.subVectors(_nasaCraftFocusPos, hostInfo.position);
+              } else {
+                _galaxyDirScratch.copy(_nasaCraftFocusPos);
+              }
+              if (_galaxyDirScratch.lengthSq() < 0.001) {
+                _galaxyDirScratch.set(0.5, 0.25, 0.8).normalize();
+              } else {
+                _galaxyDirScratch.normalize();
+              }
+              _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
+              if (_galaxyTanScratch.lengthSq() < 0.001) {
+                _galaxyTanScratch.set(1, 0, 0);
+              } else {
+                _galaxyTanScratch.normalize();
+              }
+              const standoff = Math.max(2.1, asset.sceneScale * 3.8);
+              cameraFlightRef.current.customGoalPos
+                .copy(_nasaCraftFocusPos)
+                .addScaledVector(_galaxyDirScratch, standoff * 0.65)
+                .addScaledVector(_galaxyTanScratch, standoff * 0.72);
+              cameraFlightRef.current.customGoalPos.y += standoff * 0.36;
+              cameraFlightRef.current.useCustomGoal = true;
+              cameraFlightRef.current.pendingInit = true;
+              prevNasaCraftPos.copy(_nasaCraftFocusPos);
+              prevTrackedNasaCraftId = craftReqId;
+            }
+          }
+
+          // Continuously track focused NASA orbiting spacecraft (e.g. Hubble around Earth)
+          if (
+            nasaFleetActive &&
+            nasaMissionsOverlay &&
+            curSelectedNasaSpacecraftId &&
+            NASA_ORBITING_FLEET_IDS.includes(curSelectedNasaSpacecraftId) &&
+            !curFocus &&
+            !cameraFlightRef.current.active &&
+            !cameraFlightRef.current.pendingInit
+          ) {
+            if (
+              nasaMissionsOverlay.getSpacecraftPosition(
+                curSelectedNasaSpacecraftId,
+                _nasaCraftFocusPos
+              )
+            ) {
+              if (prevTrackedNasaCraftId === curSelectedNasaSpacecraftId) {
+                _nasaCraftDeltaPos.subVectors(_nasaCraftFocusPos, prevNasaCraftPos);
+                if (_nasaCraftDeltaPos.lengthSq() < 1600) {
+                  controls.target.add(_nasaCraftDeltaPos);
+                  camera.position.add(_nasaCraftDeltaPos);
+                }
+              }
+              prevNasaCraftPos.copy(_nasaCraftFocusPos);
+              prevTrackedNasaCraftId = curSelectedNasaSpacecraftId;
+            } else {
+              prevTrackedNasaCraftId = null;
+            }
+          } else if (!curSelectedNasaSpacecraftId || curFocus) {
+            prevTrackedNasaCraftId = null;
           }
 
           // Resolve pending Main Belt Asteroid rock focus flight + continuous orbital tracking + selection reticle
@@ -8340,6 +8472,54 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (snap) {
             auSpan.textContent = `${snap.sunDistanceAU.toFixed(1)} AU`;
           }
+        }
+        el.style.opacity = '1';
+        el.style.pointerEvents = 'auto';
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+
+      // Project clickable 3D NASA Spacecraft Fleet labels (Hubble, TESS, Kepler, Parker, Juno, Cassini)
+      for (let i = 0; i < NASA_ORBITING_FLEET_IDS.length; i++) {
+        const craftId = NASA_ORBITING_FLEET_IDS[i];
+        const el = nasaSpacecraftLabelRefs.current[craftId];
+        if (!el) continue;
+        if (!nasaFleetActive || !nasaMissionsOverlay || !hudLabelsAllowed) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        if (!nasaMissionsOverlay.getSpacecraftPosition(craftId, _nasaCraftPickVec)) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        const craftAsset = NASA_SPACECRAFT_ASSETS[craftId];
+        const isCraftSelected = curSelectedNasaSpacecraftId === craftId;
+        const isHostFocused = curFocus === craftAsset.hostId;
+        const camDistToCraft = camera.position.distanceTo(_nasaCraftPickVec);
+        if (!isCraftSelected && !isHostFocused && camDistToCraft > 44) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        _projVec
+          .set(
+            _nasaCraftPickVec.x,
+            _nasaCraftPickVec.y + Math.max(0.55, craftAsset.sceneScale * 0.9),
+            _nasaCraftPickVec.z
+          )
+          .project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        const sx = ((_projVec.x + 1) / 2) * cw;
+        const sy = ((-_projVec.y + 1) / 2) * ch;
+        if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
         }
         el.style.opacity = '1';
         el.style.pointerEvents = 'auto';
@@ -10972,6 +11152,53 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 >
                   {vm.anchorSunDistanceAU.toFixed(1)} AU
                 </span>
+              </button>
+            );
+          })}
+
+        {system.id === 'solar' &&
+          !galaxyView &&
+          !starClusterView &&
+          !parallaxView &&
+          NASA_ORBITING_FLEET_IDS.map((craftId) => {
+            const craft = NASA_SPACECRAFT_ASSETS[craftId];
+            const isSelCraft = selectedNasaSpacecraftId === craftId;
+            return (
+              <button
+                key={craftId}
+                ref={(el) => {
+                  nasaSpacecraftLabelRefs.current[craftId] = el;
+                }}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button === 0) {
+                    labelPointerHandledRef.current = true;
+                    onSelectNasaSpacecraft?.(craftId);
+                    pendingNasaSpacecraftFocusRef.current = craftId;
+                  }
+                }}
+                onClick={() => {
+                  if (labelPointerHandledRef.current) {
+                    labelPointerHandledRef.current = false;
+                    return;
+                  }
+                  onSelectNasaSpacecraft?.(craftId);
+                  pendingNasaSpacecraftFocusRef.current = craftId;
+                }}
+                title={`${craft.name} (${craft.orbitDescription}) — Click to frame NASA 3D model`}
+                style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
+                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap transition-colors cursor-pointer ${
+                  isSelCraft
+                    ? 'bg-[#0b1930]/96 border border-sky-300 text-sky-100'
+                    : 'bg-[#070b14]/92 border border-sky-400/50 text-slate-100 hover:border-sky-300'
+                }`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: craft.colorHex }}
+                />
+                <span className="font-semibold">{craft.shortLabel}</span>
               </button>
             );
           })}

@@ -1317,6 +1317,11 @@ export function buildPlanetGroup(
   const orbitGeo = new THREE.BufferGeometry();
   orbitGeo.setAttribute('position', new THREE.BufferAttribute(orbitPts, 3));
   orbitGeo.setAttribute('aPhase', new THREE.BufferAttribute(orbitPhases, 1));
+  const orbitPhaseSeed = ((body.meanAnomalyEpochDeg ?? 0) % 360) / 360;
+  const orbitPulseRate = Math.max(
+    0.055,
+    Math.min(0.24, 0.16 / Math.pow(Math.max(0.2, body.semiMajorAxisAU), 0.28))
+  );
   const orbitMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(defaultOrbitColorHex) },
@@ -1324,6 +1329,10 @@ export function buildPlanetGroup(
       uPlanetPhase: { value: 0.0 },
       uFadeOrbit: { value: 0.0 },
       uDirection: { value: 1.0 },
+      uTime: { value: 0.0 },
+      uAnimStrength: { value: 1.0 },
+      uPhaseSeed: { value: orbitPhaseSeed },
+      uPulseRate: { value: orbitPulseRate },
       uDepthDecayEnabled: { value: 1.0 },
       uDepthNear: { value: 15.0 },
       uDepthFar: { value: 180.0 },
@@ -1346,6 +1355,10 @@ export function buildPlanetGroup(
       uniform float uPlanetPhase;
       uniform float uFadeOrbit;
       uniform float uDirection;
+      uniform float uTime;
+      uniform float uAnimStrength;
+      uniform float uPhaseSeed;
+      uniform float uPulseRate;
       uniform float uDepthDecayEnabled;
       uniform float uDepthNear;
       uniform float uDepthFar;
@@ -1353,19 +1366,32 @@ export function buildPlanetGroup(
       varying float vPhase;
       varying float vViewDist;
       void main() {
+        const float TAU = 6.28318530718;
         float alpha = uOpacity;
         if (uFadeOrbit > 0.5) {
           float age = fract(uDirection * (uPlanetPhase - vPhase));
-          float decay = 0.04 + 0.96 * exp(-age * 3.8);
-          alpha = min(0.95, uOpacity * 1.45) * decay;
+          float decay = 0.12 + 0.88 * exp(-age * 3.4);
+          alpha = min(0.95, uOpacity * 1.42) * decay;
         }
+        // Directional orbital energy pulse gliding along the Keplerian ellipse
+        float primaryWave = pow(
+          0.5 + 0.5 * cos(TAU * (vPhase * 2.0 - uDirection * uTime * uPulseRate + uPhaseSeed)),
+          7.0
+        );
+        float harmonicWave = pow(
+          0.5 + 0.5 * cos(TAU * (vPhase * 5.0 - uDirection * uTime * (uPulseRate * 1.65) + uPhaseSeed * 2.3)),
+          10.0
+        );
+        float pulse = uAnimStrength * clamp(primaryWave * 0.82 + harmonicWave * 0.36, 0.0, 1.0);
+        alpha = clamp(alpha * (0.86 + pulse * 0.88) + pulse * 0.14 * uOpacity, 0.0, 0.98);
+        vec3 finalColor = mix(uColor, vec3(1.0), pulse * 0.42);
         if (uDepthDecayEnabled > 0.5) {
           float t = clamp((vViewDist - uDepthNear) / max(0.001, uDepthFar - uDepthNear), 0.0, 1.0);
           float s = t * t * (3.0 - 2.0 * t);
           float depthAtten = mix(1.12, uDepthMinFactor, pow(s, 0.85));
           alpha = clamp(alpha * depthAtten, 0.0, 0.98);
         }
-        gl_FragColor = vec4(uColor, alpha);
+        gl_FragColor = vec4(finalColor, alpha);
       }
     `,
     transparent: true,

@@ -15,6 +15,7 @@ interface OrbitalEventTickerProps {
   systemLabel: string;
   events: OrbitalEvent[];
   activeEclipses: ActiveEclipseTelemetry[];
+  showLiveEclipseBadge?: boolean;
   focusedBodyId?: string | null;
   currentSimDays: number;
   isPlaying?: boolean;
@@ -90,6 +91,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   systemLabel,
   events,
   activeEclipses,
+  showLiveEclipseBadge = false,
   focusedBodyId = null,
   currentSimDays,
   isPlaying = true,
@@ -636,9 +638,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         </button>
       </div>
 
-      {/* Live Telemetry Eclipse Detector Alert (3.5s minimum readable dwell + hover hold) */}
+      {/* Live Telemetry Eclipse Detector Alert (shown when Live Eclipse tool is enabled) */}
       <div role="status" aria-live="polite" className="contents">
-        {primaryEclipse && (
+        {showLiveEclipseBadge && primaryEclipse && (
           <button
             type="button"
             onPointerEnter={() => setBadgeHovered(true)}
