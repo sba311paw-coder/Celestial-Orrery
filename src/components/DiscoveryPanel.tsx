@@ -123,7 +123,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
   return (
     <aside
       aria-label="Habitable Zone Discovery Mode"
-      className={`pointer-events-auto max-h-[48dvh] lg:max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-emerald-500/40 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden transition-[width] duration-150 ${
+      className={`pointer-events-auto max-h-[48dvh] lg:max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-emerald-500/40 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden transition-[width] duration-150 hud-shimmer-panel hud-shimmer-emerald ${
         !collapsed && recentSidebarOpen
           ? 'w-[min(332px,calc(100vw-1.5rem))] sm:w-[524px]'
           : 'w-[min(316px,calc(100vw-1.5rem))] sm:w-[348px]'

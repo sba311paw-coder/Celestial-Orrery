@@ -726,6 +726,327 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   animation: lagrange-svg-ring-pulse 2.3s cubic-bezier(0.22, 1, 0.36, 1) 1.15s infinite;
 }
 
+/* ── Global HUD Element Choreography (compositor-only transform & opacity) ── */
+@keyframes hud-slide-down-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hud-slide-up-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hud-popover-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hud-popover-up-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hud-modal-backdrop-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes hud-modal-dialog-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hud-crumb-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hud-status-pill-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hud-svg-drift-y {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes hud-svg-pulse-opacity {
+  0%,
+  100% {
+    opacity: 0.96;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+.hud-mount-top {
+  animation: hud-slide-down-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hud-mount-bar {
+  animation: hud-slide-down-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 55ms both;
+}
+
+.hud-mount-bottom {
+  animation: hud-slide-up-in 300ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.hud-mount-ticker {
+  animation: hud-slide-up-in 260ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+
+.hud-popover-enter {
+  transform-origin: top right;
+  will-change: opacity, transform;
+  animation: hud-popover-in 175ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hud-popover-up-enter {
+  transform-origin: bottom center;
+  will-change: opacity, transform;
+  animation: hud-popover-up-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hud-modal-backdrop-enter {
+  animation: hud-modal-backdrop-in 160ms ease-out both;
+}
+
+.hud-modal-dialog-enter {
+  will-change: opacity, transform;
+  animation: hud-modal-dialog-in 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hud-crumb-enter {
+  animation: hud-crumb-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hud-status-pill-enter {
+  animation: hud-status-pill-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hud-dock-spring {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.hud-btn-interactive {
+  transition:
+    transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.hud-btn-interactive:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.hud-svg-drift {
+  animation: hud-svg-drift-y 3.2s ease-in-out infinite;
+}
+
+.hud-svg-pulse-stroke {
+  animation: hud-svg-pulse-opacity 2.4s ease-in-out infinite;
+}
+
+/* ── Subtle Glowing Pulse & Micro-Particle Shimmer for HUD Panels & Telemetry Cards ── */
+@keyframes hud-ambient-glow-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 14px 36px -12px rgba(2, 6, 23, 0.78),
+      0 0 0 1px rgba(56, 189, 248, 0.08),
+      0 0 18px -6px var(--hud-glow-color, rgba(34, 211, 238, 0.16));
+  }
+  50% {
+    box-shadow:
+      0 16px 40px -10px rgba(2, 6, 23, 0.84),
+      0 0 0 1px rgba(56, 189, 248, 0.2),
+      0 0 26px -4px var(--hud-glow-color, rgba(34, 211, 238, 0.3));
+  }
+}
+
+@keyframes hud-edge-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-115%, 0, 0);
+  }
+  18% {
+    opacity: 0.78;
+  }
+  52% {
+    opacity: 0.32;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(135%, 0, 0);
+  }
+}
+
+@keyframes hud-particle-shimmer-drift {
+  0% {
+    opacity: 0.18;
+    transform: translate3d(-6px, 4px, 0);
+  }
+  50% {
+    opacity: 0.38;
+    transform: translate3d(8px, -5px, 0);
+  }
+  100% {
+    opacity: 0.18;
+    transform: translate3d(-6px, 4px, 0);
+  }
+}
+
+.hud-shimmer-panel,
+.telemetry-card-shell {
+  isolation: isolate;
+  animation: hud-ambient-glow-pulse 6.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.hud-shimmer-panel:not(.fixed):not(.absolute),
+.telemetry-card-shell:not(.fixed):not(.absolute) {
+  position: relative;
+}
+
+.hud-shimmer-panel::before,
+.telemetry-card-shell::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.08) 22%,
+    var(--hud-shimmer-accent, rgba(103, 232, 249, 0.72)) 50%,
+    rgba(167, 139, 250, 0.28) 72%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: hud-edge-sheen-sweep 7.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.hud-shimmer-panel::after,
+.telemetry-card-shell::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: inherit;
+  background-image:
+    radial-gradient(1.2px 1.2px at 14% 24%, rgba(165, 243, 252, 0.55), transparent 65%),
+    radial-gradient(1px 1px at 42% 16%, rgba(196, 181, 253, 0.45), transparent 65%),
+    radial-gradient(1.3px 1.3px at 78% 32%, rgba(103, 232, 249, 0.5), transparent 65%),
+    radial-gradient(1px 1px at 26% 74%, rgba(125, 211, 252, 0.42), transparent 65%),
+    radial-gradient(1.2px 1.2px at 66% 82%, rgba(253, 230, 138, 0.36), transparent 65%),
+    radial-gradient(1px 1px at 88% 64%, rgba(165, 243, 252, 0.44), transparent 65%);
+  will-change: transform, opacity;
+  animation: hud-particle-shimmer-drift 9.5s ease-in-out infinite;
+}
+
+.hud-shimmer-panel:hover,
+.telemetry-card-shell:hover {
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+.hud-shimmer-violet {
+  --hud-glow-color: rgba(167, 139, 250, 0.26);
+  --hud-shimmer-accent: rgba(196, 181, 253, 0.78);
+}
+
+.hud-shimmer-amber {
+  --hud-glow-color: rgba(251, 191, 36, 0.22);
+  --hud-shimmer-accent: rgba(252, 211, 77, 0.74);
+}
+
+.hud-shimmer-emerald {
+  --hud-glow-color: rgba(52, 211, 153, 0.22);
+  --hud-shimmer-accent: rgba(110, 231, 183, 0.72);
+}
+
+.hud-shimmer-indigo {
+  --hud-glow-color: rgba(129, 140, 248, 0.24);
+  --hud-shimmer-accent: rgba(165, 180, 252, 0.76);
+}
+
+/* Smooth Ken Burns spatial drift for immersive real telescope imagery */
+@keyframes telescope-photo-drift {
+  0% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+}
+
+.telescope-photo-drift {
+  will-change: transform;
+  animation: telescope-photo-drift 22s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orrery-ticker-track,
   .eclipse-imminent-pulse,
@@ -740,8 +1061,34 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   .lagrange-core-breathe,
   .lagrange-crossing-banner-enter,
   .lagrange-svg-ring-pulse,
-  .lagrange-svg-ring-pulse-delayed {
-    animation: none;
+  .lagrange-svg-ring-pulse-delayed,
+  .hud-mount-top,
+  .hud-mount-bar,
+  .hud-mount-bottom,
+  .hud-mount-ticker,
+  .hud-popover-enter,
+  .hud-popover-up-enter,
+  .hud-modal-backdrop-enter,
+  .hud-modal-dialog-enter,
+  .hud-crumb-enter,
+  .hud-status-pill-enter,
+  .hud-svg-drift,
+  .hud-svg-pulse-stroke,
+  .hud-shimmer-panel,
+  .telemetry-card-shell,
+  .hud-shimmer-panel::before,
+  .hud-shimmer-panel::after,
+  .telemetry-card-shell::before,
+  .telemetry-card-shell::after,
+  .telescope-photo-drift {
+    animation: none !important;
+  }
+
+  .hud-shimmer-panel::before,
+  .hud-shimmer-panel::after,
+  .telemetry-card-shell::before,
+  .telemetry-card-shell::after {
+    opacity: 0 !important;
   }
 
   .zen-hud-layer,
@@ -756,7 +1103,9 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   .telemetry-body-collapse-inner,
   .telemetry-card-icon-ring,
   .telemetry-card-icon-core,
-  .telemetry-share-drawer {
+  .telemetry-share-drawer,
+  .hud-dock-spring,
+  .hud-btn-interactive {
     transition-duration: 0ms !important;
     transition-delay: 0ms !important;
     transform: none !important;

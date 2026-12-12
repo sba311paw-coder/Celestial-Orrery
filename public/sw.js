@@ -1,6 +1,8 @@
 // Celestial Orrery production service worker
 // Cache name and precache list are stamped at build time by vite.config.ts.
 const CACHE_NAME = '__ORRERY_CACHE_NAME__';
+const SPACE_IMAGE_CACHE_NAME = 'orrery-space-images-v1';
+const SPACE_IMAGE_CACHE_MAX_ENTRIES = 60;
 const PRECACHE_URLS = /*__ORRERY_PRECACHE_URLS__*/ [
   '/',
   '/index.html',
@@ -14,6 +16,14 @@ const PRECACHE_URLS = /*__ORRERY_PRECACHE_URLS__*/ [
 ];
 
 const STATIC_ASSET_EXTENSIONS = /\.(?:js|css|png|ico|webmanifest)$/i;
+
+async function trimCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const excess = keys.length - maxEntries;
+  await Promise.all(keys.slice(0, excess).map((key) => cache.delete(key)));
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -31,7 +41,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== SPACE_IMAGE_CACHE_NAME)
             .map((staleKey) => caches.delete(staleKey))
         )
       )
@@ -46,7 +56,31 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache anything under /api/
+  // Cache-first runtime caching (max 60 entries) specifically for proxied space images
+  // and NASA Image Library search responses.
+  const isSpaceImageRoute =
+    url.pathname === '/api/space-image' || url.pathname === '/api/space-images/search';
+  if (isSpaceImageRoute) {
+    event.respondWith(
+      caches.open(SPACE_IMAGE_CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((response) => {
+            if (response && response.status === 200 && response.type === 'basic') {
+              const clone = response.clone();
+              cache
+                .put(request, clone)
+                .then(() => trimCache(SPACE_IMAGE_CACHE_NAME, SPACE_IMAGE_CACHE_MAX_ENTRIES));
+            }
+            return response;
+          });
+        })
+      )
+    );
+    return;
+  }
+
+  // Never cache anything else under /api/
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
 
   // Network-first for HTML navigations so fresh deploys are picked up immediately;

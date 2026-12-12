@@ -1,7 +1,22 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, EyeOff, Layers } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Eye,
+  EyeOff,
+  Layers,
+  X,
+} from 'lucide-react';
 import { CelestialBodyData } from '../data/systems';
-import { buildPlanetaryInteriorProfile } from '../data/planetaryInteriors';
+import {
+  buildPlanetaryInteriorProfile,
+  getJourneyLayersSurfaceToCore,
+  INTERIOR_MODEL_DISCLAIMER,
+  InteriorConfidence,
+} from '../data/planetaryInteriors';
 
 interface PlanetInteriorOverlayProps {
   planet: CelestialBodyData;
@@ -9,7 +24,32 @@ interface PlanetInteriorOverlayProps {
   highlightedLayerId: string | null;
   onHighlightLayer: (layerId: string | null) => void;
   onToggleInterior: () => void;
+  /** Guided "Journey inside" step index (0 = surface crust, N-1 = inner core), or null when inactive */
+  journeyStep?: number | null;
+  onStartJourney?: () => void;
+  onChangeJourneyStep?: (step: number | null) => void;
 }
+
+const CONFIDENCE_STYLES: Record<
+  InteriorConfidence,
+  { label: string; badgeClass: string; title: string }
+> = {
+  measured: {
+    label: 'Measured',
+    badgeClass: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200',
+    title: 'Directly constrained by seismic waves, gravity harmonics, or atmospheric probe measurements',
+  },
+  inferred: {
+    label: 'Inferred',
+    badgeClass: 'border-amber-400/50 bg-amber-500/15 text-amber-200',
+    title: 'Inferred from spacecraft gravity, magnetic field, ring seismology, or libration data',
+  },
+  model: {
+    label: 'Model',
+    badgeClass: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
+    title: 'Based on published planetary interior equations of state and NASA fact sheet constraints',
+  },
+};
 
 export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
   planet,
@@ -17,6 +57,9 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
   highlightedLayerId,
   onHighlightLayer,
   onToggleInterior,
+  journeyStep = null,
+  onStartJourney,
+  onChangeJourneyStep,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [pinnedLayerId, setPinnedLayerId] = useState<string | null>(null);
@@ -25,18 +68,63 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
 
   // Display layers outermost -> innermost (surface crust down to inner core)
   const layersTopDown = useMemo(
-    () => [...profile.layers].reverse(),
-    [profile.layers]
+    () => getJourneyLayersSurfaceToCore(profile),
+    [profile]
   );
 
-  const activeLayerId = highlightedLayerId ?? pinnedLayerId ?? profile.layers[0]?.id ?? null;
+  const journeyActive = journeyStep !== null && journeyStep >= 0 && journeyStep < layersTopDown.length;
+  const journeyLayer = journeyActive ? layersTopDown[journeyStep] : null;
+
+  // Auto-expand card when Journey Inside starts
+  useEffect(() => {
+    if (journeyActive) {
+      setCollapsed(false);
+    }
+  }, [journeyActive]);
+
+  // Arrow-key navigation while Journey Inside is active
+  useEffect(() => {
+    if (!journeyActive || !onChangeJourneyStep) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (journeyStep < layersTopDown.length - 1) {
+          onChangeJourneyStep(journeyStep + 1);
+        }
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (journeyStep > 0) {
+          onChangeJourneyStep(journeyStep - 1);
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        onChangeJourneyStep(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [journeyActive, journeyStep, layersTopDown.length, onChangeJourneyStep]);
+
+  const activeLayerId = journeyLayer
+    ? journeyLayer.id
+    : highlightedLayerId ?? pinnedLayerId ?? profile.layers[0]?.id ?? null;
   const activeLayer =
     profile.layers.find((l) => l.id === activeLayerId) ?? profile.layers[0] ?? null;
 
   return (
     <section
       aria-label={`${planet.name} interior cross-section guide`}
-      className="pointer-events-auto w-[280px] sm:w-[304px] rounded-xl border border-slate-800/95 bg-[#0a0f1c]/94 text-slate-100 shadow-2xl overflow-hidden"
+      className="pointer-events-auto w-[290px] sm:w-[320px] rounded-xl border border-slate-800/95 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-800/90">
@@ -98,6 +186,68 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
 
       {!collapsed && (
         <div className="p-3 space-y-2.5">
+          {/* Guided "Journey inside" Launcher or Active Stepper */}
+          {onStartJourney && onChangeJourneyStep && (
+            journeyActive && journeyLayer ? (
+              <div className="rounded-lg border border-amber-400/45 bg-amber-500/10 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className="text-[10.5px] font-semibold text-amber-100 truncate">
+                      Journey Inside · Layer {journeyStep + 1} of {layersTopDown.length}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onChangeJourneyStep(null)}
+                    aria-label="Exit Journey Inside"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#070b14] text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                    <span>Exit</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={journeyStep <= 0}
+                    onClick={() => onChangeJourneyStep(Math.max(0, journeyStep - 1))}
+                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-slate-700/90 bg-[#070b14] text-[11px] font-medium text-slate-200 hover:border-amber-400/50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>Back</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={journeyStep >= layersTopDown.length - 1}
+                    onClick={() =>
+                      onChangeJourneyStep(Math.min(layersTopDown.length - 1, journeyStep + 1))
+                    }
+                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-amber-400/55 bg-amber-500/20 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <span>
+                      {journeyStep >= layersTopDown.length - 1 ? 'At Core' : 'Next Deeper'}
+                    </span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+                <div className="text-[9.5px] text-amber-200/75 text-center">
+                  Use ← / → arrow keys to step from surface to center (Esc to exit)
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onStartJourney}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 hover:bg-amber-500/25 text-xs font-medium text-amber-100 transition-colors cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5 text-amber-300" />
+                <span>Journey inside {planet.name}</span>
+              </button>
+            )
+          )}
+
           {/* Core Summary Strip */}
           <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
             <span>
@@ -121,14 +271,23 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
               {profile.layers.map((layer) => {
                 const widthPct = Math.max(3, (layer.outerFrac - layer.innerFrac) * 100);
                 const isHighlighted = activeLayerId === layer.id;
+                const stepIdx = layersTopDown.findIndex((l) => l.id === layer.id);
                 return (
                   <button
                     key={layer.id}
                     type="button"
                     aria-label={`Highlight ${layer.name}`}
-                    onMouseEnter={() => onHighlightLayer(layer.id)}
-                    onMouseLeave={() => onHighlightLayer(pinnedLayerId)}
+                    onMouseEnter={() => {
+                      if (!journeyActive) onHighlightLayer(layer.id);
+                    }}
+                    onMouseLeave={() => {
+                      if (!journeyActive) onHighlightLayer(pinnedLayerId);
+                    }}
                     onClick={() => {
+                      if (journeyActive && onChangeJourneyStep && stepIdx >= 0) {
+                        onChangeJourneyStep(stepIdx);
+                        return;
+                      }
                       const next = pinnedLayerId === layer.id ? null : layer.id;
                       setPinnedLayerId(next);
                       onHighlightLayer(next);
@@ -154,16 +313,25 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
 
           {/* Interactive Shell List (Surface down to Inner Core) */}
           <div className="space-y-1">
-            {layersTopDown.map((layer) => {
+            {layersTopDown.map((layer, idx) => {
               const isSelected = activeLayerId === layer.id;
               const thicknessPct = Math.round((layer.outerFrac - layer.innerFrac) * 100);
+              const confStyle = CONFIDENCE_STYLES[layer.confidence];
               return (
                 <button
                   key={layer.id}
                   type="button"
-                  onMouseEnter={() => onHighlightLayer(layer.id)}
-                  onMouseLeave={() => onHighlightLayer(pinnedLayerId)}
+                  onMouseEnter={() => {
+                    if (!journeyActive) onHighlightLayer(layer.id);
+                  }}
+                  onMouseLeave={() => {
+                    if (!journeyActive) onHighlightLayer(pinnedLayerId);
+                  }}
                   onClick={() => {
+                    if (journeyActive && onChangeJourneyStep) {
+                      onChangeJourneyStep(idx);
+                      return;
+                    }
                     const next = pinnedLayerId === layer.id ? null : layer.id;
                     setPinnedLayerId(next);
                     onHighlightLayer(next);
@@ -174,7 +342,7 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                       : 'border-slate-800/80 bg-[#060a14] hover:border-slate-700'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="flex items-center gap-1.5 min-w-0">
                       <span
                         aria-hidden="true"
@@ -185,8 +353,16 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                         {layer.name}
                       </span>
                     </span>
-                    <span className="text-[10px] font-mono-tabular text-slate-400 shrink-0">
-                      {thicknessPct}% R
+                    <span className="flex items-center gap-1 shrink-0">
+                      <span
+                        title={confStyle.title}
+                        className={`px-1 py-0.2 rounded border text-[8.5px] font-medium ${confStyle.badgeClass}`}
+                      >
+                        {confStyle.label}
+                      </span>
+                      <span className="text-[10px] font-mono-tabular text-slate-400">
+                        {thicknessPct}% R
+                      </span>
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 mt-0.5 pl-4">
@@ -202,15 +378,34 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
 
           {/* Active Layer Geophysical Detail */}
           {activeLayer && (
-            <div className="pt-2 border-t border-slate-800/80 space-y-1 text-[10px]">
-              <div className="flex items-center justify-between font-mono-tabular text-slate-300">
-                <span className="text-amber-300">{activeLayer.tempRangeK}</span>
-                <span className="text-cyan-300">{activeLayer.pressureRangeGPa}</span>
+            <div className="pt-2 border-t border-slate-800/80 space-y-1.5 text-[10px]">
+              <div className="grid grid-cols-3 gap-1 font-mono-tabular text-[9.5px]">
+                <div className="rounded bg-[#060a14] border border-slate-800/80 px-1.5 py-1">
+                  <div className="text-[8.5px] text-slate-500">Temp</div>
+                  <div className="text-amber-300 truncate">{activeLayer.tempRangeK}</div>
+                </div>
+                <div className="rounded bg-[#060a14] border border-slate-800/80 px-1.5 py-1">
+                  <div className="text-[8.5px] text-slate-500">Pressure</div>
+                  <div className="text-cyan-300 truncate">{activeLayer.pressureRangeGPa}</div>
+                </div>
+                <div className="rounded bg-[#060a14] border border-slate-800/80 px-1.5 py-1">
+                  <div className="text-[8.5px] text-slate-500">Density</div>
+                  <div className="text-emerald-300 truncate">{activeLayer.densityRangeGCm3}</div>
+                </div>
               </div>
-              <p className="text-slate-300 leading-snug">{activeLayer.composition}</p>
+              <p className="text-slate-200 leading-snug">{activeLayer.composition}</p>
+              <div className="text-[9.5px] text-slate-400 leading-snug">
+                <span className="text-slate-500">Source: </span>
+                {activeLayer.source}
+              </div>
               <p className="text-slate-500 leading-snug">{profile.magneticDynamo}</p>
             </div>
           )}
+
+          {/* Permanent scientific honesty notice */}
+          <p className="pt-1.5 border-t border-slate-800/70 text-[9.5px] text-slate-400 italic">
+            {INTERIOR_MODEL_DISCLAIMER}
+          </p>
         </div>
       )}
     </section>

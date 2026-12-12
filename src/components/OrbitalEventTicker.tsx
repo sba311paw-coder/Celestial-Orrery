@@ -372,7 +372,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   return (
     <aside
       aria-label="Upcoming orbital events timeline"
-      className="fixed bottom-0 left-0 right-0 z-40 h-9 flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none"
+      className="fixed bottom-0 left-0 right-0 z-40 h-9 flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >
       {/* Left Label Anchor & Transit/Eclipse Geometry Filter */}
       <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-4 h-full border-r border-slate-800/90 bg-[#0a0f1c] shrink-0">
@@ -488,7 +488,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               <div
                 role="dialog"
                 aria-label="Transit Orbit Alerts Settings"
-                className="pointer-events-auto absolute left-0 bottom-full mb-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50 overflow-hidden"
+                className="pointer-events-auto absolute left-0 bottom-full mb-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50 overflow-hidden hud-popover-up-enter"
               >
                 <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
                   <div className="min-w-0">
@@ -652,7 +652,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                   `${ae.label}: ${ae.planetName} · ${ae.moonName} (${formatEclipsePhaseLabel(ae.phase)}, b=${ae.impactParam.toFixed(2)})`
               )
               .join(' | ')}
-            className={`flex items-center gap-1.5 px-3 h-full border-r text-xs whitespace-nowrap shrink-0 max-w-[52vw] sm:max-w-none overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ${
+            className={`flex items-center gap-1.5 px-3 h-full border-r text-xs whitespace-nowrap shrink-0 max-w-[52vw] sm:max-w-none overflow-hidden transition-colors cursor-pointer hud-status-pill-enter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ${
               primaryEclipse.kind === 'solar-eclipse'
                 ? 'bg-amber-500/12 border-amber-500/40 hover:bg-amber-500/20 focus-visible:ring-amber-400'
                 : 'bg-rose-500/12 border-rose-500/40 hover:bg-rose-500/20 focus-visible:ring-rose-400'

@@ -906,12 +906,72 @@ export function buildPlanetGroup(
 
   // 3. Directional Sunlit-Limb Rayleigh Atmosphere Scattering Rim Shell
   let atmosphereMesh: THREE.Mesh | null = null;
-  const baseAtmosphereOpacity = body.atmosphereOpacity ?? 0.35;
-  if (body.atmosphereColor) {
+  const calibratedAtmoPreset: Record<
+    string,
+    { color: string; terminatorTint: string; opacity: number; shellScale: number; power: number }
+  > = {
+    earth: {
+      color: '#5bb7ff',
+      terminatorTint: '#ff9658',
+      opacity: 0.62,
+      shellScale: 1.036,
+      power: 3.4,
+    },
+    venus: {
+      color: '#f8ebb8',
+      terminatorTint: '#f4c57c',
+      opacity: 0.58,
+      shellScale: 1.042,
+      power: 3.0,
+    },
+    mars: {
+      color: '#d97c54',
+      terminatorTint: '#c96543',
+      opacity: 0.28,
+      shellScale: 1.028,
+      power: 3.9,
+    },
+    jupiter: {
+      color: '#e5d5bc',
+      terminatorTint: '#d6b48c',
+      opacity: 0.26,
+      shellScale: 1.032,
+      power: 4.1,
+    },
+    saturn: {
+      color: '#eadbb4',
+      terminatorTint: '#d5bd8a',
+      opacity: 0.25,
+      shellScale: 1.032,
+      power: 4.1,
+    },
+    uranus: {
+      color: '#8ee6f5',
+      terminatorTint: '#65c4de',
+      opacity: 0.34,
+      shellScale: 1.034,
+      power: 3.6,
+    },
+    neptune: {
+      color: '#5898ff',
+      terminatorTint: '#3e73db',
+      opacity: 0.36,
+      shellScale: 1.034,
+      power: 3.6,
+    },
+  };
+  const atmoPreset = calibratedAtmoPreset[body.id] ?? null;
+  const resolvedAtmoColor = atmoPreset?.color ?? body.atmosphereColor;
+  const baseAtmosphereOpacity = atmoPreset?.opacity ?? body.atmosphereOpacity ?? 0.35;
+  if (resolvedAtmoColor) {
     const atmoMat = new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(body.atmosphereColor) },
+        uColor: { value: new THREE.Color(resolvedAtmoColor) },
+        uTerminatorColor: {
+          value: new THREE.Color(atmoPreset?.terminatorTint ?? resolvedAtmoColor),
+        },
         uOpacity: { value: baseAtmosphereOpacity },
+        uRimPower: { value: atmoPreset?.power ?? 3.6 },
       },
       vertexShader: `
         varying vec3 vNormal;
@@ -930,7 +990,9 @@ export function buildPlanetGroup(
       `,
       fragmentShader: `
         uniform vec3 uColor;
+        uniform vec3 uTerminatorColor;
         uniform float uOpacity;
+        uniform float uRimPower;
         varying vec3 vNormal;
         varying vec3 vViewDir;
         varying vec3 vWorldPos;
@@ -938,16 +1000,21 @@ export function buildPlanetGroup(
         void main() {
           float rim = 1.0 - max(0.0, dot(normalize(vNormal), normalize(vViewDir)));
           float sunDot = dot(normalize(vWorldNormal), normalize(-vWorldPos));
-          float daylight = mix(0.12, 1.25, smoothstep(-0.35, 0.45, sunDot));
-          float glow = pow(rim, 3.6) * uOpacity * daylight;
-          gl_FragColor = vec4(uColor, glow);
+          float daylight = mix(0.04, 1.28, smoothstep(-0.28, 0.45, sunDot));
+          float twilightBand = exp(-pow((sunDot + 0.04) * 5.2, 2.0));
+          vec3 limbColor = mix(uColor, uTerminatorColor, twilightBand * 0.45);
+          float glow = pow(rim, uRimPower) * uOpacity * (daylight + twilightBand * 0.22);
+          gl_FragColor = vec4(limbColor, glow);
         }
       `,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    atmosphereMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.038, 48, 36), atmoMat);
+    atmosphereMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(R * (atmoPreset?.shellScale ?? 1.038), 48, 36),
+      atmoMat
+    );
     atmosphereMesh.scale.y = oblateY;
     tiltGroup.add(atmosphereMesh);
   }

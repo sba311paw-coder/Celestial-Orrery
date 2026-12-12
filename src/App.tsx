@@ -26,6 +26,7 @@ import {
   FileText,
   Glasses,
   Keyboard,
+  Layers,
   Mountain,
   Network,
   Orbit,
@@ -51,6 +52,9 @@ import { DiscoveryPanel } from './components/DiscoveryPanel';
 import { DopplerSpectrographBar } from './components/DopplerSpectrographBar';
 import { ExoplanetArchiveModal } from './components/ExoplanetArchiveModal';
 import { ExoplanetSurfaceModal } from './components/ExoplanetSurfaceModal';
+import { ExtraDimensionsModal } from './components/ExtraDimensionsModal';
+import { StringTheoryView } from './components/StringTheoryView';
+import { BeyondGalaxiesModal } from './components/BeyondGalaxiesModal';
 import {
   FastForwardEventPanel,
   FastForwardWarpHud,
@@ -73,6 +77,10 @@ import {
 import { ParallaxPanel } from './components/ParallaxPanel';
 import { PeriodHistogramOverlay } from './components/PeriodHistogramOverlay';
 import { PlanetInteriorOverlay } from './components/PlanetInteriorOverlay';
+import {
+  buildPlanetaryInteriorProfile,
+  getJourneyLayersSurfaceToCore,
+} from './data/planetaryInteriors';
 import { ResonanceChainOverlay } from './components/ResonanceChainOverlay';
 import { VoyagerMissionPanel } from './components/VoyagerMissionPanel';
 import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
@@ -94,7 +102,9 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   getMoreSystemsList,
   loadDockCollapsedPreference,
+  loadSkyBackgroundPreference,
   saveDockCollapsedPreference,
+  saveSkyBackgroundPreference,
 } from './utils/uiPreferences';
 import { BeltAsteroidProfile } from './data/asteroidBeltCatalog';
 import {
@@ -469,6 +479,10 @@ export default function App() {
     } catch {
       // Ignore invalid stored camera spring preferences
     }
+    next = {
+      ...next,
+      skyBackgroundMode: loadSkyBackgroundPreference(),
+    };
     return next;
   });
   useEffect(() => {
@@ -512,6 +526,9 @@ export default function App() {
     displaySettings.cameraSpringStiffness,
     displaySettings.cameraSpringDamping,
   ]);
+  useEffect(() => {
+    saveSkyBackgroundPreference(displaySettings.skyBackgroundMode);
+  }, [displaySettings.skyBackgroundMode]);
   const [liveEclipsePanelOpen, setLiveEclipsePanelOpen] = useState<boolean>(false);
   const [selectedNasaSpacecraftId, setSelectedNasaSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
@@ -597,6 +614,12 @@ export default function App() {
   const [voyageDwellProgress, setVoyageDwellProgress] = useState<number>(0);
   const voyageFocusTimerRef = useRef<number | null>(null);
   const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const [extraDimensionsOpen, setExtraDimensionsOpen] = useState<boolean>(false);
+  const [stringTheoryViewOpen, setStringTheoryViewOpen] = useState<boolean>(false);
+  const [beyondGalaxiesOpen, setBeyondGalaxiesOpen] = useState<boolean>(false);
+  const [beyondGalaxiesInitialShellId, setBeyondGalaxiesInitialShellId] = useState<
+    string | undefined
+  >(undefined);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
   const toolsBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -647,6 +670,11 @@ export default function App() {
   const [highlightedInteriorLayerId, setHighlightedInteriorLayerId] = useState<string | null>(
     null
   );
+  const [interiorJourneyStep, setInteriorJourneyStep] = useState<number | null>(null);
+  useEffect(() => {
+    setInteriorJourneyStep(null);
+    setHighlightedInteriorLayerId(null);
+  }, [focusedBodyId, activeSystemId]);
   const [discoveryMode, setDiscoveryMode] = useState<boolean>(false);
   const activeToolsCount =
     (discoveryMode ? 1 : 0) +
@@ -814,6 +842,39 @@ export default function App() {
     () => allStarSystems.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0],
     [activeSystemId, allStarSystems]
   );
+
+  const focusedPlanetForInterior = useMemo(
+    () =>
+      focusedBodyId && focusedBodyId !== activeSystem.star.id
+        ? activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null
+        : null,
+    [activeSystem, focusedBodyId]
+  );
+
+  const activeJourneyLayer = useMemo(() => {
+    if (!focusedPlanetForInterior || interiorJourneyStep === null) return null;
+    const layers = getJourneyLayersSurfaceToCore(
+      buildPlanetaryInteriorProfile(focusedPlanetForInterior)
+    );
+    if (interiorJourneyStep < 0 || interiorJourneyStep >= layers.length) return null;
+    return layers[interiorJourneyStep];
+  }, [focusedPlanetForInterior, interiorJourneyStep]);
+
+  const effectiveHighlightedInteriorLayerId = activeJourneyLayer
+    ? activeJourneyLayer.id
+    : highlightedInteriorLayerId;
+
+  const interiorJourneyDepthFrac = activeJourneyLayer
+    ? (activeJourneyLayer.innerFrac + activeJourneyLayer.outerFrac) * 0.5
+    : null;
+
+  const handleStartInteriorJourney = useCallback(() => {
+    if (!focusedPlanetForInterior) return;
+    setDisplaySettings((prev) =>
+      prev.showPlanetInterior ? prev : { ...prev, showPlanetInterior: true }
+    );
+    setInteriorJourneyStep(0);
+  }, [focusedPlanetForInterior]);
 
   const activeSystemResonances = useMemo(
     () => detectSystemResonances(activeSystem, 2.5),
@@ -4307,7 +4368,8 @@ export default function App() {
         onDopplerUpdate={setDopplerSummary}
         onWebXrStatusChange={setWebXrStatus}
         onFastTravelComplete={handleFastTravelComplete}
-        highlightedInteriorLayerId={highlightedInteriorLayerId}
+        highlightedInteriorLayerId={effectiveHighlightedInteriorLayerId}
+        interiorJourneyDepthFrac={interiorJourneyDepthFrac}
         onLagrangeThresholdEntries={handleLagrangeThresholdEntries}
         onOpenLagrangePotentialSurface={(pointId) => {
           setLagrangePotentialPointId(pointId);
@@ -4402,7 +4464,7 @@ export default function App() {
       </div>
 
       {/* Top Navigation & System Switcher Ribbon */}
-      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5">
+      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top">
         {/* Top Row Wrapper on Mobile/Tablet/1280px (transparent via min-[1420px]:contents on Wide Desktop) */}
         <div className="flex items-center justify-between gap-2 min-w-0 min-[1420px]:contents">
           {/* Zone 1: Brand Wordmark */}
@@ -4410,7 +4472,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleResetOverview}
-              className="font-display text-sm sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="font-display text-sm sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer hud-btn-interactive"
             >
               Celestial Orrery
             </button>
@@ -4438,6 +4500,22 @@ export default function App() {
                 <Network className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden 2xl:inline">Star Cluster</span>
                 <span className="2xl:hidden">Cluster</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={stringTheoryViewOpen}
+                onClick={() => setStringTheoryViewOpen((o) => !o)}
+                title="Open interactive 3D String Theory & Calabi–Yau visualization"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
+                  stringTheoryViewOpen
+                    ? 'border-violet-400/65 bg-violet-500/22 text-violet-100'
+                    : 'border-slate-800/90 bg-[#0a0f1c]/95 text-violet-300 hover:text-violet-200 hover:border-violet-500/45'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden 2xl:inline">String Theory</span>
+                <span className="2xl:hidden">String 3D</span>
               </button>
 
               <button
@@ -4499,7 +4577,7 @@ export default function App() {
                 aria-haspopup="menu"
                 onClick={() => setToolsMenuOpen((o) => !o)}
                 title="Analysis tools, charts, Discovery Mode, and export options"
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   toolsMenuOpen || activeToolsCount > 0
                     ? 'border-cyan-400/60 bg-cyan-500/18 text-cyan-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200 hover:text-white hover:border-slate-700'
@@ -4525,7 +4603,7 @@ export default function App() {
               onClick={() => setZenMode((z) => !z)}
               title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
               aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
-              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
             >
               {zenMode ? (
                 <>
@@ -4543,7 +4621,7 @@ export default function App() {
                 ref={toolsMenuRef}
                 role="menu"
                 aria-label="Observatory tools and utilities"
-                className="absolute right-0 top-full mt-2 w-[296px] sm:w-[320px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50"
+                className="absolute right-0 top-full mt-2 w-[296px] sm:w-[320px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50 hud-popover-enter"
               >
                 {/* Simulation Epoch Picker */}
                 <div className="px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
@@ -4893,6 +4971,55 @@ export default function App() {
                       <span>Astronomy Glossary &amp; Resources</span>
                     </span>
                     <span className="font-mono-tabular text-[10px] text-slate-500">Ref</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setStringTheoryViewOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Layers className="w-3.5 h-3.5 text-violet-400" />
+                      <span>3D String Theory View</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-violet-300/90">3D</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setBeyondGalaxiesInitialShellId(undefined);
+                      setBeyondGalaxiesOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Compass className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Beyond the Galaxies &amp; Horizon</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-cyan-300/90">Cosmo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExtraDimensionsOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Layers className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Extra Dimensions &amp; String Theory</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-amber-300/90">Theory</span>
                   </button>
 
                   <button
@@ -5333,6 +5460,7 @@ export default function App() {
           onOpenNotes={() => setNotesOpen(true)}
           onOpenExport={() => setExportModalOpen(true)}
           onOpenSurfaceViewer={() => setSurfaceViewerOpen(true)}
+          onStartInteriorJourney={handleStartInteriorJourney}
           shareUrl={telemetryShareUrl}
           onOpenShareQr={handleOpenOrbitPathShareQr}
         />
@@ -5509,9 +5637,22 @@ export default function App() {
                 <PlanetInteriorOverlay
                   planet={focusedPlanetData}
                   showInterior={displaySettings.showPlanetInterior}
-                  highlightedLayerId={highlightedInteriorLayerId}
+                  highlightedLayerId={effectiveHighlightedInteriorLayerId}
                   onHighlightLayer={setHighlightedInteriorLayerId}
-                  onToggleInterior={() => handleToggleDisplaySetting('showPlanetInterior')}
+                  onToggleInterior={() => {
+                    if (displaySettings.showPlanetInterior) {
+                      setInteriorJourneyStep(null);
+                    }
+                    handleToggleDisplaySetting('showPlanetInterior');
+                  }}
+                  journeyStep={interiorJourneyStep}
+                  onStartJourney={handleStartInteriorJourney}
+                  onChangeJourneyStep={(step) => {
+                    setInteriorJourneyStep(step);
+                    if (step !== null && !displaySettings.showPlanetInterior) {
+                      handleUpdateDisplaySettings({ showPlanetInterior: true });
+                    }
+                  }}
                 />
               ) : null}
             </OverlayPresence>
@@ -5715,6 +5856,10 @@ export default function App() {
                 onToggleGalaxyPositionMode={handleToggleGalaxyPositionMode}
                 onReturnToSolarSystem={handleReturnToSolarSystem}
                 onJumpToSystem={handleSelectSystem}
+                onOpenBeyondGalaxies={(shellId) => {
+                  setBeyondGalaxiesInitialShellId(shellId);
+                  setBeyondGalaxiesOpen(true);
+                }}
                 onClose={handleReturnToSolarSystem}
               />
             </OverlayPresence>
@@ -6189,6 +6334,31 @@ export default function App() {
         isOpen={glossaryOpen}
         initialTermId={glossaryInitialTermId}
         onClose={() => setGlossaryOpen(false)}
+      />
+
+      {/* Extra Dimensions & String Theory Verified Scientific Dossier Modal */}
+      <ExtraDimensionsModal
+        isOpen={extraDimensionsOpen}
+        onClose={() => setExtraDimensionsOpen(false)}
+        onOpenGlossaryTerm={(termId) => handleOpenGlossaryTerm(termId)}
+        onLaunchStringTheoryView={() => setStringTheoryViewOpen(true)}
+      />
+
+      {/* Interactive 3D String Theory & Calabi–Yau Visualization */}
+      <StringTheoryView
+        isOpen={stringTheoryViewOpen}
+        onClose={() => setStringTheoryViewOpen(false)}
+        onOpenScientificDossier={() => {
+          setStringTheoryViewOpen(false);
+          setExtraDimensionsOpen(true);
+        }}
+      />
+
+      {/* Beyond the Galaxies — Latest 2025–2026 Cosmology & Visual Frontier Modal */}
+      <BeyondGalaxiesModal
+        isOpen={beyondGalaxiesOpen}
+        initialShellId={beyondGalaxiesInitialShellId}
+        onClose={() => setBeyondGalaxiesOpen(false)}
       />
 
       {/* WebXR VR, AR & Apple visionOS Setup Guide Modal */}

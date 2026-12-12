@@ -1,39 +1,33 @@
 import type { Express, Request, Response } from 'express';
+import {
+  AI_BRIEFING_DISABLED_ERROR,
+  type AiBriefingEnv,
+  isAiBriefingEnabled as isAiBriefingEnabledPure,
+} from '../server/handlers/briefing';
+import {
+  buildHealthPayload,
+  type ServerHealthPayload,
+} from '../server/handlers/health';
 
-export const AI_BRIEFING_DISABLED_ERROR = "The AI briefing isn't available right now.";
-
-export interface AiBriefingEnv {
-  AI_BRIEFING_ENABLED?: string;
-}
-
-export interface ServerHealthPayload {
-  ok: true;
-  groundingConfigured: boolean;
-  briefingEnabled: boolean;
-}
+export {
+  AI_BRIEFING_DISABLED_ERROR,
+  type AiBriefingEnv,
+  buildHealthPayload,
+  type ServerHealthPayload,
+};
 
 /**
  * Returns true ONLY when AI_BRIEFING_ENABLED is explicitly equal to "true".
- * Missing, empty, "false", or any other value keeps the AI briefing switched OFF.
+ * Defaults to process.env for Node/Express callers.
  */
 export function isAiBriefingEnabled(env: AiBriefingEnv = process.env): boolean {
-  return env.AI_BRIEFING_ENABLED === 'true';
-}
-
-export function buildHealthPayload(params: {
-  groundingConfigured: boolean;
-  briefingEnabled: boolean;
-}): ServerHealthPayload {
-  return {
-    ok: true,
-    groundingConfigured: params.groundingConfigured,
-    briefingEnabled: params.briefingEnabled,
-  };
+  return isAiBriefingEnabledPure(env);
 }
 
 /**
- * Registers GET /api/health and POST /api/astronomy/briefing with the AI_BRIEFING_ENABLED
- * fail-closed gate checked FIRST (before rate limiting, caching, key lookup, or Gemini client creation).
+ * Registers GET /api/health and POST /api/astronomy/briefing on Express with the
+ * AI_BRIEFING_ENABLED fail-closed gate checked FIRST (before rate limiting,
+ * caching, key lookup, or Gemini client creation).
  */
 export function registerHealthAndBriefingRoutes(
   app: Express,

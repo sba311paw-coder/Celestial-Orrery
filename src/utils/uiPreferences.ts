@@ -95,6 +95,55 @@ export function saveTelemetryCardCollapsedPreference(
   }
 }
 
+export type SkyBackgroundMode = 'real-photo' | 'simple-stars';
+
+export const SKY_BACKGROUND_STORAGE_KEY = 'celestial-orrery-sky-background-v1';
+
+/**
+ * Loads the persisted sky background mode ('real-photo' ESO Milky Way panorama
+ * or 'simple-stars' procedural starfield). Defaults to 'real-photo'.
+ */
+export function loadSkyBackgroundPreference(
+  storage?: Pick<Storage, 'getItem'> | null
+): SkyBackgroundMode {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return 'real-photo';
+  try {
+    const raw = target.getItem(SKY_BACKGROUND_STORAGE_KEY);
+    if (raw === 'simple-stars') return 'simple-stars';
+    if (raw === 'real-photo') return 'real-photo';
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'real-photo';
+}
+
+/**
+ * Saves the user's preferred sky background mode.
+ */
+export function saveSkyBackgroundPreference(
+  mode: SkyBackgroundMode,
+  storage?: Pick<Storage, 'setItem'> | null
+): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return;
+  try {
+    target.setItem(SKY_BACKGROUND_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota or restriction errors
+  }
+}
+
 /**
  * Returns every star system that appears after Sol System / A Celestial Voyage
  * (TRAPPIST-1, other built-in exoplanet systems, and any archive-imported systems).

@@ -81,7 +81,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
   return (
     <nav
       aria-label="Navigation History"
-      className="pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 max-w-full shadow-lg"
+      className="pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
     >
       {/* Back / Forward Controls */}
       <div className="flex items-center gap-0.5 shrink-0">
@@ -95,7 +95,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
               : 'No previous location in history'
           }
           aria-label="Navigate back to previous location"
-          className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+          className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
             backEnabled
               ? 'text-slate-200 hover:text-white hover:bg-slate-800/80 cursor-pointer'
               : 'text-slate-600 cursor-not-allowed'
@@ -135,7 +135,10 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
           const isCurrent = idx === history.cursor;
           const isFuture = idx > history.cursor;
           return (
-            <li key={`${entry.key}-${idx}`} className="flex items-center gap-0.5 shrink-0">
+            <li
+              key={`${entry.key}-${idx}`}
+              className="flex items-center gap-0.5 shrink-0 hud-crumb-enter"
+            >
               {idx > 0 && (
                 <ChevronRight
                   className={`w-3 h-3 shrink-0 ${
@@ -156,7 +159,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
                     ? `${entry.label} · ${entry.contextLabel} (${getKindShortTag(entry.kind)})`
                     : `${entry.label} (${getKindShortTag(entry.kind)})`
                 }
-                className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   isCurrent
                     ? `${getKindAccentClass(entry.kind, true)} cursor-default`
                     : isFuture

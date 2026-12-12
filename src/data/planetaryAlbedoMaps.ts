@@ -8,7 +8,7 @@ function nasaMapUrl(bodyId: string): string | undefined {
 
 export type SurfaceMaterialSource = 'procedural' | 'albedo-map';
 export type BodyMaterialOverride = 'global' | SurfaceMaterialSource;
-export type AlbedoMapKind = 'photographic' | 'calibrated-photometric';
+export type AlbedoMapKind = 'photographic' | 'calibrated-photometric' | 'procedural';
 
 export interface AlbedoPbrCalibration {
   /** Base surface roughness when real-world albedo map is active (0..1) */
@@ -45,24 +45,23 @@ export interface PlanetaryAlbedoDescriptor {
  * Curated catalog of real-world planetary albedo map descriptors for all 8 major
  * Solar System planets and all 11 simulated Solar System moons (19 Solar System bodies).
  *
- * Earth, Jupiter, Saturn, and Mercury load bundled high-resolution equirectangular
- * photographic albedo maps; Venus, Mars, Neptune, Luna, Phobos, Deimos, Io, Europa,
+ * Earth, Venus, Mars, Jupiter, Saturn, Neptune, Luna, Phobos, Deimos, Io, Europa,
  * Ganymede, Callisto, Titan, Enceladus, Titania, and Triton load authentic NASA 3D
- * Resources photographic equirectangular mosaics with automatic antimeridian
- * seam-blending, derived photometric roughness/relief maps, and calibrated instant fallbacks.
+ * Resources photographic equirectangular maps via `/api/nasa-3d/`.
+ * Mercury and Uranus do not have bundled/proxied NASA mosaics and remain honestly
+ * labelled as `Procedural (artist's model)`.
  */
 export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDescriptor>> = {
   mercury: {
     bodyId: 'mercury',
     bodyName: 'Mercury',
     category: 'planet',
-    assetUrl: '/src/assets/images/albedo_mercury_map_1796431404869.jpg',
-    mapKind: 'photographic',
-    missionSource: 'NASA MESSENGER MDIS Global Mosaic',
-    shortDatasetLabel: 'MESSENGER MDIS',
+    mapKind: 'procedural',
+    missionSource: "Procedural (artist's model)",
+    shortDatasetLabel: "Procedural (artist's model)",
     geometricAlbedo: 0.142,
     bondAlbedo: 0.088,
-    spectralNote: 'Low-reflectance silicate regolith & Caloris smooth plains',
+    spectralNote: 'Procedural cratered silicate regolith model calibrated to NASA albedo fact sheet',
     pbrCalibration: {
       roughness: 0.94,
       metalness: 0.03,
@@ -94,13 +93,13 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'earth',
     bodyName: 'Earth',
     category: 'planet',
-    assetUrl: '/src/assets/images/albedo_earth_map_1796431397659.jpg',
+    assetUrl: nasaMapUrl('earth'),
     mapKind: 'photographic',
-    missionSource: 'NASA Blue Marble Next Generation (MODIS)',
-    shortDatasetLabel: 'NASA Blue Marble',
+    missionSource: 'NASA Blue Marble Global Map (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Earth (A)',
     geometricAlbedo: 0.367,
     bondAlbedo: 0.306,
-    spectralNote: 'Cloud-free continental biomes, polar ice & specular bathymetry',
+    spectralNote: 'Global continental biomes, polar ice & oceans from NASA 3D Resources',
     pbrCalibration: {
       roughness: 0.88,
       metalness: 0.04,
@@ -132,10 +131,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'jupiter',
     bodyName: 'Jupiter',
     category: 'planet',
-    assetUrl: '/src/assets/images/albedo_jupiter_map_1796431400462.jpg',
+    assetUrl: nasaMapUrl('jupiter'),
     mapKind: 'photographic',
-    missionSource: 'NASA Cassini / Juno Cylindrical Global Mosaic',
-    shortDatasetLabel: 'Cassini / Juno Mosaic',
+    missionSource: 'NASA Cassini / Hubble Global Map (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Jupiter',
     geometricAlbedo: 0.538,
     bondAlbedo: 0.503,
     spectralNote: 'Ammonia-cloud zonal belts, festoons & Great Red Spot anticyclone',
@@ -151,10 +150,10 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'saturn',
     bodyName: 'Saturn',
     category: 'planet',
-    assetUrl: '/src/assets/images/albedo_saturn_map_1796431402201.jpg',
+    assetUrl: nasaMapUrl('saturn'),
     mapKind: 'photographic',
-    missionSource: 'NASA Cassini ISS True-Color Global Mosaic',
-    shortDatasetLabel: 'Cassini ISS Mosaic',
+    missionSource: 'NASA Cassini / Voyager Global Map (NASA 3D Resources)',
+    shortDatasetLabel: 'NASA Saturn',
     geometricAlbedo: 0.499,
     bondAlbedo: 0.342,
     spectralNote: 'Silky butterscotch ammonia haze bands & polar vortex hood',
@@ -170,12 +169,12 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'uranus',
     bodyName: 'Uranus',
     category: 'planet',
-    mapKind: 'calibrated-photometric',
-    missionSource: 'Voyager 2 / HST Calibrated Methane Albedo',
-    shortDatasetLabel: 'Voyager 2 / HST',
+    mapKind: 'procedural',
+    missionSource: "Procedural (artist's model)",
+    shortDatasetLabel: "Procedural (artist's model)",
     geometricAlbedo: 0.488,
     bondAlbedo: 0.3,
-    spectralNote: 'Red-absorbing CH4 troposphere with bright seasonal polar collar',
+    spectralNote: 'Procedural methane-haze model calibrated to NASA albedo fact sheet',
     pbrCalibration: {
       roughness: 0.72,
       metalness: 0.0,
@@ -446,6 +445,11 @@ export function getPlanetaryAlbedoDescriptor(
   return PLANETARY_ALBEDO_CATALOG[bodyId] ?? null;
 }
 
+export function hasRealSurfaceMap(bodyId: string | null | undefined): boolean {
+  const desc = getPlanetaryAlbedoDescriptor(bodyId);
+  return Boolean(desc && desc.mapKind === 'photographic' && desc.assetUrl);
+}
+
 export function isAlbedoMapSupportedBody(bodyId: string | null | undefined): boolean {
   return getPlanetaryAlbedoDescriptor(bodyId) !== null;
 }
@@ -453,14 +457,15 @@ export function isAlbedoMapSupportedBody(bodyId: string | null | undefined): boo
 /**
  * Resolves the effective surface material source for any planet or moon ID,
  * respecting per-body overrides while safely falling back to `'procedural'`
- * for exoplanets and minor bodies without real-world albedo observations.
+ * for bodies without a real photographic surface map (e.g., Mercury, Uranus,
+ * exoplanets, and minor bodies).
  */
 export function resolveEffectiveMaterialSource(
   bodyId: string,
   globalSource: SurfaceMaterialSource,
   overrides?: Readonly<Record<string, SurfaceMaterialSource>> | null
 ): SurfaceMaterialSource {
-  if (!isAlbedoMapSupportedBody(bodyId)) {
+  if (!hasRealSurfaceMap(bodyId)) {
     return 'procedural';
   }
   const override = overrides?.[bodyId];

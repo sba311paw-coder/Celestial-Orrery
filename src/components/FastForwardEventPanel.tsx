@@ -87,7 +87,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
     <section
       role="dialog"
       aria-label="Fast Forward to Orbital Event"
-      className="pointer-events-auto fixed bottom-12 left-3 sm:left-4 z-40 w-[min(430px,calc(100vw-24px))] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+      className="pointer-events-auto fixed bottom-12 left-3 sm:left-4 z-40 w-[min(430px,calc(100vw-24px))] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">

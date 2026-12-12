@@ -10,6 +10,7 @@ import {
   Crosshair,
   Database,
   ExternalLink,
+  Eye,
   Globe2,
   Layers,
   Loader2,
@@ -35,8 +36,17 @@ import {
   computeSchwarzschildRadiusKm,
   EXTRAGALACTIC_BLACK_HOLES,
   formatSchwarzschildRadius,
+  getExtragalacticBlackHoleByHostGalaxyId,
   MILKY_WAY_BLACK_HOLES,
+  NASA_SVS_BLACK_HOLE_GUIDE,
 } from '../data/blackHoles';
+import {
+  computeBlackHolePhysics,
+  formatBhAngularMicroarcsec,
+  formatBhLength,
+  formatHawkingTemp,
+} from '../data/blackHolePhysics';
+import { buildSpaceImageProxyUrl } from '../three/realSkySphere';
 import {
   COSMIC_WEB_ATTRIBUTION,
   CosmicScaleMode,
@@ -59,6 +69,7 @@ import {
   GalaxyRegionFilter,
   GalaxySceneNode,
   galaxyZoomSliderToDistance,
+  getGalaxyImageSearchQuery,
   MILKY_WAY_LANDMARKS,
   MILKY_WAY_SPIRAL_ARMS,
   MILKY_WAY_STRUCTURES,
@@ -71,6 +82,9 @@ import {
   InteriorAnatomyLayer,
 } from '../data/galaxyInteriors';
 import { getNasaSupernovaAssetByLandmarkId } from '../data/nasa3dResources';
+import { BlackHoleCloseUpModal } from './BlackHoleCloseUpModal';
+import { GalaxyRealImagesStrip } from './GalaxyRealImagesStrip';
+import { RealAstronomyPhotoCard } from './RealAstronomyPhotoCard';
 
 const SIMBAD_QUICK_EXAMPLES = ['NGC 1275', '3C 273', 'Abell 2218', 'Betelgeuse'] as const;
 
@@ -114,6 +128,7 @@ interface GalaxyExplorerPanelProps {
   onToggleGalaxyPositionMode?: (enabled?: boolean) => void;
   onReturnToSolarSystem: () => void;
   onJumpToSystem?: (systemId: string) => void;
+  onOpenBeyondGalaxies?: (shellId?: string) => void;
   onClose: () => void;
 }
 
@@ -377,6 +392,163 @@ const InteriorAnatomyViewer: React.FC<{
   );
 };
 
+const BlackHoleScienceDetails: React.FC<{
+  blackHole: BlackHoleRecord;
+  onOpenCloseUp: (bh: BlackHoleRecord) => void;
+  showHeader?: boolean;
+}> = ({ blackHole, onOpenCloseUp, showHeader = false }) => {
+  const physics = useMemo(
+    () => computeBlackHolePhysics(blackHole.massSolar, blackHole.distanceLy),
+    [blackHole.massSolar, blackHole.distanceLy]
+  );
+
+  const ehtSrc = blackHole.ehtImage ? buildSpaceImageProxyUrl(blackHole.ehtImage.imageUrl) : null;
+  const svsSrc = buildSpaceImageProxyUrl(NASA_SVS_BLACK_HOLE_GUIDE.imageUrl);
+
+  return (
+    <div className="space-y-2">
+      {showHeader && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className="w-2.5 h-2.5 rounded-full bg-black shrink-0"
+              style={{ boxShadow: `0 0 0 1.5px ${blackHole.colorHex}` }}
+            />
+            <span className="text-[11px] font-semibold text-amber-200 truncate">
+              Central Black Hole: {blackHole.name}
+            </span>
+          </div>
+          <span className="font-mono-tabular text-[10px] text-amber-300/90 shrink-0">
+            {blackHole.massLabel}
+          </span>
+        </div>
+      )}
+
+      {/* General Relativity Physics Metrics */}
+      <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[10px]">
+        <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+          <div className="text-[9px] text-slate-500">Event Horizon (Rₛ)</div>
+          <div className="text-cyan-200 font-medium truncate">
+            {formatBhLength(physics.schwarzschildRadiusKm)}
+          </div>
+        </div>
+        <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+          <div className="text-[9px] text-slate-500">Photon Sphere (1.5 Rₛ)</div>
+          <div className="text-amber-200 font-medium truncate">
+            {formatBhLength(physics.photonSphereKm)}
+          </div>
+        </div>
+        <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+          <div className="text-[9px] text-slate-500">ISCO (3 Rₛ, non-spin)</div>
+          <div className="text-sky-200 font-medium truncate">
+            {formatBhLength(physics.iscoKm)}
+          </div>
+        </div>
+        <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+          <div className="text-[9px] text-slate-500">Shadow (≈5.2 Rₛ)</div>
+          <div className="text-orange-200 font-medium truncate">
+            {formatBhLength(physics.shadowDiameterKm)}
+          </div>
+          <div className="text-[9px] text-slate-400 truncate">
+            Apparent: {formatBhAngularMicroarcsec(physics.shadowAngularMicroarcsec)}
+          </div>
+        </div>
+        <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+          <div className="text-[9px] text-slate-500">Hawking Temp</div>
+          <div className="text-violet-200 font-medium truncate">
+            {formatHawkingTemp(physics.hawkingTempK)}
+          </div>
+        </div>
+        <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
+          <div className="text-[9px] text-slate-500">Spaghettification (~100 g)</div>
+          <div className="text-rose-200 font-medium truncate">
+            {formatBhLength(physics.spaghettificationRadiusKm)}
+          </div>
+          <div className="text-[9px] text-slate-400 truncate">
+            {physics.spaghettificationInsideHorizon ? 'Inside horizon' : 'Outside horizon'}
+          </div>
+        </div>
+      </div>
+
+      {/* Real Event Horizon Telescope Radio Image (Sgr A* & M87*) */}
+      {blackHole.ehtImage && ehtSrc && (
+        <div className="rounded-lg border border-amber-500/35 bg-[#080d1a] overflow-hidden">
+          <div className="relative bg-black">
+            <img
+              src={ehtSrc}
+              alt={`${blackHole.name} — Event Horizon Telescope radio image`}
+              loading="lazy"
+              className="w-full h-28 object-cover"
+            />
+            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 border border-emerald-400/40 text-[9px] font-medium text-emerald-200">
+              Real EHT radio image
+            </span>
+          </div>
+          <div className="p-2 space-y-1 text-[10px]">
+            <div className="text-amber-200/95 font-medium">
+              Measured EHT ring: {blackHole.ehtImage.measuredRingUas}
+            </div>
+            <p className="text-slate-400 leading-snug">{blackHole.ehtImage.caption}</p>
+            <div className="flex items-center justify-between gap-2 pt-0.5 text-[9px] text-slate-400">
+              <span className="truncate">
+                {blackHole.ehtImage.credit} · {blackHole.ehtImage.license}
+              </span>
+              <a
+                href={blackHole.ehtImage.sourcePageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 text-cyan-300 hover:text-cyan-200 shrink-0"
+              >
+                <span>Source</span>
+                <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive GR Ray-Bending Close-Up Launcher */}
+      <button
+        type="button"
+        onClick={() => onOpenCloseUp(blackHole)}
+        className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-cyan-400/55 bg-cyan-500/18 hover:bg-cyan-500/28 text-xs font-medium text-cyan-100 transition-colors cursor-pointer"
+      >
+        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>See it up close</span>
+      </button>
+
+      {/* NASA SVS 13326 Visual Guide Card */}
+      <a
+        href={NASA_SVS_BLACK_HOLE_GUIDE.sourcePageUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-800/85 bg-[#090f1e] hover:border-cyan-400/45 transition-colors group"
+      >
+        <img
+          src={svsSrc}
+          alt="NASA SVS 13326 labeled accretion disk diagram"
+          loading="lazy"
+          className="w-16 h-11 rounded object-cover border border-slate-800 shrink-0 bg-black"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] font-semibold text-slate-100 group-hover:text-cyan-200 truncate">
+              {NASA_SVS_BLACK_HOLE_GUIDE.title}
+            </span>
+            <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" aria-hidden="true" />
+          </div>
+          <p className="text-[9px] text-slate-400 line-clamp-2 leading-snug">
+            {NASA_SVS_BLACK_HOLE_GUIDE.summary}
+          </p>
+          <div className="text-[9px] text-slate-500 truncate mt-0.5">
+            {NASA_SVS_BLACK_HOLE_GUIDE.credit}
+          </div>
+        </div>
+      </a>
+    </div>
+  );
+};
+
 const EMPTY_COSMIC_WEB_NODES: CosmicWebSceneNode[] = [];
 const DEFAULT_GALAXY_SCREEN_POS = { x: 0, y: 0 };
 
@@ -420,6 +592,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   onToggleGalaxyPositionMode,
   onReturnToSolarSystem,
   onJumpToSystem,
+  onOpenBeyondGalaxies,
   onClose,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
@@ -428,6 +601,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   const [simbadLoading, setSimbadLoading] = useState(false);
   const [simbadResult, setSimbadResult] = useState<CatalogLookupResult | null>(null);
   const [simbadError, setSimbadError] = useState<string | null>(null);
+  const [closeUpBlackHole, setCloseUpBlackHole] = useState<BlackHoleRecord | null>(null);
   const padRef = useRef<HTMLDivElement | null>(null);
   const padDraggingRef = useRef<boolean>(false);
 
@@ -564,7 +738,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   return (
     <aside
       aria-label="Galaxy and Local Group Navigator"
-      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[384px] max-h-[52dvh] lg:max-h-[calc(100vh-236px)] flex flex-col rounded-xl border border-violet-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[384px] max-h-[52dvh] lg:max-h-[calc(100vh-236px)] flex flex-col rounded-xl border border-violet-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-violet"
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
@@ -1475,6 +1649,10 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </p>
               </div>
 
+              <GalaxyRealImagesStrip
+                query={getGalaxyImageSearchQuery(enteredGalaxyNode.galaxy)}
+              />
+
               {/* Active Interior Object Telemetry + Cutaway Card */}
               {selectedInteriorObject && (
                 <div className="rounded-lg border border-cyan-400/45 bg-[#091223] p-3 space-y-2.5">
@@ -1666,32 +1844,25 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Schwarzschild Radius</div>
-                      <div className="text-cyan-200 font-medium">
-                        {formatSchwarzschildRadius(
-                          computeSchwarzschildRadiusKm(selectedBlackHole.massSolar)
-                        )}
-                      </div>
-                    </div>
-                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
                       <div className="text-[9px] text-slate-500">Distance from Earth</div>
                       <div className="text-sky-200 font-medium">
                         {selectedBlackHole.distanceLabel}
                       </div>
                     </div>
-                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Constellation</div>
+                    <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80 col-span-2">
+                      <div className="text-[9px] text-slate-500">Constellation · Environment</div>
                       <div className="text-violet-200 font-medium truncate">
-                        {selectedBlackHole.constellation}
+                        {selectedBlackHole.constellation} · {selectedBlackHole.environmentLabel}
                       </div>
                     </div>
                   </div>
 
+                  <BlackHoleScienceDetails
+                    blackHole={selectedBlackHole}
+                    onOpenCloseUp={setCloseUpBlackHole}
+                  />
+
                   <div className="rounded-lg border border-slate-800/80 bg-[#0b1222] p-2.5 space-y-1 text-[10px]">
-                    <div className="text-slate-400 font-mono-tabular">
-                      <span className="text-slate-500">System: </span>
-                      {selectedBlackHole.environmentLabel}
-                    </div>
                     <div className="text-slate-400 font-mono-tabular">
                       <span className="text-slate-500">Method: </span>
                       {selectedBlackHole.discoveryMethod}
@@ -1810,6 +1981,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     {selectedLandmark.highlights}
                   </p>
 
+                  <RealAstronomyPhotoCard
+                    entityId={selectedLandmark.id}
+                    queryName={selectedLandmark.name}
+                    category="nebula"
+                    accent="violet"
+                    compact
+                  />
+
                   <PlanetaryAtmosphereTelemetry
                     data={selectedLandmark.planetaryData}
                     onJumpToSystem={onJumpToSystem}
@@ -1874,6 +2053,13 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   <p className="text-[11px] text-slate-400 leading-relaxed">
                     {MILKY_WAY_SUMMARY.notes}
                   </p>
+                  <RealAstronomyPhotoCard
+                    entityId="gal-milky-way"
+                    queryName="Milky Way Galactic Center"
+                    category="galaxy"
+                    accent="violet"
+                    compact
+                  />
                   {milkyWayNode && (
                     <PlanetaryAtmosphereTelemetry
                       data={milkyWayNode.galaxy.planetaryData}
@@ -1959,6 +2145,34 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 data={selectedGalaxyNode.galaxy.planetaryData}
                 onJumpToSystem={onJumpToSystem}
               />
+
+              <RealAstronomyPhotoCard
+                entityId={selectedGalaxyNode.galaxy.id}
+                queryName={selectedGalaxyNode.galaxy.name}
+                category="galaxy"
+                accent="violet"
+                compact
+              />
+
+              <GalaxyRealImagesStrip
+                query={getGalaxyImageSearchQuery(selectedGalaxyNode.galaxy)}
+              />
+
+              {(() => {
+                const hostBlackHole = getExtragalacticBlackHoleByHostGalaxyId(
+                  selectedGalaxyNode.galaxy.id
+                );
+                if (!hostBlackHole) return null;
+                return (
+                  <div className="rounded-lg border border-amber-500/30 bg-[#060a15] p-2.5 space-y-2">
+                    <BlackHoleScienceDetails
+                      blackHole={hostBlackHole}
+                      onOpenCloseUp={setCloseUpBlackHole}
+                      showHeader
+                    />
+                  </div>
+                );
+              })()}
 
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 {selectedGalaxyNode.galaxy.notes}
@@ -2082,6 +2296,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
               </div>
 
+              <RealAstronomyPhotoCard
+                entityId={selectedCosmicWebNode.record.id}
+                queryName={selectedCosmicWebNode.record.name}
+                category="deep-field"
+                accent="violet"
+                compact
+              />
+
               <p className="text-[11px] text-slate-300 leading-relaxed">
                 {selectedCosmicWebNode.record.notes}
               </p>
@@ -2105,6 +2327,28 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   </button>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* Beyond the Galaxies 2025–2026 Frontier Quick Launch Banner (Cosmic Web Mode) */}
+          {!enteredGalaxyNode && scaleMode === 'cosmic-web' && onOpenBeyondGalaxies && (
+            <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-violet-950/20 flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-violet-100 truncate">
+                  What Lies Beyond the Galaxies?
+                </div>
+                <div className="text-[10px] text-slate-400 truncate">
+                  Quipu · Voids · JWST MoM-z14 · CMB Wall · Naked-Eye vs. Telescope
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenBeyondGalaxies()}
+                className="shrink-0 inline-flex items-center gap-1 rounded-md border border-violet-400/50 bg-violet-500/20 hover:bg-violet-500/30 px-2.5 py-1.5 text-[11px] font-medium text-violet-100 transition-colors cursor-pointer"
+              >
+                <Compass className="w-3 h-3" />
+                <span>Explore</span>
+              </button>
             </div>
           )}
 
@@ -2331,21 +2575,23 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       computeSchwarzschildRadiusKm(bh.massSolar)
                     );
                     return (
-                      <button
+                      <div
                         key={bh.id}
-                        type="button"
-                        onClick={() => {
-                          if (bh.hostGalaxyId) {
-                            onSelectGalaxy(bh.hostGalaxyId);
-                          }
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors ${
                           isHostSelected
                             ? 'border-amber-400/60 bg-amber-500/15 text-white'
                             : 'border-slate-800/80 bg-[#070b14] hover:border-amber-500/45 text-slate-200'
                         }`}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (bh.hostGalaxyId) {
+                              onSelectGalaxy(bh.hostGalaxyId);
+                            }
+                          }}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                        >
                           <span
                             className="w-2.5 h-2.5 rounded-full bg-black shrink-0"
                             style={{ boxShadow: `0 0 0 1.5px ${bh.colorHex}` }}
@@ -2358,11 +2604,16 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                               <span>rₛ {rsLabel}</span>
                             </div>
                           </div>
-                        </div>
-                        <span className="font-mono-tabular text-[10px] text-violet-300 shrink-0">
-                          {bh.distanceLabel}
-                        </span>
-                      </button>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCloseUpBlackHole(bh)}
+                          title={`See ${bh.name} up close`}
+                          className="px-1.5 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 shrink-0 cursor-pointer"
+                        >
+                          Close-up
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -2556,6 +2807,12 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
             </div>
           )}
         </div>
+      )}
+      {closeUpBlackHole && (
+        <BlackHoleCloseUpModal
+          blackHole={closeUpBlackHole}
+          onClose={() => setCloseUpBlackHole(null)}
+        />
       )}
     </aside>
   );

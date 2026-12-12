@@ -22,6 +22,7 @@ import {
   StarClusterSpectralFilter,
 } from '../data/starClusterCatalog';
 import { StarClusterBubbleChart } from './StarClusterBubbleChart';
+import { RealAstronomyPhotoCard } from './RealAstronomyPhotoCard';
 
 interface StarClusterPanelProps {
   originSystemName: string;
@@ -84,7 +85,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
   return (
     <aside
       aria-label="Star Cluster View Navigator"
-      className="pointer-events-auto w-[min(318px,calc(100vw-1.5rem))] sm:w-[356px] max-h-[45dvh] lg:max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-indigo-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+      className="pointer-events-auto w-[min(318px,calc(100vw-1.5rem))] sm:w-[356px] max-h-[45dvh] lg:max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-indigo-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-indigo"
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
@@ -343,6 +344,14 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                   </span>
                 )}
               </div>
+
+              <RealAstronomyPhotoCard
+                entityId={selectedNode.star.id}
+                queryName={selectedNode.star.name}
+                category="star"
+                accent="indigo"
+                compact
+              />
 
               <div className="flex items-center gap-2 pt-0.5">
                 <button

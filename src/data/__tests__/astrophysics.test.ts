@@ -3502,11 +3502,17 @@ describe('Dynamic surface material system (Procedural vs. Real-World Planetary A
       expect(desc!.pbrCalibration.roughness).toBeLessThanOrEqual(1);
     }
 
-    // Photographic equirectangular hero maps are configured for Earth, Jupiter, Saturn, Mercury
-    for (const photoId of ['earth', 'jupiter', 'saturn', 'mercury']) {
+    // Real NASA-3D-Resources photographic equirectangular maps for Earth, Jupiter, Saturn (no bundled non-NASA files)
+    for (const photoId of ['earth', 'jupiter', 'saturn']) {
       const desc = PLANETARY_ALBEDO_CATALOG[photoId];
       expect(desc.mapKind).toBe('photographic');
-      expect(desc.assetUrl).toMatch(/^\/src\/assets\/images\/albedo_/);
+      expect(desc.assetUrl).toMatch(/^\/api\/nasa-3d\//);
+    }
+    // Mercury & Uranus stay honestly procedural with no fake NASA mosaic asset
+    for (const procId of ['mercury', 'uranus']) {
+      const desc = PLANETARY_ALBEDO_CATALOG[procId];
+      expect(desc.mapKind).toBe('procedural');
+      expect(desc.assetUrl).toBeUndefined();
     }
 
     const solar = STAR_SYSTEMS.find((s) => s.id === 'solar')!;

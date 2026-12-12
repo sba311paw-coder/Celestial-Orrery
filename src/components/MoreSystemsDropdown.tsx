@@ -303,7 +303,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
             }
           : undefined
       }
-      className="fixed z-[90] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden"
+      className="fixed z-[90] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-popover-enter"
     >
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800/90 bg-[#070b14]">
         <span className="text-[11px] font-medium text-slate-300">Exoplanet &amp; Archive Systems</span>
@@ -412,7 +412,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
             ? `${activeSystem.name} · ${activeSystem.star.spectralOrClass} — click to switch star system`
             : 'Switch to TRAPPIST-1, exoplanet systems, and imported archive systems'
         }
-        className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${triggerClass}`}
+        className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${triggerClass}`}
       >
         <span className="max-w-[128px] truncate">{triggerLabel}</span>
         {isActiveInMenu && activeSpectralCode ? (

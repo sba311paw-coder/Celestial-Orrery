@@ -5,6 +5,13 @@ import {
   VrEnvironmentPreset,
 } from '../data/vrEnvironments';
 
+import {
+  buildSpaceImageProxyUrl,
+  ESO_MILKY_WAY_PUB_URL,
+  ESO_MILKY_WAY_SCREEN_URL,
+  isLowMemoryOrMobileDevice,
+} from './realSkySphere';
+
 export const VR_ENVIRONMENT_DOME_RADIUS = 385;
 
 export interface BuiltVrEnvironmentDome {
@@ -17,7 +24,8 @@ export interface BuiltVrEnvironmentDome {
     dt: number,
     envId: VrEnvironmentId,
     shouldShow: boolean,
-    anchorPos: THREE.Vector3
+    anchorPos: THREE.Vector3,
+    useRealSkyInOpenSpace?: boolean
   ) => void;
   /** Current smoothed visibility opacity (0..1) for harmonizing scene fog/starfield. */
   getCurrentOpacity: () => number;
@@ -132,11 +140,56 @@ export function buildVrEnvironmentDome(maxAnisotropy = 4): BuiltVrEnvironmentDom
   const loadingIds = new Set<VrEnvironmentId>();
 
   let activeEnvId: VrEnvironmentId = 'deep-space';
+  let activeOpenSpaceRealSky = false;
   let smoothedOpacity = 0;
   let disposed = false;
 
   const targetTint = new THREE.Color('#ffffff');
   const targetRingColor = new THREE.Color('#22d3ee');
+
+  const applyOpenSpaceRealSkyTexture = () => {
+    const cached = textureCache.get('deep-space');
+    if (cached) {
+      if (domeMat.map !== cached) {
+        domeMat.map = cached;
+        domeMat.needsUpdate = true;
+      }
+      return;
+    }
+
+    if (loadingIds.has('deep-space') || typeof document === 'undefined') return;
+    loadingIds.add('deep-space');
+
+    const preferredUrl = isLowMemoryOrMobileDevice()
+      ? ESO_MILKY_WAY_SCREEN_URL
+      : ESO_MILKY_WAY_PUB_URL;
+
+    textureLoader.load(
+      buildSpaceImageProxyUrl(preferredUrl),
+      (loadedTex) => {
+        loadingIds.delete('deep-space');
+        if (disposed) {
+          loadedTex.dispose();
+          return;
+        }
+        loadedTex.colorSpace = THREE.SRGBColorSpace;
+        loadedTex.wrapS = THREE.RepeatWrapping;
+        loadedTex.wrapT = THREE.ClampToEdgeWrapping;
+        loadedTex.anisotropy = Math.max(1, maxAnisotropy);
+        loadedTex.needsUpdate = true;
+        textureCache.set('deep-space', loadedTex);
+
+        if (activeEnvId === 'deep-space' && activeOpenSpaceRealSky) {
+          domeMat.map = loadedTex;
+          domeMat.needsUpdate = true;
+        }
+      },
+      undefined,
+      () => {
+        loadingIds.delete('deep-space');
+      }
+    );
+  };
 
   const applyEnvironmentTexture = (preset: VrEnvironmentPreset) => {
     if (preset.id === 'deep-space' || !preset.textureUrl) return;
@@ -199,25 +252,48 @@ export function buildVrEnvironmentDome(maxAnisotropy = 4): BuiltVrEnvironmentDom
     dt: number,
     envId: VrEnvironmentId,
     shouldShow: boolean,
-    anchorPos: THREE.Vector3
+    anchorPos: THREE.Vector3,
+    useRealSkyInOpenSpace = false
   ) => {
     const preset = getVrEnvironmentPreset(envId);
+    const wantsOpenSpaceRealSky = envId === 'deep-space' && shouldShow && useRealSkyInOpenSpace;
 
-    if (envId !== activeEnvId) {
+    if (envId !== activeEnvId || wantsOpenSpaceRealSky !== activeOpenSpaceRealSky) {
       activeEnvId = envId;
+      activeOpenSpaceRealSky = wantsOpenSpaceRealSky;
       if (preset.id !== 'deep-space') {
         applyEnvironmentTexture(preset);
-        domeMesh.rotation.y = preset.yawOffsetRad;
+        domeMesh.rotation.set(0, preset.yawOffsetRad, 0);
         targetTint.set(preset.domeTintHex);
         domeMat.color.copy(targetTint);
         targetRingColor.set(preset.horizonRingHex);
         deckRingMat.color.copy(targetRingColor);
+      } else if (wantsOpenSpaceRealSky) {
+        applyOpenSpaceRealSkyTexture();
+        domeMesh.rotation.set(
+          THREE.MathUtils.degToRad(60.19),
+          Math.PI + THREE.MathUtils.degToRad(32.93),
+          THREE.MathUtils.degToRad(-28.0)
+        );
+        targetTint.set('#d8e4ff');
+        domeMat.color.copy(targetTint);
+        targetRingColor.set('#38bdf8');
+        deckRingMat.color.copy(targetRingColor);
       }
     } else if (shouldShow && preset.id !== 'deep-space' && !domeMat.map) {
       applyEnvironmentTexture(preset);
+    } else if (wantsOpenSpaceRealSky && domeMat.map !== textureCache.get('deep-space')) {
+      applyOpenSpaceRealSkyTexture();
     }
 
-    const targetOpacity = shouldShow ? preset.domeOpacity : 0;
+    const openSpaceLoaded = textureCache.has('deep-space');
+    const targetOpacity = wantsOpenSpaceRealSky
+      ? openSpaceLoaded
+        ? 0.92
+        : 0
+      : shouldShow
+        ? preset.domeOpacity
+        : 0;
     const clampedDt = Math.min(0.1, Math.max(0.001, dt));
     smoothedOpacity = THREE.MathUtils.damp(smoothedOpacity, targetOpacity, 6.5, clampedDt);
 
@@ -230,7 +306,7 @@ export function buildVrEnvironmentDome(maxAnisotropy = 4): BuiltVrEnvironmentDom
     root.visible = true;
     root.position.copy(anchorPos);
     domeMat.opacity = smoothedOpacity;
-    deckRingMat.opacity = smoothedOpacity * 0.22;
+    deckRingMat.opacity = wantsOpenSpaceRealSky ? 0 : smoothedOpacity * 0.22;
   };
 
   const dispose = () => {

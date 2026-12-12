@@ -82,12 +82,12 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="astronomy-glossary-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#020409]/85"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#020409]/85 hud-modal-backdrop-enter"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-5xl h-[86dvh] max-h-[760px] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-5xl h-[86dvh] max-h-[760px] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-modal-dialog-enter">
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-800/90 bg-[#070b14]">
           <div className="flex items-center gap-2.5 min-w-0">

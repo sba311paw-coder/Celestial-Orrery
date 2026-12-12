@@ -239,7 +239,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
       aria-label={`${planet.name} Moon Phases`}
       onPointerEnter={() => setIsHovered(true)}
       onPointerLeave={() => setIsHovered(false)}
-      className="pointer-events-auto w-[280px] sm:w-[316px] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl overflow-hidden min-h-0"
+      className="pointer-events-auto w-[280px] sm:w-[316px] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl overflow-hidden min-h-0 hud-shimmer-panel"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/80 shrink-0">

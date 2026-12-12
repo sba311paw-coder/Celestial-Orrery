@@ -885,6 +885,96 @@ export const ASTRONOMY_GLOSSARY_ENTRIES: GlossaryEntry[] = [
       },
     ],
   },
+  {
+    id: 'extra-dimensions',
+    term: 'Extra Spatial Dimensions (Theoretical)',
+    symbolOrUnit: '4D Observed · <50 μm Bound',
+    category: 'galaxies-cosmology',
+    categoryLabel: 'Galaxies & Cosmology',
+    shortDefinition:
+      'Hypothetical spatial dimensions beyond the three observed dimensions of length, width, and height—unverified experimentally and tightly constrained by physics tests.',
+    detailedExplanation:
+      'Every direct observation—from planetary orbits and LIGO gravitational-wave propagation (GW170817, measuring D = 4.02 +0.07/−0.10) to University of Washington Eöt-Wash torsion balances (testing Newton’s 1/r² law below ~50 μm) and CERN LHC ATLAS/CMS multi-TeV searches—confirms 4D spacetime (3 space + 1 time). Extra spatial dimensions remain unverified theoretical proposals (such as ADD, Randall–Sundrum, or Planck-scale compactification) aimed at unifying gravity with quantum mechanics.',
+    formulaOrBenchmark: 'Observed: 3 + 1 = 4D  |  Eöt-Wash 1/r² verified < 50 μm',
+    relatedTermIds: ['string-m-theory', 'calabi-yau-manifold', 'ads-cft-holography'],
+    resources: [
+      {
+        label: 'Extra Dimensions, Gravitons, and Tiny Black Holes',
+        organization: 'CERN',
+        url: 'https://home.cern/science/physics/extra-dimensions-gravitons-and-tiny-black-holes',
+      },
+      {
+        label: 'Eöt-Wash Short-Range Gravity Experiments',
+        organization: 'University of Washington',
+        url: 'https://www.npl.washington.edu/eotwash/',
+      },
+    ],
+  },
+  {
+    id: 'string-m-theory',
+    term: 'Superstring Theory & M-Theory (10D / 11D)',
+    symbolOrUnit: '10D / 11D · Unverified Theory',
+    category: 'galaxies-cosmology',
+    categoryLabel: 'Galaxies & Cosmology',
+    shortDefinition:
+      'Unverified theoretical quantum-gravity frameworks modeling fundamental particles as 1D vibrating strings (10D) or higher-dimensional branes (11D M-theory).',
+    detailedExplanation:
+      'In superstring theory, quantum anomaly cancellation requires 10 spacetime dimensions (9 space + 1 time), with closed string loops naturally producing a spin-2 graviton. In 1995, Edward Witten showed that dualities link all five consistent 10D superstring theories into 11-dimensional M-theory (10 space + 1 time) containing 2-branes and 5-branes. Neither superstrings nor supersymmetric partner particles have been experimentally detected as of 2026.',
+    formulaOrBenchmark: 'Superstring: D = 10 (9+1)  |  M-Theory: D = 11 (10+1)  |  ℓ_P = 1.616 × 10⁻³⁵ m',
+    relatedTermIds: ['extra-dimensions', 'calabi-yau-manifold', 'ads-cft-holography'],
+    resources: [
+      {
+        label: 'Theoretical Physics & String Theory Overview',
+        organization: 'IAS Princeton',
+        url: 'https://www.ias.edu/sns/theoretical-physics',
+      },
+      {
+        label: 'Particle Data Group — Extra Dimensions Review',
+        organization: 'LBL / PDG',
+        url: 'https://pdg.lbl.gov/',
+      },
+    ],
+  },
+  {
+    id: 'calabi-yau-manifold',
+    term: 'Calabi–Yau Compactification',
+    symbolOrUnit: '6D Internal Manifold · Theoretical',
+    category: 'galaxies-cosmology',
+    categoryLabel: 'Galaxies & Cosmology',
+    shortDefinition:
+      'A hypothetical 6-dimensional curled-up geometric space invoked in 10D superstring theory to hide extra dimensions below observable scales.',
+    detailedExplanation:
+      'To reconcile 10-dimensional superstring equations with our observed 4D cosmos, theorists compactify six spatial dimensions into microscopic Ricci-flat Kähler geometries called Calabi–Yau manifolds. While rigorously proven objects in pure mathematics, their physical existence in nature is untested because compactification near the Planck scale lies more than twelve orders of magnitude beyond current particle colliders.',
+    formulaOrBenchmark: '10D = 4D Macroscopic Spacetime × 6D Compact Calabi–Yau',
+    relatedTermIds: ['string-m-theory', 'extra-dimensions'],
+    resources: [
+      {
+        label: 'Mathematics & Geometric Compactification',
+        organization: 'IAS Princeton',
+        url: 'https://www.ias.edu/math',
+      },
+    ],
+  },
+  {
+    id: 'ads-cft-holography',
+    term: 'AdS/CFT Correspondence & Holography',
+    symbolOrUnit: '(d+1)D Bulk ↔ dD Boundary',
+    category: 'galaxies-cosmology',
+    categoryLabel: 'Galaxies & Cosmology',
+    shortDefinition:
+      'An exact mathematical duality linking quantum gravity in a higher-dimensional negatively curved bulk to a quantum field theory on its lower-dimensional boundary.',
+    detailedExplanation:
+      'Formulated by Juan Maldacena in 1997 from string theory, AdS/CFT serves as a validated mathematical tool for solving strongly coupled quantum systems (such as quark-gluon plasma viscosity and condensed-matter transport) using simpler gravitational equations in one extra dimension. However, our actual expanding universe has a positive cosmological constant (de Sitter), so an exact holographic map for real-world cosmology remains an open research problem.',
+    formulaOrBenchmark: 'AdS₅ × S⁵ Gravity ↔ 4D Conformal Field Theory',
+    relatedTermIds: ['string-m-theory', 'extra-dimensions', 'schwarzschild-radius'],
+    resources: [
+      {
+        label: 'CERN Courier — Holography & Quantum Gravity',
+        organization: 'CERN',
+        url: 'https://cerncourier.com/',
+      },
+    ],
+  },
 ];
 
 export function filterGlossaryEntries(

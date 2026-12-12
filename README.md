@@ -54,6 +54,11 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 
 ## Latest Application Updates
 
+- **Real Milky Way Sky Panorama (ESO/S. Brunier, CC BY 4.0) & Open-Space VR Dome**: Replaces the default starfield backdrop with the lazily proxied `eso0932a` 360° all-sky panorama aligned to Galactic coordinates (keeping the procedural starfield as an instant fallback while loading or offline), with a persisted **Sky: Real photo / Simple stars** toggle in the bottom settings dock and matching open-space VR dome.
+- **Real Galaxy Photographs via NASA Image Library**: Every galaxy in the Galaxy Explorer displays a lazily fetched **Real images** strip via `/api/space-images/search` (cached 24 h) and `/api/space-image` (allowlisted, 150 MB LRU cache), complete with per-image credits and NASA source links; hides quietly when offline.
+- **Verified NASA Planetary Maps & Honest Procedural Labels**: Earth, Jupiter, Saturn, Mars, Venus, Neptune, and the Moon load public-domain **NASA 3D Resources** mosaics via `/api/nasa-3d/` with mobile/desktop texture width caps (2048 px / 4096 px) and calibrated atmospheric rim scattering. Mercury, Uranus, and exoplanets are explicitly labelled **"Procedural (artist's model)"** rather than NASA mosaics.
+- **Guided "Journey Inside" Planetary Cutaways**: Step-by-step surface-to-core planetary descent (`Back` / `Next` / `Exit`, keyboard arrows, smooth desktop camera and WebXR rig descent) backed by published interior models (**PREM** seismic Earth, **NASA InSight** Mars, **Apollo/GRAIL** Moon, **NASA Juno** Jupiter, **Cassini** ring seismology Saturn, and NASA fact sheets) with per-layer density ranges, data source, confidence badges (`Measured` / `Inferred` / `Model`), and a permanent notice that interior views are scientific models, not photographs.
+- **General-Relativity Black Hole Physics, EHT Radio Images & Close-Up Shader**: Computes Schwarzschild radius ($R_s$ in km & AU), photon sphere ($1.5\,R_s$), ISCO ($3\,R_s$), optical shadow ($\approx 5.2\,R_s$ and apparent µas), Hawking temperature, and spaghettification tidal radius. Displays real **Event Horizon Telescope** radio images for **M87\*** (`eso1907a`) and **Sagittarius A\*** (`eso2208-eht-mwa`), an interactive **"See it up close"** GR ray-bending simulation modal (clearly labelled *"Simulation (based on general relativity), not a photo"*), and NASA's **SVS 13326** annotated visual guide (*"How this image is made"*).
 - **36-Galaxy Extragalactic, Milky Way & Cosmic Web Explorer (`Shift+\`)**: Seamless scale switching between the **Milky Way (100 kly)** (BeSSeL spiral arms, bipolar Fermi & eROSITA bubbles, 12 landmarks, and galactic black holes), **All 36 Galaxies (140 Mly)** mapped in Cosmicflows-4 Galactic coordinates with clickable 3D selection, gravitational filaments, and relativistic AGN jets, and the **15-Node Cosmic Web** reaching superclusters, supervoids, and JWST Cosmic Dawn landmarks.
 - **Interactive Galaxy Rotation, 3D Spin & Refined Zoom Gestures**: Toggle disk rotation (`Rotation: On / Off`), adjust rotation speed (`0.5×–4×`), enable 3D turntable spin, and zoom smoothly across scales via wheel/pinch gestures, `−`/`+` controls, logarithmic zoom slider, and one-click **Zoom Out All**.
 - **Planets, Atmospheric & ISM Spectroscopy Data per Galaxy**: Clicking any galaxy displays scientifically grounded planetary status (confirmed Milky Way exoplanets, peer-reviewed extragalactic planet candidates `M51-ULS-1b` and `PA-99-N2 b`, JWST metal-poor protoplanetary disks in the SMC/LMC) alongside metallicity and spectroscopic species data.
@@ -62,7 +67,18 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 - **Focus Sun Quick Action & Navigation History Breadcrumb Bar**: Includes a dedicated **Focus Sun** button in the bottom dock to return directly to the Sun from any star system, cluster, or galaxy view, alongside a persistent breadcrumb bar below the top header for one-click backward/forward jumps.
 - **WebXR VR/AR & Apple visionOS Compliance + Setup Guide**: Full WebXR stereoscopic VR/AR and Apple Vision Pro USDZ Quick Look support with a built-in **VR / visionOS Setup Guide** modal detailing compatible hardware, Safari/WebXR flags, and spatial gestures.
 - **Astronomy Glossary & Public-Domain Resource Library**: Accessible under **Tools**, offering searchable, categorized terminology definitions with direct links to NASA, ESA, JPL, EHT, and JWST reference pages, plus cross-links from Celestial Voyage stops.
-- **Streamlined Top Navigation & Sharp Deep-Space Rendering**: Reordered top bar (`Galaxy` → `Sol System` → `Voyager 1 & 2` → `Star Cluster` → `Screenshot` → `A Celestial Voyage` → `Tools`) and refined galaxy shaders, close-range bloom damping, and post-processing controls for crisp, blur-free close-up inspection of Sagittarius A* and galactic cores.
+
+## Image & Data Credits
+
+All real photographs and mosaics are loaded lazily at $0 cost with attribution; every procedural texture, cutaway, or general-relativity visualization is explicitly labelled as a simulation or scientific model:
+
+- **Milky Way 360° Sky Panorama (`eso0932a`)**: ESO/S. Brunier — [CC BY 4.0](https://www.eso.org/public/images/eso0932a/)
+- **M87\* Radio Image (`eso1907a`) & Sagittarius A\* Radio Image (`eso2208-eht-mwa`)**: Event Horizon Telescope Collaboration — [CC BY 4.0](https://www.eso.org/public/images/eso1907a/)
+- **Black Hole Visualization Guide (`BH_labeled.jpg`, SVS 13326)**: NASA's Goddard Space Flight Center/Jeremy Schnittman — [NASA Public Domain](https://svs.gsfc.nasa.gov/13326)
+- **Planetary & Lunar Surface Mosaics & 3D Assets**: [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) (NASA Public Domain); Mercury, Uranus, and exoplanets use procedural artist models.
+- **Galaxy Photographs**: [NASA Image and Video Library](https://images.nasa.gov/) (credited per asset to NASA, ESA, Hubble, JWST, Chandra, Spitzer, and respective centers).
+- **Planetary Interior Data**: PREM Seismic Model (Earth), NASA InSight SEIS (Mars), NASA Apollo Passive Seismic Experiment & GRAIL (Moon), NASA Juno Gravity (Jupiter), NASA Cassini Ring Seismology (Saturn), and NASA Planetary Fact Sheets.
+
 
 ## Key Features
 
@@ -104,22 +120,29 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
    ```bash
    npm install
    ```
-3. *(Optional)* Copy `.env.example` to `.env` and set `ORRERY_GEMINI_KEY` (or `GEMINI_API_KEY` as fallback) along with `AI_BRIEFING_ENABLED=true` if you want live **Google Search Grounding** briefings inside the Review Notes modal (the 3D simulation runs completely offline without any keys). By default the AI briefing is **OFF** so public visitors cannot consume your API key; to turn it back on for a published app, set `AI_BRIEFING_ENABLED` to `true` in **AI Studio Settings > Secrets** and publish:
+3. *(Optional)* Copy `.env.example` to `.env` if you want to configure optional settings (`ALLOWED_ORIGINS`, `ANDROID_SHA256_FINGERPRINTS`, or local-only Express AI briefing via `AI_BRIEFING_ENABLED=true` + `ORRERY_GEMINI_KEY`). The 3D simulation and all NASA/JPL/SIMBAD/ESO proxies run with zero API keys:
    ```bash
    cp .env.example .env
    ```
-   > **Mobile wrapper builds (optional):** For native mobile builds packaged outside the web server (such as a Capacitor iOS wrapper), set `VITE_API_BASE` at build time to the full backend origin (for example, `https://celestial-orrery-v1.ai.studio`) so `/api/...` requests reach the server. Leave it unset for standard web builds so API calls stay same-origin.
+   > **Mobile wrapper builds (optional):** For native mobile builds packaged outside the web server (such as a Capacitor iOS wrapper), set `VITE_API_BASE` at build time to your deployed site's origin and add that wrapper origin to `ALLOWED_ORIGINS`. Leave `VITE_API_BASE` unset for standard web builds so API calls stay relative and same-origin.
 4. Start the development server:
    ```bash
    npm run dev
    ```
 5. Open **`http://localhost:3000`** in your browser.
 
+## Hosting for $0 on Cloudflare Pages
+
+Celestial Orrery runs on **Cloudflare Pages' free plan** with zero fixed hostnames and no payment card required:
+- Static app files (`dist/`) are served with unlimited traffic, security headers (`public/_headers`), offline PWA caching, and no single asset over Cloudflare's 25 MiB file limit.
+- All `/api/*` proxies and `/.well-known/assetlinks.json` run as **Cloudflare Pages Functions** (`functions/api/[[path]].ts` and `functions/.well-known/assetlinks.json.ts`) sharing the same runtime-neutral handlers (`src/server/handlers/*.ts`) used by `server.ts`, with Cloudflare Cache API (`caches.default`) caching and streaming 12 MB image caps.
+- See **[`DEPLOY-CLOUDFLARE.md`](./DEPLOY-CLOUDFLARE.md)** for the full step-by-step setup guide, free-plan limits (~100,000 API calls/day with graceful fallback), and environment variables (`NODE_VERSION=22`, `ANDROID_SHA256_FINGERPRINTS`, optional `ALLOWED_ORIGINS`).
+
 ## Android app
 
-Celestial Orrery is ready to be packaged as a full-screen Android **Trusted Web Activity (TWA)** using [PWABuilder](https://www.pwabuilder.com/) against the live deployment (`https://intergalactic-celestial-orrery.ai.studio`).
+Celestial Orrery is ready to be packaged as a full-screen Android **Trusted Web Activity (TWA)** using [PWABuilder](https://www.pwabuilder.com/) against your deployed site URL (Cloudflare Pages or Express).
 
-After generating the Android signing key in PWABuilder (or Play App Signing), configure these server secrets in **Settings > Secrets** so `GET /.well-known/assetlinks.json` verifies the app and removes the browser address bar:
+After generating the Android signing key in PWABuilder (or Play App Signing), configure these environment variables so `GET /.well-known/assetlinks.json` verifies the app and removes the browser address bar:
 
 - `ANDROID_PACKAGE_NAME` *(optional)* — Android application ID (defaults to `com.sba311paw.celestialorrery`).
 - `ANDROID_SHA256_FINGERPRINTS` — Comma-separated SHA-256 certificate fingerprints from your signing key(s). When empty, `/.well-known/assetlinks.json` returns `404`.

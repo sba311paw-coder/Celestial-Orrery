@@ -131,6 +131,7 @@ import {
 } from '../data/timeScaleEasing';
 import { PlanetaryAlbedoTextureManager } from '../three/planetaryAlbedoTextures';
 import { ProceduralTextureLibrary } from '../three/proceduralTextures';
+import { buildRealSkySphere, BuiltRealSkySphere } from '../three/realSkySphere';
 import { OrreryDisplaySettings } from '../types/displaySettings';
 import {
   CameraViewMode,
@@ -552,6 +553,7 @@ export interface OrreryViewportProps {
   onWebXrStatusChange?: (status: WebXrStatusSnapshot) => void;
   onFastTravelComplete?: () => void;
   highlightedInteriorLayerId?: string | null;
+  interiorJourneyDepthFrac?: number | null;
   onLagrangeThresholdEntries?: (entries: LagrangeThresholdEntryEvent[]) => void;
   onOpenLagrangePotentialSurface?: (pointId: LagrangeTargetId) => void;
   onSetSurfaceMaterialSource?: (source: SurfaceMaterialSource) => void;
@@ -792,6 +794,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   onSelectResonanceChainLink,
   onHoverResonanceChainLink,
   highlightedInteriorLayerId = null,
+  interiorJourneyDepthFrac = null,
 }) => {
   const {
     showCircularOrbits,
@@ -1162,6 +1165,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedResonanceChainLinkId,
     hoveredResonanceChainLinkId,
     highlightedInteriorLayerId,
+    interiorJourneyDepthFrac,
   });
   propsRef.current = {
     system,
@@ -1233,6 +1237,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedResonanceChainLinkId,
     hoveredResonanceChainLinkId,
     highlightedInteriorLayerId,
+    interiorJourneyDepthFrac,
   };
 
   // Trigger flags read by the animation loop
@@ -2128,6 +2133,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const albedoManager = new PlanetaryAlbedoTextureManager(maxAniso);
     const starfield = buildStarfield(2600);
     scene.add(starfield);
+    const realSkySphere: BuiltRealSkySphere = buildRealSkySphere(
+      maxAniso,
+      renderer.capabilities.maxTextureSize || 4096
+    );
+    scene.add(realSkySphere.root);
     const warpField = buildInterstellarWarpField(220);
     scene.add(warpField.root);
     const trajectoryParticles = buildCameraTrajectoryParticles(260, 110);
@@ -4319,6 +4329,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       } = curDisplay;
       const curHighlightedInteriorLayerId =
         propsRef.current.highlightedInteriorLayerId ?? null;
+      const curInteriorJourneyDepthFrac =
+        typeof propsRef.current.interiorJourneyDepthFrac === 'number'
+          ? propsRef.current.interiorJourneyDepthFrac
+          : null;
       if (curZenMode && !prevZenModeState) {
         zenLabelFadeRemainingSec = 0.25;
       } else if (!curZenMode) {
@@ -6309,16 +6323,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               surfMat.metalness
             );
             // Aim open octant directly toward the approaching visitor camera during flight
-            // (and once on initial open), then hold steady so the user can freely orbit 360°
+            // (and once on initial open or during guided Journey Inside), then hold steady
             if (cameraFlightRef.current.active) {
               interior.aimTowardDirection(
                 _goalPos.x - bp.root.position.x,
                 _goalPos.z - bp.root.position.z
               );
-            } else if (interiorFocusChanged) {
+            } else if (interiorFocusChanged || curInteriorJourneyDepthFrac !== null) {
+              const viewerPos =
+                isXrPresenting && activeXrMode === 'vr' ? xrRig.position : camera.position;
               interior.aimTowardDirection(
-                camera.position.x - bp.root.position.x,
-                camera.position.z - bp.root.position.z
+                viewerPos.x - bp.root.position.x,
+                viewerPos.z - bp.root.position.z
               );
             }
           }
@@ -6337,6 +6353,88 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           bp.surfaceMesh.visible = !cutawayShowing;
           if (bp.cloudMesh) bp.cloudMesh.visible = !cutawayShowing;
           if (bp.atmosphereMesh) bp.atmosphereMesh.visible = !cutawayShowing;
+
+          // Guided "Journey inside" smooth camera (and VR rig) descent from surface -> core
+          if (
+            wantsCutaway &&
+            curInteriorJourneyDepthFrac !== null &&
+            !cameraFlightRef.current.active &&
+            prog > 0.25
+          ) {
+            const clampedDepth = THREE.MathUtils.clamp(curInteriorJourneyDepthFrac, 0, 1);
+            const pRadius = bp.data.visualRadius;
+            const targetHorizDist = pRadius * THREE.MathUtils.lerp(1.52, 3.2, clampedDepth);
+            const targetElev = pRadius * THREE.MathUtils.lerp(0.26, 0.92, clampedDepth);
+            const dampRate = prefersReducedMotion ? 18 : 4.2;
+
+            if (isXrPresenting && activeXrMode === 'vr') {
+              const dx = xrRig.position.x - bp.root.position.x;
+              const dz = xrRig.position.z - bp.root.position.z;
+              const hLen = Math.hypot(dx, dz) || 1;
+              const dirX = dx / hLen;
+              const dirZ = dz / hLen;
+              xrRig.position.x = THREE.MathUtils.damp(
+                xrRig.position.x,
+                bp.root.position.x + dirX * targetHorizDist,
+                dampRate,
+                dt
+              );
+              xrRig.position.y = THREE.MathUtils.damp(
+                xrRig.position.y,
+                bp.root.position.y + targetElev * 0.55,
+                dampRate,
+                dt
+              );
+              xrRig.position.z = THREE.MathUtils.damp(
+                xrRig.position.z,
+                bp.root.position.z + dirZ * targetHorizDist,
+                dampRate,
+                dt
+              );
+            } else if (!isXrPresenting) {
+              const dx = camera.position.x - bp.root.position.x;
+              const dz = camera.position.z - bp.root.position.z;
+              const hLen = Math.hypot(dx, dz) || 1;
+              const dirX = dx / hLen;
+              const dirZ = dz / hLen;
+              camera.position.x = THREE.MathUtils.damp(
+                camera.position.x,
+                bp.root.position.x + dirX * targetHorizDist,
+                dampRate,
+                dt
+              );
+              camera.position.y = THREE.MathUtils.damp(
+                camera.position.y,
+                bp.root.position.y + targetElev,
+                dampRate,
+                dt
+              );
+              camera.position.z = THREE.MathUtils.damp(
+                camera.position.z,
+                bp.root.position.z + dirZ * targetHorizDist,
+                dampRate,
+                dt
+              );
+              controls.target.x = THREE.MathUtils.damp(
+                controls.target.x,
+                bp.root.position.x + dirX * pRadius * clampedDepth * 0.25,
+                dampRate,
+                dt
+              );
+              controls.target.y = THREE.MathUtils.damp(
+                controls.target.y,
+                bp.root.position.y,
+                dampRate,
+                dt
+              );
+              controls.target.z = THREE.MathUtils.damp(
+                controls.target.z,
+                bp.root.position.z + dirZ * pRadius * clampedDepth * 0.25,
+                dampRate,
+                dt
+              );
+            }
+          }
         } else {
           bp.surfaceMesh.visible = true;
           if (bp.cloudMesh) bp.cloudMesh.visible = true;
@@ -7429,15 +7527,44 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       activeViewCamera.getWorldPosition(_xrCamWorldPos);
 
       const isArPassthrough = isXrPresenting && activeXrMode === 'ar';
+      const isVrPresentingNow = isXrPresenting && activeXrMode === 'vr';
+      const useRealSkyPhoto = propsRef.current.displaySettings.skyBackgroundMode !== 'simple-stars';
+      const useVrOpenSpaceRealSky =
+        !isArPassthrough && isVrPresentingNow && curVrEnvironment === 'deep-space' && useRealSkyPhoto;
+
+      realSkySphere.update(
+        dt,
+        useRealSkyPhoto && !useVrOpenSpaceRealSky,
+        smoothedGalaxyOpacity,
+        _xrCamWorldPos,
+        glowParams.starfieldBrightness,
+        isArPassthrough
+      );
+
       const showVrEnvNow =
         !isArPassthrough &&
-        shouldRenderVrEnvironmentDome(
+        (shouldRenderVrEnvironmentDome(
           curVrEnvironment,
-          isXrPresenting && activeXrMode === 'vr',
+          isVrPresentingNow,
           curVrEnvironmentDesktopPreview
-        );
-      vrEnvironmentDome.update(dt, curVrEnvironment, showVrEnvNow, _xrCamWorldPos);
+        ) ||
+          useVrOpenSpaceRealSky);
+      vrEnvironmentDome.update(
+        dt,
+        curVrEnvironment,
+        showVrEnvNow,
+        _xrCamWorldPos,
+        useVrOpenSpaceRealSky
+      );
       const vrEnvOpacity = vrEnvironmentDome.getCurrentOpacity();
+      // Gently blend procedural starfield down once the real ESO Milky Way photo fades in
+      const realSkyCoverage = Math.max(
+        realSkySphere.getCurrentOpacity(),
+        useVrOpenSpaceRealSky ? vrEnvOpacity : 0
+      );
+      starfieldMat.color.setScalar(
+        glowParams.starfieldBrightness * (1 - realSkyCoverage * 0.72)
+      );
       if (!isArPassthrough && scene.fog instanceof THREE.FogExp2) {
         if (vrEnvOpacity > 0.01 && curVrEnvironment !== 'deep-space') {
           _vrEnvFogColor.set(getVrEnvironmentPreset(curVrEnvironment).fogColorHex);
@@ -10234,6 +10361,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       scene.fog = null;
       renderer.setClearColor(0x000000, 0);
       starfield.visible = false;
+      realSkySphere.root.visible = false;
       vrEnvironmentDome.root.visible = false;
     };
 
@@ -10707,6 +10835,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       dopplerShiftOverlay?.dispose();
       customSmallBodiesOverlay?.dispose();
       vrEnvironmentDome.dispose();
+      realSkySphere.dispose();
       zodiacOverlay?.dispose();
       celestialSphereOverlay?.dispose();
       velocityVectorOverlay.dispose();

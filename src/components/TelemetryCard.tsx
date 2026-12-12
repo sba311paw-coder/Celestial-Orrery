@@ -36,6 +36,7 @@ import {
 } from '../data/lightTravelDelay';
 import { getRealAudioRecordingForBody } from '../data/realSpaceAudio';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
+import { RealAstronomyPhotoCard } from './RealAstronomyPhotoCard';
 import {
   detectSystemResonances,
   getNeighborPeriodComparisons,
@@ -65,6 +66,7 @@ import {
 import {
   formatAlbedoValue,
   getPlanetaryAlbedoDescriptor,
+  hasRealSurfaceMap,
   resolveEffectiveMaterialSource,
   SurfaceMaterialSource,
 } from '../data/planetaryAlbedoMaps';
@@ -100,6 +102,7 @@ interface TelemetryCardProps {
   onOpenNotes?: () => void;
   onOpenExport?: () => void;
   onOpenSurfaceViewer?: () => void;
+  onStartInteriorJourney?: () => void;
   shareUrl?: string;
   onOpenShareQr?: () => void;
 }
@@ -158,6 +161,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   onOpenNotes,
   onOpenExport,
   onOpenSurfaceViewer,
+  onStartInteriorJourney,
   shareUrl = '',
   onOpenShareQr,
 }) => {
@@ -487,6 +491,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 </div>
               </div>
             </div>
+
+            <RealAstronomyPhotoCard
+              entityId={system.id}
+              queryName={system.star.name}
+              category="star"
+              accent="cyan"
+              compact
+            />
 
             {lightTravelDelay &&
               (() => {
@@ -1950,10 +1962,43 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <RealSpaceAudioPlayer recording={realAudioRecording} />
           )}
 
+          {/* Real Public-Domain Space Observatory Photograph for Host Stars */}
+          {isStar && (
+            <RealAstronomyPhotoCard
+              entityId={system.id}
+              queryName={activeBody.name}
+              category="star"
+              accent="amber"
+            />
+          )}
+
           {/* Dynamic Surface Material Switcher (Procedural vs. Real-World Planetary Albedo Map) */}
           {!isStar && (() => {
             const planetAlbedo = getPlanetaryAlbedoDescriptor(activeBody.id);
-            if (!planetAlbedo) return null;
+            const hasRealMap = hasRealSurfaceMap(activeBody.id);
+            if (!planetAlbedo || !hasRealMap) {
+              return (
+                <div className="rounded-lg border border-slate-700/70 bg-[#08101c] px-2.5 py-2 space-y-1">
+                  <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                    <span className="text-slate-400 shrink-0">Surface Visual</span>
+                    <span className="font-mono-tabular text-cyan-200 text-right truncate">
+                      Procedural (artist&apos;s model)
+                    </span>
+                  </div>
+                  {planetAlbedo && (
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+                      <span>Geometric Albedo {formatAlbedoValue(planetAlbedo.geometricAlbedo)}</span>
+                      <span>Bond {formatAlbedoValue(planetAlbedo.bondAlbedo)}</span>
+                    </div>
+                  )}
+                  <p className="text-[10px] text-slate-400 leading-snug">
+                    {planetAlbedo
+                      ? `${planetAlbedo.spectralNote}.`
+                      : 'No global spacecraft surface map exists for this world; rendered as a procedural scientific artist model.'}
+                  </p>
+                </div>
+              );
+            }
             const overrideVal = bodyMaterialOverrides[activeBody.id] ?? null;
             const effSrc = resolveEffectiveMaterialSource(
               activeBody.id,
@@ -1976,7 +2021,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         [
                           { id: null, label: 'Global' },
                           { id: 'procedural', label: 'Procedural' },
-                          { id: 'albedo-map', label: 'Real Albedo' },
+                          { id: 'albedo-map', label: 'Real Map' },
                         ] as const
                       ).map((opt) => {
                         const active = overrideVal === opt.id;
@@ -2002,14 +2047,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   )}
                 </div>
                 <div className="flex items-baseline justify-between gap-2 text-[11px]">
-                  <span className="text-slate-400 shrink-0">Active Map</span>
+                  <span className="text-slate-400 shrink-0">Active Surface</span>
                   <span
                     className={`font-mono-tabular text-right truncate ${
                       effSrc === 'albedo-map' ? 'text-emerald-300' : 'text-cyan-200'
                     }`}
-                    title={effSrc === 'albedo-map' ? planetAlbedo.missionSource : 'Procedural PBR texture synthesis'}
+                    title={effSrc === 'albedo-map' ? planetAlbedo.missionSource : "Procedural (artist's model)"}
                   >
-                    {effSrc === 'albedo-map' ? planetAlbedo.shortDatasetLabel : 'Procedural Synthesis'}
+                    {effSrc === 'albedo-map' ? planetAlbedo.shortDatasetLabel : "Procedural (artist's model)"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
@@ -2019,7 +2064,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <p className="text-[10px] text-slate-400 leading-snug">
                   {effSrc === 'albedo-map'
                     ? `${planetAlbedo.missionSource} — ${planetAlbedo.spectralNote}.`
-                    : `Real-time procedural PBR shaders active; switch to Real Albedo for ${planetAlbedo.shortDatasetLabel}.`}
+                    : `Procedural (artist's model) active; switch to Real Map for ${planetAlbedo.shortDatasetLabel}.`}
                 </p>
               </div>
             );
@@ -2813,6 +2858,16 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           </div>
 
           <div className="space-y-1.5">
+            {onStartInteriorJourney && !isStarBody && (
+              <button
+                type="button"
+                onClick={onStartInteriorJourney}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/16 hover:bg-amber-500/26 text-xs font-medium text-amber-100 transition-colors cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5 text-amber-300" />
+                <span>Journey inside</span>
+              </button>
+            )}
             {onOpenSurfaceViewer && !isStarBody && (
               <button
                 type="button"

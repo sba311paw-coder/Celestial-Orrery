@@ -59,7 +59,7 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
   return (
     <aside
       aria-label={`Asteroid inspector for ${asteroid.name}`}
-      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[372px] max-h-[60dvh] lg:max-h-[calc(100vh-220px)] flex flex-col rounded-xl border border-cyan-400/45 bg-[#0a0f1c]/95 backdrop-blur-md text-slate-100 shadow-2xl overflow-hidden"
+      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[372px] max-h-[60dvh] lg:max-h-[calc(100vh-220px)] flex flex-col rounded-xl border border-cyan-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">

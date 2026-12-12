@@ -139,6 +139,8 @@ export interface NeighborGalaxyRecord {
   companionId?: string;
   /** Concise latest scientific highlights (Gaia DR3, JWST, EHT, HST, Cosmicflows-4) */
   notes: string;
+  /** Optional curated NASA Image Library search query override for names that return noisy matches */
+  curatedImageQuery?: string;
   /** Scientifically calibrated planets, candidates, and atmospheric/ISM spectroscopy availability */
   planetaryData: GalaxyPlanetaryData;
 }
@@ -3236,3 +3238,65 @@ export function filterCosmicWebNodes(
     return true;
   });
 }
+
+/**
+ * Curated NASA Image Library search query overrides for galaxies whose catalog
+ * names or parentheticals return noisy or off-target matches.
+ */
+export const GALAXY_CURATED_IMAGE_QUERIES: Record<string, string> = {
+  'gal-milky-way': 'Milky Way galaxy',
+  'gal-lmc': 'Large Magellanic Cloud galaxy',
+  'gal-smc': 'Small Magellanic Cloud galaxy',
+  'gal-sgr-dsph': 'Sagittarius Dwarf galaxy',
+  'gal-sculptor-dsph': 'Sculptor Dwarf galaxy',
+  'gal-fornax': 'Fornax Dwarf galaxy',
+  'gal-leo1': 'Leo I dwarf galaxy',
+  'gal-ngc6822': 'NGC 6822 Barnard galaxy',
+  'gal-ic1613': 'IC 1613 galaxy',
+  'gal-m32': 'Messier 32 galaxy',
+  'gal-andromeda': 'Andromeda galaxy',
+  'gal-m110': 'Messier 110 galaxy',
+  'gal-triangulum': 'Triangulum galaxy M33',
+  'gal-wlm': 'WLM galaxy',
+  'gal-ic342': 'IC 342 galaxy',
+  'gal-ngc253': 'Sculptor galaxy NGC 253',
+  'gal-m81': 'M81 galaxy',
+  'gal-m82': 'M82 Cigar galaxy',
+  'gal-cena': 'Centaurus A galaxy',
+  'gal-m83': 'M83 galaxy',
+  'gal-m64': 'Black Eye galaxy M64',
+  'gal-m101': 'Pinwheel galaxy M101',
+  'gal-m106': 'M106 galaxy',
+  'gal-m51': 'Whirlpool galaxy M51',
+  'gal-m63': 'Sunflower galaxy M63',
+  'gal-ngc6744': 'NGC 6744 galaxy',
+  'gal-m104': 'Sombrero galaxy M104',
+  'gal-ngc628': 'Phantom galaxy M74 NGC 628',
+  'gal-m87': 'M87 galaxy',
+  'gal-ngc1365': 'NGC 1365 galaxy',
+  'gal-ngc1300': 'NGC 1300 galaxy',
+  'gal-ngc1316': 'Fornax A NGC 1316 galaxy',
+  'gal-antennae': 'Antennae galaxies',
+  'gal-ngc4993': 'NGC 4993',
+  'gal-arp220': 'Arp 220 galaxy',
+  'gal-stephans-quintet': 'Stephan Quintet galaxy',
+  'gal-cartwheel': 'Cartwheel galaxy',
+};
+
+/**
+ * Resolves the NASA Image Library search query for a catalog galaxy:
+ * uses an explicit `curatedImageQuery` on the record, then the curated override map,
+ * and otherwise strips parentheticals and appends "galaxy" if not already present.
+ */
+export function getGalaxyImageSearchQuery(
+  galaxy: Pick<NeighborGalaxyRecord, 'id' | 'name' | 'curatedImageQuery'>
+): string {
+  if (galaxy.curatedImageQuery && galaxy.curatedImageQuery.trim().length > 0) {
+    return galaxy.curatedImageQuery.trim();
+  }
+  const curated = GALAXY_CURATED_IMAGE_QUERIES[galaxy.id];
+  if (curated) return curated;
+  const cleanName = galaxy.name.replace(/\s*\([^)]*\)/g, '').trim();
+  return /galax/i.test(cleanName) ? cleanName : `${cleanName} galaxy`;
+}
+

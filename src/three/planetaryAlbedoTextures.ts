@@ -4,6 +4,7 @@ import {
   PlanetaryAlbedoDescriptor,
 } from '../data/planetaryAlbedoMaps';
 import { getMarsGeography } from './planetaryGeography';
+import { getMaxPlanetTextureWidth } from './realSkySphere';
 
 export interface AlbedoTextureBundle {
   bodyId: string;
@@ -131,8 +132,11 @@ function processEquirectangularPhotoToMaps(
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } | null {
-  const w = 1024;
-  const h = 512;
+  const maxWidth = getMaxPlanetTextureWidth();
+  const naturalW = img.naturalWidth || img.width || 1024;
+  // Use up to 2048px on mobile and 4096px on desktop without upscaling beyond source width
+  const w = Math.max(512, Math.min(maxWidth, naturalW));
+  const h = Math.max(256, Math.round(w / 2));
   const colorCanvas = makeCanvas(w, h);
   const bumpCanvas = makeCanvas(w, h);
   const roughCanvas = makeCanvas(w, h);

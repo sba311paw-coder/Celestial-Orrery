@@ -53,7 +53,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
   return (
     <aside
       aria-label="NASA Voyager 1 and 2 Interstellar Tracker"
-      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[372px] max-h-[52dvh] lg:max-h-[calc(100vh-236px)] flex flex-col rounded-xl border border-amber-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[372px] max-h-[52dvh] lg:max-h-[calc(100vh-236px)] flex flex-col rounded-xl border border-amber-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-amber"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">

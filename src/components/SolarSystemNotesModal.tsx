@@ -34,6 +34,7 @@ import {
   loadUserPlanetNotes,
   saveUserPlanetNote,
 } from '../data/planetaryNotes';
+import { IMAGE_AND_DATA_CREDITS } from '../data/imageAndDataCredits';
 import { detectSystemResonances, shortResonanceBodyName } from '../data/resonances';
 import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
 
@@ -1202,6 +1203,65 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
               </div>
             );
           })}
+
+          {/* Image & data credits */}
+          <section
+            aria-labelledby="image-data-credits-heading"
+            className="pt-5 border-t border-slate-800/80 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3
+                id="image-data-credits-heading"
+                className="text-xs font-semibold uppercase tracking-wider text-cyan-300"
+              >
+                Image &amp; data credits
+              </h3>
+              <span className="text-[11px] text-slate-400">
+                Every visual is either a credited real photo/mosaic or clearly labelled as a simulation or model.
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {IMAGE_AND_DATA_CREDITS.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="rounded-lg border border-slate-800/90 bg-[#060a14] p-3 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-semibold text-slate-100 leading-snug">{entry.title}</div>
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                        entry.category === 'Real Photo / Mosaic'
+                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+                          : entry.category === 'Scientific Data'
+                            ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
+                            : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
+                      }`}
+                    >
+                      {entry.category}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">{entry.description}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] font-mono-tabular text-slate-400">
+                    <span className="truncate">
+                      <strong className="text-slate-300 font-medium">{entry.credit}</strong> ·{' '}
+                      {entry.license}
+                    </span>
+                    {entry.url && (
+                      <a
+                        href={entry.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 shrink-0 font-sans"
+                      >
+                        <span>Source</span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       </div>
 

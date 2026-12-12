@@ -63,7 +63,28 @@ export interface BlackHoleRecord {
   highlights: string;
   /** Explicit public-domain / open-science source */
   publicDomainSource: string;
+  /** Optional real Event Horizon Telescope radio-interferometry image (M87*, Sgr A*) */
+  ehtImage?: BlackHoleEhtImage;
 }
+
+export interface BlackHoleEhtImage {
+  imageUrl: string;
+  sourcePageUrl: string;
+  measuredRingUas: string;
+  credit: string;
+  license: string;
+  caption: string;
+}
+
+export const NASA_SVS_BLACK_HOLE_GUIDE = {
+  title: 'How a black hole bends light (NASA SVS 13326)',
+  imageUrl: 'https://svs.gsfc.nasa.gov/vis/a010000/a013300/a013326/BH_labeled.jpg',
+  sourcePageUrl: 'https://svs.gsfc.nasa.gov/13326',
+  credit: "NASA's Goddard Space Flight Center/Jeremy Schnittman",
+  license: 'NASA Public Domain',
+  summary:
+    'Annotated relativistic visualization showing the photon ring, Doppler-beamed accretion disk, and gravitationally lensed far side of the disk.',
+} as const;
 
 const DEG_TO_RAD = Math.PI / 180;
 /** Schwarzschild radius of 1 Solar mass: 2 G M☉ / c² ≈ 2.95325008 km */
@@ -349,6 +370,15 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     highlights:
       'Our galaxy’s central supermassive black hole; EHT polarized imaging (2024) revealed organized spiraling magnetic fields threading the photon ring.',
     publicDomainSource: 'Event Horizon Telescope & ESO VLTI GRAVITY (Open Science)',
+    ehtImage: {
+      imageUrl: 'https://cdn.eso.org/images/screen/eso2208-eht-mwa.jpg',
+      sourcePageUrl: 'https://www.eso.org/public/images/eso2208-eht-mwa/',
+      measuredRingUas: '≈ 51.8 µas (EHT 1.3 mm VLBI)',
+      credit: 'EHT Collaboration',
+      license: 'CC BY 4.0',
+      caption:
+        'First direct Event Horizon Telescope radio image of Sagittarius A*, showing a glowing emission ring surrounding the central dark shadow.',
+    },
   }),
   // --- Extragalactic Supermassive Black Holes (linked to Neighbor Galaxies) ---
   {
@@ -454,6 +484,15 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     highlights:
       'First black hole shadow ever directly imaged; its Schwarzschild radius (~128 AU) exceeds the entire Solar System heliopause.',
     publicDomainSource: 'Event Horizon Telescope & NASA Chandra (Open Science)',
+    ehtImage: {
+      imageUrl: 'https://cdn.eso.org/images/screen/eso1907a.jpg',
+      sourcePageUrl: 'https://www.eso.org/public/images/eso1907a/',
+      measuredRingUas: '≈ 42 µas (EHT 1.3 mm VLBI)',
+      credit: 'EHT Collaboration',
+      license: 'CC BY 4.0',
+      caption:
+        'Historic 2019 Event Horizon Telescope image of M87*, showing a bright asymmetric lensed ring around a 6.5-billion-solar-mass shadow.',
+    },
   },
   {
     id: 'bh-fornax-a',
@@ -498,4 +537,11 @@ export function getMilkyWayBlackHoleScenePosition(bh: BlackHoleRecord): {
     y: mapMilkyWayKlyToScene(bh.galY_kly),
     z: mapMilkyWayKlyToScene(bh.galZ_kly),
   };
+}
+
+export function getExtragalacticBlackHoleByHostGalaxyId(
+  galaxyId: string | null | undefined
+): BlackHoleRecord | null {
+  if (!galaxyId) return null;
+  return EXTRAGALACTIC_BLACK_HOLES.find((bh) => bh.hostGalaxyId === galaxyId) ?? null;
 }

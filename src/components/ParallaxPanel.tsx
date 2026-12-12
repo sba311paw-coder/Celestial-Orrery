@@ -28,7 +28,7 @@ export const ParallaxPanel: React.FC<ParallaxPanelProps> = ({
   const maxAnnual = telemetry.stars[0]?.annualParallaxArcsec || 1;
 
   return (
-    <aside className="pointer-events-auto w-[280px] sm:w-[310px] max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl">
+    <aside className="pointer-events-auto w-[280px] sm:w-[310px] max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel">
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/80 shrink-0">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">

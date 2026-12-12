@@ -550,6 +550,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     cameraSpringStiffness,
     cameraSpringDamping,
     showTrajectoryParticles,
+    skyBackgroundMode,
   } = displaySettings;
 
   const activeEasingPreset = getCameraEasingPreset(cameraEasingCurve);
@@ -704,7 +705,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     !ambientLightEnabled;
 
   return (
-    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem))] sm:w-[min(1260px,96vw)]">
+    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem))] sm:w-[min(1260px,96vw)] hud-mount-bottom">
       {/* Camera Spring Physics Popover (unclipped above the dock) */}
       {cameraSpringOpen && !dockCollapsed && (
         <div className="flex justify-center sm:justify-end mb-2 px-0.5">
@@ -712,7 +713,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             ref={cameraSpringPopoverRef}
             role="dialog"
             aria-label="Camera spring physics controls"
-            className="pointer-events-auto w-[min(372px,calc(100vw-1.5rem))] rounded-xl border border-emerald-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+            className="pointer-events-auto w-[min(372px,calc(100vw-1.5rem))] rounded-xl border border-emerald-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
           >
             <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
               <div className="flex items-center gap-2 min-w-0">
@@ -984,7 +985,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             ref={lightingFineTunePopoverRef}
             role="dialog"
             aria-label="Scene lighting fine-tuning controls"
-            className="pointer-events-auto w-[min(368px,calc(100vw-1.5rem))] rounded-xl border border-amber-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+            className="pointer-events-auto w-[min(368px,calc(100vw-1.5rem))] rounded-xl border border-amber-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
           >
             <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
               <div className="flex items-center gap-2 min-w-0">
@@ -1163,7 +1164,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             ref={fastTravelPopoverRef}
             role="dialog"
             aria-label="Fast Travel destination selector"
-            className="pointer-events-auto w-[min(368px,calc(100vw-1.5rem))] rounded-xl border border-sky-400/50 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+            className="pointer-events-auto w-[min(368px,calc(100vw-1.5rem))] rounded-xl border border-sky-400/50 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
           >
             {/* Popover Header */}
             <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
@@ -1524,7 +1525,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             ref={orbitColorsPopoverRef}
             role="dialog"
             aria-label="Planetary orbital path color customization"
-            className="pointer-events-auto w-[min(430px,calc(100vw-1.5rem))] rounded-xl border border-cyan-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+            className="pointer-events-auto w-[min(430px,calc(100vw-1.5rem))] rounded-xl border border-cyan-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
@@ -1917,7 +1918,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             ref={speedPresetsPopoverRef}
             role="dialog"
             aria-label="Orbit speed presets"
-            className="pointer-events-auto w-[min(420px,calc(100vw-1.5rem))] rounded-xl border border-cyan-400/50 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+            className="pointer-events-auto w-[min(420px,calc(100vw-1.5rem))] rounded-xl border border-cyan-400/50 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
           >
             <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
               <div className="flex items-center gap-2 min-w-0">
@@ -2053,7 +2054,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-sky-400/50 bg-[#0a0f1c]/95 text-xs text-slate-100 shadow-lg"
+            className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-sky-400/50 bg-[#0a0f1c]/95 text-xs text-slate-100 shadow-lg hud-status-pill-enter"
           >
             <Navigation className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
             <span
@@ -2111,7 +2112,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
       <div className="overflow-hidden">
       <div
-        className={`pb-1.5 sm:pb-2 transition-transform duration-300 ease-out ${
+        className={`pb-1.5 sm:pb-2 hud-dock-spring ${
           dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
         }`}
       >
@@ -2120,7 +2121,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         <button
           type="button"
           onClick={onToggleDockCollapsed}
-          className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+          className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap hud-btn-interactive"
         >
           {dockCollapsed ? (
             <>
@@ -2137,7 +2138,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       </div>
 
       {/* Main Dock Container */}
-      <div className="pointer-events-auto rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll">
+      <div className="pointer-events-auto rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel">
         {/* Row 1: Body Quick-Focus Strip + Camera View Selector */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto orrery-scroll pb-0.5 w-full sm:w-auto sm:flex-1 min-w-0">
@@ -2488,7 +2489,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   ref={arHubPopoverRef}
                   role="dialog"
                   aria-label="Augmented Reality Spatial Platforms and Tabletop Settings"
-                  className="absolute bottom-full right-0 mb-2.5 z-40 w-[340px] sm:w-[396px] max-w-[92vw] rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden"
+                  className="absolute bottom-full right-0 mb-2.5 z-40 w-[340px] sm:w-[396px] max-w-[92vw] rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
                 >
                   <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
                     <div className="min-w-0">
@@ -2737,7 +2738,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   ref={vrEnvPopoverRef}
                   role="dialog"
                   aria-label="VR Celestial Office background environments"
-                  className="absolute bottom-full right-0 mb-2.5 z-40 w-[332px] sm:w-[388px] max-w-[92vw] rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden"
+                  className="absolute bottom-full right-0 mb-2.5 z-40 w-[332px] sm:w-[388px] max-w-[92vw] rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
                 >
                   <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
                     <div className="min-w-0">
@@ -3394,6 +3395,44 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 }`}
               >
                 Real Albedo Maps
+              </button>
+            </div>
+
+            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
+
+            <div
+              role="group"
+              aria-label="Sky background mode"
+              className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+            >
+              <span className="px-1.5 text-[10px] font-medium text-slate-500 whitespace-nowrap select-none">
+                Sky:
+              </span>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ skyBackgroundMode: 'real-photo' })}
+                aria-pressed={skyBackgroundMode === 'real-photo'}
+                title="Real ESO Milky Way all-sky panorama (Credit: ESO/S. Brunier, CC BY 4.0)"
+                className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
+                  skyBackgroundMode === 'real-photo'
+                    ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/55'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                Real photo
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ skyBackgroundMode: 'simple-stars' })}
+                aria-pressed={skyBackgroundMode === 'simple-stars'}
+                title="Lightweight procedural starfield backdrop"
+                className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/60 ${
+                  skyBackgroundMode === 'simple-stars'
+                    ? 'bg-slate-700/50 text-slate-100 border border-slate-500/60'
+                    : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                Simple stars
               </button>
             </div>
           </div>
