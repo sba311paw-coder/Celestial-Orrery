@@ -116,10 +116,31 @@ export function parseInlineBoldSegments(text: string): InlineSegment[] {
   return segments.length > 0 ? segments : [{ text, bold: false }];
 }
 
+/**
+ * Queries GET /api/health once at startup to check whether server-side AI briefings
+ * are enabled. Any network, HTTP, or parse error safely resolves to false (OFF).
+ */
+export async function fetchBriefingEnabled(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const response = await fetch(apiUrl('/api/health'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!response.ok) return false;
+    const data = (await response.json().catch(() => null)) as {
+      briefingEnabled?: unknown;
+    } | null;
+    return data?.briefingEnabled === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchAstronomyBriefing(
   request: AstronomyBriefingRequest,
   signal?: AbortSignal
-): Promise<AstronomyBriefingResponse> {
+): Promise<AstronomyBriefingResponse | null> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new Error(OFFLINE_NOTICE_MESSAGE);
   }
@@ -144,7 +165,12 @@ export async function fetchAstronomyBriefing(
 
   const data = (await response.json().catch(() => ({}))) as Partial<AstronomyBriefingResponse> & {
     error?: string;
+    disabled?: boolean;
   };
+
+  if (response.status === 503 && data.disabled === true) {
+    return null;
+  }
 
   if (!response.ok) {
     throw new Error(data.error || `Request failed with status ${response.status}`);

@@ -40,8 +40,14 @@ import {
 } from '../data/fastTravel';
 import {
   CAMERA_EASING_PRESETS,
+  computeCriticalSpringDamping,
   computeSpringDerivedMetrics,
   getCameraEasingPreset,
+  MAX_CAMERA_SPRING_DAMPING,
+  MAX_CAMERA_SPRING_STIFFNESS,
+  MIN_CAMERA_SPRING_DAMPING,
+  MIN_CAMERA_SPRING_STIFFNESS,
+  resolveCameraSpringParams,
   sampleCameraEasingSparkline,
 } from '../data/cameraEasing';
 import { formatLightYears } from '../data/starClusterCatalog';
@@ -240,6 +246,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const lightingFineTunePopoverRef = useRef<HTMLDivElement | null>(null);
   const lightingFineTuneBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  const [cameraSpringOpen, setCameraSpringOpen] = useState(false);
+  const cameraSpringPopoverRef = useRef<HTMLDivElement | null>(null);
+  const cameraSpringBtnRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (dockCollapsed) {
       setFastTravelOpen(false);
@@ -248,8 +258,37 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       setArHubOpen(false);
       setSpeedPresetsOpen(false);
       setLightingFineTuneOpen(false);
+      setCameraSpringOpen(false);
     }
   }, [dockCollapsed]);
+
+  useEffect(() => {
+    if (!cameraSpringOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !cameraSpringPopoverRef.current?.contains(target) &&
+        !cameraSpringBtnRef.current?.contains(target)
+      ) {
+        setCameraSpringOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setCameraSpringOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [cameraSpringOpen]);
 
   useEffect(() => {
     if (!lightingFineTuneOpen) return;
@@ -508,16 +547,33 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     arScalePreset,
     arHitTestPlacement,
     cameraEasingCurve,
+    cameraSpringStiffness,
+    cameraSpringDamping,
     showTrajectoryParticles,
   } = displaySettings;
 
   const activeEasingPreset = getCameraEasingPreset(cameraEasingCurve);
+  const isCameraSpringCustomized =
+    cameraSpringStiffness !== null || cameraSpringDamping !== null;
+  const effectiveCameraSpring = useMemo(
+    () =>
+      resolveCameraSpringParams(
+        cameraEasingCurve,
+        cameraSpringStiffness,
+        cameraSpringDamping
+      ),
+    [cameraEasingCurve, cameraSpringStiffness, cameraSpringDamping]
+  );
   const activeEasingSpringMetrics = useMemo(
-    () => computeSpringDerivedMetrics(activeEasingPreset.spring),
-    [activeEasingPreset]
+    () => computeSpringDerivedMetrics(effectiveCameraSpring),
+    [effectiveCameraSpring]
   );
   const activeEasingSparklinePath = useMemo(() => {
-    const samples = sampleCameraEasingSparkline(cameraEasingCurve, 26);
+    const samples = sampleCameraEasingSparkline(
+      cameraEasingCurve,
+      30,
+      isCameraSpringCustomized ? effectiveCameraSpring : null
+    );
     return samples
       .map((y, idx) => {
         const px = 2 + (idx / (samples.length - 1)) * 44;
@@ -526,7 +582,42 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         return `${idx === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
       })
       .join(' ');
-  }, [cameraEasingCurve]);
+  }, [cameraEasingCurve, isCameraSpringCustomized, effectiveCameraSpring]);
+
+  const springPreviewCurvePath = useMemo(() => {
+    const samples = sampleCameraEasingSparkline(
+      cameraEasingCurve,
+      44,
+      effectiveCameraSpring
+    );
+    return samples
+      .map((y, idx) => {
+        const px = 4 + (idx / (samples.length - 1)) * 152;
+        // Target y=1 sits at py=12 inside a 48px-tall preview so underdamped overshoot shows clearly
+        const py = Math.max(2, Math.min(45, 44 - y * 32));
+        return `${idx === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
+      })
+      .join(' ');
+  }, [cameraEasingCurve, effectiveCameraSpring]);
+
+  const springRegimeMeta = useMemo(() => {
+    if (activeEasingSpringMetrics.regime === 'underdamped') {
+      return {
+        label: 'Underdamped',
+        badgeClass: 'border-sky-400/50 bg-sky-500/15 text-sky-200',
+      };
+    }
+    if (activeEasingSpringMetrics.regime === 'overdamped') {
+      return {
+        label: 'Overdamped',
+        badgeClass: 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200',
+      };
+    }
+    return {
+      label: 'Critically Damped',
+      badgeClass: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200',
+    };
+  }, [activeEasingSpringMetrics.regime]);
 
   const activeVrEnvPreset = getVrEnvironmentPreset(vrEnvironment);
   const activeArScalePreset = getArScalePreset(arScalePreset);
@@ -614,6 +705,278 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   return (
     <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem))] sm:w-[min(1260px,96vw)]">
+      {/* Camera Spring Physics Popover (unclipped above the dock) */}
+      {cameraSpringOpen && !dockCollapsed && (
+        <div className="flex justify-center sm:justify-end mb-2 px-0.5">
+          <div
+            ref={cameraSpringPopoverRef}
+            role="dialog"
+            aria-label="Camera spring physics controls"
+            className="pointer-events-auto w-[min(372px,calc(100vw-1.5rem))] rounded-xl border border-emerald-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <h3 className="font-display text-xs font-semibold text-white truncate">
+                    Camera Spring Physics
+                  </h3>
+                  <p className="text-[10px] text-slate-400 truncate">
+                    Tune focus transition stiffness &amp; deceleration damping
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      cameraSpringStiffness: null,
+                      cameraSpringDamping: null,
+                    })
+                  }
+                  title="Reset spring stiffness and damping to preset defaults"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-[10px] font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCameraSpringOpen(false)}
+                  aria-label="Close camera spring physics panel"
+                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3.5 space-y-3">
+              {/* Live Response Curve & Spring Telemetry */}
+              <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-800/90 bg-[#060913]">
+                <svg
+                  width="160"
+                  height="48"
+                  viewBox="0 0 160 48"
+                  aria-hidden="true"
+                  className="shrink-0"
+                >
+                  <line
+                    x1="4"
+                    y1="12"
+                    x2="156"
+                    y2="12"
+                    stroke="rgba(148,163,184,0.22)"
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                  />
+                  <line
+                    x1="4"
+                    y1="44"
+                    x2="156"
+                    y2="44"
+                    stroke="rgba(148,163,184,0.14)"
+                    strokeWidth="1"
+                  />
+                  <path
+                    d={springPreviewCurvePath}
+                    fill="none"
+                    stroke={activeEasingPreset.accentHex}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span
+                    className={`inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-medium ${springRegimeMeta.badgeClass}`}
+                  >
+                    {springRegimeMeta.label}
+                  </span>
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono-tabular text-[10px]">
+                    <span className="text-slate-400">
+                      ζ{' '}
+                      <strong className="text-slate-100 font-medium">
+                        {activeEasingSpringMetrics.dampingRatio.toFixed(2)}
+                      </strong>
+                    </span>
+                    <span className="text-slate-400">
+                      ω₀{' '}
+                      <strong className="text-slate-100 font-medium">
+                        {activeEasingSpringMetrics.omega0.toFixed(1)}
+                      </strong>
+                    </span>
+                    <span className="text-slate-400 col-span-2">
+                      Settle{' '}
+                      <strong className="text-emerald-300 font-medium">
+                        {activeEasingSpringMetrics.settlingTimeSec.toFixed(2)}s
+                      </strong>
+                      {activeEasingSpringMetrics.peakOvershoot > 0.004 && (
+                        <span className="text-sky-300">
+                          {' '}
+                          · +{(activeEasingSpringMetrics.peakOvershoot * 100).toFixed(1)}%
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Stiffness (k) Slider */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <label
+                    htmlFor="camera-spring-stiffness-slider"
+                    className="font-medium text-slate-200"
+                  >
+                    Spring Stiffness (k)
+                  </label>
+                  <span className="font-mono-tabular text-xs font-medium text-emerald-300">
+                    {Math.round(effectiveCameraSpring.stiffness)}
+                  </span>
+                </div>
+                <input
+                  id="camera-spring-stiffness-slider"
+                  type="range"
+                  min={MIN_CAMERA_SPRING_STIFFNESS}
+                  max={MAX_CAMERA_SPRING_STIFFNESS}
+                  step={1}
+                  value={Math.round(effectiveCameraSpring.stiffness)}
+                  aria-label="Camera spring stiffness"
+                  onChange={(e) => {
+                    const nextK = Number(e.target.value);
+                    onUpdateSettings({
+                      cameraSpringStiffness: nextK,
+                      cameraSpringDamping:
+                        cameraSpringDamping ??
+                        Math.round(effectiveCameraSpring.damping * 10) / 10,
+                    });
+                  }}
+                  className="orrery-slider w-full"
+                />
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span>Gentle orbital float</span>
+                  <span>Snappy focus lock</span>
+                </div>
+              </div>
+
+              {/* Damping (c) Slider */}
+              <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <label
+                    htmlFor="camera-spring-damping-slider"
+                    className="font-medium text-slate-200"
+                  >
+                    Deceleration Damping (c)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono-tabular text-xs font-medium text-cyan-300">
+                      {effectiveCameraSpring.damping.toFixed(1)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const criticalC =
+                          Math.round(
+                            computeCriticalSpringDamping(
+                              effectiveCameraSpring.stiffness,
+                              effectiveCameraSpring.mass
+                            ) * 10
+                          ) / 10;
+                        onUpdateSettings({
+                          cameraSpringStiffness: Math.round(effectiveCameraSpring.stiffness),
+                          cameraSpringDamping: criticalC,
+                        });
+                      }}
+                      title="Set damping to exact critical damping (ζ = 1.00) for fastest zero-overshoot deceleration"
+                      className="px-1.5 py-0.5 rounded border border-emerald-400/45 bg-emerald-500/15 text-[9.5px] font-medium text-emerald-200 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                    >
+                      Critical ζ=1
+                    </button>
+                  </div>
+                </div>
+                <input
+                  id="camera-spring-damping-slider"
+                  type="range"
+                  min={MIN_CAMERA_SPRING_DAMPING}
+                  max={MAX_CAMERA_SPRING_DAMPING}
+                  step={0.2}
+                  value={Number(effectiveCameraSpring.damping.toFixed(1))}
+                  aria-label="Camera spring damping"
+                  onChange={(e) => {
+                    const nextC = Number(e.target.value);
+                    onUpdateSettings({
+                      cameraSpringStiffness:
+                        cameraSpringStiffness ?? Math.round(effectiveCameraSpring.stiffness),
+                      cameraSpringDamping: nextC,
+                    });
+                  }}
+                  className="orrery-slider w-full"
+                />
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span>Elastic cushion (overshoot)</span>
+                  <span>Viscous glide (no bounce)</span>
+                </div>
+              </div>
+
+              {/* Curve Presets + Trajectory Particles */}
+              <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                    Easing Curve Preset
+                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={showTrajectoryParticles}
+                    onClick={() => onToggleSetting('showTrajectoryParticles')}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                      showTrajectoryParticles
+                        ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Particles: {showTrajectoryParticles ? 'On' : 'Off'}</span>
+                  </button>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Camera spring presets"
+                  className="grid grid-cols-3 gap-1"
+                >
+                  {CAMERA_EASING_PRESETS.map((preset) => {
+                    const active = preset.id === cameraEasingCurve && !isCameraSpringCustomized;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          onUpdateSettings({
+                            cameraEasingCurve: preset.id,
+                            cameraSpringStiffness: null,
+                            cameraSpringDamping: null,
+                          })
+                        }
+                        title={`${preset.label}: ${preset.description}`}
+                        className={`px-1.5 py-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer truncate border ${
+                          active
+                            ? 'bg-emerald-500/20 text-white border-emerald-400/60'
+                            : 'bg-[#070b14] text-slate-400 border-slate-800 hover:text-slate-200 hover:border-slate-700'
+                        }`}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Lighting Fine-Tune Popover (unclipped above the dock) */}
       {lightingFineTuneOpen && !dockCollapsed && (
         <div className="flex justify-center sm:justify-start mb-2 px-0.5">
@@ -926,34 +1289,54 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-[10px] font-medium text-slate-200 truncate">
-                          Easing · {activeEasingPreset.label}
+                          Easing · {isCameraSpringCustomized ? 'Custom Spring' : activeEasingPreset.label}
                         </span>
-                        {activeEasingPreset.spring.usePhysicsIntegrator && (
+                        {effectiveCameraSpring.usePhysicsIntegrator && (
                           <span className="font-mono-tabular text-[9px] text-emerald-300/90 shrink-0">
                             ζ {activeEasingSpringMetrics.dampingRatio.toFixed(2)} · k{' '}
-                            {Math.round(activeEasingPreset.spring.stiffness)}
+                            {Math.round(effectiveCameraSpring.stiffness)}
                           </span>
                         )}
                       </div>
                       <div className="text-[9px] text-slate-500 truncate">
-                        {activeEasingPreset.description}
+                        {isCameraSpringCustomized
+                          ? `k ${Math.round(effectiveCameraSpring.stiffness)} · c ${effectiveCameraSpring.damping.toFixed(1)} · ${springRegimeMeta.label}`
+                          : activeEasingPreset.description}
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    aria-pressed={showTrajectoryParticles}
-                    onClick={() => onToggleSetting('showTrajectoryParticles')}
-                    title="Toggle camera trajectory stardust & velocity filaments during flights"
-                    className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer shrink-0 ${
-                      showTrajectoryParticles
-                        ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
-                        : 'border-slate-800 bg-[#0a0f1c] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>{showTrajectoryParticles ? 'Particles On' : 'Particles Off'}</span>
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFastTravelOpen(false);
+                        setCameraSpringOpen(true);
+                      }}
+                      title="Open spring stiffness and damping sliders"
+                      className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                        isCameraSpringCustomized
+                          ? 'border-emerald-400/55 bg-emerald-500/18 text-emerald-100'
+                          : 'border-slate-800 bg-[#0a0f1c] text-slate-300 hover:text-white hover:border-slate-600'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Tune</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showTrajectoryParticles}
+                      onClick={() => onToggleSetting('showTrajectoryParticles')}
+                      title="Toggle camera trajectory stardust & velocity filaments during flights"
+                      className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                        showTrajectoryParticles
+                          ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
+                          : 'border-slate-800 bg-[#0a0f1c] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>{showTrajectoryParticles ? 'On' : 'Off'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div
@@ -962,13 +1345,19 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   className="grid grid-cols-3 gap-1"
                 >
                   {CAMERA_EASING_PRESETS.map((preset) => {
-                    const active = preset.id === cameraEasingCurve;
+                    const active = preset.id === cameraEasingCurve && !isCameraSpringCustomized;
                     return (
                       <button
                         key={preset.id}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => onUpdateSettings({ cameraEasingCurve: preset.id })}
+                        onClick={() =>
+                          onUpdateSettings({
+                            cameraEasingCurve: preset.id,
+                            cameraSpringStiffness: null,
+                            cameraSpringDamping: null,
+                          })
+                        }
                         title={`${preset.label}: ${preset.description}`}
                         className={`px-1.5 py-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer truncate border ${
                           active
@@ -1796,6 +2185,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               aria-haspopup="dialog"
               onClick={() => {
                 setOrbitColorsOpen(false);
+                setCameraSpringOpen(false);
                 setFastTravelOpen((open) => !open);
               }}
               title="Fast Travel to a destination planet with smooth centered camera transition"
@@ -1893,6 +2283,33 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 );
               })}
             </div>
+
+            <button
+              ref={cameraSpringBtnRef}
+              type="button"
+              aria-expanded={cameraSpringOpen}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setFastTravelOpen(false);
+                setOrbitColorsOpen(false);
+                setLightingFineTuneOpen(false);
+                setCameraSpringOpen((open) => !open);
+              }}
+              title="Adjust camera transition spring stiffness and deceleration damping"
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
+                cameraSpringOpen || isCameraSpringCustomized
+                  ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-200'
+                  : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+              }`}
+            >
+              <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
+              <span className="hidden md:inline">Spring</span>
+              {isCameraSpringCustomized && (
+                <span className="font-mono-tabular text-[10px] text-emerald-300">
+                  ζ{activeEasingSpringMetrics.dampingRatio.toFixed(1)}
+                </span>
+              )}
+            </button>
 
             {onToggleOrbitSnap && (
               <button
@@ -2878,6 +3295,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   setVrEnvOpen(false);
                   setArHubOpen(false);
                   setSpeedPresetsOpen(false);
+                  setCameraSpringOpen(false);
                   setLightingFineTuneOpen((o) => !o);
                 }}
                 title="Fine-tune ambient lighting and directional sunlight intensity"

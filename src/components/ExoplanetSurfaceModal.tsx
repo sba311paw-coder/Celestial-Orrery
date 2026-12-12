@@ -40,6 +40,17 @@ import {
   NASA_TERRAIN_SCAN_MODELS,
   NasaTerrainScanId,
 } from '../data/nasa3dResources';
+import {
+  CameraEasingId,
+  DEFAULT_CAMERA_EASING,
+} from '../data/cameraEasing';
+import {
+  cancelSurfaceCameraSpring,
+  createSurfaceCameraSpringState,
+  startSurfaceCameraSpring,
+  stepSurfaceCameraSpring,
+  SurfaceCameraSpringState,
+} from '../three/cameraController';
 import { loadNormalizedStlGeometry } from '../three/nasaAssetLoader';
 
 type SurfaceViewMode = TopographyGeometryMode | 'nasa-scan';
@@ -49,6 +60,9 @@ interface ExoplanetSurfaceModalProps {
   system: StarSystemData;
   systems: readonly StarSystemData[];
   focusedBodyId: string | null;
+  cameraEasingCurve?: CameraEasingId;
+  cameraSpringStiffness?: number | null;
+  cameraSpringDamping?: number | null;
   onSelectPlanet: (systemId: string, bodyId: string) => void;
   onClose: () => void;
 }
@@ -60,6 +74,20 @@ const SUN_ORBIT_RADIUS = 18;
 const _raycaster = new THREE.Raycaster();
 const _pointerNdc = new THREE.Vector2();
 const _sunPos = new THREE.Vector3();
+const _goalPos = new THREE.Vector3();
+const _goalTarget = new THREE.Vector3();
+const _probePos = new THREE.Vector3();
+const _probeNormal = new THREE.Vector3();
+const _worldUp = new THREE.Vector3(0, 1, 0);
+const _camSide = new THREE.Vector3();
+
+function prefersReducedMotionNow(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 function detectSoftwareWebGL(): boolean {
   if (typeof document === 'undefined') return false;
@@ -125,6 +153,9 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
   system,
   systems,
   focusedBodyId,
+  cameraEasingCurve = DEFAULT_CAMERA_EASING,
+  cameraSpringStiffness = null,
+  cameraSpringDamping = null,
   onSelectPlanet,
   onClose,
 }) => {
@@ -154,7 +185,26 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const requestRenderRef = useRef<() => void>(() => {});
+  const startSpringLoopRef = useRef<() => void>(() => {});
   const isSoftwareGlRef = useRef<boolean>(false);
+  const cameraSpringRef = useRef<SurfaceCameraSpringState>(
+    createSurfaceCameraSpringState()
+  );
+  const hasFramedInitialSceneRef = useRef<boolean>(false);
+  const springConfigRef = useRef<{
+    easingCurve: CameraEasingId;
+    stiffness: number | null;
+    damping: number | null;
+  }>({
+    easingCurve: cameraEasingCurve,
+    stiffness: cameraSpringStiffness,
+    damping: cameraSpringDamping,
+  });
+  springConfigRef.current = {
+    easingCurve: cameraEasingCurve,
+    stiffness: cameraSpringStiffness,
+    damping: cameraSpringDamping,
+  };
 
   // Resolve the active planet being inspected
   const activePlanet: CelestialBodyData | null = useMemo(() => {
@@ -221,26 +271,46 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, onClose]);
 
-  const resetCameraForMode = useCallback((mode: SurfaceViewMode) => {
-    const cam = cameraRef.current;
-    const controls = controlsRef.current;
-    if (!cam || !controls) return;
-    if (mode === 'terrain-block' || mode === 'nasa-scan') {
-      cam.position.set(8.8, 7.4, 9.4);
-      controls.target.set(0, -0.1, 0);
-      controls.minDistance = 4.2;
-      controls.maxDistance = 26;
-      controls.maxPolarAngle = Math.PI * 0.49;
-    } else {
-      cam.position.set(0, 2.4, 8.6);
-      controls.target.set(0, 0, 0);
-      controls.minDistance = 4.6;
-      controls.maxDistance = 18;
-      controls.maxPolarAngle = Math.PI * 0.96;
-    }
-    controls.update();
-    requestRenderRef.current();
-  }, []);
+  const resetCameraForMode = useCallback(
+    (mode: SurfaceViewMode, immediate = false) => {
+      const cam = cameraRef.current;
+      const controls = controlsRef.current;
+      if (!cam || !controls) return;
+      if (mode === 'terrain-block' || mode === 'nasa-scan') {
+        _goalPos.set(8.8, 7.4, 9.4);
+        _goalTarget.set(0, -0.1, 0);
+        controls.minDistance = 4.2;
+        controls.maxDistance = 26;
+        controls.maxPolarAngle = Math.PI * 0.49;
+      } else {
+        _goalPos.set(0, 2.4, 8.6);
+        _goalTarget.set(0, 0, 0);
+        controls.minDistance = 4.6;
+        controls.maxDistance = 18;
+        controls.maxPolarAngle = Math.PI * 0.96;
+      }
+
+      const cfg = springConfigRef.current;
+      const started = startSurfaceCameraSpring({
+        state: cameraSpringRef.current,
+        camera: cam,
+        controls,
+        goalPos: _goalPos,
+        goalTarget: _goalTarget,
+        easingCurve: cfg.easingCurve,
+        springStiffness: cfg.stiffness,
+        springDamping: cfg.damping,
+        prefersReducedMotion: prefersReducedMotionNow(),
+        immediate,
+      });
+      if (started) {
+        startSpringLoopRef.current();
+      } else {
+        requestRenderRef.current();
+      }
+    },
+    []
+  );
 
   const updateSunLight = useCallback((elevDeg: number, azimDeg: number) => {
     const sun = sunLightRef.current;
@@ -346,12 +416,14 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     rimLight.position.set(-12, 5, -10);
     scene.add(rimLight);
 
-    // Coalesced on-demand renderer
+    // Coalesced on-demand renderer + spring-physics camera transition loop
     let disposed = false;
     let rafId = 0;
     let dirty = false;
     let busy = false;
     let continuousId = 0;
+    let springRafId = 0;
+    let lastSpringTs = 0;
 
     const flushRender = () => {
       if (disposed) return;
@@ -387,13 +459,70 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     };
     requestRenderRef.current = requestRender;
 
+    const stepSpringFrame = (now: number) => {
+      springRafId = 0;
+      if (disposed || !cameraSpringRef.current.active) return;
+
+      const dt =
+        lastSpringTs > 0
+          ? Math.min(Math.max((now - lastSpringTs) / 1000, 1 / 240), 0.05)
+          : 1 / 60;
+      lastSpringTs = now;
+
+      const cfg = springConfigRef.current;
+      const stillActive = stepSurfaceCameraSpring({
+        state: cameraSpringRef.current,
+        camera,
+        controls,
+        dt,
+        isSoftwareGl,
+        easingCurve: cfg.easingCurve,
+        springStiffness: cfg.stiffness,
+        springDamping: cfg.damping,
+      });
+
+      renderer.render(scene, camera);
+
+      if (stillActive && !disposed) {
+        if (isSoftwareGl) {
+          afterDraw(() => {
+            if (!disposed && cameraSpringRef.current.active) {
+              stepSpringFrame(performance.now());
+            }
+          });
+        } else {
+          springRafId = requestAnimationFrame(stepSpringFrame);
+        }
+      } else {
+        lastSpringTs = 0;
+      }
+    };
+
+    const startSpringLoop = () => {
+      if (disposed || !cameraSpringRef.current.active) return;
+      if (springRafId) return;
+      lastSpringTs = performance.now();
+      if (isSoftwareGl) {
+        afterDraw(() => {
+          if (!disposed && cameraSpringRef.current.active) {
+            stepSpringFrame(performance.now());
+          }
+        });
+      } else {
+        springRafId = requestAnimationFrame(stepSpringFrame);
+      }
+    };
+    startSpringLoopRef.current = startSpringLoop;
+
     // Lightweight continuous loop ONLY when user explicitly enables auto-orbit on hardware GPU
     const tickAutoOrbit = () => {
       if (disposed) return;
       if (autoOrbitRef.current && !isSoftwareGl) {
-        controls.autoRotate = true;
-        controls.update();
-        renderer.render(scene, camera);
+        if (!cameraSpringRef.current.active) {
+          controls.autoRotate = true;
+          controls.update();
+          renderer.render(scene, camera);
+        }
         continuousId = requestAnimationFrame(tickAutoOrbit);
       } else {
         controls.autoRotate = false;
@@ -409,6 +538,20 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     (controls as unknown as { __startAutoOrbit?: () => void }).__startAutoOrbit =
       startAutoOrbitIfNeeded;
 
+    // Cancel any active spring transition immediately when the user grabs or zooms OrbitControls
+    const onControlsStart = () => {
+      if (cameraSpringRef.current.active) {
+        cancelSurfaceCameraSpring(cameraSpringRef.current);
+        controls.enableDamping = !isSoftwareGl;
+      }
+      if (springRafId) {
+        cancelAnimationFrame(springRafId);
+        springRafId = 0;
+      }
+      lastSpringTs = 0;
+    };
+
+    controls.addEventListener('start', onControlsStart);
     controls.addEventListener('change', requestRender);
 
     // Pointer hover raycasting against terrain surface (throttled ~28ms, layer 1 only)
@@ -503,6 +646,10 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
       ro.disconnect();
       if (rafId) cancelAnimationFrame(rafId);
       if (continuousId) cancelAnimationFrame(continuousId);
+      if (springRafId) cancelAnimationFrame(springRafId);
+      cancelSurfaceCameraSpring(cameraSpringRef.current);
+      hasFramedInitialSceneRef.current = false;
+      controls.removeEventListener('start', onControlsStart);
       controls.removeEventListener('change', requestRender);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
@@ -531,6 +678,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
       controlsRef.current = null;
       sunLightRef.current = null;
       requestRenderRef.current = () => {};
+      startSpringLoopRef.current = () => {};
     };
   }, [isOpen]);
 
@@ -617,7 +765,9 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
       built.setProbeAtUV(uForProbe, primaryLm.v);
     }
 
-    resetCameraForMode(geometryMode);
+    const shouldSnapInitial = !hasFramedInitialSceneRef.current;
+    hasFramedInitialSceneRef.current = true;
+    resetCameraForMode(geometryMode, shouldSnapInitial);
     updateSunLight(sunElevationDeg, sunAzimuthDeg);
     requestRenderRef.current();
     return () => {
@@ -686,12 +836,61 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
       setSelectedLandmarkId(landmark.id);
       setHoverProbe(null);
       const terrain = terrainRef.current;
-      if (terrain) {
-        const uForProbe =
-          geometryMode === 'globe' ? landmark.u * 0.5 : landmark.u;
-        terrain.setProbeAtUV(uForProbe, landmark.v);
-        requestRenderRef.current();
+      if (!terrain) return;
+
+      const uForProbe =
+        geometryMode === 'globe' ? landmark.u * 0.5 : landmark.u;
+      terrain.setProbeAtUV(uForProbe, landmark.v);
+
+      const cam = cameraRef.current;
+      const controls = controlsRef.current;
+      if (cam && controls && terrain.getProbeWorldPosition(_probePos)) {
+        if (geometryMode === 'globe') {
+          _probeNormal.copy(_probePos).normalize();
+          if (_probeNormal.lengthSq() < 1e-4) _probeNormal.set(0, 0, 1);
+          _camSide.crossVectors(_worldUp, _probeNormal);
+          if (_camSide.lengthSq() < 1e-4) {
+            _camSide.set(1, 0, 0);
+          } else {
+            _camSide.normalize();
+          }
+          _goalTarget.copy(_probePos).multiplyScalar(0.18);
+          _goalPos
+            .copy(_probeNormal)
+            .multiplyScalar(7.6)
+            .addScaledVector(_camSide, 0.95);
+          _goalPos.y = THREE.MathUtils.clamp(_goalPos.y + 0.65, -7.2, 7.2);
+        } else {
+          _goalTarget.copy(_probePos);
+          // Frame the landmark obliquely from the front-right elevation quadrant
+          const signX = _probePos.x >= 0 ? 1 : -1;
+          const signZ = _probePos.z >= 0 ? 1 : -1;
+          _goalPos.set(
+            _probePos.x + (signX * 3.8 + 1.4),
+            Math.max(_probePos.y + 4.4, 3.6),
+            _probePos.z + (signZ * 4.0 + 1.6)
+          );
+        }
+
+        const cfg = springConfigRef.current;
+        const started = startSurfaceCameraSpring({
+          state: cameraSpringRef.current,
+          camera: cam,
+          controls,
+          goalPos: _goalPos,
+          goalTarget: _goalTarget,
+          easingCurve: cfg.easingCurve,
+          springStiffness: cfg.stiffness,
+          springDamping: cfg.damping,
+          prefersReducedMotion: prefersReducedMotionNow(),
+        });
+        if (started) {
+          startSpringLoopRef.current();
+          return;
+        }
       }
+
+      requestRenderRef.current();
     },
     [geometryMode]
   );

@@ -8,6 +8,7 @@ import {
   evaluateCameraEasingVelocity,
   evaluateSpringArcEnvelope,
   getCameraEasingPreset,
+  resolveCameraSpringParams,
   ScalarSpringStepResult,
   SpringPhysicsParams,
   stepScalarSpringExact,
@@ -59,6 +60,8 @@ export interface CameraFlightState {
   activeTargetSpring: SpringPhysicsParams;
   /** Spring velocity (deg/s) for smooth perspective FOV breathing during interplanetary flights */
   fovVelocity: number;
+  /** Spring radial velocity (units/s) for critically damped Orbit Snap distance locking */
+  snapDistVelocity: number;
 }
 
 export interface CameraGoalInput {
@@ -102,6 +105,16 @@ const FOV_BREATH_SPRING: SpringPhysicsParams = {
   usePhysicsIntegrator: true,
 };
 
+const ORBIT_SNAP_SPRING: SpringPhysicsParams = {
+  // Critically damped (ζ = 1.0, ω0 ≈ 6.78 rad/s) for smooth zero-overshoot radial distance lock
+  stiffness: 46,
+  damping: 2 * Math.sqrt(46),
+  mass: 1.0,
+  referenceDurationSec: 0.9,
+  lateralArcFactor: 0,
+  usePhysicsIntegrator: true,
+};
+
 /**
  * Cleanly aborts any active or pending camera flight and clears all spring momentum
  * so user drags, pinch zoom, or mode switches never inherit stale spring velocity.
@@ -116,6 +129,7 @@ export function cancelCameraFlight(flight: CameraFlightState): void {
   flight.hasPrevGoal = false;
   flight.velocityNorm = 0;
   flight.elapsedSec = 0;
+  flight.snapDistVelocity = 0;
   flight.posVelocity.set(0, 0, 0);
   flight.targetVelocity.set(0, 0, 0);
 }
@@ -279,6 +293,7 @@ export function createCameraFlightState(): CameraFlightState {
     activePosSpring: cloneSpringParams(defaultSpring),
     activeTargetSpring: cloneSpringParams(defaultSpring),
     fovVelocity: 0,
+    snapDistVelocity: 0,
   };
 }
 
@@ -482,6 +497,8 @@ export function stepCameraFlightAndTracking(params: {
   isSoftwareGl: boolean;
   prefersReducedMotion: boolean;
   easingCurve?: CameraEasingId;
+  springStiffness?: number | null;
+  springDamping?: number | null;
   prevPlanetPos: Map<string, THREE.Vector3>;
   prevMoonPos: Map<string, THREE.Vector3>;
   goalTargetScratch: THREE.Vector3;
@@ -497,6 +514,8 @@ export function stepCameraFlightAndTracking(params: {
     isSoftwareGl,
     prefersReducedMotion,
     easingCurve = DEFAULT_CAMERA_EASING,
+    springStiffness = null,
+    springDamping = null,
     prevPlanetPos,
     prevMoonPos,
     goalTargetScratch,
@@ -504,7 +523,11 @@ export function stepCameraFlightAndTracking(params: {
     onFastTravelComplete,
   } = params;
 
-  const preset = getCameraEasingPreset(easingCurve);
+  const effectiveSpring = resolveCameraSpringParams(
+    easingCurve,
+    springStiffness,
+    springDamping
+  );
 
   if (flight.pendingInit) {
     flight.pendingInit = false;
@@ -574,7 +597,7 @@ export function stepCameraFlightAndTracking(params: {
         flight.travelTangent.set(0, 0, -1);
       }
 
-      const curveLateralMult = preset.spring.lateralArcFactor;
+      const curveLateralMult = effectiveSpring.lateralArcFactor;
 
       if (flight.isFastTravel) {
         const fastParams = computeFastTravelFlightParams(
@@ -602,11 +625,11 @@ export function stepCameraFlightAndTracking(params: {
             : Math.min(travelDist * curveLateralMult, 11);
       }
 
-      // Engage live 3D analytical spring-physics integrator for spring-backed easing presets
-      flight.springActive = !prefersReducedMotion && preset.spring.usePhysicsIntegrator;
+      // Engage live 3D analytical spring-physics integrator for spring-backed presets or custom stiffness/damping
+      flight.springActive = !prefersReducedMotion && effectiveSpring.usePhysicsIntegrator;
       if (flight.springActive) {
         configureAdaptiveSpringParams(
-          preset.spring,
+          effectiveSpring,
           travelDist,
           flight.isFastTravel,
           flight.flightKind,
@@ -616,7 +639,7 @@ export function stepCameraFlightAndTracking(params: {
         const metrics = computeSpringDerivedMetrics(flight.activePosSpring);
         // Theoretical critically damped peak speed = (1/e) * ω0 * distance (~0.368 * ω0 * D)
         flight.peakSpeedRef = Math.max(0.5, 0.37 * metrics.omega0 * Math.max(travelDist, 1));
-        flight.duration = THREE.MathUtils.clamp(metrics.settlingTimeSec * 0.92, 0.95, 2.25);
+        flight.duration = THREE.MathUtils.clamp(metrics.settlingTimeSec * 0.92, 0.75, 2.6);
       }
     }
   }
@@ -635,6 +658,16 @@ export function stepCameraFlightAndTracking(params: {
     flight.elapsedSec += safeDt;
 
     if (flight.springActive && !prefersReducedMotion) {
+      // Keep active spring parameters responsive if the user drags stiffness/damping sliders mid-flight
+      configureAdaptiveSpringParams(
+        effectiveSpring,
+        flight.travelDist,
+        flight.isFastTravel,
+        flight.flightKind,
+        flight.activePosSpring,
+        flight.activeTargetSpring
+      );
+
       // Moving planetary body pursuit: advance spring equilibrium seamlessly alongside orbiting bodies
       // with C2 quintic smootherstep weight so fast inner planets (e.g. Mercury, TRAPPIST-1b) lock cleanly.
       if (flight.hasPrevGoal) {
@@ -884,13 +917,226 @@ export function stepCameraFlightAndTracking(params: {
     });
     _camDelta.copy(camera.position).sub(controls.target);
     const curDist = _camDelta.length();
-    if (curDist > 1e-4 && Math.abs(curDist - targetSnapDist) > 0.02) {
-      const nextDist = THREE.MathUtils.damp(curDist, targetSnapDist, 7.5, dt);
-      _camDelta.multiplyScalar(nextDist / curDist);
-      camera.position.copy(controls.target).add(_camDelta);
+    if (curDist > 1e-4) {
+      if (prefersReducedMotion) {
+        flight.snapDistVelocity = 0;
+        if (Math.abs(curDist - targetSnapDist) > 0.01) {
+          _camDelta.multiplyScalar(targetSnapDist / curDist);
+          camera.position.copy(controls.target).add(_camDelta);
+        }
+      } else if (Math.abs(curDist - targetSnapDist) > 0.015 || Math.abs(flight.snapDistVelocity) > 0.04) {
+        const safeSnapDt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0.016, 1e-4), 0.1);
+        stepScalarSpringExact(
+          curDist,
+          flight.snapDistVelocity,
+          targetSnapDist,
+          safeSnapDt,
+          ORBIT_SNAP_SPRING,
+          _scalarStepOut
+        );
+        const nextDist = Math.max(controls.minDistance, _scalarStepOut.position);
+        flight.snapDistVelocity = _scalarStepOut.velocity;
+        _camDelta.multiplyScalar(nextDist / curDist);
+        camera.position.copy(controls.target).add(_camDelta);
+      } else {
+        flight.snapDistVelocity = 0;
+      }
     }
+  } else {
+    flight.snapDistVelocity = 0;
   }
 
   controls.enableDamping = !isSoftwareGl;
   controls.update();
 }
+
+/**
+ * Reusable zero-GC 3D spring-physics camera transition state for secondary viewports
+ * (such as the Planetary Surface Topography & Landmark Inspector modal).
+ */
+export interface SurfaceCameraSpringState {
+  active: boolean;
+  elapsedSec: number;
+  goalPos: THREE.Vector3;
+  goalTarget: THREE.Vector3;
+  posVelocity: THREE.Vector3;
+  targetVelocity: THREE.Vector3;
+  posSpring: SpringPhysicsParams;
+  targetSpring: SpringPhysicsParams;
+}
+
+export function createSurfaceCameraSpringState(): SurfaceCameraSpringState {
+  const defaultSpring = getCameraEasingPreset(DEFAULT_CAMERA_EASING).spring;
+  return {
+    active: false,
+    elapsedSec: 0,
+    goalPos: new THREE.Vector3(),
+    goalTarget: new THREE.Vector3(),
+    posVelocity: new THREE.Vector3(),
+    targetVelocity: new THREE.Vector3(),
+    posSpring: cloneSpringParams(defaultSpring),
+    targetSpring: cloneSpringParams(defaultSpring),
+  };
+}
+
+export function cancelSurfaceCameraSpring(state: SurfaceCameraSpringState): void {
+  state.active = false;
+  state.elapsedSec = 0;
+  state.posVelocity.set(0, 0, 0);
+  state.targetVelocity.set(0, 0, 0);
+}
+
+/**
+ * Initiates a momentum-preserving 3D spring camera transition toward `(goalPos, goalTarget)`.
+ * Under `immediate` or `prefersReducedMotion`, snaps cleanly with zero residual velocity.
+ */
+export function startSurfaceCameraSpring(params: {
+  state: SurfaceCameraSpringState;
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  goalPos: THREE.Vector3;
+  goalTarget: THREE.Vector3;
+  easingCurve?: CameraEasingId;
+  springStiffness?: number | null;
+  springDamping?: number | null;
+  prefersReducedMotion?: boolean;
+  immediate?: boolean;
+}): boolean {
+  const {
+    state,
+    camera,
+    controls,
+    goalPos,
+    goalTarget,
+    easingCurve = DEFAULT_CAMERA_EASING,
+    springStiffness = null,
+    springDamping = null,
+    prefersReducedMotion = false,
+    immediate = false,
+  } = params;
+
+  const travelDist = camera.position.distanceTo(goalPos);
+  const targetShift = controls.target.distanceTo(goalTarget);
+
+  if (immediate || prefersReducedMotion || (travelDist < 0.02 && targetShift < 0.02)) {
+    cancelSurfaceCameraSpring(state);
+    camera.position.copy(goalPos);
+    controls.target.copy(goalTarget);
+    controls.update();
+    return false;
+  }
+
+  const wasActive = state.active;
+  state.goalPos.copy(goalPos);
+  state.goalTarget.copy(goalTarget);
+  state.elapsedSec = 0;
+  state.active = true;
+
+  if (wasActive) {
+    const maxCarrySpeed = Math.max(8, travelDist * 2.2);
+    if (state.posVelocity.lengthSq() > maxCarrySpeed * maxCarrySpeed) {
+      state.posVelocity.setLength(maxCarrySpeed);
+    }
+    if (state.targetVelocity.lengthSq() > maxCarrySpeed * maxCarrySpeed) {
+      state.targetVelocity.setLength(maxCarrySpeed);
+    }
+  } else {
+    state.posVelocity.set(0, 0, 0);
+    state.targetVelocity.set(0, 0, 0);
+  }
+
+  const effective = resolveCameraSpringParams(easingCurve, springStiffness, springDamping);
+  configureAdaptiveSpringParams(
+    effective,
+    Math.max(4, travelDist),
+    false,
+    'interplanetary',
+    state.posSpring,
+    state.targetSpring
+  );
+  return true;
+}
+
+/**
+ * Advances an active `SurfaceCameraSpringState` by `dt` seconds using exact closed-form
+ * 2nd-order damped harmonic integration. Returns `true` while still converging, `false` once settled.
+ */
+export function stepSurfaceCameraSpring(params: {
+  state: SurfaceCameraSpringState;
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  dt: number;
+  isSoftwareGl: boolean;
+  easingCurve?: CameraEasingId;
+  springStiffness?: number | null;
+  springDamping?: number | null;
+}): boolean {
+  const {
+    state,
+    camera,
+    controls,
+    dt,
+    isSoftwareGl,
+    easingCurve = DEFAULT_CAMERA_EASING,
+    springStiffness = null,
+    springDamping = null,
+  } = params;
+
+  if (!state.active) return false;
+
+  const safeDt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0.016, 1e-4), 0.1);
+  state.elapsedSec += safeDt;
+
+  const effective = resolveCameraSpringParams(easingCurve, springStiffness, springDamping);
+  configureAdaptiveSpringParams(
+    effective,
+    Math.max(4, camera.position.distanceTo(state.goalPos)),
+    false,
+    'interplanetary',
+    state.posSpring,
+    state.targetSpring
+  );
+
+  stepVector3SpringExact(
+    camera.position,
+    state.posVelocity,
+    state.goalPos,
+    safeDt,
+    state.posSpring
+  );
+  stepVector3SpringExact(
+    controls.target,
+    state.targetVelocity,
+    state.goalTarget,
+    safeDt,
+    state.targetSpring
+  );
+
+  controls.enableDamping = false;
+  controls.update();
+
+  const posErr = camera.position.distanceTo(state.goalPos);
+  const targetErr = controls.target.distanceTo(state.goalTarget);
+  const posSpeed = state.posVelocity.length();
+  const targetSpeed = state.targetVelocity.length();
+
+  const settled =
+    state.elapsedSec >= 0.16 &&
+    posErr <= 0.012 &&
+    targetErr <= 0.012 &&
+    posSpeed <= 0.035 &&
+    targetSpeed <= 0.035;
+  const timedOut = state.elapsedSec >= 3.2;
+
+  if (settled || timedOut) {
+    camera.position.copy(state.goalPos);
+    controls.target.copy(state.goalTarget);
+    cancelSurfaceCameraSpring(state);
+    controls.enableDamping = !isSoftwareGl;
+    controls.update();
+    return false;
+  }
+
+  return true;
+}
+

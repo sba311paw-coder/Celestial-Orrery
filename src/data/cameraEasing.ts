@@ -70,11 +70,36 @@ export interface CameraEasingPreset {
 
 export const DEFAULT_CAMERA_EASING: CameraEasingId = 'harmonic-spring';
 
+export const MIN_CAMERA_SPRING_STIFFNESS = 12;
+export const MAX_CAMERA_SPRING_STIFFNESS = 120;
+export const MIN_CAMERA_SPRING_DAMPING = 3;
+export const MAX_CAMERA_SPRING_DAMPING = 28;
+
 const CRITICAL_EPSILON = 1e-4;
 
 function clamp01(x: number): number {
   if (!Number.isFinite(x)) return 0;
   return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+export function clampCameraSpringStiffness(value: number, fallback = 38): number {
+  const safe = Number.isFinite(value) ? value : fallback;
+  return Math.max(MIN_CAMERA_SPRING_STIFFNESS, Math.min(MAX_CAMERA_SPRING_STIFFNESS, safe));
+}
+
+export function clampCameraSpringDamping(value: number, fallback = 2 * Math.sqrt(38)): number {
+  const safe = Number.isFinite(value) ? value : fallback;
+  return Math.max(MIN_CAMERA_SPRING_DAMPING, Math.min(MAX_CAMERA_SPRING_DAMPING, safe));
+}
+
+/**
+ * Computes the exact critically damped viscous coefficient c = 2 * sqrt(k * m)
+ * for zero-overshoot optimal deceleration at the given spring stiffness.
+ */
+export function computeCriticalSpringDamping(stiffness: number, mass = 1.0): number {
+  const k = clampCameraSpringStiffness(stiffness);
+  const m = Math.max(1e-4, Number.isFinite(mass) ? mass : 1.0);
+  return clampCameraSpringDamping(2 * Math.sqrt(k * m));
 }
 
 /**
@@ -546,18 +571,62 @@ export function evaluateInterstellarEasingHalf(
 }
 
 /**
+ * Resolves the effective 2nd-order spring physics parameters for camera focus movements,
+ * applying optional user-tuned stiffness (k) and damping (c) overrides over the active preset.
+ * When either override is provided, the live 3D spring integrator is engaged automatically and
+ * the reference settling horizon scales to match the custom spring's natural decay time.
+ */
+export function resolveCameraSpringParams(
+  id: CameraEasingId | undefined,
+  customStiffness?: number | null,
+  customDamping?: number | null
+): SpringPhysicsParams {
+  const base = getCameraEasingPreset(id).spring;
+  const hasCustomStiffness =
+    typeof customStiffness === 'number' && Number.isFinite(customStiffness);
+  const hasCustomDamping =
+    typeof customDamping === 'number' && Number.isFinite(customDamping);
+
+  if (!hasCustomStiffness && !hasCustomDamping) {
+    return base;
+  }
+
+  const stiffness = hasCustomStiffness
+    ? clampCameraSpringStiffness(customStiffness, base.stiffness)
+    : base.stiffness;
+  const damping = hasCustomDamping
+    ? clampCameraSpringDamping(customDamping, base.damping)
+    : base.damping;
+
+  const candidate: SpringPhysicsParams = {
+    stiffness,
+    damping,
+    mass: base.mass,
+    referenceDurationSec: base.referenceDurationSec,
+    lateralArcFactor: base.lateralArcFactor > 0 ? base.lateralArcFactor : 0.055,
+    usePhysicsIntegrator: true,
+  };
+  const metrics = computeSpringDerivedMetrics(candidate);
+  candidate.referenceDurationSec = Math.max(0.75, Math.min(2.4, metrics.settlingTimeSec * 0.92));
+  return candidate;
+}
+
+/**
  * Samples an easing curve into an array of normalized heights for UI sparkline previews.
+ * When `customSpring` is supplied (from user stiffness/damping sliders), evaluates the live
+ * analytical spring response curve directly so the preview reflects overshoot & braking immediately.
  */
 export function sampleCameraEasingSparkline(
   id: CameraEasingId | undefined,
-  steps = 20
+  steps = 20,
+  customSpring?: SpringPhysicsParams | null
 ): number[] {
   const count = Math.max(4, Math.floor(steps));
   const preset = getCameraEasingPreset(id);
   const out: number[] = [];
   for (let i = 0; i < count; i++) {
     const t = i / (count - 1);
-    out.push(preset.evaluate(t));
+    out.push(customSpring ? evaluateSpringCurve(t, customSpring) : preset.evaluate(t));
   }
   return out;
 }

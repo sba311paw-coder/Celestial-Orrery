@@ -18,6 +18,10 @@ import {
   sanitizeSbdbQuery,
 } from './src/data/liveAstronomy';
 import { registerAndroidAssetLinksRoute } from './src/utils/assetLinks';
+import {
+  isAiBriefingEnabled,
+  registerHealthAndBriefingRoutes,
+} from './src/utils/aiBriefingGate';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -394,21 +398,18 @@ async function startServer() {
     next();
   });
 
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({
-      ok: true,
-      groundingConfigured: Boolean(resolveGeminiApiKey()),
-    });
-  });
-
   // Android Trusted Web Activity Digital Asset Links (registered before static & SPA handlers)
   registerAndroidAssetLinksRoute(app);
 
-  app.post('/api/astronomy/briefing', async (req: Request, res: Response) => {
-    if (!checkProxyRateLimit(req)) {
-      res.status(429).json({ error: 'Too many astronomy briefing requests. Please wait a moment.' });
-      return;
-    }
+  // Health & AI Briefing routes: check AI_BRIEFING_ENABLED first before rate limit or Gemini client
+  registerHealthAndBriefingRoutes(app, {
+    isBriefingEnabled: () => isAiBriefingEnabled({ AI_BRIEFING_ENABLED: process.env.AI_BRIEFING_ENABLED }),
+    isGroundingConfigured: () => Boolean(resolveGeminiApiKey()),
+    handleEnabledBriefing: async (req: Request, res: Response) => {
+      if (!checkProxyRateLimit(req)) {
+        res.status(429).json({ error: 'Too many astronomy briefing requests. Please wait a moment.' });
+        return;
+      }
 
     const body = req.body ?? {};
     const systemName = sanitizeText(body.systemName, 80);
@@ -508,6 +509,7 @@ async function startServer() {
       const { status, message } = classifyGeminiError(err);
       res.status(status).json({ error: message });
     }
+    },
   });
 
   // ── Section D: JPL Small-Body Database (SBDB) Live Proxy ───────────────────

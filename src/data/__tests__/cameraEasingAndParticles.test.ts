@@ -3,6 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { describe, expect, it } from 'vitest';
 import {
   CAMERA_EASING_PRESETS,
+  clampCameraSpringDamping,
+  clampCameraSpringStiffness,
+  computeCriticalSpringDamping,
   computeSpringDerivedMetrics,
   DEFAULT_CAMERA_EASING,
   ELASTIC_CAPTURE_SPRING_PARAMS,
@@ -15,14 +18,24 @@ import {
   evaluateSpringDeceleration,
   getCameraEasingPreset,
   HARMONIC_SPRING_PARAMS,
+  MAX_CAMERA_SPRING_DAMPING,
+  MAX_CAMERA_SPRING_STIFFNESS,
+  MIN_CAMERA_SPRING_DAMPING,
+  MIN_CAMERA_SPRING_STIFFNESS,
   ORBITAL_GLIDE_SPRING_PARAMS,
+  resolveCameraSpringParams,
   sampleCameraEasingSparkline,
   stepScalarSpringExact,
 } from '../cameraEasing';
-import { STAR_SYSTEMS } from '../systems';
+import { computeOrbitSnapDistance, STAR_SYSTEMS } from '../systems';
 import {
+  cancelCameraFlight,
+  cancelSurfaceCameraSpring,
   createCameraFlightState,
+  createSurfaceCameraSpringState,
+  startSurfaceCameraSpring,
   stepCameraFlightAndTracking,
+  stepSurfaceCameraSpring,
   stepVector3SpringExact,
 } from '../../three/cameraController';
 import {
@@ -350,6 +363,98 @@ describe('spring-physics & custom camera easing curves + trajectory particle eff
     expect(finalStep).toBeLessThan(peakStep * 0.04);
   });
 
+  it('resolves user-adjustable stiffness and damping sliders with physical clamping, critical damping, and live 3D flight response', () => {
+    // Bounds clamping handles extreme & non-finite slider inputs safely
+    expect(clampCameraSpringStiffness(-10)).toBe(MIN_CAMERA_SPRING_STIFFNESS);
+    expect(clampCameraSpringStiffness(999)).toBe(MAX_CAMERA_SPRING_STIFFNESS);
+    expect(clampCameraSpringStiffness(Number.NaN)).toBe(38);
+    expect(clampCameraSpringDamping(-5)).toBe(MIN_CAMERA_SPRING_DAMPING);
+    expect(clampCameraSpringDamping(999)).toBe(MAX_CAMERA_SPRING_DAMPING);
+
+    // Exact critical damping solver produces ζ ≈ 1.00 across the stiffness range
+    const crit64 = computeCriticalSpringDamping(64);
+    expect(crit64).toBeCloseTo(16, 4);
+    const critMetrics = computeSpringDerivedMetrics(
+      resolveCameraSpringParams('harmonic-spring', 64, crit64)
+    );
+    expect(critMetrics.regime).toBe('critically-damped');
+    expect(critMetrics.dampingRatio).toBeCloseTo(1, 3);
+
+    // Custom sliders automatically engage spring physics even when starting from a non-spring preset
+    const customUnderdamped = resolveCameraSpringParams('slingshot-arc', 90, 8);
+    expect(customUnderdamped.usePhysicsIntegrator).toBe(true);
+    expect(computeSpringDerivedMetrics(customUnderdamped).regime).toBe('underdamped');
+
+    const customOverdamped = resolveCameraSpringParams('harmonic-spring', 20, 18);
+    expect(customOverdamped.usePhysicsIntegrator).toBe(true);
+    expect(computeSpringDerivedMetrics(customOverdamped).regime).toBe('overdamped');
+
+    // Live sparkline reflects slider tuning (underdamped overshoots 1.0, overdamped stays <= 1.0)
+    const underSamples = sampleCameraEasingSparkline('harmonic-spring', 32, customUnderdamped);
+    const overSamples = sampleCameraEasingSparkline('harmonic-spring', 32, customOverdamped);
+    expect(Math.max(...underSamples)).toBeGreaterThan(1.05);
+    expect(Math.max(...overSamples)).toBeLessThanOrEqual(1 + 1e-6);
+
+    // Higher stiffness reaches the planet noticeably sooner than lower stiffness in 3D stepCameraFlightAndTracking
+    const solar = STAR_SYSTEMS[0];
+    const marsData = solar.planets.find((p) => p.id === 'mars') ?? solar.planets[3];
+    const runFlightFrames = (stiffness: number, damping: number): number => {
+      const marsRoot = new THREE.Group();
+      marsRoot.position.set(22, 0, -14);
+      const marsBuilt = { data: marsData, root: marsRoot, moons: [] } as never;
+      const camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 2000);
+      camera.position.set(-16, 14, 24);
+      const controls = createMockOrbitControls(new THREE.Vector3(0, 0, 0));
+      const flight = createCameraFlightState();
+      flight.pendingInit = true;
+      const goalTargetScratch = new THREE.Vector3();
+      const goalPosScratch = new THREE.Vector3();
+      const prevPlanetPos = new Map<string, THREE.Vector3>();
+      const prevMoonPos = new Map<string, THREE.Vector3>();
+
+      let frames = 0;
+      for (let i = 0; i < 300 && (flight.active || flight.pendingInit); i++) {
+        frames++;
+        stepCameraFlightAndTracking({
+          flight,
+          goalInput: {
+            system: solar,
+            viewMode: 'system-follow',
+            focusedBodyId: marsData.id,
+            focusedPlanet: marsBuilt,
+            focusedMoon: null,
+            builtStar: null,
+            showHillSphere: false,
+            showHeliopause: false,
+            showVelocityVectors: false,
+            showTidalForces: false,
+            showRings: true,
+            hillRadiusScene: 0,
+          },
+          camera,
+          controls,
+          dt: 1 / 60,
+          isSoftwareGl: false,
+          prefersReducedMotion: false,
+          easingCurve: 'harmonic-spring',
+          springStiffness: stiffness,
+          springDamping: damping,
+          prevPlanetPos,
+          prevMoonPos,
+          goalTargetScratch,
+          goalPosScratch,
+        });
+      }
+      expect(flight.active).toBe(false);
+      expect(controls.target.distanceTo(marsRoot.position)).toBeLessThan(0.05);
+      return frames;
+    };
+
+    const snappyFrames = runFlightFrames(96, computeCriticalSpringDamping(96));
+    const gentleFrames = runFlightFrames(18, computeCriticalSpringDamping(18));
+    expect(snappyFrames).toBeLessThan(gentleFrames);
+  });
+
   it('samples sparkline arrays with exact endpoints for HUD curve preview', () => {
     const samples = sampleCameraEasingSparkline('slingshot-arc', 22);
     expect(samples.length).toBe(22);
@@ -484,5 +589,174 @@ describe('spring-physics & custom camera easing curves + trajectory particle eff
     expect(filMat.opacity).toBe(0);
 
     particles.dispose();
+  });
+
+  it('animates planetary surface view resets and landmark focusing with momentum-preserving 2nd-order spring physics', () => {
+    const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 160);
+    camera.position.set(8.8, 7.4, 9.4);
+    const controls = createMockOrbitControls(new THREE.Vector3(0, -0.1, 0));
+    const state = createSurfaceCameraSpringState();
+
+    // 1. Reduced-motion / immediate mode snaps cleanly without engaging active spring velocity
+    const snapTarget = new THREE.Vector3(0, 0, 0);
+    const snapPos = new THREE.Vector3(0, 2.4, 8.6);
+    const startedImmediate = startSurfaceCameraSpring({
+      state,
+      camera,
+      controls,
+      goalPos: snapPos,
+      goalTarget: snapTarget,
+      prefersReducedMotion: true,
+    });
+    expect(startedImmediate).toBe(false);
+    expect(state.active).toBe(false);
+    expect(camera.position.distanceTo(snapPos)).toBeLessThan(1e-6);
+
+    // 2. Focusing on Landmark A glides smoothly under critically damped spring physics
+    const landmarkATarget = new THREE.Vector3(0.4, 0.25, -0.35);
+    const landmarkAPos = new THREE.Vector3(5.6, 4.9, -4.4);
+    const startedA = startSurfaceCameraSpring({
+      state,
+      camera,
+      controls,
+      goalPos: landmarkAPos,
+      goalTarget: landmarkATarget,
+      easingCurve: 'harmonic-spring',
+    });
+    expect(startedA).toBe(true);
+    expect(state.active).toBe(true);
+
+    for (let i = 0; i < 14; i++) {
+      stepSurfaceCameraSpring({
+        state,
+        camera,
+        controls,
+        dt: 1 / 60,
+        isSoftwareGl: false,
+        easingCurve: 'harmonic-spring',
+      });
+    }
+    expect(state.active).toBe(true);
+    const midVel = state.posVelocity.clone();
+    expect(midVel.length()).toBeGreaterThan(0.5);
+
+    // 3. Mid-flight retarget to Landmark B preserves camera velocity continuously (no teleport pop)
+    const preRetargetPos = camera.position.clone();
+    const landmarkBTarget = new THREE.Vector3(-0.45, 0.15, 0.5);
+    const landmarkBPos = new THREE.Vector3(-4.8, 4.2, 6.2);
+    startSurfaceCameraSpring({
+      state,
+      camera,
+      controls,
+      goalPos: landmarkBPos,
+      goalTarget: landmarkBTarget,
+      easingCurve: 'harmonic-spring',
+    });
+    expect(camera.position.distanceTo(preRetargetPos)).toBeLessThan(1e-6);
+    expect(state.posVelocity.dot(midVel)).toBeGreaterThan(0);
+
+    // Run until settled cleanly onto Landmark B
+    let steps = 0;
+    while (state.active && steps < 240) {
+      steps++;
+      stepSurfaceCameraSpring({
+        state,
+        camera,
+        controls,
+        dt: 1 / 60,
+        isSoftwareGl: false,
+        easingCurve: 'harmonic-spring',
+      });
+    }
+    expect(state.active).toBe(false);
+    expect(camera.position.distanceTo(landmarkBPos)).toBeLessThan(0.02);
+    expect(controls.target.distanceTo(landmarkBTarget)).toBeLessThan(0.02);
+    expect(state.posVelocity.length()).toBe(0);
+
+    // 4. User drag cancellation immediately stops spring motion and clears momentum
+    startSurfaceCameraSpring({
+      state,
+      camera,
+      controls,
+      goalPos: new THREE.Vector3(8.8, 7.4, 9.4),
+      goalTarget: new THREE.Vector3(0, -0.1, 0),
+    });
+    stepSurfaceCameraSpring({ state, camera, controls, dt: 1 / 60, isSoftwareGl: false });
+    expect(state.active).toBe(true);
+    cancelSurfaceCameraSpring(state);
+    expect(state.active).toBe(false);
+    expect(state.posVelocity.length()).toBe(0);
+    expect(state.targetVelocity.length()).toBe(0);
+  });
+
+  it('converges Orbit Snap radial lock smoothly using 2nd-order spring physics with zero overshoot', () => {
+    const solar = STAR_SYSTEMS[0];
+    const earthData = solar.planets.find((p) => p.id === 'earth') ?? solar.planets[2];
+    const earthRoot = new THREE.Group();
+    earthRoot.position.set(16, 0, 8);
+    const earthBuilt = { data: earthData, root: earthRoot, moons: [] } as never;
+
+    const targetSnapDist = computeOrbitSnapDistance({
+      kind: 'planet',
+      system: solar,
+      planet: earthData,
+      showRings: true,
+      hillRadiusScene: 0,
+    });
+
+    const camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 2000);
+    // Start significantly farther out than the locked Orbit Snap radius
+    camera.position.set(16, 0, 8 + targetSnapDist * 2.4);
+    const controls = createMockOrbitControls(earthRoot.position.clone());
+    const flight = createCameraFlightState();
+    const goalTargetScratch = new THREE.Vector3();
+    const goalPosScratch = new THREE.Vector3();
+    const prevPlanetPos = new Map<string, THREE.Vector3>([
+      [earthData.id, earthRoot.position.clone()],
+    ]);
+    const prevMoonPos = new Map<string, THREE.Vector3>();
+
+    let minDistSeen = Infinity;
+    for (let i = 0; i < 160; i++) {
+      stepCameraFlightAndTracking({
+        flight,
+        goalInput: {
+          system: solar,
+          viewMode: 'system-follow',
+          focusedBodyId: earthData.id,
+          focusedPlanet: earthBuilt,
+          focusedMoon: null,
+          builtStar: null,
+          showHillSphere: false,
+          showHeliopause: false,
+          showVelocityVectors: false,
+          showTidalForces: false,
+          showRings: true,
+          orbitSnap: true,
+          hillRadiusScene: 0,
+        },
+        camera,
+        controls,
+        dt: 1 / 60,
+        isSoftwareGl: false,
+        prefersReducedMotion: false,
+        prevPlanetPos,
+        prevMoonPos,
+        goalTargetScratch,
+        goalPosScratch,
+      });
+      const dist = camera.position.distanceTo(controls.target);
+      if (dist < minDistSeen) minDistSeen = dist;
+    }
+
+    const finalDist = camera.position.distanceTo(controls.target);
+    expect(Math.abs(finalDist - targetSnapDist)).toBeLessThan(0.03);
+    // Critically damped radial spring never undershoots past targetSnapDist
+    expect(minDistSeen).toBeGreaterThanOrEqual(targetSnapDist - 0.02);
+
+    // Canceling flight resets snapDistVelocity cleanly
+    flight.snapDistVelocity = 3.5;
+    cancelCameraFlight(flight);
+    expect(flight.snapDistVelocity).toBe(0);
   });
 });

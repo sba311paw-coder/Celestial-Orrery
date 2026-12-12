@@ -75,6 +75,8 @@ export interface OrreryDisplaySettings {
   arScalePreset: ArScalePresetId;
   arHitTestPlacement: boolean;
   cameraEasingCurve: CameraEasingId;
+  cameraSpringStiffness: number | null;
+  cameraSpringDamping: number | null;
   showTrajectoryParticles: boolean;
 }
 
@@ -148,5 +150,7 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   arScalePreset: 'tabletop',
   arHitTestPlacement: true,
   cameraEasingCurve: DEFAULT_CAMERA_EASING,
+  cameraSpringStiffness: null,
+  cameraSpringDamping: null,
   showTrajectoryParticles: true,
 };

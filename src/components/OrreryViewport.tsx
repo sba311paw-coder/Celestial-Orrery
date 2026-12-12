@@ -4313,6 +4313,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         vrEnvironment: curVrEnvironment,
         vrEnvironmentDesktopPreview: curVrEnvironmentDesktopPreview,
         cameraEasingCurve: curCameraEasingCurve,
+        cameraSpringStiffness: curCameraSpringStiffness,
+        cameraSpringDamping: curCameraSpringDamping,
         showTrajectoryParticles: curShowTrajectoryParticles,
       } = curDisplay;
       const curHighlightedInteriorLayerId =
@@ -6217,6 +6219,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             isSoftwareGl,
             prefersReducedMotion: Boolean(prefersReducedMotion),
             easingCurve: curCameraEasingCurve,
+            springStiffness: curCameraSpringStiffness,
+            springDamping: curCameraSpringDamping,
             prevPlanetPos,
             prevMoonPos,
             goalTargetScratch: _goalTarget,

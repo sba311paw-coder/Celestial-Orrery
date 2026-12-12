@@ -41,6 +41,8 @@ interface SolarSystemNotesModalProps {
   isOpen: boolean;
   activeSystem: StarSystemData;
   focusedBodyId?: string | null;
+  briefingEnabled?: boolean;
+  onBriefingDisabled?: () => void;
   onClose: () => void;
   onFocusBody: (systemId: string, bodyId?: string) => void;
   onFocusMoon?: (systemId: string, bodyId: string, moonId: string) => void;
@@ -105,7 +107,9 @@ function buildSystemMarkdownSection(
   lines.push(`# ${system.name} — Visualization & Planetary Reference Notes`);
   lines.push('');
   lines.push(
-    `> Verified against NASA Planetary & Exoplanet Archive metrics. Covers **True Surface Color**, **False Color Albedo Mapping**, orbital dynamics, live Google Search grounded context, and personal study notes.`
+    liveBriefing
+      ? `> Verified against NASA Planetary & Exoplanet Archive metrics. Covers **True Surface Color**, **False Color Albedo Mapping**, orbital dynamics, live Google Search grounded context, and personal study notes.`
+      : `> Verified against NASA Planetary & Exoplanet Archive metrics. Covers **True Surface Color**, **False Color Albedo Mapping**, orbital dynamics, and personal study notes.`
   );
   lines.push('');
   if (liveBriefing && liveBriefing.summary) {
@@ -195,6 +199,8 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
   isOpen,
   activeSystem,
   focusedBodyId = null,
+  briefingEnabled = false,
+  onBriefingDisabled,
   onClose,
   onFocusBody,
   onFocusMoon,
@@ -254,6 +260,8 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
 
   const loadGroundedBriefing = useCallback(
     async (req: AstronomyBriefingRequest) => {
+      if (!briefingEnabled) return;
+
       const cacheKey = buildBriefingCacheKey(req);
       if (!req.forceRefresh) {
         const cached = clientBriefingCache.get(cacheKey);
@@ -277,6 +285,13 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
       try {
         const result = await fetchAstronomyBriefing(req, controller.signal);
         if (controller.signal.aborted) return;
+        if (result === null) {
+          // Server reported AI briefing disabled (503 { disabled: true }) — fail quietly with no error toast
+          setBriefingData(null);
+          setBriefingError(null);
+          onBriefingDisabled?.();
+          return;
+        }
         clientBriefingCache.set(cacheKey, result);
         setBriefingData(result);
       } catch (err) {
@@ -292,12 +307,12 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
         }
       }
     },
-    []
+    [briefingEnabled, onBriefingDisabled]
   );
 
   // Trigger real-time Google Search grounded fetch whenever modal opens or target/topic changes
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !briefingEnabled) return;
     if (briefingTopic === 'custom' && !submittedCustomQuestion.trim()) return;
 
     const req: AstronomyBriefingRequest = {
@@ -318,6 +333,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
     };
   }, [
     isOpen,
+    briefingEnabled,
     groundingTarget,
     briefingTopic,
     submittedCustomQuestion,
@@ -428,7 +444,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
         buildSystemMarkdownSection(
           sys,
           userNotes,
-          sys.id === groundingTarget.system.id ? briefingData : null
+          briefingEnabled && sys.id === groundingTarget.system.id ? briefingData : null
         )
       )
       .join('\n---\n\n');
@@ -476,7 +492,9 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                   : `${primaryDocSystem.name} — Planetary Visualization & Review Notes`}
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
-                Verified archive notes, real-time Google Search grounded updates &amp; personal field notes
+                {briefingEnabled
+                  ? 'Verified archive notes, real-time Google Search grounded updates & personal field notes'
+                  : 'Verified archive notes & personal field notes'}
               </p>
             </div>
           </div>
@@ -549,10 +567,11 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
         {/* Body */}
         <div ref={scrollBodyRef} className="flex-1 overflow-y-auto orrery-scroll p-4 sm:p-5 space-y-6">
           {/* Real-Time Google Search Grounding Panel */}
-          <section
-            aria-label="Real-time astronomical updates grounded by Google Search"
-            className="rounded-xl border border-cyan-500/35 bg-[#060b16] overflow-hidden"
-          >
+          {briefingEnabled && (
+            <section
+              aria-label="Real-time astronomical updates grounded by Google Search"
+              className="rounded-xl border border-cyan-500/35 bg-[#060b16] overflow-hidden"
+            >
             {/* Panel Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800/90 bg-[#080f1f]">
               <div className="flex items-center gap-2 min-w-0">
@@ -828,7 +847,8 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                 )}
               </div>
             )}
-          </section>
+            </section>
+          )}
 
           {systemsToRender.map((docSystem) => {
             const resonances = detectSystemResonances(docSystem);
@@ -1040,6 +1060,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                       const note = getBodyFieldNote(body);
                       const myNote = userNotes[body.id] ?? '';
                       const isLiveSelected =
+                        briefingEnabled &&
                         groundingTarget.system.id === docSystem.id &&
                         groundingTarget.body?.id === body.id;
                       return (
@@ -1072,19 +1093,21 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                                 <FlaskConical className="w-3 h-3" aria-hidden="true" />
                                 <span className="hidden sm:inline">Composition</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleInspectBodyLiveContext(docSystem, body)}
-                                title={`Fetch live Google Search scientific updates for ${body.name}`}
-                                className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer transition-colors ${
-                                  isLiveSelected
-                                    ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
-                                    : 'border-slate-700/80 bg-slate-900 hover:bg-slate-800 text-sky-300'
-                                }`}
-                              >
-                                <Globe className="w-3 h-3" />
-                                <span>Live Updates</span>
-                              </button>
+                              {briefingEnabled && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleInspectBodyLiveContext(docSystem, body)}
+                                  title={`Fetch live Google Search scientific updates for ${body.name}`}
+                                  className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer transition-colors ${
+                                    isLiveSelected
+                                      ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                                      : 'border-slate-700/80 bg-slate-900 hover:bg-slate-800 text-sky-300'
+                                  }`}
+                                >
+                                  <Globe className="w-3 h-3" />
+                                  <span>Live Updates</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {

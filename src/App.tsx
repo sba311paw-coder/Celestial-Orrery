@@ -245,7 +245,12 @@ import {
   computeInterstellarTrajectory,
   InterstellarFastTravelRequest,
 } from './three/interstellarTransition';
-import { getCameraEasingPreset } from './data/cameraEasing';
+import {
+  clampCameraSpringDamping,
+  clampCameraSpringStiffness,
+  getCameraEasingPreset,
+} from './data/cameraEasing';
+import { fetchBriefingEnabled } from './data/astronomyBriefing';
 import { getNextVrEnvironmentPreset } from './data/vrEnvironments';
 import { detectSystemResonances } from './data/resonances';
 import {
@@ -415,31 +420,56 @@ export default function App() {
   } | null>(null);
   const [displaySettings, setDisplaySettings] = useState<OrreryDisplaySettings>(() => {
     if (typeof window === 'undefined') return DEFAULT_DISPLAY_SETTINGS;
+    let next = DEFAULT_DISPLAY_SETTINGS;
     try {
       const saved = window.localStorage.getItem('orrery.lightingFineTune.v1');
-      if (!saved) return DEFAULT_DISPLAY_SETTINGS;
-      const parsed = JSON.parse(saved) as Partial<{
-        ambientLightIntensity: number;
-        directionalSunlightIntensity: number;
-      }>;
-      return {
-        ...DEFAULT_DISPLAY_SETTINGS,
-        ambientLightIntensity: clampLightingIntensity(
-          Number(parsed.ambientLightIntensity),
-          0,
-          2.5,
-          DEFAULT_AMBIENT_LIGHT_INTENSITY
-        ),
-        directionalSunlightIntensity: clampLightingIntensity(
-          Number(parsed.directionalSunlightIntensity),
-          0,
-          2.5,
-          DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY
-        ),
-      };
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<{
+          ambientLightIntensity: number;
+          directionalSunlightIntensity: number;
+        }>;
+        next = {
+          ...next,
+          ambientLightIntensity: clampLightingIntensity(
+            Number(parsed.ambientLightIntensity),
+            0,
+            2.5,
+            DEFAULT_AMBIENT_LIGHT_INTENSITY
+          ),
+          directionalSunlightIntensity: clampLightingIntensity(
+            Number(parsed.directionalSunlightIntensity),
+            0,
+            2.5,
+            DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY
+          ),
+        };
+      }
     } catch {
-      return DEFAULT_DISPLAY_SETTINGS;
+      // Ignore invalid stored lighting preferences
     }
+    try {
+      const savedSpring = window.localStorage.getItem('orrery.cameraSpring.v1');
+      if (savedSpring) {
+        const parsed = JSON.parse(savedSpring) as Partial<{
+          stiffness: number | null;
+          damping: number | null;
+        }>;
+        next = {
+          ...next,
+          cameraSpringStiffness:
+            typeof parsed.stiffness === 'number' && Number.isFinite(parsed.stiffness)
+              ? clampCameraSpringStiffness(parsed.stiffness)
+              : null,
+          cameraSpringDamping:
+            typeof parsed.damping === 'number' && Number.isFinite(parsed.damping)
+              ? clampCameraSpringDamping(parsed.damping)
+              : null,
+        };
+      }
+    } catch {
+      // Ignore invalid stored camera spring preferences
+    }
+    return next;
   });
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -457,6 +487,30 @@ export default function App() {
   }, [
     displaySettings.ambientLightIntensity,
     displaySettings.directionalSunlightIntensity,
+  ]);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (
+        displaySettings.cameraSpringStiffness === null &&
+        displaySettings.cameraSpringDamping === null
+      ) {
+        window.localStorage.removeItem('orrery.cameraSpring.v1');
+      } else {
+        window.localStorage.setItem(
+          'orrery.cameraSpring.v1',
+          JSON.stringify({
+            stiffness: displaySettings.cameraSpringStiffness,
+            damping: displaySettings.cameraSpringDamping,
+          })
+        );
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    displaySettings.cameraSpringStiffness,
+    displaySettings.cameraSpringDamping,
   ]);
   const [liveEclipsePanelOpen, setLiveEclipsePanelOpen] = useState<boolean>(false);
   const [selectedNasaSpacecraftId, setSelectedNasaSpacecraftId] =
@@ -480,6 +534,20 @@ export default function App() {
   const [orbitSnap, setOrbitSnap] = useState<boolean>(false);
   const [eclipseDilatedSpeed, setEclipseDilatedSpeed] = useState<number | null>(null);
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
+  const [briefingEnabled, setBriefingEnabled] = useState<boolean>(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    void fetchBriefingEnabled(controller.signal).then((enabled) => {
+      if (!cancelled) {
+        setBriefingEnabled(enabled);
+      }
+    });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
   const [glossaryInitialTermId, setGlossaryInitialTermId] = useState<string | null>(null);
   const [xrGuideOpen, setXrGuideOpen] = useState<boolean>(false);
@@ -6054,6 +6122,8 @@ export default function App() {
         isOpen={notesOpen}
         activeSystem={activeSystem}
         focusedBodyId={focusedBodyId}
+        briefingEnabled={briefingEnabled}
+        onBriefingDisabled={() => setBriefingEnabled(false)}
         onClose={() => setNotesOpen(false)}
         onFocusBody={handleInspectFromModal}
         onFocusMoon={handleInspectMoonFromModal}
@@ -6099,6 +6169,9 @@ export default function App() {
         system={activeSystem}
         systems={allStarSystems}
         focusedBodyId={focusedBodyId}
+        cameraEasingCurve={displaySettings.cameraEasingCurve}
+        cameraSpringStiffness={displaySettings.cameraSpringStiffness}
+        cameraSpringDamping={displaySettings.cameraSpringDamping}
         onSelectPlanet={handleSelectPlanetInSurfaceViewer}
         onClose={() => setSurfaceViewerOpen(false)}
       />

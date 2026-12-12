@@ -22,6 +22,7 @@ export interface BuiltSurfaceTerrain {
   updateColors: (colorMode: TopographyColorMode, showContours: boolean) => void;
   setWireframeVisible: (visible: boolean) => void;
   setProbeAtUV: (u: number, v: number) => void;
+  getProbeWorldPosition: (out: THREE.Vector3) => boolean;
   hideProbe: () => void;
   dispose: () => void;
 }
@@ -391,6 +392,11 @@ export function buildSurfaceTerrainAssembly(
         probe.group.quaternion.identity();
         probe.group.visible = true;
       },
+      getProbeWorldPosition: (out: THREE.Vector3) => {
+        if (!probe.group.visible) return false;
+        out.copy(probe.group.position);
+        return true;
+      },
       hideProbe: () => {
         probe.group.visible = false;
       },
@@ -560,6 +566,11 @@ export function buildSurfaceTerrainAssembly(
       probe.group.position.copy(_tmpNormal).multiplyScalar(r);
       probe.group.quaternion.setFromUnitVectors(_upAxis, _tmpNormal);
       probe.group.visible = true;
+    },
+    getProbeWorldPosition: (out: THREE.Vector3) => {
+      if (!probe.group.visible) return false;
+      out.copy(probe.group.position);
+      return true;
     },
     hideProbe: () => {
       probe.group.visible = false;

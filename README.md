@@ -104,7 +104,7 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
    ```bash
    npm install
    ```
-3. *(Optional)* Copy `.env.example` to `.env` and set `ORRERY_GEMINI_KEY` (or `GEMINI_API_KEY` as fallback) if you want live **Google Search Grounding** briefings inside the Review Notes modal (the 3D simulation runs completely offline without any keys):
+3. *(Optional)* Copy `.env.example` to `.env` and set `ORRERY_GEMINI_KEY` (or `GEMINI_API_KEY` as fallback) along with `AI_BRIEFING_ENABLED=true` if you want live **Google Search Grounding** briefings inside the Review Notes modal (the 3D simulation runs completely offline without any keys). By default the AI briefing is **OFF** so public visitors cannot consume your API key; to turn it back on for a published app, set `AI_BRIEFING_ENABLED` to `true` in **AI Studio Settings > Secrets** and publish:
    ```bash
    cp .env.example .env
    ```
