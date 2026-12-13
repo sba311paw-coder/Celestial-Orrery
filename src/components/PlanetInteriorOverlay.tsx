@@ -248,16 +248,16 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
             )
           )}
 
-          {/* Core Summary Strip */}
+          {/* Centre Summary Strip */}
           <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
             <span>
-              Core <span className="text-amber-300">{profile.coreTempK.toLocaleString()} K</span>
+              Centre <span className="text-amber-300">{profile.coreTempDisplay}</span>
             </span>
             <span aria-hidden="true" className="text-slate-600">
               ·
             </span>
             <span>
-              <span className="text-cyan-300">{profile.corePressureGPa.toLocaleString()}</span> GPa
+              <span className="text-cyan-300">{profile.corePressureDisplay}</span>
             </span>
             <span aria-hidden="true" className="text-slate-600">
               ·
@@ -265,7 +265,13 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
             <span>R = {Math.round(profile.radiusKm).toLocaleString()} km</span>
           </div>
 
-          {/* Radial Proportion Bar (Core 0% -> Surface 100%) */}
+          {/* Concise "How we know" provenance line */}
+          <p className="text-[10px] text-slate-300/90 leading-snug bg-[#060a14] border border-slate-800/80 rounded-md px-2 py-1.5">
+            <span className="text-slate-400 font-medium">How we know: </span>
+            {profile.howWeKnow}
+          </p>
+
+          {/* Radial Proportion Bar (Centre 0% -> Surface 100%) */}
           <div className="space-y-1">
             <div className="flex h-2.5 w-full rounded-sm overflow-hidden border border-slate-800">
               {profile.layers.map((layer) => {
@@ -305,18 +311,35 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
               })}
             </div>
             <div className="flex items-center justify-between text-[9px] text-slate-500 font-mono-tabular">
-              <span>Center (0%)</span>
+              <span>Centre (0%)</span>
               <span>Radial Cross-Section</span>
               <span>Surface (100%)</span>
             </div>
           </div>
 
-          {/* Interactive Shell List (Surface down to Inner Core) */}
+          {/* Interactive Shell List (Surface down to Centre) */}
           <div className="space-y-1">
             {layersTopDown.map((layer, idx) => {
               const isSelected = activeLayerId === layer.id;
               const thicknessPct = Math.round((layer.outerFrac - layer.innerFrac) * 100);
               const confStyle = CONFIDENCE_STYLES[layer.confidence];
+              const approxPrefix = layer.approximateBounds ? '~' : '';
+              const depthTopStr =
+                layer.outerDepthKm === 0
+                  ? '0'
+                  : `${approxPrefix}${layer.outerDepthKm.toLocaleString()}`;
+              const depthBottomStr =
+                layer.innerFrac === 0
+                  ? layer.innerDepthKm.toLocaleString()
+                  : `${approxPrefix}${layer.innerDepthKm.toLocaleString()}`;
+              const radInnerStr =
+                layer.innerRadiusKm === 0
+                  ? '0'
+                  : `${approxPrefix}${layer.innerRadiusKm.toLocaleString()}`;
+              const radOuterStr =
+                layer.outerFrac === 1
+                  ? layer.outerRadiusKm.toLocaleString()
+                  : `${approxPrefix}${layer.outerRadiusKm.toLocaleString()}`;
               return (
                 <button
                   key={layer.id}
@@ -366,9 +389,14 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 mt-0.5 pl-4">
-                    <span className="truncate">{layer.state}</span>
-                    <span className="font-mono-tabular shrink-0 text-slate-300">
-                      {layer.outerDepthKm.toLocaleString()}–{layer.innerDepthKm.toLocaleString()} km
+                    <span className="truncate">{layer.stateDisplay ?? layer.state}</span>
+                    <span className="font-mono-tabular shrink-0 text-slate-200">
+                      depth {depthTopStr}–{depthBottomStr} km
+                    </span>
+                  </div>
+                  <div className="flex justify-end text-[9px] text-slate-500 font-mono-tabular pl-4">
+                    <span>
+                      radius {radInnerStr}–{radOuterStr} km
                     </span>
                   </div>
                 </button>

@@ -213,7 +213,13 @@ import {
   phaseOffsetDegToDays,
   worldPointToOrbitMeanAnomalyRad,
 } from '../data/orbitalPhasing';
-import { updateProjectedBodyLabel } from '../three/labelProjector';
+import { isSolarSystemLabelContextActive } from '../utils/labelContext';
+import {
+  CachedLabelDimensions,
+  DeclutterLabelCandidate,
+  declutterScreenLabels,
+  getCachedLabelDimensions,
+} from '../utils/labelDeclutter';
 import {
   buildStellarLensFlarePass,
   BuiltStellarLensFlarePass,
@@ -4059,9 +4065,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
     renderer.domElement.addEventListener('dblclick', onDoubleClick);
 
+    let labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
+
     // 8. Resize Handling (must skip while WebXR is presenting)
     const onResize = () => {
       if (!container || renderer.xr.isPresenting) return;
+      labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
@@ -4132,31 +4141,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
-    function updateProjectedLabel(
-      bodyId: string,
-      worldX: number,
-      worldY: number,
-      worldZ: number,
-      visualRadius: number,
-      visible: boolean,
-      width: number,
-      height: number,
-      opacityScale = 1
-    ) {
-      updateProjectedBodyLabel({
-        el: labelRefs.current[bodyId],
-        camera,
-        worldX,
-        worldY,
-        worldZ,
-        yOffset: visualRadius * 1.35 + 0.35,
-        visible,
-        width,
-        height,
-        opacity: opacityScale,
-      });
-    }
-
     function updateProjectedParallaxLabel(
       starId: string,
       worldX: number,
@@ -4193,78 +4177,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       el.style.opacity = '1';
       el.style.pointerEvents = 'auto';
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-    }
-
-    function updateProjectedLagrangeLabel(
-      pointId: string,
-      worldX: number,
-      worldY: number,
-      worldZ: number,
-      visible: boolean,
-      width: number,
-      height: number
-    ) {
-      const el = lagrangeLabelRefs.current[pointId];
-      if (!el) return;
-      if (!visible) {
-        el.style.opacity = '0';
-        return;
-      }
-
-      _projVec.set(worldX, worldY + 1.05, worldZ);
-      _projVec.project(camera);
-      if (_projVec.z > 1 || _projVec.z < -1) {
-        el.style.opacity = '0';
-        return;
-      }
-
-      const sx = ((_projVec.x + 1) / 2) * width;
-      const sy = ((-_projVec.y + 1) / 2) * height;
-      if (sx < -40 || sx > width + 40 || sy < 40 || sy > height - 40) {
-        el.style.opacity = '0';
-        return;
-      }
-
-      el.style.opacity = '1';
-      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-    }
-
-    function updateProjectedSunEarthLagrangeLabel(
-      pointId: string,
-      worldX: number,
-      worldY: number,
-      worldZ: number,
-      visible: boolean,
-      width: number,
-      height: number
-    ) {
-      const el = sunEarthLagrangeLabelRefs.current[pointId];
-      if (!el) return;
-      if (!visible) {
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-        return;
-      }
-
-      _projVec.set(worldX, worldY, worldZ);
-      _projVec.project(camera);
-      if (_projVec.z > 1 || _projVec.z < -1) {
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-        return;
-      }
-
-      const sx = ((_projVec.x + 1) / 2) * width;
-      const sy = ((-_projVec.y + 1) / 2) * height;
-      if (sx < 24 || sx > width - 24 || sy < 48 || sy > height - 68) {
-        el.style.opacity = '0';
-        el.style.pointerEvents = 'none';
-        return;
-      }
-
-      el.style.opacity = '1';
-      el.style.pointerEvents = 'auto';
-      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy + 14).toFixed(1)}px, 0) translate(-50%, 0%)`;
     }
 
     function updateProjectedHeliosphereLabel(
@@ -8971,22 +8883,115 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       // Update projected 3D DOM labels directly via style.transform (zero React re-renders!)
       if (!isXrPresenting) {
-      const orreryLabelsVis = labelsVis && smoothedGalaxyOpacity < 0.35;
+      const solarSystemLabelsActive = isSolarSystemLabelContextActive({
+        galaxyView: curGalaxyView,
+        starClusterView: curStarClusterView,
+        galaxyOpacity: smoothedGalaxyOpacity,
+        starClusterOpacity: smoothedClusterOpacity,
+        cameraDistanceFromSun: camera.position.length(),
+        heliosphereRadiusScene:
+          builtHeliosphere?.heliopauseRadius ?? curSys.heliosphere.heliopauseScene,
+      });
+      const orreryLabelsVis = labelsVis && solarSystemLabelsActive;
+
+      // Scratch lists for screen-space decluttering (Solar System labels & badges)
+      const solarDeclutterCandidates: DeclutterLabelCandidate[] = [];
+      const solarDeclutterTargets = new Map<
+        string,
+        {
+          el: HTMLElement;
+          opacity: string;
+          interactive: boolean;
+          translateAnchor: string;
+          zIndex?: string;
+        }
+      >();
+      const pushSolarDeclutter = (
+        id: string,
+        el: HTMLElement,
+        sx: number,
+        sy: number,
+        distance: number,
+        priority: number,
+        opacity: string,
+        interactive: boolean,
+        fallbackW: number,
+        fallbackH: number,
+        anchorX = 0.5,
+        anchorY = 1.0,
+        translateAnchor = 'translate(-50%, -100%)',
+        fallbackOffsetY?: readonly number[],
+        bypassCap = false,
+        zIndex?: string
+      ) => {
+        const dims = getCachedLabelDimensions(el, labelDimsCache, fallbackW, fallbackH);
+        solarDeclutterCandidates.push({
+          id,
+          x: sx,
+          y: sy,
+          width: dims.width,
+          height: dims.height,
+          anchorX,
+          anchorY,
+          priority,
+          distance,
+          bypassCap,
+          fallbackOffsetY,
+        });
+        solarDeclutterTargets.set(id, {
+          el,
+          opacity,
+          interactive,
+          translateAnchor,
+          zIndex,
+        });
+      };
+
       if (builtStar) {
-        updateProjectedLabel(
-          builtStar.data.id,
-          0,
-          0,
-          0,
-          builtStar.data.visualRadius,
-          orreryLabelsVis,
-          cw,
-          ch,
-          curDiscoveryMode && curFocus !== builtStar.data.id ? 0.72 : 1
-        );
+        const starEl = labelRefs.current[builtStar.data.id];
+        if (starEl) {
+          if (!orreryLabelsVis) {
+            starEl.style.opacity = '0';
+            starEl.style.pointerEvents = 'none';
+          } else {
+            _projVec.set(0, builtStar.data.visualRadius * 1.35 + 0.35, 0).project(camera);
+            const sx = ((_projVec.x + 1) / 2) * cw;
+            const sy = ((-_projVec.y + 1) / 2) * ch;
+            if (
+              _projVec.z <= 1 &&
+              _projVec.z >= -1 &&
+              sx >= -60 &&
+              sx <= cw + 60 &&
+              sy >= 40 &&
+              sy <= ch - 40
+            ) {
+              const starOp = curDiscoveryMode && curFocus !== builtStar.data.id ? 0.72 : 1;
+              pushSolarDeclutter(
+                `body:${builtStar.data.id}`,
+                starEl,
+                sx,
+                sy,
+                camera.position.length(),
+                curFocus === builtStar.data.id ? 1000 : 760,
+                String(starOp),
+                true,
+                84,
+                24,
+                0.5,
+                1.0,
+                'translate(-50%, -100%)',
+                undefined,
+                true
+              );
+            } else {
+              starEl.style.opacity = '0';
+              starEl.style.pointerEvents = 'none';
+            }
+          }
+        }
         const specEl = spectralClassBadgeRef.current;
         if (specEl) {
-          if (spectralClassesVis && curShowSpectralLabels && smoothedGalaxyOpacity < 0.35) {
+          if (spectralClassesVis && curShowSpectralLabels && solarSystemLabelsActive) {
             _projVec.set(0, -builtStar.data.visualRadius * 1.45, 0).project(camera);
             if (_projVec.z <= 1 && _projVec.z >= -1) {
               const sx = ((_projVec.x + 1) / 2) * cw;
@@ -9015,17 +9020,47 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const isDiscoveryMatch = Boolean(curDiscoveryMatchIds?.[bp.data.id]);
         const labelOpacity =
           curDiscoveryMode && !isDiscoveryMatch && curFocus !== bp.data.id ? 0.28 : 1;
-        updateProjectedLabel(
-          bp.data.id,
-          p.x,
-          p.y,
-          p.z,
-          bp.data.visualRadius,
-          orreryLabelsVis,
-          cw,
-          ch,
-          labelOpacity
-        );
+        const pEl = labelRefs.current[bp.data.id];
+        if (pEl) {
+          if (!orreryLabelsVis) {
+            pEl.style.opacity = '0';
+            pEl.style.pointerEvents = 'none';
+          } else {
+            _projVec.set(p.x, p.y + bp.data.visualRadius * 1.35 + 0.35, p.z).project(camera);
+            const sx = ((_projVec.x + 1) / 2) * cw;
+            const sy = ((-_projVec.y + 1) / 2) * ch;
+            if (
+              _projVec.z <= 1 &&
+              _projVec.z >= -1 &&
+              sx >= -60 &&
+              sx <= cw + 60 &&
+              sy >= 40 &&
+              sy <= ch - 40
+            ) {
+              const distToCam = camera.position.distanceTo(p);
+              pushSolarDeclutter(
+                `body:${bp.data.id}`,
+                pEl,
+                sx,
+                sy,
+                distToCam,
+                curFocus === bp.data.id ? 1000 : 750,
+                String(labelOpacity),
+                true,
+                80,
+                24,
+                0.5,
+                1.0,
+                'translate(-50%, -100%)',
+                undefined,
+                true
+              );
+            } else {
+              pEl.style.opacity = '0';
+              pEl.style.pointerEvents = 'none';
+            }
+          }
+        }
         if (bp.moons.length > 0) {
           const showMoonsForPlanet = orreryLabelsVis && curFocus === bp.data.id;
           if (showMoonsForPlanet) {
@@ -9055,9 +9090,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               mEl.style.pointerEvents = 'none';
               continue;
             }
-            mEl.style.opacity = '1';
-            mEl.style.pointerEvents = 'auto';
-            mEl.style.transform = `translate3d(${msx.toFixed(1)}px, ${msy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            pushSolarDeclutter(
+              `moon:${bm.spec.id}`,
+              mEl,
+              msx,
+              msy,
+              camera.position.distanceTo(_vec3C),
+              curMoonFocus === bm.spec.id ? 980 : 620,
+              '1',
+              true,
+              72,
+              22,
+              0.5,
+              1.0,
+              'translate(-50%, -100%)',
+              [22, -22],
+              true
+            );
           }
         }
       }
@@ -9066,7 +9115,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const rotEl = rotationBadgeRef.current;
       if (rotEl) {
         let rotVisible = false;
-        if (rotationVis && curShowRotationLabels) {
+        if (rotationVis && curShowRotationLabels && solarSystemLabelsActive) {
           if (focusedPlanet && curMoonFocus) {
             const fm = focusedPlanet.moons.find((m) => m.spec.id === curMoonFocus);
             if (fm) {
@@ -9147,7 +9196,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           bm.apparentPos.x,
           bm.apparentPos.y,
           bm.apparentPos.z,
-          curParallaxView && curParallaxLabels && observerPlanet !== null,
+          curParallaxView && curParallaxLabels && observerPlanet !== null && solarSystemLabelsActive,
           cw,
           ch
         );
@@ -9155,32 +9204,89 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       for (let k = 0; k < lagrangeOverlay.points.length; k++) {
         const lp = lagrangeOverlay.points[k];
         const isTrojanBillboard = lp.meta.id === 'L4' || lp.meta.id === 'L5';
-        updateProjectedLagrangeLabel(
-          lp.meta.id,
-          lp.position.x,
-          lp.position.y,
-          lp.position.z,
-          !isTrojanBillboard && curShowLagrange && curShowLagrangeLabels && lagrangePlanet !== null,
-          cw,
-          ch
+        const lEl = lagrangeLabelRefs.current[lp.meta.id];
+        if (!lEl) continue;
+        const allowL =
+          !isTrojanBillboard &&
+          curShowLagrange &&
+          curShowLagrangeLabels &&
+          lagrangePlanet !== null &&
+          solarSystemLabelsActive;
+        if (!allowL) {
+          lEl.style.opacity = '0';
+          continue;
+        }
+        _projVec.set(lp.position.x, lp.position.y + 1.05, lp.position.z).project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          lEl.style.opacity = '0';
+          continue;
+        }
+        const sx = ((_projVec.x + 1) / 2) * cw;
+        const sy = ((-_projVec.y + 1) / 2) * ch;
+        if (sx < -40 || sx > cw + 40 || sy < 40 || sy > ch - 40) {
+          lEl.style.opacity = '0';
+          continue;
+        }
+        pushSolarDeclutter(
+          `lagrange:${lp.meta.id}`,
+          lEl,
+          sx,
+          sy,
+          camera.position.distanceTo(lp.position),
+          470,
+          '1',
+          false,
+          76,
+          22,
+          0.5,
+          1.0,
+          'translate(-50%, -100%)',
+          [24, -24]
         );
       }
       for (let k = 0; k < sunEarthLagrangeOverlay.markers.length; k++) {
         const m = sunEarthLagrangeOverlay.markers[k];
-        updateProjectedSunEarthLagrangeLabel(
-          m.meta.id,
-          m.position.x,
-          m.position.y,
-          m.position.z,
-          sunEarthLagrangeActive && hudLabelsAllowed,
-          cw,
-          ch
+        const sEl = sunEarthLagrangeLabelRefs.current[m.meta.id];
+        if (!sEl) continue;
+        if (!sunEarthLagrangeActive || !hudLabelsAllowed || !solarSystemLabelsActive) {
+          sEl.style.opacity = '0';
+          sEl.style.pointerEvents = 'none';
+          continue;
+        }
+        _projVec.set(m.position.x, m.position.y, m.position.z).project(camera);
+        if (_projVec.z > 1 || _projVec.z < -1) {
+          sEl.style.opacity = '0';
+          sEl.style.pointerEvents = 'none';
+          continue;
+        }
+        const sx = ((_projVec.x + 1) / 2) * cw;
+        const sy = ((-_projVec.y + 1) / 2) * ch + 14;
+        if (sx < 24 || sx > cw - 24 || sy < 48 || sy > ch - 68) {
+          sEl.style.opacity = '0';
+          sEl.style.pointerEvents = 'none';
+          continue;
+        }
+        pushSolarDeclutter(
+          `se-lagrange:${m.meta.id}`,
+          sEl,
+          sx,
+          sy,
+          camera.position.distanceTo(m.position),
+          480,
+          '1',
+          true,
+          96,
+          24,
+          0.5,
+          0.0,
+          'translate(-50%, 0%)',
+          [24, -36]
         );
       }
 
       if (builtHeliosphere) {
         const hpVis =
-          curShowHeliopause && curShowHeliopauseLabels && !curGalaxyView && !curStarClusterView;
+          curShowHeliopause && curShowHeliopauseLabels && solarSystemLabelsActive;
         const rightX = sightZ;
         const rightZ = -sightX;
         const hpR = builtHeliosphere.heliopauseRadius;
@@ -9210,7 +9316,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const vm = VOYAGER_MISSIONS[i];
         const el = voyagerLabelRefs.current[vm.id];
         if (!el) continue;
-        if (!voyagerActive || !voyagerOverlay || !hudLabelsAllowed) {
+        if (!voyagerActive || !voyagerOverlay || !hudLabelsAllowed || !solarSystemLabelsActive) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
@@ -9240,9 +9346,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             auSpan.textContent = `${snap.sunDistanceAU.toFixed(1)} AU`;
           }
         }
-        el.style.opacity = '1';
-        el.style.pointerEvents = 'auto';
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        pushSolarDeclutter(
+          `voyager:${vm.id}`,
+          el,
+          sx,
+          sy,
+          camera.position.distanceTo(_voyagerPickVec),
+          540,
+          '1',
+          true,
+          112,
+          24,
+          0.5,
+          1.0,
+          'translate(-50%, -100%)',
+          [26, -26]
+        );
       }
 
       // Project clickable 3D NASA Spacecraft Fleet labels (Hubble, TESS, Kepler, Parker, Juno, Cassini)
@@ -9257,7 +9376,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (!el) continue;
         const isRoman = craftId === 'roman';
         if (isRoman) {
-          if (!sunEarthLagrangeActive || !hudLabelsAllowed) {
+          if (!sunEarthLagrangeActive || !hudLabelsAllowed || !solarSystemLabelsActive) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -9268,7 +9387,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             continue;
           }
         } else {
-          if (!nasaFleetActive || !nasaMissionsOverlay || !hudLabelsAllowed) {
+          if (!nasaFleetActive || !nasaMissionsOverlay || !hudLabelsAllowed || !solarSystemLabelsActive) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -9307,9 +9426,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           el.style.pointerEvents = 'none';
           continue;
         }
-        el.style.opacity = '1';
-        el.style.pointerEvents = 'auto';
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        pushSolarDeclutter(
+          `nasa:${craftId}`,
+          el,
+          sx,
+          sy,
+          camDistToCraft,
+          isCraftSelected ? 960 : 520,
+          '1',
+          true,
+          96,
+          24,
+          0.5,
+          1.0,
+          'translate(-50%, -100%)',
+          [26, 48, -26],
+          isCraftSelected
+        );
       }
 
       // Project clickable 3D Custom Asteroid & Comet labels with live AU & km/s readout
@@ -9323,6 +9456,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           !customSmallBodiesOverlay ||
           !cb.visible ||
           !hudLabelsAllowed ||
+          !solarSystemLabelsActive ||
           cb.systemId !== curSys.id
         ) {
           el.style.opacity = '0';
@@ -9356,17 +9490,31 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             auSpan.textContent = `${formatCustomDistanceAU(snap.distanceAU)} · ${snap.velocityKmS.toFixed(1)} km/s`;
           }
         }
-        el.style.opacity = '1';
-        el.style.pointerEvents = 'auto';
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        pushSolarDeclutter(
+          `custom:${cb.id}`,
+          el,
+          sx,
+          sy,
+          camera.position.distanceTo(_customBodyPickVec),
+          500,
+          '1',
+          true,
+          126,
+          24,
+          0.5,
+          1.0,
+          'translate(-50%, -100%)',
+          [26, -26]
+        );
       }
 
       // Project clickable 3D Gravity Assist periapsis telemetry badges
+      // Lower priority than planet names: automatically offsets below the planet label or fades out
       for (let i = 0; i < 2; i++) {
         const el = gravityAssistBadgeRefs.current[i];
         if (!el) continue;
         const anchor = latestGravityAssistAnchors[i];
-        if (!gravityAssistActive || !anchor || !hudLabelsAllowed) {
+        if (!gravityAssistActive || !anchor || !hudLabelsAllowed || !solarSystemLabelsActive) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           gravityAssistTargetIdsRef.current[i] = null;
@@ -9396,9 +9544,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (metricsSpan) {
           metricsSpan.textContent = `+Δv ${anchor.telemetry.deltaVGainKmS.toFixed(1)} km/s · δ ${Math.round(anchor.telemetry.deflectionAngleDeg)}°`;
         }
-        el.style.opacity = '1';
-        el.style.pointerEvents = 'auto';
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        pushSolarDeclutter(
+          `gravity-assist:${i}`,
+          el,
+          sx,
+          sy,
+          camera.position.distanceTo(anchor.worldPosition),
+          450,
+          '1',
+          true,
+          208,
+          36,
+          0.5,
+          1.0,
+          'translate(-50%, -100%)',
+          [38, 62, -32]
+        );
       }
 
       const hillEl = hillSphereLabelRef.current;
@@ -9407,7 +9568,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           curShowHillSphere &&
           curShowHillSphereLabels &&
           focusedPlanet &&
-          activeHillRadiusScene > 0
+          activeHillRadiusScene > 0 &&
+          solarSystemLabelsActive
         ) {
           const fpPos = focusedPlanet.root.position;
           const rightX = sightZ;
@@ -9828,7 +9990,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const velEl = velocityLabelRef.current;
       if (velEl) {
-        if (velocityVectorActive && labelsVis) {
+        if (velocityVectorActive && orreryLabelsVis) {
           if (velocityTextRef.current) {
             velocityTextRef.current.textContent = `v = ${activeVelocityKmS.toFixed(2)} km/s`;
           }
@@ -9854,7 +10016,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       // Project compact speed readouts at each planet's arrow tip when All Velocity Vectors is active
       if (builtPlanets.length > 0) {
-        const showAllVelLabels = curShowAllVelocityVectors && labelsVis;
+        const showAllVelLabels = curShowAllVelocityVectors && orreryLabelsVis;
         if (!showAllVelLabels) {
           for (let i = 0; i < builtPlanets.length; i++) {
             const el = allVelLabelRefs.current[builtPlanets[i].data.id];
@@ -9896,7 +10058,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const tidalSnap = tidalForcesOverlay.snapshot;
       const tidalStarEl = tidalStarLabelRef.current;
       if (tidalStarEl) {
-        if (tidalSnap.active && labelsVis) {
+        if (tidalSnap.active && orreryLabelsVis) {
           if (tidalStarTextRef.current) {
             tidalStarTextRef.current.textContent = `Star Tide · ${tidalSnap.formattedStarAccel}`;
           }
@@ -9921,7 +10083,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const tidalMoonEl = tidalMoonLabelRef.current;
       if (tidalMoonEl) {
-        if (tidalSnap.active && tidalSnap.hasDominantMoonTip && labelsVis) {
+        if (tidalSnap.active && tidalSnap.hasDominantMoonTip && orreryLabelsVis) {
           if (tidalMoonTextRef.current) {
             tidalMoonTextRef.current.textContent = `${tidalSnap.dominantMoonName} Tide · ${tidalSnap.formattedDominantMoonAccel}`;
           }
@@ -9951,7 +10113,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           curShowLagrangePath &&
           lagrangePathOverlay.root.visible &&
           ghostThrustSnap.active &&
-          labelsVis
+          orreryLabelsVis
         ) {
           if (ghostThrustTextRef.current) {
             ghostThrustTextRef.current.textContent = `Δv₀ ${formatManeuverDeltaV(
@@ -9988,7 +10150,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           curShowLagrangePath &&
           lagrangePathOverlay.root.visible &&
           ghostAssistSnap.active &&
-          labelsVis
+          orreryLabelsVis
         ) {
           if (ghostFlybyTextRef.current) {
             ghostFlybyTextRef.current.textContent = `${ghostAssistSnap.assistRole} · −${Math.round(
@@ -10023,7 +10185,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         curShowLagrangePath &&
         lagrangePathOverlay.root.visible &&
         ghostProxSnap.active &&
-        labelsVis;
+        orreryLabelsVis;
       for (let i = 0; i < ghostProxSlots.length; i++) {
         const el = ghostProxSlots[i];
         if (!el) continue;
@@ -10061,7 +10223,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Projected 3D labels over active L1 / L2 / L3 Halo Orbit centers
-      const showHaloLabelsNow = curShowHaloOrbits && haloOrbitsOverlay.root.visible && labelsVis;
+      const showHaloLabelsNow = curShowHaloOrbits && haloOrbitsOverlay.root.visible && orreryLabelsVis;
       for (let hi = 0; hi < haloOrbitsOverlay.anchorSnapshots.length; hi++) {
         const snap = haloOrbitsOverlay.anchorSnapshots[hi];
         const hEl = haloLabelRefs.current[snap.pointId];
@@ -10288,6 +10450,65 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           hudLabelsAllowed &&
           smoothedGalaxyOpacity > 0.1;
         const isMilkyWayMode = curGalaxyScaleMode === 'milky-way';
+        const isLocalGroupMode = curGalaxyScaleMode === 'local-group' && !curEnteredGalaxyId;
+        const isCosmicWebMode = curGalaxyScaleMode === 'cosmic-web' && !curEnteredGalaxyId;
+        const hoveredGal = hoveredGalacticTargetRef.current;
+        const hoveredLmId = hoveredGal?.kind === 'landmark' ? hoveredGal.id : null;
+        const hoveredBhId = hoveredGal?.kind === 'black-hole' ? hoveredGal.id : null;
+        const hoveredGalId = hoveredGal?.kind === 'galaxy' ? hoveredGal.id : null;
+        const hoveredIntId = hoveredGal?.kind === 'galaxy-interior-object' ? hoveredGal.id : null;
+        const hoveredCwId = hoveredGal?.kind === 'cosmic-web' ? hoveredGal.id : null;
+
+        const galaxyDeclutterCandidates: DeclutterLabelCandidate[] = [];
+        const galaxyDeclutterTargets = new Map<
+          string,
+          {
+            el: HTMLElement;
+            opacity: string;
+            interactive: boolean;
+            translateAnchor: string;
+            zIndex?: string;
+          }
+        >();
+
+        const pushGalaxyDeclutter = (
+          id: string,
+          el: HTMLElement,
+          sx: number,
+          sy: number,
+          distance: number,
+          priority: number,
+          opacity: string,
+          interactive: boolean,
+          fallbackW: number,
+          fallbackH: number,
+          anchorX = 0.5,
+          anchorY = 1.0,
+          translateAnchor = 'translate(-50%, -100%)',
+          bypassCap = false,
+          zIndex?: string
+        ) => {
+          const dims = getCachedLabelDimensions(el, labelDimsCache, fallbackW, fallbackH);
+          galaxyDeclutterCandidates.push({
+            id,
+            x: sx,
+            y: sy,
+            width: dims.width,
+            height: dims.height,
+            anchorX,
+            anchorY,
+            priority,
+            distance,
+            bypassCap,
+          });
+          galaxyDeclutterTargets.set(id, {
+            el,
+            opacity,
+            interactive,
+            translateAnchor,
+            zIndex,
+          });
+        };
 
         // Milky Way Landmarks (suppress landmark label when its linked black hole is actively selected)
         const selectedBhLinkedLandmarkId =
@@ -10327,10 +10548,44 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             continue;
           }
           const isSel = curSelectedLandmarkId === lm.id;
+          const isHov = hoveredLmId === lm.id;
           const isSol = lm.category === 'solar-system';
-          el.style.opacity = ((isSel || isSol ? 1.0 : 0.86) * smoothedGalaxyOpacity).toFixed(2);
-          el.style.pointerEvents = 'auto';
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const isCore = lm.category === 'galactic-core';
+          const isShowcase =
+            isCore ||
+            isSol ||
+            lm.category === 'supernova-remnant' ||
+            lm.id === 'mw-carina-nebula' ||
+            lm.id === 'mw-orion-nebula' ||
+            lm.id === 'mw-omega-centauri';
+          const priority = isSel
+            ? 1000
+            : isHov
+              ? 900
+              : isCore
+                ? 680
+                : isSol
+                  ? 670
+                  : isShowcase
+                    ? 560
+                    : 380;
+          pushGalaxyDeclutter(
+            `mw-lm:${lm.id}`,
+            el,
+            sx,
+            sy,
+            camera.position.distanceTo(_galaxyWorldPos),
+            priority,
+            ((isSel || isHov || isSol ? 1.0 : 0.86) * smoothedGalaxyOpacity).toFixed(2),
+            true,
+            136,
+            24,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            isSel || isHov,
+            isHov ? '28' : isSel ? '24' : isCore || isSol ? '16' : '10'
+          );
         }
 
         // Milky Way Public-Domain Black Holes (Gaia DR4, Chandra, Hubble IMBH)
@@ -10339,8 +10594,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const el = mwBlackHoleLabelRefs.current[bh.id];
           if (!el) continue;
           const isSelBh = curSelectedBlackHoleId === bh.id;
-          // Avoid overlapping Sgr A* & Omega Cen landmark labels unless directly selected as a black hole
-          const suppressDuplicate = Boolean(bh.linkedLandmarkId) && !isSelBh;
+          const isHovBh = hoveredBhId === bh.id;
+          // Avoid overlapping Sgr A* & Omega Cen landmark labels unless directly selected or hovered as a black hole
+          const suppressDuplicate = Boolean(bh.linkedLandmarkId) && !isSelBh && !isHovBh;
           if (
             !showGalacticLabels ||
             !isMilkyWayMode ||
@@ -10369,12 +10625,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             el.style.pointerEvents = 'none';
             continue;
           }
-          el.style.opacity = ((isSelBh ? 1.0 : 0.88) * smoothedGalaxyOpacity).toFixed(2);
-          el.style.pointerEvents = 'auto';
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const priority = isSelBh
+            ? 1000
+            : isHovBh
+              ? 900
+              : bh.category === 'supermassive'
+                ? 680
+                : 620;
+          pushGalaxyDeclutter(
+            `mw-bh:${bh.id}`,
+            el,
+            sx,
+            sy,
+            camera.position.distanceTo(_galaxyWorldPos),
+            priority,
+            ((isSelBh || isHovBh ? 1.0 : 0.88) * smoothedGalaxyOpacity).toFixed(2),
+            true,
+            128,
+            24,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            isSelBh || isHovBh,
+            isHovBh ? '28' : isSelBh ? '24' : '15'
+          );
         }
 
-        // Milky Way Spiral Arm Guides
+        // Milky Way Spiral Arm Guides (lowest priority: never sit on top of any object label)
         for (let i = 0; i < MILKY_WAY_SPIRAL_ARMS.length; i++) {
           const arm = MILKY_WAY_SPIRAL_ARMS[i];
           const el = mwArmLabelRefs.current[arm.id];
@@ -10398,16 +10675,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             el.style.opacity = '0';
             continue;
           }
-          el.style.opacity = (0.72 * smoothedGalaxyOpacity).toFixed(2);
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          pushGalaxyDeclutter(
+            `mw-arm:${arm.id}`,
+            el,
+            sx,
+            sy,
+            camera.position.distanceTo(_galaxyWorldPos),
+            100,
+            (0.72 * smoothedGalaxyOpacity).toFixed(2),
+            false,
+            132,
+            20,
+            0.5,
+            0.5,
+            'translate(-50%, -50%)',
+            false,
+            '4'
+          );
         }
 
         // Local Group & Neighboring Galaxies (all matching galaxies remain clickable in 3D)
-        const isLocalGroupMode = curGalaxyScaleMode === 'local-group' && !curEnteredGalaxyId;
-        const isCosmicWebMode = curGalaxyScaleMode === 'cosmic-web' && !curEnteredGalaxyId;
         const galNodes = galacticLayer.getGalaxyNodes();
-        const hoveredGal = hoveredGalacticTargetRef.current;
-        const hoveredGalId = hoveredGal?.kind === 'galaxy' ? hoveredGal.id : null;
         for (let i = 0; i < galNodes.length; i++) {
           const node = galNodes[i];
           const el = galaxyLabelRefs.current[node.galaxy.id];
@@ -10465,15 +10753,38 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   ? 0.84
                   : 0.68;
           const op = baseOp * smoothedGalaxyOpacity;
-          el.style.opacity = op.toFixed(2);
-          el.style.zIndex = isHov ? '25' : isSel ? '20' : isPrimary ? '10' : '5';
-          el.style.pointerEvents = 'auto';
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const priority = isSel
+            ? 1000
+            : isHov
+              ? 900
+              : node.isMilkyWay || node.galaxy.id === 'gal-m87'
+                ? 660
+                : node.galaxy.id === 'gal-andromeda'
+                  ? 640
+                  : isPrimary
+                    ? 540
+                    : 340;
+          pushGalaxyDeclutter(
+            `lg:${node.galaxy.id}`,
+            el,
+            sx,
+            sy,
+            camera.position.distanceTo(_galaxyWorldPos),
+            priority,
+            op.toFixed(2),
+            true,
+            128,
+            24,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            isSel || isHov,
+            isHov ? '25' : isSel ? '20' : isPrimary ? '10' : '5'
+          );
         }
 
         // Deep-Inside Galaxy Interior Objects (clickable SMBH, nebulae, clusters, remnants, asteroid belts)
         const interiorObjs = galacticLayer.getInteriorObjects();
-        const hoveredIntId = hoveredGal?.kind === 'galaxy-interior-object' ? hoveredGal.id : null;
         for (let i = 0; i < interiorObjs.length; i++) {
           const obj = interiorObjs[i];
           const el = galaxyInteriorLabelRefs.current[obj.id];
@@ -10509,15 +10820,34 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const isSel = curSelectedInteriorObjectId === obj.id;
           const isHov = hoveredIntId === obj.id;
-          el.style.opacity = ((isSel || isHov ? 1.0 : 0.9) * smoothedGalaxyOpacity).toFixed(2);
-          el.style.zIndex = isHov ? '28' : isSel ? '24' : '12';
-          el.style.pointerEvents = 'auto';
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const priority = isSel
+            ? 1000
+            : isHov
+              ? 900
+              : obj.category === 'smbh'
+                ? 660
+                : 460;
+          pushGalaxyDeclutter(
+            `gal-int:${obj.id}`,
+            el,
+            sx,
+            sy,
+            camera.position.distanceTo(_galaxyWorldPos),
+            priority,
+            ((isSel || isHov ? 1.0 : 0.9) * smoothedGalaxyOpacity).toFixed(2),
+            true,
+            132,
+            24,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            isSel || isHov,
+            isHov ? '28' : isSel ? '24' : '12'
+          );
         }
 
         // Laniakea & Cosmic Web 3D Labels (Superclusters, Clusters, Voids, JWST Horizon)
         const cwNodes = galacticLayer.getCosmicWebNodes();
-        const hoveredCwId = hoveredGal?.kind === 'cosmic-web' ? hoveredGal.id : null;
         for (let i = 0; i < cwNodes.length; i++) {
           const node = cwNodes[i];
           const el = cosmicWebLabelRefs.current[node.record.id];
@@ -10565,16 +10895,70 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               : node.isOrigin || node.record.category === 'supercluster' || node.record.category === 'jwst-horizon'
                 ? 0.92
                 : 0.78;
-          el.style.opacity = (baseOp * smoothedGalaxyOpacity).toFixed(2);
-          el.style.zIndex = isHov ? '25' : isSel ? '20' : node.record.category === 'supercluster' ? '12' : '6';
-          el.style.pointerEvents = 'auto';
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const priority = isSel
+            ? 1000
+            : isHov
+              ? 900
+              : node.isOrigin
+                ? 660
+                : node.record.category === 'supercluster' || node.record.category === 'jwst-horizon'
+                  ? 560
+                  : node.record.category === 'void'
+                    ? 240
+                    : 380;
+          pushGalaxyDeclutter(
+            `cw:${node.record.id}`,
+            el,
+            sx,
+            sy,
+            camera.position.distanceTo(_galaxyWorldPos),
+            priority,
+            (baseOp * smoothedGalaxyOpacity).toFixed(2),
+            true,
+            136,
+            24,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            isSel || isHov,
+            isHov ? '25' : isSel ? '20' : node.record.category === 'supercluster' ? '12' : '6'
+          );
+        }
+
+        // Apply greedy screen-space decluttering for Galaxy views (cap ~14 desktop / 8 phone, 4 px padding)
+        if (galaxyDeclutterCandidates.length > 0) {
+          const galaxyCap = cw < 640 ? 8 : 14;
+          const placements = declutterScreenLabels(galaxyDeclutterCandidates, {
+            paddingPx: 4,
+            maxVisible: galaxyCap,
+            viewportWidth: cw,
+            viewportHeight: ch,
+          });
+          placements.forEach((p, id) => {
+            const target = galaxyDeclutterTargets.get(id);
+            if (!target) return;
+            if (!p.visible) {
+              target.el.style.opacity = '0';
+              if (target.interactive) {
+                target.el.style.pointerEvents = 'none';
+              }
+              return;
+            }
+            target.el.style.opacity = target.opacity;
+            if (target.zIndex) {
+              target.el.style.zIndex = target.zIndex;
+            }
+            if (target.interactive) {
+              target.el.style.pointerEvents = 'auto';
+            }
+            target.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${target.translateAnchor}`;
+          });
         }
       }
 
       // Update projected Orbital Resonance midpoint indicators (zero React re-renders!)
       if (orbitalResonanceOverlay) {
-        const showResNow = resonancesVis && curShowResonanceLabels;
+        const showResNow = resonancesVis && curShowResonanceLabels && solarSystemLabelsActive;
         for (let r = 0; r < orbitalResonanceOverlay.pairs.length; r++) {
           const snap = orbitalResonanceOverlay.pairs[r];
           const rEl = resonanceLabelRefs.current[snap.id];
@@ -10598,14 +10982,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (sepEl) {
             sepEl.textContent = `Δ${snap.separationDeg.toFixed(1)}°`;
           }
-          rEl.style.opacity = String(THREE.MathUtils.clamp(snap.intensity * 1.15, 0, 1));
-          rEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const dist = Math.hypot(
+            camera.position.x - snap.midX,
+            camera.position.y - snap.midY,
+            camera.position.z - snap.midZ
+          );
+          pushSolarDeclutter(
+            `res:${snap.id}`,
+            rEl,
+            sx,
+            sy,
+            dist,
+            420,
+            String(THREE.MathUtils.clamp(snap.intensity * 1.15, 0, 1)),
+            false,
+            162,
+            26,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            [28, -28]
+          );
         }
       }
 
       // Update projected Orbital Resonance Map arc-apex ratio badges (zero React re-renders!)
       if (resonanceMapOverlay) {
-        const showMapNow = resonanceMapVis && curShowResonanceLabels;
+        const showMapNow = resonanceMapVis && curShowResonanceLabels && solarSystemLabelsActive;
         for (let r = 0; r < resonanceMapOverlay.pairs.length; r++) {
           const snap = resonanceMapOverlay.pairs[r];
           const mEl = resonanceMapLabelRefs.current[snap.id];
@@ -10628,15 +11031,34 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             mEl.style.pointerEvents = 'none';
             continue;
           }
-          mEl.style.opacity = String(THREE.MathUtils.clamp(snap.emphasis * 0.96, 0.2, 0.98));
-          mEl.style.pointerEvents = 'auto';
-          mEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const dist = Math.hypot(
+            camera.position.x - snap.apexX,
+            camera.position.y - snap.apexY,
+            camera.position.z - snap.apexZ
+          );
+          pushSolarDeclutter(
+            `res-map:${snap.id}`,
+            mEl,
+            sx,
+            sy,
+            dist,
+            400,
+            String(THREE.MathUtils.clamp(snap.emphasis * 0.96, 0.2, 0.98)),
+            true,
+            88,
+            24,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            [26, -26]
+          );
         }
       }
 
       // Update projected Orbital Resonance Chains clickable dashed-link ratio badges (zero React re-renders!)
       if (resonanceChainOverlay) {
-        const showChainBadgesNow = resonanceChainsVis && curShowResonanceLabels;
+        const showChainBadgesNow =
+          resonanceChainsVis && curShowResonanceLabels && solarSystemLabelsActive;
         for (let c = 0; c < resonanceChainOverlay.links.length; c++) {
           const snap = resonanceChainOverlay.links[c];
           const cEl = resonanceChainLabelRefs.current[snap.id];
@@ -10659,15 +11081,34 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             cEl.style.pointerEvents = 'none';
             continue;
           }
-          cEl.style.opacity = String(THREE.MathUtils.clamp(snap.emphasis * 0.98, 0.22, 1.0));
-          cEl.style.pointerEvents = 'auto';
-          cEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const dist = Math.hypot(
+            camera.position.x - snap.midX,
+            camera.position.y - snap.midY,
+            camera.position.z - snap.midZ
+          );
+          pushSolarDeclutter(
+            `res-chain:${snap.id}`,
+            cEl,
+            sx,
+            sy,
+            dist,
+            410,
+            String(THREE.MathUtils.clamp(snap.emphasis * 0.98, 0.22, 1.0)),
+            true,
+            92,
+            24,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            [26, -26]
+          );
         }
       }
 
       // Update projected Collision Proximity distance readout markers (zero React re-renders!)
       if (collisionProximityOverlay) {
-        const showProxNow = collisionProximityVis && curShowResonanceLabels;
+        const showProxNow =
+          collisionProximityVis && curShowResonanceLabels && solarSystemLabelsActive;
         for (let p = 0; p < collisionProximityOverlay.pairs.length; p++) {
           const snap = collisionProximityOverlay.pairs[p];
           const pEl = proximityLabelRefs.current[snap.id];
@@ -10705,10 +11146,57 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 ? `${snap.hillRatio.toFixed(1)} R_H`
                 : `${Math.round(snap.hillRatio)} R_H`;
           }
-          pEl.style.opacity = String(THREE.MathUtils.clamp(snap.opacity, 0.25, 0.98));
-          pEl.style.pointerEvents = 'auto';
-          pEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          const dist = Math.hypot(
+            camera.position.x - snap.midX,
+            camera.position.y - snap.midY,
+            camera.position.z - snap.midZ
+          );
+          pushSolarDeclutter(
+            `prox:${snap.id}`,
+            pEl,
+            sx,
+            sy,
+            dist,
+            435,
+            String(THREE.MathUtils.clamp(snap.opacity, 0.25, 0.98)),
+            true,
+            148,
+            26,
+            0.5,
+            1.0,
+            'translate(-50%, -100%)',
+            [28, -28]
+          );
         }
+      }
+
+      // Apply greedy screen-space decluttering for Solar System labels & telemetry badges
+      // Planet names always win; gravity-assist & telemetry badges shift cleanly below or fade out.
+      if (solarDeclutterCandidates.length > 0) {
+        const placements = declutterScreenLabels(solarDeclutterCandidates, {
+          paddingPx: 4,
+          viewportWidth: cw,
+          viewportHeight: ch,
+        });
+        placements.forEach((p, id) => {
+          const target = solarDeclutterTargets.get(id);
+          if (!target) return;
+          if (!p.visible) {
+            target.el.style.opacity = '0';
+            if (target.interactive) {
+              target.el.style.pointerEvents = 'none';
+            }
+            return;
+          }
+          target.el.style.opacity = target.opacity;
+          if (target.zIndex) {
+            target.el.style.zIndex = target.zIndex;
+          }
+          if (target.interactive) {
+            target.el.style.pointerEvents = 'auto';
+          }
+          target.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${target.translateAnchor}`;
+        });
       }
 
       } // end if (!isXrPresenting) DOM label projection

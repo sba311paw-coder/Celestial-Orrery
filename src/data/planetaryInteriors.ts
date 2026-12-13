@@ -32,6 +32,13 @@ export interface PlanetaryInteriorLayer {
   /** Depth from surface in km (outerDepthKm = shallower, innerDepthKm = deeper) */
   outerDepthKm: number;
   innerDepthKm: number;
+  /** Radial distance from planet centre in km */
+  innerRadiusKm: number;
+  outerRadiusKm: number;
+  /** Optional nuanced phase label (e.g. "Liquid? (inner core unknown)") */
+  stateDisplay?: string;
+  /** True when boundary radii/depths are approximate (~) rather than seismically pinned */
+  approximateBounds?: boolean;
   tempRangeK: string;
   pressureRangeGPa: string;
   densityRangeGCm3: string;
@@ -53,8 +60,16 @@ export interface PlanetaryInteriorProfile {
   planetName: string;
   archetype: InteriorArchetype;
   archetypeLabel: string;
+  /** True when resolved from an explicit Solar System body profile rather than an exoplanet archetype */
+  usesNamedSolarSystemProfile: boolean;
   coreTempK: number;
   corePressureGPa: number;
+  /** Formatted centre temperature with ~ / ranges where uncertain */
+  coreTempDisplay: string;
+  /** Formatted centre pressure with ~ / ranges where uncertain */
+  corePressureDisplay: string;
+  /** Concise plain-English explanation of how we know this world's interior */
+  howWeKnow: string;
   magneticDynamo: string;
   radiusKm: number;
   /** Primary scientific dataset / reference model */
@@ -67,6 +82,8 @@ interface RawLayerTemplate {
   id: string;
   name: string;
   state: PlanetaryInteriorLayer['state'];
+  stateDisplay?: string;
+  approximateBounds?: boolean;
   innerFrac: number;
   outerFrac: number;
   tempRangeK: string;
@@ -83,17 +100,62 @@ interface RawLayerTemplate {
   metalness: number;
 }
 
+interface InteriorSpecResult {
+  label: string;
+  usesNamedSolarSystemProfile: boolean;
+  coreTempK: number;
+  corePressureGPa: number;
+  coreTempDisplay?: string;
+  corePressureDisplay?: string;
+  howWeKnow?: string;
+  magneticDynamo: string;
+  primarySource: string;
+  templates: RawLayerTemplate[];
+}
+
+export const NAMED_SOLAR_SYSTEM_INTERIOR_IDS = new Set<string>([
+  'mercury',
+  'venus',
+  'earth',
+  'moon',
+  'mars',
+  'jupiter',
+  'saturn',
+  'uranus',
+  'neptune',
+]);
+
 export function resolveInteriorArchetype(planet: CelestialBodyData): InteriorArchetype {
-  if (planet.id === 'moon') {
-    return 'lunar-silicate';
+  // Explicit Solar System bodies are ALWAYS resolved by identity before any temperature/exoplanet rule.
+  switch (planet.id) {
+    case 'mercury':
+      return 'iron-rich-mercury';
+    case 'venus':
+      return 'arid-terrestrial';
+    case 'earth':
+      return 'terrestrial-earth';
+    case 'moon':
+      return 'lunar-silicate';
+    case 'mars':
+      return 'arid-terrestrial';
+    case 'jupiter':
+    case 'saturn':
+      return 'gas-giant';
+    case 'uranus':
+    case 'neptune':
+      return 'ice-giant';
+    default:
+      break;
   }
+
+  // Exoplanet fallback archetype rules (never applied to named Solar System bodies)
   if (planet.kind === 'gas-giant' || planet.kind === 'hot-jupiter') {
     return 'gas-giant';
   }
   if (planet.kind === 'ice-giant') {
     return 'ice-giant';
   }
-  if (planet.id === 'mercury' || planet.textureType === 'mercury') {
+  if (planet.textureType === 'mercury') {
     return 'iron-rich-mercury';
   }
   if (planet.textureType === 'lava' || planet.meanTempK >= 680) {
@@ -108,25 +170,209 @@ export function resolveInteriorArchetype(planet: CelestialBodyData): InteriorArc
   return 'arid-terrestrial';
 }
 
-function getArchetypeSpec(
-  planet: CelestialBodyData,
-  archetype: InteriorArchetype
-): {
-  label: string;
-  coreTempK: number;
-  corePressureGPa: number;
-  magneticDynamo: string;
-  primarySource: string;
-  templates: RawLayerTemplate[];
-} {
-  const massScale = Math.max(0.15, Math.pow(Math.max(0.05, planet.massEarth), 0.55));
+function getSolarSystemInteriorSpec(planet: CelestialBodyData): InteriorSpecResult | null {
+  if (planet.id === 'mercury') {
+    return {
+      label: 'Mercury — MESSENGER Gravity & Spin Model',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 2000,
+      corePressureGPa: 40,
+      coreTempDisplay: '~2,000 K',
+      corePressureDisplay: '~40 GPa',
+      howWeKnow: 'MESSENGER gravity and spin measurements (Hauck et al. 2013; Genova et al. 2019); no seismic data yet.',
+      magneticDynamo: 'Weak Offset Dynamo (~1% Earth dipole)',
+      primarySource: 'NASA MESSENGER Gravity & Spin-State Inversion (Hauck et al. 2013; Genova et al. 2019)',
+      templates: [
+        {
+          id: 'inner-core',
+          name: 'Solid Iron Inner Core',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.41,
+          tempRangeK: '~1,850–2,000 K',
+          pressureRangeGPa: '~30–40 GPa',
+          densityRangeGCm3: '8.2–8.8 g/cm³',
+          composition: 'Dense solid metallic Fe-Ni inner core (radius ~1,000 km)',
+          source: 'NASA MESSENGER Spin-State & Gravity Inversion (Genova et al. 2019)',
+          confidence: 'inferred',
+          colorHex: '#fef3c7',
+          secondaryColorHex: '#fcd34d',
+          emissiveHex: '#fbbf24',
+          emissiveIntensity: 1.25,
+          roughness: 0.3,
+          metalness: 0.72,
+        },
+        {
+          id: 'outer-core',
+          name: 'Liquid Fe-S Outer Core',
+          state: 'Molten',
+          approximateBounds: true,
+          innerFrac: 0.41,
+          outerFrac: 0.828,
+          tempRangeK: '~1,600–1,850 K',
+          pressureRangeGPa: '~6–30 GPa',
+          densityRangeGCm3: '6.8–7.6 g/cm³',
+          composition: 'Oversized liquid iron-alloy outer core to ~2,020 km (possible solid FeS layer at top)',
+          source: 'NASA MESSENGER Gravity & Earth Radar Libration (Hauck et al. 2013)',
+          confidence: 'inferred',
+          colorHex: '#d97706',
+          secondaryColorHex: '#f59e0b',
+          emissiveHex: '#b45309',
+          emissiveIntensity: 0.72,
+          roughness: 0.38,
+          metalness: 0.55,
+        },
+        {
+          id: 'mantle',
+          name: 'Thin Silicate Mantle',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.828,
+          outerFrac: 0.988,
+          tempRangeK: '~800–1,600 K',
+          pressureRangeGPa: '~0.4–6 GPa',
+          densityRangeGCm3: '3.2–3.5 g/cm³',
+          composition: 'Thin magnesium-rich silicate mantle (~390 km thick) beneath the crust',
+          source: 'MESSENGER Gravity & Thermal Evolution Models',
+          confidence: 'model',
+          colorHex: '#78350f',
+          secondaryColorHex: '#92400e',
+          emissiveHex: '#451a03',
+          emissiveIntensity: 0.14,
+          roughness: 0.84,
+          metalness: 0.06,
+        },
+        {
+          id: 'crust',
+          name: 'Cratered Silicate Crust (~30 km)',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.988,
+          outerFrac: 1.0,
+          tempRangeK: '100–700 K',
+          pressureRangeGPa: '0–0.4 GPa',
+          densityRangeGCm3: '2.8–3.0 g/cm³',
+          composition: 'Graphite-darkened volcanic plains and heavily cratered silicate crust',
+          source: 'NASA MESSENGER XRS / GRS Surface Composition & Altimetry',
+          confidence: 'measured',
+          colorHex: '#52525b',
+          secondaryColorHex: '#71717a',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.92,
+          metalness: 0.05,
+        },
+      ],
+    };
+  }
 
-  // Planet-specific observational profiles for Solar System flagship worlds
+  if (planet.id === 'venus') {
+    return {
+      label: 'Venus — Magellan Gravity & Spin-State Model',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 5000,
+      corePressureGPa: 290,
+      coreTempDisplay: '~5,000 K',
+      corePressureDisplay: '~290 GPa',
+      howWeKnow: 'Magellan gravity data, radar moment of inertia 0.337 (Margot et al. 2021), and models; no seismic data yet.',
+      magneticDynamo: 'No Intrinsic Magnetic Field Detected (Induced Solar-Wind Magnetosphere)',
+      primarySource: 'NASA Magellan Gravity & Earth Radar Spin-State (Margot et al. 2021)',
+      templates: [
+        {
+          id: 'core',
+          name: 'Iron-Nickel Core (~3,000 km)',
+          state: 'Molten',
+          stateDisplay: 'Liquid? (inner core state unknown)',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.496,
+          tempRangeK: '~4,000–5,200 K',
+          pressureRangeGPa: '~120–290 GPa',
+          densityRangeGCm3: '9.5–12.0 g/cm³',
+          composition: 'Iron-nickel core extending to ~2,900–3,500 km radius; whether a solid inner core exists is unknown',
+          source: 'Earth-Based Radar Spin-State Moment of Inertia (I/MR² = 0.337, Margot et al. 2021) & Magellan Gravity',
+          confidence: 'inferred',
+          colorHex: '#f59e0b',
+          secondaryColorHex: '#fbbf24',
+          emissiveHex: '#d97706',
+          emissiveIntensity: 0.95,
+          roughness: 0.36,
+          metalness: 0.48,
+        },
+        {
+          id: 'lower-mantle',
+          name: 'Lower Silicate Mantle',
+          state: 'Viscous Mantle',
+          approximateBounds: true,
+          innerFrac: 0.496,
+          outerFrac: 0.885,
+          tempRangeK: '~2,000–4,000 K',
+          pressureRangeGPa: '~22–120 GPa',
+          densityRangeGCm3: '4.3–5.4 g/cm³',
+          composition: 'High-pressure bridgmanite & ferropericlase rocky silicate mantle (Earth-like composition)',
+          source: 'Published Venus Interior Equations of State (Dumoulin et al. 2017; Shah et al. 2022)',
+          confidence: 'model',
+          colorHex: '#c2410c',
+          secondaryColorHex: '#ea580c',
+          emissiveHex: '#9a3412',
+          emissiveIntensity: 0.38,
+          roughness: 0.74,
+          metalness: 0.08,
+        },
+        {
+          id: 'upper-mantle',
+          name: 'Upper Silicate Mantle',
+          state: 'Viscous Mantle',
+          approximateBounds: true,
+          innerFrac: 0.885,
+          outerFrac: 0.995,
+          tempRangeK: '~1,100–2,000 K',
+          pressureRangeGPa: '~1–22 GPa',
+          densityRangeGCm3: '3.3–4.1 g/cm³',
+          composition: 'Dry olivine & pyroxene silicate mantle beneath a stagnant-lid lithosphere',
+          source: 'Magellan Gravity Admittance & Venus Thermal Models',
+          confidence: 'model',
+          colorHex: '#9a3412',
+          secondaryColorHex: '#b45309',
+          emissiveHex: '#7c2d12',
+          emissiveIntensity: 0.22,
+          roughness: 0.8,
+          metalness: 0.06,
+        },
+        {
+          id: 'crust',
+          name: 'Volcanic Basalt Crust (~20–70 km)',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.995,
+          outerFrac: 1.0,
+          tempRangeK: '737–1,100 K',
+          pressureRangeGPa: '0–1 GPa',
+          densityRangeGCm3: '2.8–3.0 g/cm³',
+          composition: 'Solid volcanic basalt crust (~30 km average, 20–70 km range) baked by a 92-bar CO₂ greenhouse',
+          source: 'NASA Magellan Radar Gravity & Venera/Vega Lander Measurements',
+          confidence: 'inferred',
+          colorHex: '#7c3f2c',
+          secondaryColorHex: '#9a543c',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.9,
+          metalness: 0.04,
+        },
+      ],
+    };
+  }
+
   if (planet.id === 'earth') {
     return {
       label: 'Earth — PREM Seismic Model',
+      usesNamedSolarSystemProfile: true,
       coreTempK: 5700,
       corePressureGPa: 364,
+      coreTempDisplay: '~5,400–6,000 K',
+      corePressureDisplay: '~364 GPa',
+      howWeKnow: 'PREM global seismology (Dziewonski & Anderson 1981) and laboratory high-pressure experiments.',
       magneticDynamo: 'Active Geodynamo (Liquid Fe-Ni Outer Core)',
       primarySource: 'PREM Seismic Model (Dziewonski & Anderson 1981 / USGS)',
       templates: [
@@ -135,11 +381,11 @@ function getArchetypeSpec(
           name: 'Solid Inner Core',
           state: 'Solid',
           innerFrac: 0.0,
-          outerFrac: 0.192,
+          outerFrac: 0.1916,
           tempRangeK: '5,400–6,000 K',
           pressureRangeGPa: '329–364 GPa',
           densityRangeGCm3: '12.8–13.1 g/cm³',
-          composition: 'Crystalline hcp iron-nickel alloy with trace light elements',
+          composition: 'Crystalline hcp iron-nickel alloy with trace light elements (radius 1,221 km)',
           source: 'PREM Seismic Model (P-wave inner core reflections)',
           confidence: 'measured',
           colorHex: '#fff5cf',
@@ -153,12 +399,12 @@ function getArchetypeSpec(
           id: 'outer-core',
           name: 'Liquid Outer Core',
           state: 'Molten',
-          innerFrac: 0.192,
-          outerFrac: 0.546,
+          innerFrac: 0.1916,
+          outerFrac: 0.5462,
           tempRangeK: '4,000–5,400 K',
           pressureRangeGPa: '136–329 GPa',
           densityRangeGCm3: '9.9–12.2 g/cm³',
-          composition: 'Convecting molten Fe-Ni alloy driving Earth’s magnetic dipole',
+          composition: 'Convecting molten Fe-Ni alloy driving Earth’s magnetic dipole (to radius 3,480 km)',
           source: 'PREM Seismic Model (S-wave shadow zone)',
           confidence: 'measured',
           colorHex: '#f59e0b',
@@ -172,7 +418,7 @@ function getArchetypeSpec(
           id: 'lower-mantle',
           name: 'Lower Silicate Mantle',
           state: 'Viscous Mantle',
-          innerFrac: 0.546,
+          innerFrac: 0.5462,
           outerFrac: 0.895,
           tempRangeK: '1,900–4,000 K',
           pressureRangeGPa: '24–136 GPa',
@@ -192,7 +438,7 @@ function getArchetypeSpec(
           name: 'Upper Mantle & Transition Zone',
           state: 'Viscous Mantle',
           innerFrac: 0.895,
-          outerFrac: 0.985,
+          outerFrac: 0.9945,
           tempRangeK: '900–1,900 K',
           pressureRangeGPa: '1–24 GPa',
           densityRangeGCm3: '3.3–4.0 g/cm³',
@@ -208,9 +454,9 @@ function getArchetypeSpec(
         },
         {
           id: 'crust',
-          name: 'Oceanic & Continental Crust',
+          name: 'Oceanic & Continental Crust (~35 km)',
           state: 'Solid',
-          innerFrac: 0.985,
+          innerFrac: 0.9945,
           outerFrac: 1.0,
           tempRangeK: '260–900 K',
           pressureRangeGPa: '0–1 GPa',
@@ -229,24 +475,145 @@ function getArchetypeSpec(
     };
   }
 
+  if (planet.id === 'moon') {
+    return {
+      label: 'Luna — Apollo Seismic & GRAIL Model',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 1650,
+      corePressureGPa: 5,
+      coreTempDisplay: '~1,600–1,700 K',
+      corePressureDisplay: '~5 GPa',
+      howWeKnow: 'Apollo passive seismometers (1969–1977) and NASA GRAIL gravity (Weber et al. 2011).',
+      magneticDynamo: 'Extinct Ancient Core Dynamo (Crustal Remnants)',
+      primarySource: 'NASA Apollo Passive Seismic Experiment (Weber et al. 2011) & GRAIL',
+      templates: [
+        {
+          id: 'inner-core',
+          name: 'Solid Iron Inner Core',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.138,
+          tempRangeK: '~1,600–1,700 K',
+          pressureRangeGPa: '~4.8–5.0 GPa',
+          densityRangeGCm3: '7.6–7.8 g/cm³',
+          composition: 'Solid iron inner core (radius ~240 km)',
+          source: 'Apollo Seismic Array Stacking (Weber et al. 2011) & Lunar Laser Ranging',
+          confidence: 'inferred',
+          colorHex: '#fef3c7',
+          secondaryColorHex: '#fcd34d',
+          emissiveHex: '#f59e0b',
+          emissiveIntensity: 1.05,
+          roughness: 0.34,
+          metalness: 0.7,
+        },
+        {
+          id: 'outer-core',
+          name: 'Fluid Outer Core',
+          state: 'Molten',
+          approximateBounds: true,
+          innerFrac: 0.138,
+          outerFrac: 0.19,
+          tempRangeK: '~1,550–1,600 K',
+          pressureRangeGPa: '~4.6–4.8 GPa',
+          densityRangeGCm3: '5.1–6.5 g/cm³',
+          composition: 'Liquid Fe-S outer core extending to ~330 km radius',
+          source: 'Apollo Passive Seismic Experiment & NASA GRAIL Tidal Love Numbers',
+          confidence: 'inferred',
+          colorHex: '#d97706',
+          secondaryColorHex: '#f59e0b',
+          emissiveHex: '#b45309',
+          emissiveIntensity: 0.68,
+          roughness: 0.4,
+          metalness: 0.48,
+        },
+        {
+          id: 'partial-melt',
+          name: 'Partial-Melt Basal Layer',
+          state: 'Molten',
+          approximateBounds: true,
+          innerFrac: 0.19,
+          outerFrac: 0.276,
+          tempRangeK: '~1,450–1,550 K',
+          pressureRangeGPa: '~4.2–4.6 GPa',
+          densityRangeGCm3: '3.6–4.0 g/cm³',
+          composition: 'Partially molten silicate boundary layer (~330–480 km radius)',
+          source: 'Apollo Deep Moonquake Attenuation & GRAIL Gravity (Weber et al. 2011)',
+          confidence: 'inferred',
+          colorHex: '#b91c1c',
+          secondaryColorHex: '#dc2626',
+          emissiveHex: '#991b1b',
+          emissiveIntensity: 0.45,
+          roughness: 0.56,
+          metalness: 0.14,
+        },
+        {
+          id: 'mantle',
+          name: 'Olivine–Orthopyroxene Mantle',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.276,
+          outerFrac: 0.978,
+          tempRangeK: '600–1,450 K',
+          pressureRangeGPa: '0.2–4.2 GPa',
+          densityRangeGCm3: '3.3–3.45 g/cm³',
+          composition: 'Dry magnesium-iron silicate mantle hosting deep moonquakes',
+          source: 'Apollo 12, 14, 15 & 16 Seismic Network (1969–1977)',
+          confidence: 'measured',
+          colorHex: '#78350f',
+          secondaryColorHex: '#92400e',
+          emissiveHex: '#451a03',
+          emissiveIntensity: 0.14,
+          roughness: 0.86,
+          metalness: 0.05,
+        },
+        {
+          id: 'crust',
+          name: 'Anorthositic Crust (~34–43 km)',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.978,
+          outerFrac: 1.0,
+          tempRangeK: '100–600 K',
+          pressureRangeGPa: '0–0.2 GPa',
+          densityRangeGCm3: '2.55–2.9 g/cm³',
+          composition: 'Fractured plagioclase highlands & dark titanium-rich basaltic maria',
+          source: 'NASA GRAIL Gravity Mission & Apollo Returned Rock Samples',
+          confidence: 'measured',
+          colorHex: '#94a3b8',
+          secondaryColorHex: '#64748b',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.94,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
   if (planet.id === 'mars') {
     return {
       label: 'Mars — NASA InSight Seismic Model',
-      coreTempK: 2150,
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 2000,
       corePressureGPa: 40,
+      coreTempDisplay: '~2,000 K',
+      corePressureDisplay: '~40 GPa',
+      howWeKnow: 'NASA InSight SEIS marsquake seismometer (Stähler et al. 2021; Khan et al. 2023).',
       magneticDynamo: 'Extinct Core Dynamo (Remnant Southern Crustal Magnetism)',
       primarySource: 'NASA InSight SEIS Seismic Results (Stähler et al. 2021; Khan et al. 2023)',
       templates: [
         {
           id: 'core',
-          name: 'Liquid Iron-Alloy Core',
+          name: 'Liquid Iron-Sulfur Core (~1,750 km)',
           state: 'Molten',
+          approximateBounds: true,
           innerFrac: 0.0,
-          outerFrac: 0.54,
-          tempRangeK: '1,900–2,250 K',
-          pressureRangeGPa: '19–40 GPa',
+          outerFrac: 0.516,
+          tempRangeK: '~1,900–2,200 K',
+          pressureRangeGPa: '~19–40 GPa',
           densityRangeGCm3: '5.7–6.5 g/cm³',
-          composition: 'Molten Fe-Ni alloy enriched in ~20% S, O, C & H (R ≈ 1,830 km)',
+          composition: 'Molten Fe-Ni-S core with light elements (radius ~1,650–1,830 km)',
           source: 'NASA InSight SEIS (core-reflected ScS & SKS marsquake waves)',
           confidence: 'measured',
           colorHex: '#f59e0b',
@@ -258,14 +625,15 @@ function getArchetypeSpec(
         },
         {
           id: 'basal-molten-layer',
-          name: 'Enriched Molten Silicate Basal Layer',
+          name: 'Possible Molten Silicate Basal Layer',
           state: 'Molten',
-          innerFrac: 0.54,
-          outerFrac: 0.585,
-          tempRangeK: '1,750–1,950 K',
-          pressureRangeGPa: '17–19 GPa',
+          approximateBounds: true,
+          innerFrac: 0.516,
+          outerFrac: 0.56,
+          tempRangeK: '~1,750–1,950 K',
+          pressureRangeGPa: '~17–19 GPa',
           densityRangeGCm3: '4.0–4.3 g/cm³',
-          composition: 'Thin ~150 km dense iron- & radioactive-element-rich molten silicate blanket',
+          composition: 'Possible ~150 km iron- & radioactive-element-rich molten silicate blanket',
           source: 'NASA InSight Seismic Inversion (Khan et al. 2023; Samuel et al. 2023)',
           confidence: 'inferred',
           colorHex: '#dc2626',
@@ -279,7 +647,8 @@ function getArchetypeSpec(
           id: 'mantle',
           name: 'Silicate Mantle & Thick Lithosphere',
           state: 'Viscous Mantle',
-          innerFrac: 0.585,
+          approximateBounds: true,
+          innerFrac: 0.56,
           outerFrac: 0.985,
           tempRangeK: '700–1,750 K',
           pressureRangeGPa: '0.6–17 GPa',
@@ -296,8 +665,9 @@ function getArchetypeSpec(
         },
         {
           id: 'crust',
-          name: 'Basaltic Crust (24–72 km)',
+          name: 'Basaltic Crust (~24–72 km)',
           state: 'Solid',
+          approximateBounds: true,
           innerFrac: 0.985,
           outerFrac: 1.0,
           tempRangeK: '210–700 K',
@@ -320,8 +690,12 @@ function getArchetypeSpec(
   if (planet.id === 'jupiter') {
     return {
       label: 'Jupiter — NASA Juno Gravity Model',
-      coreTempK: 24000,
-      corePressureGPa: 4200,
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 20000,
+      corePressureGPa: 4000,
+      coreTempDisplay: '~20,000 K',
+      corePressureDisplay: '~4,000 GPa',
+      howWeKnow: 'NASA Juno gravity harmonics (Wahl et al. 2017; Militzer et al. 2022) and Galileo probe.',
       magneticDynamo: 'Intense Liquid Metallic Hydrogen Dynamo',
       primarySource: 'NASA Juno Gravity Harmonics (Wahl et al. 2017; Militzer et al. 2022)',
       templates: [
@@ -329,12 +703,13 @@ function getArchetypeSpec(
           id: 'dilute-core',
           name: 'Dilute ("Fuzzy") Heavy-Element Core',
           state: 'Metallic Liquid',
+          approximateBounds: true,
           innerFrac: 0.0,
           outerFrac: 0.42,
-          tempRangeK: '18,000–24,000 K',
-          pressureRangeGPa: '1,800–4,200 GPa',
+          tempRangeK: '~16,000–20,000 K',
+          pressureRangeGPa: '~1,800–4,000 GPa',
           densityRangeGCm3: '3.0–5.5 g/cm³',
-          composition: 'Gradual blend of rock, ices & metallic hydrogen extending ~30–50% of radius',
+          composition: 'Gradual blend of rock, ices & metallic hydrogen extending ~0.3–0.5 R',
           source: 'NASA Juno Gravity Field (J₂, J₄, J₆) Inversion',
           confidence: 'inferred',
           colorHex: '#e0e7ff',
@@ -348,12 +723,13 @@ function getArchetypeSpec(
           id: 'metallic-h',
           name: 'Liquid Metallic Hydrogen Mantle',
           state: 'Metallic Liquid',
+          approximateBounds: true,
           innerFrac: 0.42,
-          outerFrac: 0.78,
-          tempRangeK: '6,000–18,000 K',
-          pressureRangeGPa: '200–1,800 GPa',
+          outerFrac: 0.82,
+          tempRangeK: '~5,000–16,000 K',
+          pressureRangeGPa: '~200–1,800 GPa',
           densityRangeGCm3: '1.0–3.0 g/cm³',
-          composition: 'Electrically conducting pressure-ionized H & He with helium-rain boundary',
+          composition: 'Electrically conducting pressure-ionized H & He reaching ~0.8–0.9 R',
           source: 'NASA Juno Magnetometry & High-Pressure H Equation of State',
           confidence: 'inferred',
           colorHex: '#38bdf8',
@@ -365,14 +741,15 @@ function getArchetypeSpec(
         },
         {
           id: 'molecular-h',
-          name: 'Supercritical Molecular Hydrogen',
+          name: 'Molecular Hydrogen Envelope',
           state: 'Dense Gas',
-          innerFrac: 0.78,
-          outerFrac: 0.96,
-          tempRangeK: '800–6,000 K',
+          approximateBounds: true,
+          innerFrac: 0.82,
+          outerFrac: 0.97,
+          tempRangeK: '~800–5,000 K',
           pressureRangeGPa: '1–200 GPa',
           densityRangeGCm3: '0.1–1.0 g/cm³',
-          composition: 'Supercritical H₂ (~89%) & He (~10%) hosting 3,000-km deep jet streams',
+          composition: 'Supercritical H₂ (~89%) & He (~10%) hosting ~3,000 km deep jet streams',
           source: 'NASA Juno Gravity Asymmetry & Microwave Radiometer',
           confidence: 'inferred',
           colorHex: '#b47846',
@@ -386,7 +763,8 @@ function getArchetypeSpec(
           id: 'cloud-deck',
           name: 'Ammonia & Water Cloud Weather Layer',
           state: 'Dense Gas',
-          innerFrac: 0.96,
+          approximateBounds: true,
+          innerFrac: 0.97,
           outerFrac: 1.0,
           tempRangeK: '125–800 K',
           pressureRangeGPa: '0–1 GPa',
@@ -408,21 +786,26 @@ function getArchetypeSpec(
   if (planet.id === 'saturn') {
     return {
       label: 'Saturn — Cassini Ring Seismology',
-      coreTempK: 12000,
-      corePressureGPa: 1500,
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 11000,
+      corePressureGPa: 1250,
+      coreTempDisplay: '~10,000–12,000 K',
+      corePressureDisplay: '~1,000–1,500 GPa',
+      howWeKnow: 'NASA Cassini ring seismology and Grand Finale gravity (Mankovich & Fuller 2021).',
       magneticDynamo: 'Axisymmetric Metallic Hydrogen Dynamo',
       primarySource: 'NASA Cassini Ring Seismology & Gravity (Mankovich & Fuller 2021)',
       templates: [
         {
           id: 'diffuse-core',
-          name: 'Diffuse Rock-Ice-Hydrogen Core',
+          name: 'Dilute Rock-Ice-Hydrogen Core',
           state: 'Metallic Liquid',
+          approximateBounds: true,
           innerFrac: 0.0,
           outerFrac: 0.6,
-          tempRangeK: '8,500–12,000 K',
-          pressureRangeGPa: '300–1,500 GPa',
+          tempRangeK: '~8,500–12,000 K',
+          pressureRangeGPa: '~300–1,500 GPa',
           densityRangeGCm3: '1.5–6.0 g/cm³',
-          composition: 'Stably stratified ~17 M⊕ rock & ice smoothly mixed into H/He (~60% R)',
+          composition: 'Stably stratified ~17 M⊕ rock & ice smoothly mixed into H/He (~0.6 R)',
           source: 'NASA Cassini C-Ring Kronoseismology (f-mode & g-mode waves)',
           confidence: 'inferred',
           colorHex: '#fef3c7',
@@ -436,10 +819,11 @@ function getArchetypeSpec(
           id: 'metallic-h',
           name: 'Metallic Hydrogen & Helium-Rain Shell',
           state: 'Metallic Liquid',
+          approximateBounds: true,
           innerFrac: 0.6,
           outerFrac: 0.78,
-          tempRangeK: '4,500–8,500 K',
-          pressureRangeGPa: '120–300 GPa',
+          tempRangeK: '~4,500–8,500 K',
+          pressureRangeGPa: '~120–300 GPa',
           densityRangeGCm3: '0.6–1.5 g/cm³',
           composition: 'Conducting metallic H with immiscible He rain generating excess heat',
           source: 'NASA Cassini Grand Finale Gravity & Magnetometry',
@@ -455,9 +839,10 @@ function getArchetypeSpec(
           id: 'molecular-h',
           name: 'Deep Molecular H₂–He Envelope',
           state: 'Dense Gas',
+          approximateBounds: true,
           innerFrac: 0.78,
           outerFrac: 0.95,
-          tempRangeK: '600–4,500 K',
+          tempRangeK: '~600–4,500 K',
           pressureRangeGPa: '1–120 GPa',
           densityRangeGCm3: '0.08–0.6 g/cm³',
           composition: 'Deep ~9,000 km differentially rotating molecular hydrogen fluid',
@@ -474,6 +859,7 @@ function getArchetypeSpec(
           id: 'cloud-deck',
           name: 'Ammonia Haze & Polar Hexagon Deck',
           state: 'Dense Gas',
+          approximateBounds: true,
           innerFrac: 0.95,
           outerFrac: 1.0,
           tempRangeK: '95–600 K',
@@ -493,97 +879,222 @@ function getArchetypeSpec(
     };
   }
 
-  if (planet.id === 'moon' || archetype === 'lunar-silicate') {
+  if (planet.id === 'uranus') {
     return {
-      label: 'Luna — Apollo Seismic & GRAIL Model',
-      coreTempK: 1650,
-      corePressureGPa: 5,
-      magneticDynamo: 'Extinct Ancient Core Dynamo (Crustal Remnants)',
-      primarySource: 'NASA Apollo Passive Seismic Experiment (Weber et al. 2011) & GRAIL',
+      label: 'Uranus — Voyager 2 Gravity & Interior Model',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 5000,
+      corePressureGPa: 800,
+      coreTempDisplay: '~5,000 K',
+      corePressureDisplay: '~800 GPa',
+      howWeKnow: 'Voyager 2 flyby gravity and magnetic field measurements plus interior models only.',
+      magneticDynamo: 'Off-Centre Multipolar Ionic Water-Mantle Dynamo (59° tilt)',
+      primarySource: 'NASA Voyager 2 Flyby Gravity & Published Ice-Giant Interior Models',
       templates: [
         {
-          id: 'inner-core',
-          name: 'Solid Iron Inner Core',
+          id: 'rocky-core',
+          name: 'Rocky Silicate-Iron Core (~0.2 R)',
           state: 'Solid',
+          approximateBounds: true,
           innerFrac: 0.0,
-          outerFrac: 0.14,
-          tempRangeK: '1,600–1,700 K',
-          pressureRangeGPa: '4.8–5.0 GPa',
-          densityRangeGCm3: '7.6–7.8 g/cm³',
-          composition: 'Solid iron core (radius ≈ 240 km)',
-          source: 'Apollo Seismic Array Stacking (Weber et al. 2011) & Lunar Laser Ranging',
-          confidence: 'inferred',
-          colorHex: '#fef3c7',
-          secondaryColorHex: '#fcd34d',
-          emissiveHex: '#f59e0b',
-          emissiveIntensity: 1.05,
-          roughness: 0.34,
-          metalness: 0.7,
+          outerFrac: 0.2,
+          tempRangeK: '~4,500–5,500 K',
+          pressureRangeGPa: '~600–800 GPa',
+          densityRangeGCm3: '9.0–13.0 g/cm³',
+          composition: 'Compact silicate-iron core extending to ~0.2 R (possibly mixed with deep ices)',
+          source: 'Voyager 2 Gravity Harmonics & Ice-Giant Interior Models',
+          confidence: 'model',
+          colorHex: '#e2e8f0',
+          secondaryColorHex: '#cbd5e1',
+          emissiveHex: '#94a3b8',
+          emissiveIntensity: 0.72,
+          roughness: 0.48,
+          metalness: 0.35,
         },
         {
-          id: 'outer-core',
-          name: 'Fluid Outer Core & Partial-Melt Zone',
-          state: 'Molten',
-          innerFrac: 0.14,
-          outerFrac: 0.28,
-          tempRangeK: '1,500–1,600 K',
-          pressureRangeGPa: '4.4–4.8 GPa',
-          densityRangeGCm3: '5.1–6.5 g/cm³',
-          composition: 'Liquid Fe-S outer core (to ~330 km) wrapped by partial-melt silicate rim',
-          source: 'Apollo Passive Seismic Experiment & NASA GRAIL Tidal Love Numbers',
-          confidence: 'inferred',
-          colorHex: '#d97706',
-          secondaryColorHex: '#f59e0b',
-          emissiveHex: '#b45309',
-          emissiveIntensity: 0.62,
-          roughness: 0.42,
-          metalness: 0.45,
+          id: 'ice-mantle',
+          name: 'Water-Ammonia-Methane "Ice" Mantle',
+          state: 'Superionic',
+          stateDisplay: 'Ionic Fluid / Possibly Superionic',
+          approximateBounds: true,
+          innerFrac: 0.2,
+          outerFrac: 0.78,
+          tempRangeK: '~2,000–4,500 K',
+          pressureRangeGPa: '~20–600 GPa',
+          densityRangeGCm3: '1.8–4.5 g/cm³',
+          composition: 'Hot, dense H₂O, NH₃ & CH₄ ionic fluid (possibly superionic at depth) reaching ~0.75–0.8 R',
+          source: 'Voyager 2 Magnetometry & High-Pressure H₂O/NH₃/CH₄ Models',
+          confidence: 'model',
+          colorHex: '#06b6d4',
+          secondaryColorHex: '#22d3ee',
+          emissiveHex: '#0891b2',
+          emissiveIntensity: 0.55,
+          roughness: 0.3,
+          metalness: 0.25,
         },
         {
-          id: 'mantle',
-          name: 'Olivine–Orthopyroxene Mantle',
-          state: 'Solid',
-          innerFrac: 0.28,
-          outerFrac: 0.975,
-          tempRangeK: '600–1,500 K',
-          pressureRangeGPa: '0.2–4.4 GPa',
-          densityRangeGCm3: '3.3–3.45 g/cm³',
-          composition: 'Dry magnesium-iron silicate mantle hosting deep moonquakes',
-          source: 'Apollo 12, 14, 15 & 16 Seismic Network (1969–1977)',
-          confidence: 'measured',
-          colorHex: '#78350f',
-          secondaryColorHex: '#92400e',
-          emissiveHex: '#451a03',
+          id: 'h-he-envelope',
+          name: 'Hydrogen-Helium Deep Envelope',
+          state: 'Dense Gas',
+          approximateBounds: true,
+          innerFrac: 0.78,
+          outerFrac: 0.96,
+          tempRangeK: '~150–2,000 K',
+          pressureRangeGPa: '0.5–20 GPa',
+          densityRangeGCm3: '0.05–0.5 g/cm³',
+          composition: 'Compressed molecular H₂ (~83%), He (~15%) & methane envelope',
+          source: 'Voyager 2 Radio Occultation & Gravity Models',
+          confidence: 'inferred',
+          colorHex: '#67e8f9',
+          secondaryColorHex: '#a5f3fc',
+          emissiveHex: '#155e75',
           emissiveIntensity: 0.14,
-          roughness: 0.86,
-          metalness: 0.05,
+          roughness: 0.68,
+          metalness: 0.04,
         },
         {
-          id: 'crust',
-          name: 'Anorthositic Crust & Mare Basalts (34–43 km)',
-          state: 'Solid',
-          innerFrac: 0.975,
+          id: 'cloud-deck',
+          name: 'Methane-Haze Upper Cloud Deck',
+          state: 'Dense Gas',
+          approximateBounds: true,
+          innerFrac: 0.96,
           outerFrac: 1.0,
-          tempRangeK: '100–600 K',
-          pressureRangeGPa: '0–0.2 GPa',
-          densityRangeGCm3: '2.55–2.9 g/cm³',
-          composition: 'Fractured plagioclase highlands & dark titanium-rich basaltic maria',
-          source: 'NASA GRAIL Gravity Mission & Apollo Returned Rock Samples',
+          tempRangeK: '55–150 K',
+          pressureRangeGPa: '0–0.5 GPa',
+          densityRangeGCm3: '0.0002–0.05 g/cm³',
+          composition: 'Pale cyan CH₄ ice clouds & H₂S haze layers',
+          source: 'Voyager 2 IRIS / Imaging & Hubble / JWST Spectroscopy',
           confidence: 'measured',
-          colorHex: '#94a3b8',
-          secondaryColorHex: '#64748b',
+          colorHex: '#a5f3fc',
+          secondaryColorHex: '#67e8f9',
           emissiveHex: '#000000',
           emissiveIntensity: 0,
-          roughness: 0.94,
+          roughness: 0.85,
           metalness: 0.02,
         },
       ],
     };
   }
 
+  if (planet.id === 'neptune') {
+    return {
+      label: 'Neptune — Voyager 2 Gravity & Interior Model',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 6000,
+      corePressureGPa: 800,
+      coreTempDisplay: '~5,000–7,000 K',
+      corePressureDisplay: '~800 GPa',
+      howWeKnow: 'Voyager 2 flyby gravity and magnetic field measurements plus interior models only.',
+      magneticDynamo: 'Off-Centre Multipolar Ionic Water-Mantle Dynamo (47° tilt)',
+      primarySource: 'NASA Voyager 2 Flyby Gravity & Published Ice-Giant Interior Models',
+      templates: [
+        {
+          id: 'rocky-core',
+          name: 'Rocky Silicate-Iron Core (~0.25 R)',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.25,
+          tempRangeK: '~5,000–7,000 K',
+          pressureRangeGPa: '~600–800 GPa',
+          densityRangeGCm3: '9.5–13.5 g/cm³',
+          composition: 'Silicate-iron core extending to ~0.25 R driving strong internal heat flux',
+          source: 'Voyager 2 Gravity Harmonics & Ice-Giant Interior Models',
+          confidence: 'model',
+          colorHex: '#e2e8f0',
+          secondaryColorHex: '#cbd5e1',
+          emissiveHex: '#94a3b8',
+          emissiveIntensity: 0.78,
+          roughness: 0.46,
+          metalness: 0.36,
+        },
+        {
+          id: 'ice-mantle',
+          name: 'Water-Ammonia-Methane "Ice" Mantle',
+          state: 'Superionic',
+          stateDisplay: 'Ionic Fluid / Possibly Superionic',
+          approximateBounds: true,
+          innerFrac: 0.25,
+          outerFrac: 0.8,
+          tempRangeK: '~2,000–5,000 K',
+          pressureRangeGPa: '~20–600 GPa',
+          densityRangeGCm3: '1.9–4.8 g/cm³',
+          composition: 'Electrically conducting H₂O, NH₃ & CH₄ mantle (possibly superionic) to ~0.8 R',
+          source: 'Voyager 2 Magnetometry & High-Pressure Ice-Giant Models',
+          confidence: 'model',
+          colorHex: '#2563eb',
+          secondaryColorHex: '#3b82f6',
+          emissiveHex: '#1d4ed8',
+          emissiveIntensity: 0.58,
+          roughness: 0.3,
+          metalness: 0.26,
+        },
+        {
+          id: 'h-he-envelope',
+          name: 'Hydrogen-Helium Deep Envelope',
+          state: 'Dense Gas',
+          approximateBounds: true,
+          innerFrac: 0.8,
+          outerFrac: 0.96,
+          tempRangeK: '~150–2,000 K',
+          pressureRangeGPa: '0.5–20 GPa',
+          densityRangeGCm3: '0.05–0.55 g/cm³',
+          composition: 'Compressed molecular H₂ (~80%), He (~19%) & methane atmosphere',
+          source: 'Voyager 2 Radio Occultation & Gravity Models',
+          confidence: 'inferred',
+          colorHex: '#3b82f6',
+          secondaryColorHex: '#60a5fa',
+          emissiveHex: '#1e3a8a',
+          emissiveIntensity: 0.16,
+          roughness: 0.66,
+          metalness: 0.04,
+        },
+        {
+          id: 'cloud-deck',
+          name: 'Methane & H₂S Storm Cloud Deck',
+          state: 'Dense Gas',
+          approximateBounds: true,
+          innerFrac: 0.96,
+          outerFrac: 1.0,
+          tempRangeK: '55–150 K',
+          pressureRangeGPa: '0–0.5 GPa',
+          densityRangeGCm3: '0.0002–0.05 g/cm³',
+          composition: 'Deep-azure CH₄ cirrus clouds and supersonic equatorial wind bands',
+          source: 'Voyager 2 Imaging & Hubble / JWST Infrared Observations',
+          confidence: 'measured',
+          colorHex: '#60a5fa',
+          secondaryColorHex: '#3b82f6',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.84,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
+  return null;
+}
+
+function getArchetypeSpec(
+  planet: CelestialBodyData,
+  archetype: InteriorArchetype
+): InteriorSpecResult {
+  const namedSolar = getSolarSystemInteriorSpec(planet);
+  if (namedSolar) {
+    return namedSolar;
+  }
+
+  const massScale = Math.max(0.15, Math.pow(Math.max(0.05, planet.massEarth), 0.55));
+  const withExoMeta = (
+    spec: Omit<InteriorSpecResult, 'usesNamedSolarSystemProfile'>
+  ): InteriorSpecResult => ({
+    ...spec,
+    usesNamedSolarSystemProfile: false,
+  });
   switch (archetype) {
     case 'terrestrial-earth':
-      return {
+      return withExoMeta({
         label: 'Differentiated Silicate-Iron Terrestrial Model',
         coreTempK: Math.round(5700 * Math.pow(massScale, 0.3)),
         corePressureGPa: Math.round(360 * massScale),
@@ -686,11 +1197,11 @@ function getArchetypeSpec(
             metalness: 0.04,
           },
         ],
-      };
+      });
 
     case 'iron-rich-mercury':
-      return {
-        label: 'Mercury — MESSENGER Gravity & Model',
+      return withExoMeta({
+        label: 'Iron-Rich Super-Mercury Exoplanet Model',
         coreTempK: 2150,
         corePressureGPa: 40,
         magneticDynamo: 'Weak Offset Dynamo (~1% Earth dipole)',
@@ -773,10 +1284,10 @@ function getArchetypeSpec(
             metalness: 0.05,
           },
         ],
-      };
+      });
 
     case 'lava-super-earth':
-      return {
+      return withExoMeta({
         label: 'Tidally Heated Magma World Model',
         coreTempK: Math.round(6800 * Math.pow(massScale, 0.25)),
         corePressureGPa: Math.round(920 * massScale),
@@ -860,10 +1371,10 @@ function getArchetypeSpec(
             metalness: 0.12,
           },
         ],
-      };
+      });
 
     case 'cryo-ocean-world':
-      return {
+      return withExoMeta({
         label: 'Subsurface Ocean & High-Pressure Ice Model',
         coreTempK: 2600,
         corePressureGPa: 95,
@@ -947,10 +1458,10 @@ function getArchetypeSpec(
             metalness: 0.05,
           },
         ],
-      };
+      });
 
     case 'gas-giant':
-      return {
+      return withExoMeta({
         label: 'Metallic-Hydrogen Gas Giant Model',
         coreTempK: planet.kind === 'hot-jupiter' ? 32000 : 24000,
         corePressureGPa: 4200,
@@ -1034,10 +1545,10 @@ function getArchetypeSpec(
             metalness: 0.02,
           },
         ],
-      };
+      });
 
     case 'ice-giant':
-      return {
+      return withExoMeta({
         label: 'Superionic Water-Ammonia Ice Giant Model',
         coreTempK: 5400,
         corePressureGPa: 750,
@@ -1121,23 +1632,16 @@ function getArchetypeSpec(
             metalness: 0.02,
           },
         ],
-      };
+      });
 
     case 'arid-terrestrial':
-    default: {
-      const isVenus = planet.id === 'venus';
-      return {
-        label: isVenus
-          ? 'Venus — Magellan Gravity & Published Model'
-          : 'Dense Silicate-Iron Terrestrial Model',
-        coreTempK: isVenus ? 5200 : Math.round(5200 * Math.pow(massScale, 0.25)),
-        corePressureGPa: isVenus ? 290 : Math.round(310 * massScale),
-        magneticDynamo: isVenus
-          ? 'No Intrinsic Dynamo (Induced Ionospheric Field)'
-          : 'Weak / Thermal Convection Core',
-        primarySource: isVenus
-          ? 'NASA Planetary Fact Sheet, Magellan Gravity & Earth-Based Radar Spin-State'
-          : 'Published Terrestrial Planet Interior Models',
+    default:
+      return withExoMeta({
+        label: 'Dense Silicate-Iron Terrestrial Model',
+        coreTempK: Math.round(5200 * Math.pow(massScale, 0.25)),
+        corePressureGPa: Math.round(310 * massScale),
+        magneticDynamo: 'Weak / Thermal Convection Core',
+        primarySource: 'Published Terrestrial Planet Interior Models',
         templates: [
           {
             id: 'inner-core',
@@ -1149,9 +1653,7 @@ function getArchetypeSpec(
             pressureRangeGPa: '240–300 GPa',
             densityRangeGCm3: '11.5–12.5 g/cm³',
             composition: 'Fe-Ni-S compressed metallic alloy',
-            source: isVenus
-              ? 'NASA Planetary Fact Sheet & Published Venus Interior Models'
-              : 'Published Terrestrial Interior Models',
+            source: 'Published Terrestrial Interior Models',
             confidence: 'model',
             colorHex: '#fef3c7',
             secondaryColorHex: '#fbbf24',
@@ -1169,11 +1671,9 @@ function getArchetypeSpec(
             tempRangeK: '3,500–4,800 K',
             pressureRangeGPa: '110–240 GPa',
             densityRangeGCm3: '9.2–11.5 g/cm³',
-            composition: 'Liquid iron-nickel core (R ≈ 3,500 km on Venus)',
-            source: isVenus
-              ? 'NASA Magellan Gravity & Margot et al. (2021) Moment of Inertia'
-              : 'Published Terrestrial Interior Models',
-            confidence: isVenus ? 'inferred' : 'model',
+            composition: 'Liquid iron-nickel core',
+            source: 'Published Terrestrial Interior Models',
+            confidence: 'model',
             colorHex: '#ea580c',
             secondaryColorHex: '#f97316',
             emissiveHex: '#ea580c',
@@ -1191,9 +1691,7 @@ function getArchetypeSpec(
             pressureRangeGPa: '2–110 GPa',
             densityRangeGCm3: '3.4–5.3 g/cm³',
             composition: 'Olivine, pyroxene & deep bridgmanite silicate mantle',
-            source: isVenus
-              ? 'NASA Planetary Fact Sheet & Published Venus Interior Models'
-              : 'Published Terrestrial Interior Models',
+            source: 'Published Terrestrial Interior Models',
             confidence: 'model',
             colorHex: '#9a3412',
             secondaryColorHex: '#b45309',
@@ -1212,10 +1710,8 @@ function getArchetypeSpec(
             pressureRangeGPa: '0–2 GPa',
             densityRangeGCm3: '2.8–3.0 g/cm³',
             composition: 'Thick volcanic basalt crust & stagnant-lid lithosphere',
-            source: isVenus
-              ? 'NASA Magellan Radar Gravity & Venera Lander Measurements'
-              : 'Published Terrestrial Interior Models',
-            confidence: isVenus ? 'inferred' : 'model',
+            source: 'Published Terrestrial Interior Models',
+            confidence: 'model',
             colorHex: '#7c3f2c',
             secondaryColorHex: '#9a543c',
             emissiveHex: '#000000',
@@ -1224,8 +1720,7 @@ function getArchetypeSpec(
             metalness: 0.04,
           },
         ],
-      };
-    }
+      });
   }
 }
 
@@ -1245,6 +1740,8 @@ export function buildPlanetaryInteriorProfile(
     ...tpl,
     outerDepthKm: Math.round((1 - tpl.outerFrac) * radiusKm),
     innerDepthKm: Math.round((1 - tpl.innerFrac) * radiusKm),
+    innerRadiusKm: Math.round(tpl.innerFrac * radiusKm),
+    outerRadiusKm: Math.round(tpl.outerFrac * radiusKm),
   }));
 
   return {
@@ -1252,8 +1749,15 @@ export function buildPlanetaryInteriorProfile(
     planetName: planet.name,
     archetype,
     archetypeLabel: spec.label,
+    usesNamedSolarSystemProfile: spec.usesNamedSolarSystemProfile,
     coreTempK: spec.coreTempK,
     corePressureGPa: spec.corePressureGPa,
+    coreTempDisplay: spec.coreTempDisplay ?? `~${spec.coreTempK.toLocaleString()} K`,
+    corePressureDisplay:
+      spec.corePressureDisplay ?? `~${spec.corePressureGPa.toLocaleString()} GPa`,
+    howWeKnow:
+      spec.howWeKnow ??
+      'Inferred from exoplanet mass-radius scaling and theoretical interior models; no direct seismic or gravity measurements.',
     magneticDynamo: spec.magneticDynamo,
     radiusKm,
     primarySource: spec.primarySource,

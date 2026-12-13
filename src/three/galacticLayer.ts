@@ -818,7 +818,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         : lm.category === 'galactic-core'
           ? 11.0
           : lm.category === 'supernova-remnant'
-            ? 8.5
+            ? 4.6
             : 5.2;
     sprite.scale.set(scale, scale, 1);
     mwDiskGroup.add(sprite);
@@ -875,15 +875,18 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     mwLandmarkSprites.push({ landmark: lm, sprite, mat: spriteMat, ringMat });
   }
 
+  const mwSupernovaLoadedIds = new Set<string>();
   function ensureSupernovaModelsLoaded() {
     if (supernovaLoadRequested || galacticLayerDisposed) return;
     supernovaLoadRequested = true;
     for (let i = 0; i < mwSupernovaShells.length; i++) {
       const entry = mwSupernovaShells[i];
+      const lm = MILKY_WAY_LANDMARKS.find((item) => item.id === entry.landmarkId);
       const url = buildNasaAssetProxyUrl(entry.asset.repoPath);
       void loadNormalizedGlbModel(url, {
         targetRadius: entry.asset.sceneRadius,
         emissiveLift: entry.asset.emissiveBoost,
+        emissiveTintHex: lm?.colorHex ?? '#a78bfa',
         volumetricRemnant: true,
       }).then((model) => {
         if (!model || galacticLayerDisposed) {
@@ -891,6 +894,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           return;
         }
         entry.model = model;
+        mwSupernovaLoadedIds.add(entry.landmarkId);
         entry.pivot.add(model);
       });
     }
@@ -2491,19 +2495,64 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           vel = nextVel;
         }
 
-        float photonRing = exp(-pow((minR - 1.51) * 12.0, 2.0)) * (1.0 - absorbed * 0.45);
-        vec3 col = accum + blackbodyColor(6400.0) * photonRing * 0.62;
+        float photonRing = exp(-pow((minR - 1.51) * 14.0, 2.0)) * (1.0 - absorbed * 0.85);
+        vec3 col = accum + blackbodyColor(6400.0) * photonRing * 0.68;
         col = col / (col + vec3(0.92));
         col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.05));
 
-        float lum = max(col.r, max(col.g, col.b));
-        float shadowAlpha = absorbed * 0.96;
-        float finalAlpha = clamp(max(shadowAlpha, lum * 1.35), 0.0, 1.0) * edgeMask * uOpacity;
-        gl_FragColor = vec4(col, finalAlpha);
+        vec3 outCol = col * edgeMask * uOpacity;
+        if (max(outCol.r, max(outCol.g, outCol.b)) <= 0.002) {
+          discard;
+        }
+        gl_FragColor = vec4(outCol, 1.0);
       }
     `,
     transparent: true,
+    depthTest: true,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  // Opaque black shadow occluder disc matching the Schwarzschild critical shadow diameter (~5.2 R_s).
+  // Renders with NormalBlending & depthWrite AFTER stars, bulge particles, Fermi/eROSITA bubbles,
+  // and landmark sprites (renderOrder = 13) so nothing behind the event horizon bleeds through.
+  const inPlaceBhShadowMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uOpacity: { value: 0 },
+      uShadowRadius: { value: 0.1302 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      varying vec2 vUv;
+      uniform float uOpacity;
+      uniform float uShadowRadius;
+      void main() {
+        if (uOpacity <= 0.002) {
+          discard;
+        }
+        float rad = length(vUv - 0.5);
+        if (rad > uShadowRadius + 0.006) {
+          discard;
+        }
+        float mask = 1.0 - smoothstep(uShadowRadius - 0.004, uShadowRadius + 0.006, rad);
+        float alpha = clamp(mask * uOpacity, 0.0, 1.0);
+        if (alpha <= 0.002) {
+          discard;
+        }
+        gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
+      }
+    `,
+    transparent: true,
+    depthTest: true,
+    depthWrite: true,
+    blending: THREE.NormalBlending,
   });
 
   const inPlaceBhImageMat = new THREE.ShaderMaterial({
@@ -2529,23 +2578,38 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         if (edgeMask <= 0.002 || uOpacity <= 0.002) {
           discard;
         }
-        vec3 texCol = texture2D(uMap, vUv).rgb;
-        float lum = max(texCol.r, max(texCol.g, texCol.b));
-        float coreShadow = smoothstep(0.18, 0.08, rad) * 0.92;
-        float alpha = clamp(max(coreShadow, lum * 1.45), 0.0, 1.0) * edgeMask * uOpacity;
-        gl_FragColor = vec4(texCol, alpha);
+        vec3 texCol = max(texture2D(uMap, vUv).rgb - vec3(0.035), vec3(0.0));
+        float shadowCut = smoothstep(0.06, 0.118, rad);
+        vec3 outCol = texCol * shadowCut * edgeMask * uOpacity;
+        if (max(outCol.r, max(outCol.g, outCol.b)) <= 0.002) {
+          discard;
+        }
+        gl_FragColor = vec4(outCol, 1.0);
       }
     `,
     transparent: true,
+    depthTest: true,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
 
+  const inPlaceBhGroup = new THREE.Group();
+  inPlaceBhGroup.name = 'in-place-black-hole-group';
+  inPlaceBhGroup.visible = false;
+
   const inPlaceBhGeo = new THREE.PlaneGeometry(1, 1);
+  const inPlaceBhShadowMesh = new THREE.Mesh(inPlaceBhGeo, inPlaceBhShadowMat);
+  inPlaceBhShadowMesh.name = 'in-place-black-hole-shadow';
+  inPlaceBhShadowMesh.renderOrder = 13;
+  inPlaceBhGroup.add(inPlaceBhShadowMesh);
+
   const inPlaceBhQuad = new THREE.Mesh(inPlaceBhGeo, inPlaceBhShaderMat);
   inPlaceBhQuad.name = 'in-place-black-hole-quad';
-  inPlaceBhQuad.visible = false;
+  inPlaceBhQuad.position.z = 0.01;
   inPlaceBhQuad.renderOrder = 14;
-  root.add(inPlaceBhQuad);
+  inPlaceBhGroup.add(inPlaceBhQuad);
+
+  root.add(inPlaceBhGroup);
 
   const ehtQuadTextures = new Map<'sgra' | 'm87', THREE.Texture>();
   const ehtQuadRequested = new Set<'sgra' | 'm87'>();
@@ -2808,13 +2872,34 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           }
         }
 
+        const sgrAQuadAlpha =
+          scaleMode === 'milky-way' && mwAlpha > 0.12 && showBlackHoles
+            ? (1.0 - THREE.MathUtils.smoothstep(camDistToCore, 22, 68)) * mwAlpha
+            : 0;
+        const sgrAMarkerAtten = Math.max(0, 1.0 - sgrAQuadAlpha * 1.25);
+
         for (let i = 0; i < mwLandmarkSprites.length; i++) {
           const item = mwLandmarkSprites[i];
           const isSel = selectedLandmarkId === item.landmark.id;
           const isHov = hoveredLandmarkId === item.landmark.id;
           if (item.landmark.id === 'mw-sgr-a') {
-            // Keep Sgr A* core landmark additive haze subtle so the black hole event horizon stays crisp
-            item.mat.opacity = (showBlackHoles ? 0.14 : 0.36) * coreHazeFade * mwAlpha;
+            // Fade out the additive Sgr A* core haze when the opaque black hole shadow takes over
+            item.mat.opacity =
+              (showBlackHoles ? 0.14 : 0.36) * coreHazeFade * sgrAMarkerAtten * mwAlpha;
+          } else if (item.landmark.category === 'supernova-remnant') {
+            const has3dShell = mwSupernovaLoadedIds.has(item.landmark.id);
+            const baseOp = has3dShell
+              ? isSel
+                ? 0.34
+                : isHov
+                  ? 0.28
+                  : 0.2
+              : isSel
+                ? 0.68
+                : isHov
+                  ? 0.6
+                  : 0.46;
+            item.mat.opacity = baseOp * mwAlpha;
           } else {
             item.mat.opacity = (isSel ? 0.84 : isHov ? 0.78 : 0.58) * mwAlpha;
           }
@@ -2847,9 +2932,10 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             const item = mwBlackHoleVisuals[i];
             const isSel = selectedBlackHoleId === item.bh.id;
             const isHov = hoveredBlackHoleId === item.bh.id;
-            item.mat.opacity = (isSel ? 1.0 : isHov ? 0.96 : 0.88) * mwAlpha;
+            const atten = item.bh.id === 'bh-sgr-a' ? sgrAMarkerAtten : 1.0;
+            item.mat.opacity = (isSel ? 1.0 : isHov ? 0.96 : 0.88) * atten * mwAlpha;
             if (item.ringMat) {
-              item.ringMat.opacity = (isSel ? 0.92 : isHov ? 0.8 : 0.56) * mwAlpha;
+              item.ringMat.opacity = (isSel ? 0.92 : isHov ? 0.8 : 0.56) * atten * mwAlpha;
             }
           }
         }
@@ -3369,9 +3455,12 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       }
 
       if (bhQuadTarget && bhQuadAlpha > 0.015) {
-        inPlaceBhQuad.position.copy(_tmpVec);
-        inPlaceBhQuad.quaternion.copy(camera.quaternion);
-        inPlaceBhQuad.scale.setScalar(bhQuadSize);
+        inPlaceBhGroup.position.copy(_tmpVec);
+        inPlaceBhGroup.quaternion.copy(camera.quaternion);
+        inPlaceBhGroup.scale.setScalar(bhQuadSize);
+
+        // Shadow reaches full opaque black quickly so stars/bubbles never tint the shadow brown
+        const shadowOpacity = Math.min(1.0, bhQuadAlpha * 1.15);
 
         if (useEhtImageQuad) {
           const ehtTex = getOrLoadEhtQuadTexture(bhQuadTarget);
@@ -3381,9 +3470,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             }
             inPlaceBhImageMat.uniforms.uMap.value = ehtTex;
             inPlaceBhImageMat.uniforms.uOpacity.value = bhQuadAlpha;
-            inPlaceBhQuad.visible = true;
+            inPlaceBhShadowMat.uniforms.uOpacity.value = shadowOpacity;
+            inPlaceBhShadowMat.uniforms.uShadowRadius.value = 0.114;
+            inPlaceBhGroup.visible = true;
           } else {
-            inPlaceBhQuad.visible = false;
+            inPlaceBhGroup.visible = false;
           }
         } else {
           if (inPlaceBhQuad.material !== inPlaceBhShaderMat) {
@@ -3393,10 +3484,12 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           inPlaceBhShaderMat.uniforms.uOpacity.value = bhQuadAlpha;
           inPlaceBhShaderMat.uniforms.uInclination.value = bhQuadIncRad;
           inPlaceBhShaderMat.uniforms.uYaw.value = 0.35 + elapsed * 0.07;
-          inPlaceBhQuad.visible = true;
+          inPlaceBhShadowMat.uniforms.uOpacity.value = shadowOpacity;
+          inPlaceBhShadowMat.uniforms.uShadowRadius.value = 0.1302;
+          inPlaceBhGroup.visible = true;
         }
       } else {
-        inPlaceBhQuad.visible = false;
+        inPlaceBhGroup.visible = false;
       }
     },
     dispose: () => {
@@ -3412,6 +3505,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       }
       ehtQuadTextures.forEach((tex) => tex.dispose());
       ehtQuadTextures.clear();
+      inPlaceBhShadowMat.dispose();
       inPlaceBhShaderMat.dispose();
       inPlaceBhImageMat.dispose();
       sharedGlowTex.dispose();

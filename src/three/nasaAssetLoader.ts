@@ -135,41 +135,88 @@ export async function loadNormalizedGlbModel(
   inner.scale.setScalar(scale);
 
   const emissiveLift = options.emissiveLift ?? 0.35;
-  const tintColor = options.emissiveTintHex
+  const fallbackTintColor = options.emissiveTintHex
     ? new THREE.Color(options.emissiveTintHex)
-    : new THREE.Color(0xffffff);
+    : new THREE.Color(0x94a3b8);
 
   clone.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     obj.castShadow = false;
     obj.receiveShadow = false;
+    const hasVertexColors = Boolean(obj.geometry?.getAttribute('color'));
 
     const processMat = (rawMat: THREE.Material): THREE.Material => {
       const mat = rawMat.clone();
-      if (
+      if (options.volumetricRemnant) {
+        if (mat instanceof THREE.MeshBasicMaterial) {
+          if (mat.map) {
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+          } else if (hasVertexColors) {
+            mat.vertexColors = true;
+          } else {
+            const hsl = { h: 0, s: 0, l: 0 };
+            mat.color.getHSL(hsl);
+            if (hsl.s < 0.08 && hsl.l > 0.78) {
+              mat.color.copy(fallbackTintColor);
+            }
+          }
+          mat.transparent = true;
+          mat.opacity = Math.min(mat.opacity ?? 1, 0.78);
+          mat.side = THREE.DoubleSide;
+          mat.depthWrite = false;
+          mat.needsUpdate = true;
+          return mat;
+        }
+
+        if (
+          mat instanceof THREE.MeshStandardMaterial ||
+          mat instanceof THREE.MeshPhysicalMaterial
+        ) {
+          // Volumetric supernova remnants (Cas A, Cygnus Loop, G292):
+          // Preserve real NASA texture maps or vertex colors without washing untextured geometry solid white.
+          if (mat.map) {
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+            mat.emissive = new THREE.Color(0xffffff);
+            mat.emissiveMap = mat.map;
+            mat.emissiveIntensity = Math.min(0.65, Math.max(0.32, emissiveLift * 0.75));
+          } else if (hasVertexColors) {
+            // Chandra/JWST X-ray shells frequently store multi-band colors in vertex attributes;
+            // MeshBasicMaterial with vertexColors renders them self-luminously without white emissive wash.
+            mat.dispose();
+            return new THREE.MeshBasicMaterial({
+              vertexColors: true,
+              transparent: true,
+              opacity: 0.82,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            });
+          } else {
+            const hsl = { h: 0, s: 0, l: 0 };
+            mat.color.getHSL(hsl);
+            const isNeutralWhite = hsl.s < 0.08 && hsl.l > 0.75;
+            const resolvedColor = isNeutralWhite ? fallbackTintColor : mat.color;
+            mat.color.copy(resolvedColor);
+            mat.emissive.copy(resolvedColor);
+            mat.emissiveIntensity = Math.min(0.42, Math.max(0.22, emissiveLift * 0.45));
+          }
+          mat.transparent = true;
+          mat.opacity = Math.min(mat.opacity, 0.72);
+          mat.side = THREE.DoubleSide;
+          mat.depthWrite = false;
+          mat.roughness = 0.7;
+          mat.metalness = 0.05;
+          mat.needsUpdate = true;
+          return mat;
+        }
+      } else if (
         mat instanceof THREE.MeshStandardMaterial ||
         mat instanceof THREE.MeshPhysicalMaterial
       ) {
-        if (options.volumetricRemnant) {
-          // Volumetric supernova remnants (Cas A, Cygnus Loop, G292) are self-luminous emission shells
-          mat.emissive = tintColor.clone();
-          if (mat.map) {
-            mat.emissiveMap = mat.map;
-          }
-          mat.emissiveIntensity = Math.max(0.55, emissiveLift);
-          mat.transparent = true;
-          mat.opacity = Math.min(mat.opacity, 0.9);
-          mat.side = THREE.DoubleSide;
-          mat.depthWrite = false;
-          mat.roughness = 0.65;
-          mat.metalness = 0.05;
-        } else {
-          // Authentic spacecraft PBR: preserve glTF base color, roughness, metalness, and normal maps
-          // without overwriting emissiveMap or washing the hull in an artificial tint
-          mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 0.85);
-          if (mat.map) {
-            mat.map.colorSpace = THREE.SRGBColorSpace;
-          }
+        // Authentic spacecraft PBR: preserve glTF base color, roughness, metalness, and normal maps
+        // without overwriting emissiveMap or washing the hull in an artificial tint
+        mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 0.85);
+        if (mat.map) {
+          mat.map.colorSpace = THREE.SRGBColorSpace;
         }
         mat.needsUpdate = true;
       }
