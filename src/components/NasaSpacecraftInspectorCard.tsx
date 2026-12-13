@@ -1,9 +1,12 @@
 import React from 'react';
-import { Crosshair, Orbit, Satellite, X } from 'lucide-react';
+import { Crosshair, Maximize2, Minimize2, Orbit, Satellite, X } from 'lucide-react';
 import { NasaSpacecraftAsset } from '../data/nasa3dResources';
+import { formatSpacecraftInfoCard } from '../data/infoCardFormatter';
 
 interface NasaSpacecraftInspectorCardProps {
   asset: NasaSpacecraftAsset;
+  inRealSize?: boolean;
+  onToggleRealSize?: () => void;
   onRecenter: () => void;
   onFocusHost: () => void;
   onClose: () => void;
@@ -11,10 +14,13 @@ interface NasaSpacecraftInspectorCardProps {
 
 export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardProps> = ({
   asset,
+  inRealSize = false,
+  onToggleRealSize,
   onRecenter,
   onFocusHost,
   onClose,
 }) => {
+  const card = formatSpacecraftInfoCard(asset, { inRealSize });
   const isLagrangeHost = asset.hostType === 'lagrange';
   const hostName =
     asset.hostId === 'sol'
@@ -23,15 +29,26 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         ? `Sun–Earth ${asset.hostId}`
         : asset.hostId.charAt(0).toUpperCase() + asset.hostId.slice(1);
   const hostButtonLabel = isLagrangeHost ? 'View Earth' : `View ${hostName}`;
-  const modelSourceLabel =
-    asset.modelSourceLabel ?? (asset.procedural ? 'Simplified model' : 'NASA 3D GLB');
+
+  const statusBadgeClass =
+    card.statusTone === 'green'
+      ? 'border-emerald-400/55 bg-emerald-500/18 text-emerald-200'
+      : card.statusTone === 'grey'
+        ? 'border-slate-500/55 bg-slate-700/35 text-slate-300'
+        : 'border-amber-400/50 bg-amber-500/15 text-amber-200';
+
+  const instrumentsSection = card.sections.find((s) => s.heading === 'Instruments');
+  const discoveriesSection = card.sections.find(
+    (s) => s.heading === 'Key discoveries' || s.heading === 'Mission highlights'
+  );
 
   return (
     <section
-      aria-label={`${asset.name} Telemetry Inspector`}
-      className="pointer-events-auto w-full rounded-xl border border-sky-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+      aria-label={`${card.title} Information Card`}
+      className="pointer-events-auto w-[min(324px,calc(100vw-1.5rem))] sm:w-[348px] max-h-[min(68dvh,560px)] flex flex-col rounded-xl border border-sky-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden"
     >
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
+      {/* 1. Name and kind */}
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Satellite
             className="w-4 h-4 shrink-0"
@@ -39,82 +56,169 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
             aria-hidden="true"
           />
           <div className="min-w-0">
-            <h2 className="font-display text-xs font-semibold text-white truncate">
-              {asset.name}
+            <h2 className="font-display text-xs font-semibold text-white leading-snug">
+              {card.title}
             </h2>
-            <p className="text-[10px] text-slate-400 truncate">
-              {asset.procedural ? 'Simplified Model' : 'NASA 3D Spacecraft'} · Orbiting {hostName}
-            </p>
+            <p className="text-[10.5px] text-sky-300/90 truncate">{card.subtitle}</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label={`Close ${asset.name} inspector`}
-          className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/75 transition-colors cursor-pointer shrink-0"
+          aria-label={`Close ${card.title} inspector`}
+          className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800/75 transition-colors cursor-pointer shrink-0"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="p-3.5 space-y-2.5 text-xs">
+      {/* Scrollable body so nothing is cut off on phones */}
+      <div className="p-3.5 space-y-3 text-xs overflow-y-auto orrery-scroll min-h-0 flex-1">
+        {/* 2. What it does */}
         <div className="space-y-1">
           <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-            Orbital Regime
+            {card.summaryLabel ?? 'What it does'}
           </div>
-          <div className="font-mono-tabular text-[11px] text-sky-200">
-            {asset.orbitDescription}
-          </div>
+          <p className="text-[11.5px] text-slate-100 leading-relaxed">{card.summary}</p>
         </div>
 
-        <p className="text-[11px] text-slate-300 leading-relaxed">{asset.missionSummary}</p>
+        {/* 3. Fact grid (Operator, Launched, Where it is, Size) */}
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-[10.5px]">
+          {card.facts.map((fact) => (
+            <div
+              key={fact.label}
+              className="rounded-md bg-[#060a14] border border-slate-800/80 px-2 py-1.5 min-w-0"
+            >
+              <div className="text-[9.5px] uppercase tracking-wide text-slate-400">
+                {fact.label}
+              </div>
+              <div className="text-slate-100 leading-snug mt-0.5 break-words">{fact.value}</div>
+            </div>
+          ))}
+        </div>
 
-        {asset.missionFacts && asset.missionFacts.length > 0 && (
-          <ul className="space-y-1 pt-1 border-t border-slate-800/80 text-[10.5px] text-slate-300 list-disc pl-4">
-            {asset.missionFacts.map((fact, idx) => (
-              <li key={idx} className="leading-snug">
-                {fact}
-              </li>
-            ))}
-          </ul>
+        {/* 4. Instruments */}
+        {instrumentsSection && instrumentsSection.items.length > 0 && (
+          <div className="space-y-1 pt-2 border-t border-slate-800/80">
+            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              {instrumentsSection.heading}
+            </div>
+            <ul className="space-y-0.5 text-[11px] text-slate-200 list-disc pl-4">
+              {instrumentsSection.items.map((item, idx) => (
+                <li key={idx} className="leading-snug">
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80 font-mono-tabular text-[10px]">
-          <div>
-            <div className="text-slate-500">
-              {isLagrangeHost ? 'Station' : 'Inclination'}
+        {/* 5. Key discoveries */}
+        {discoveriesSection && discoveriesSection.items.length > 0 && (
+          <div className="space-y-1 pt-2 border-t border-slate-800/80">
+            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              {discoveriesSection.heading}
             </div>
-            <div className="text-slate-200">
-              {isLagrangeHost
-                ? `Sun–Earth ${asset.hostId}`
-                : asset.inclinationDeg !== undefined
-                  ? `${asset.inclinationDeg.toFixed(1)}°`
-                  : '—'}
-            </div>
+            <ul className="space-y-1 text-[11px] text-slate-200 list-disc pl-4">
+              {discoveriesSection.items.map((item, idx) => (
+                <li key={idx} className="leading-snug">
+                  {item}
+                </li>
+              ))}
+            </ul>
           </div>
-          <div>
-            <div className="text-slate-500">Model Source</div>
-            <div className="text-slate-200">{modelSourceLabel}</div>
+        )}
+
+        {/* Preserve Roman's detailed mission facts / summary notes when present */}
+        {asset.missionFacts && asset.missionFacts.length > 0 && (
+          <div className="space-y-1 pt-2 border-t border-slate-800/80">
+            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              Mission Timeline & Notes
+            </div>
+            <ul className="space-y-1 text-[10.5px] text-slate-300 list-disc pl-4">
+              {asset.missionFacts.map((fact, idx) => (
+                <li key={idx} className="leading-snug">
+                  {fact}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* 6. Status */}
+        <div className="pt-2 border-t border-slate-800/80 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              Status
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${statusBadgeClass}`}
+            >
+              {card.statusLabel}
+            </span>
+          </div>
+          {card.statusText && (
+            <p className="text-[10.5px] text-slate-300 leading-snug">{card.statusText}</p>
+          )}
+        </div>
+
+        {/* Actions: Real size, Recenter (Frame Craft), View Host */}
+        <div className="space-y-1.5 pt-1.5 border-t border-slate-800/80">
+          {onToggleRealSize && asset.realSizeMeters && (
+            <button
+              type="button"
+              onClick={onToggleRealSize}
+              className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                inRealSize
+                  ? 'border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-amber-100'
+                  : 'border-cyan-400/55 bg-cyan-500/18 hover:bg-cyan-500/28 text-cyan-100'
+              }`}
+            >
+              {inRealSize ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Exit Real size</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Real size ({asset.sizeApproximate ? '~' : ''}
+                    {asset.realSizeMeters} m vs 1.7 m human)
+                  </span>
+                </>
+              )}
+            </button>
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onRecenter}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-400/50 bg-sky-500/18 hover:bg-sky-500/28 text-[11px] font-medium text-sky-100 transition-colors cursor-pointer"
+            >
+              <Crosshair className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Recenter</span>
+            </button>
+            <button
+              type="button"
+              onClick={onFocusHost}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-slate-900/85 hover:border-slate-500 text-[11px] font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
+            >
+              <Orbit className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{hostButtonLabel}</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 pt-1.5">
-          <button
-            type="button"
-            onClick={onRecenter}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-400/50 bg-sky-500/18 hover:bg-sky-500/28 text-[11px] font-medium text-sky-100 transition-colors cursor-pointer"
-          >
-            <Crosshair className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Frame Craft</span>
-          </button>
-          <button
-            type="button"
-            onClick={onFocusHost}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-slate-900/85 hover:border-slate-500 text-[11px] font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
-          >
-            <Orbit className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{hostButtonLabel}</span>
-          </button>
+        {/* 7. Model credit and Sources */}
+        <div className="pt-2 border-t border-slate-800/80 space-y-0.5 text-[10px] text-slate-400">
+          {card.footerCredit && <div>{card.footerCredit}</div>}
+          {card.sources && card.sources.length > 0 && (
+            <div>
+              <span className="text-slate-500">Sources: </span>
+              {card.sources.join(', ')}
+            </div>
+          )}
         </div>
       </div>
     </section>

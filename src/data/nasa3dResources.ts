@@ -38,6 +38,13 @@ export type NasaSpacecraftId =
   | 'tess'
   | 'kepler';
 
+export type SpacecraftStatusKind =
+  | 'operating'
+  | 'commissioning'
+  | 'retired'
+  | 'ended'
+  | 'unconfirmed';
+
 export interface NasaSpacecraftAsset {
   id: NasaSpacecraftId;
   name: string;
@@ -55,6 +62,32 @@ export interface NasaSpacecraftAsset {
   missionSummary: string;
   /** Optional plain-language mission facts shown in the spacecraft info card */
   missionFacts?: ReadonlyArray<string>;
+  /** Short plain-language craft category (e.g. "Space telescope", "Solar probe") */
+  kind?: string;
+  /** Operating agencies/institutions */
+  operator?: string;
+  /** Launch date and rocket */
+  launch?: string;
+  /** Where the spacecraft is now (plain language) */
+  location?: string;
+  /** Human-readable physical size summary (marks approx. where approximate) */
+  size?: string;
+  /** Longest deployed dimension in meters, used for 1:1 Real size view */
+  realSizeMeters?: number;
+  /** True when realSizeMeters / size is approximate */
+  sizeApproximate?: boolean;
+  /** Key science instruments carried by the spacecraft */
+  instruments?: ReadonlyArray<string>;
+  /** One or two plain sentences explaining what the spacecraft does */
+  whatItDoes?: string;
+  /** Two to four short plain-language key discoveries or goals */
+  keyDiscoveries?: ReadonlyArray<string>;
+  /** Current operational status including an "as of" or confirmation date */
+  status?: string;
+  /** Visual status category for badge styling */
+  statusKind?: SpacecraftStatusKind;
+  /** Short authoritative source names */
+  sources?: ReadonlyArray<string>;
   colorHex: string;
   /** Orbit scene scale multiplier relative to host visual radius (for planet/star orbiters) */
   orbitRadiusFactor?: number;
@@ -186,6 +219,29 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     orbitDescription: 'Hyperbolic Interstellar Escape Trajectories (>140 AU)',
     missionSummary:
       'Twin NASA JPL deep-space probes operating beyond the heliopause in interstellar space.',
+    kind: 'Interstellar probe',
+    operator: 'NASA (JPL)',
+    launch: '20 August & 5 September 1977 on Titan IIIE/Centaur',
+    location: 'Interstellar space, more than 140 AU beyond the Sun',
+    size: '3.7 m dish; ~13 m magnetometer boom (approx.)',
+    realSizeMeters: 13.0,
+    sizeApproximate: true,
+    instruments: [
+      'Cosmic Ray Subsystem',
+      'Low-Energy Charged Particles',
+      'Magnetometer',
+      'Plasma Wave Subsystem',
+    ],
+    whatItDoes:
+      'Explored the outer giant planets and now measures particles and magnetic fields in the space between stars.',
+    keyDiscoveries: [
+      'Active volcanoes on Jupiter’s moon Io and icy plains on Europa',
+      'Only spacecraft to visit Uranus and Neptune up close (Voyager 2)',
+      'First human-made spacecraft to cross into interstellar space',
+    ],
+    status: 'Operating (as of Dec 2026; limited power, select instruments active)',
+    statusKind: 'operating',
+    sources: ['NASA JPL Voyager Mission'],
     colorHex: '#fbbf24',
     sceneScale: 2.35,
   },
@@ -201,6 +257,28 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     orbitDescription: 'Sun–Earth L2 Halo Orbit (~1.5M km anti-sunward)',
     missionSummary:
       '6.5m gold-coated beryllium infrared observatory shielded by a 5-layer Kapton sunshield at Sun–Earth L2.',
+    kind: 'Infrared space telescope',
+    operator: 'NASA with ESA and CSA',
+    launch: '25 December 2021 on Ariane 5 from Kourou',
+    location: 'Sun–Earth L2 point, about 1.5 million km from Earth',
+    size: '21.2 × 14.2 m five-layer sunshield (tennis-court size); 6.5 m gold-coated mirror (18 segments)',
+    realSizeMeters: 21.2,
+    instruments: [
+      'NIRCam',
+      'NIRSpec',
+      'MIRI',
+      'NIRISS with Fine Guidance Sensor',
+    ],
+    whatItDoes:
+      'Captures faint infrared heat light from the earliest galaxies, star nurseries, and distant exoplanet atmospheres behind a giant sunshield.',
+    keyDiscoveries: [
+      'Spotted galaxies shining less than 300 million years after the Big Bang (including JADES-GS-z14-0)',
+      'Made the first clear detection of carbon dioxide in an exoplanet’s atmosphere (WASP-39 b, 2022)',
+      'Peered through thick cosmic dust to reveal newborn stars and planet-forming disks',
+    ],
+    status: 'Operating (as of Dec 2026)',
+    statusKind: 'operating',
+    sources: ['NASA', 'ESA', 'CSA', 'STScI'],
     colorHex: '#f59e0b',
     sceneScale: 1.55,
   },
@@ -223,6 +301,27 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
       'First images revealed 7 December 2026: 1.3-billion-pixel Carina Nebula Cosmic Cliffs and Milky Way center (~300 million stars).',
       'Primary science mission planned to begin January 2027.',
     ],
+    kind: 'Wide-field infrared space telescope',
+    operator: 'NASA',
+    launch: '30 August 2026 on SpaceX Falcon Heavy',
+    location: 'Sun–Earth L2 point, about 1.5 million km from Earth',
+    size: '~12.7 m tall × 4 m wide (approx., deployed sunshield and solar panels); 2.4 m mirror',
+    realSizeMeters: 12.7,
+    sizeApproximate: true,
+    instruments: [
+      '300-megapixel Wide Field Instrument (~100× Hubble’s view)',
+      'Coronagraph Instrument (tech demo to image planets beside bright stars)',
+    ],
+    whatItDoes:
+      'Takes giant wide-angle infrared pictures of the sky to study dark energy, map billions of galaxies, and find thousands of exoplanets by gravitational microlensing.',
+    keyDiscoveries: [
+      'First images shown 7 December 2026: Carina Nebula “Cosmic Cliffs” and Milky Way centre (~300 million stars)',
+      'Will survey billions of galaxies to measure how dark energy shapes the cosmos',
+      'Will test a starlight-blocking coronagraph for imaging planets next to bright stars',
+    ],
+    status: 'Commissioning; science starts January 2027 (as of Dec 2026)',
+    statusKind: 'commissioning',
+    sources: ['NASA Goddard', 'STScI'],
     colorHex: '#c084fc',
     sceneScale: 1.4,
   },
@@ -239,6 +338,27 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     orbitDescription: 'Sun–Earth L1 Lissajous Orbit (~1.5M km sunward)',
     missionSummary:
       'NOAA/NASA space weather sentinel monitoring solar wind storms and full-disk sunlit Earth from L1.',
+    kind: 'Space weather & Earth observatory',
+    operator: 'NOAA with NASA and the US Air Force',
+    launch: '11 February 2015 on SpaceX Falcon 9',
+    location: 'Sun–Earth L1 point, about 1.5 million km toward the Sun',
+    size: '~1.8 m main body (approx.)',
+    realSizeMeters: 1.8,
+    sizeApproximate: true,
+    instruments: [
+      'PlasMag solar-wind magnetometer & Faraday cup',
+      'EPIC full-disk sunlit Earth colour camera',
+      'NISTAR Earth energy-balance radiometer',
+    ],
+    whatItDoes:
+      'Watches the solar wind streaming from the Sun to give Earth early warning of space weather storms, while snapping full-disk colour pictures of Earth’s sunlit side.',
+    keyDiscoveries: [
+      'Gives 15 to 60 minutes of advance warning before geomagnetic storms hit satellites and power grids',
+      'Captures daily sunlit views of Earth’s clouds, dust plumes, ozone, and solar eclipses from space',
+    ],
+    status: 'Check NOAA for current status (data written Dec 2026)',
+    statusKind: 'unconfirmed',
+    sources: ['NOAA SWPC', 'NASA EPIC'],
     colorHex: '#38bdf8',
     sceneScale: 1.2,
   },
@@ -254,6 +374,24 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     orbitDescription: 'Inner Corona Perihelion Flyby (~6.1M km / 9.86 R☉)',
     missionSummary:
       'Fastest human-made object (~692,000 km/h), diving directly through the solar corona behind its carbon-composite heat shield.',
+    kind: 'Solar corona probe',
+    operator: 'NASA (built and run by Johns Hopkins APL)',
+    launch: '12 August 2018 on Delta IV Heavy',
+    location: 'Sun-grazing orbit shaped by seven Venus flybys',
+    size: '~3 m tall with a 2.3 m wide, 11.4 cm thick carbon-composite heat shield (approx.)',
+    realSizeMeters: 3.0,
+    sizeApproximate: true,
+    instruments: ['FIELDS', 'IS☉IS', 'SWEAP', 'WISPR'],
+    whatItDoes:
+      'Flies straight into the Sun’s outer atmosphere (corona) behind a tough carbon heat shield to learn how the solar wind starts and why the corona is hotter than the Sun’s surface.',
+    keyDiscoveries: [
+      'On 24 December 2024 passed ~6.1 million km from the Sun’s surface at ~692,000 km/h — the closest and fastest human-made object',
+      'Found zig-zagging magnetic “switchbacks” that help energize the solar wind',
+      'First spacecraft to fly directly through the Sun’s outer corona',
+    ],
+    status: 'Operating (as of Dec 2026)',
+    statusKind: 'operating',
+    sources: ['NASA', 'Johns Hopkins APL'],
     colorHex: '#fb923c',
     orbitRadiusFactor: 1.56,
     inclinationDeg: 3.4,
@@ -269,9 +407,33 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     approxSizeMB: 1.62,
     hostType: 'planet',
     hostId: 'earth',
-    orbitDescription: 'Low Earth Orbit (535 km · 28.5° incl.)',
+    orbitDescription: 'Low Earth Orbit (~515 km · 28.5° incl. · ~95 min lap)',
     missionSummary:
       '2.4m UV/optical/near-IR space telescope operating in Low Earth Orbit since 1990 with over 1.6 million observations.',
+    kind: 'Space telescope',
+    operator: 'NASA with ESA',
+    launch: '24 April 1990 on Space Shuttle Discovery (STS-31)',
+    location: 'Low Earth orbit ~515 km up (slowly sinking), 28.5° tilt, one lap every ~95 minutes',
+    size: '13.2 m long; 2.4 m main mirror',
+    realSizeMeters: 13.2,
+    instruments: [
+      'Wide Field Camera 3',
+      'Advanced Camera for Surveys',
+      'Cosmic Origins Spectrograph',
+      'Space Telescope Imaging Spectrograph',
+      'Fine Guidance Sensors',
+    ],
+    whatItDoes:
+      'Takes crisp pictures of planets, stars, and faraway galaxies from above Earth’s blurry air; astronauts upgraded it five times between 1993 and 2009.',
+    keyDiscoveries: [
+      'Measured how fast the universe is expanding',
+      'Hubble Deep Field (1995) revealed thousands of galaxies in one tiny patch of sky',
+      'Helped show the universe’s expansion is speeding up (dark energy)',
+      'First detection of an exoplanet’s atmosphere (2001)',
+    ],
+    status: 'Operating (one-gyro pointing mode since June 2024; as of Dec 2026)',
+    statusKind: 'operating',
+    sources: ['NASA', 'ESA', 'STScI'],
     colorHex: '#60a5fa',
     orbitRadiusFactor: 1.52,
     inclinationDeg: 28.5,
@@ -291,6 +453,23 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     orbitDescription: '2:1 Lunar-Resonant High Earth Orbit (13.7d)',
     missionSummary:
       'All-sky NASA exoplanet hunter using four wide-field cameras to detect transiting worlds around nearby bright stars.',
+    kind: 'Exoplanet survey telescope',
+    operator: 'NASA, led by MIT',
+    launch: '18 April 2018 on SpaceX Falcon 9',
+    location: '13.7-day high Earth orbit in a 2:1 step with the Moon',
+    size: '~3.7 m across with solar panels (approx.)',
+    realSizeMeters: 3.7,
+    sizeApproximate: true,
+    instruments: ['Four wide-field cameras (each 24° × 24°)'],
+    whatItDoes:
+      'Watches nearby bright stars across almost the whole sky for tiny dips in starlight when a planet passes in front.',
+    keyDiscoveries: [
+      'Found thousands of planet candidates and hundreds of confirmed exoplanets',
+      'Pinpointed nearby worlds close enough for James Webb to study their atmospheres',
+    ],
+    status: 'Operating in extended mission (as of Dec 2026)',
+    statusKind: 'operating',
+    sources: ['NASA', 'MIT TESS Mission'],
     colorHex: '#2dd4bf',
     orbitRadiusFactor: 2.95,
     inclinationDeg: 37,
@@ -308,7 +487,24 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     hostId: 'earth',
     orbitDescription: 'Earth-Trailing Heliocentric Orbit (1.013 AU · 372.5d)',
     missionSummary:
-      'Pioneering NASA transit photometer that discovered over 2,700 confirmed exoplanets, proving planets outnumber stars.',
+      'Pioneering NASA transit photometer that discovered over 2,600 confirmed exoplanets, proving planets outnumber stars.',
+    kind: 'Exoplanet space telescope',
+    operator: 'NASA',
+    launch: '7 March 2009 on Delta II',
+    location: 'Earth-trailing orbit around the Sun',
+    size: '4.7 m tall; 0.95 m mirror',
+    realSizeMeters: 4.7,
+    instruments: ['Photometer camera with 42 CCD chips'],
+    whatItDoes:
+      'Stared steadily at one patch of sky in Cygnus and Lyra — and later scanned along the ecliptic in the K2 mission (2014–2018) — to catch planets crossing in front of stars.',
+    keyDiscoveries: [
+      'Discovered over 2,600 confirmed exoplanets',
+      'Showed that most stars in our galaxy have planets orbiting them',
+      'Found Earth-sized worlds orbiting inside their stars’ habitable zones',
+    ],
+    status: 'Retired 30 October 2018 (ran out of fuel; still drifts around the Sun)',
+    statusKind: 'retired',
+    sources: ['NASA Ames', 'NASA Exoplanet Archive'],
     colorHex: '#a78bfa',
     orbitRadiusFactor: 1.0,
     inclinationDeg: 0.45,
@@ -327,6 +523,30 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     orbitDescription: 'Jupiter Polar Orbit (89.8° incl. · 33d)',
     missionSummary:
       'Solar-powered polar orbiter probing Jupiter’s deep magnetosphere, water abundance, and polar cyclones with three massive 9m arrays.',
+    kind: 'Jupiter polar orbiter',
+    operator: 'NASA (run by JPL)',
+    launch: '5 August 2011 on Atlas V (arrived at Jupiter 4 July 2016)',
+    location: 'Polar orbit around Jupiter',
+    size: '~20 m across its three solar arrays (approx.)',
+    realSizeMeters: 20.0,
+    sizeApproximate: true,
+    instruments: [
+      'Microwave Radiometer',
+      'JIRAM infrared imager',
+      'JunoCam',
+      'Magnetometer',
+      'Gravity Science',
+    ],
+    whatItDoes:
+      'Swoops over Jupiter’s poles to peer beneath its thick clouds, map its gravity and magnetic field, and study its giant moons up close.',
+    keyDiscoveries: [
+      'Revealed Jupiter’s core is “fuzzy” (dilute), not a small solid rock ball',
+      'Photographed rings of giant cyclones swirling around Jupiter’s north and south poles',
+      'Made close flybys of Ganymede, Europa, and volcanic Io',
+    ],
+    status: 'Status after September 2025 not confirmed in this app (extended mission planned through Sep 2025)',
+    statusKind: 'unconfirmed',
+    sources: ['NASA JPL', 'SwRI Juno Mission'],
     colorHex: '#fdba74',
     orbitRadiusFactor: 1.48,
     inclinationDeg: 89.8,
@@ -345,6 +565,28 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     orbitDescription: 'Saturnian Ring-Grazing Orbit (Grand Finale)',
     missionSummary:
       'Flagship NASA/ESA/ASI orbiter that studied Saturn for 13 years, discovered Enceladus cryo-plumes, and deployed Huygens to Titan.',
+    kind: 'Saturn orbiter & Titan lander',
+    operator: 'NASA with ESA and the Italian Space Agency (ASI)',
+    launch: '15 October 1997 on Titan IVB/Centaur (reached Saturn 1 July 2004)',
+    location: 'Historic Saturn mission; ended in Saturn’s atmosphere',
+    size: '6.8 m tall',
+    realSizeMeters: 6.8,
+    instruments: [
+      'Imaging Science Subsystem cameras',
+      'VIMS & CIRS spectrometers',
+      'Radar & Magnetometer',
+      'Huygens Titan Lander (ESA)',
+    ],
+    whatItDoes:
+      'Studied Saturn, its icy rings, and its moons for 13 years, and sent the Huygens probe down to land on Titan on 14 January 2005 — the farthest landing ever.',
+    keyDiscoveries: [
+      'Discovered icy water jets erupting from Enceladus’s south pole',
+      'Mapped liquid methane lakes and seas on Titan',
+      'Uncovered fine wave and spoke details across Saturn’s rings and moons',
+    ],
+    status: 'Mission ended 15 September 2017 (planned dive into Saturn)',
+    statusKind: 'ended',
+    sources: ['NASA JPL', 'ESA', 'ASI'],
     colorHex: '#fde047',
     orbitRadiusFactor: 2.68,
     inclinationDeg: 61.7,

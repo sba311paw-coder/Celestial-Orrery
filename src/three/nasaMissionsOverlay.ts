@@ -23,6 +23,7 @@ import {
   resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+import type { SpacecraftPickCandidate } from './spacecraftPicking';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -40,6 +41,7 @@ export interface NasaFleetHostBodyState {
 export interface BuiltNasaMissionsOverlay {
   root: THREE.Group;
   getSpacecraftPosition: (id: NasaSpacecraftId, out: THREE.Vector3) => boolean;
+  getSpacecraftPickCandidates: (out: SpacecraftPickCandidate[]) => void;
   update: (params: {
     simDays: number;
     elapsedSec: number;
@@ -63,6 +65,12 @@ interface FleetCraftNode {
   beaconSprite: THREE.Sprite;
   beaconMat: THREE.SpriteMaterial;
   worldPos: THREE.Vector3;
+  pickCandidate: {
+    id: NasaSpacecraftId;
+    worldPos: THREE.Vector3;
+    radiusScene: number;
+    meshRoot: THREE.Object3D | null;
+  };
   phaseOffsetRad: number;
   baseRotX: number;
   baseRotZ: number;
@@ -360,6 +368,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     orbitGroup.add(craftPivot);
     root.add(orbitGroup);
 
+    const worldPos = new THREE.Vector3();
     nodes.set(id, {
       asset,
       orbitGroup,
@@ -370,7 +379,13 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       nasaModel: null,
       beaconSprite,
       beaconMat,
-      worldPos: new THREE.Vector3(),
+      worldPos,
+      pickCandidate: {
+        id,
+        worldPos,
+        radiusScene: CRAFT_TARGET_RADIUS * asset.sceneScale,
+        meshRoot: placeholder,
+      },
       phaseOffsetRad: idx * 1.17 + 0.45,
       baseRotX,
       baseRotZ,
@@ -405,6 +420,13 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       if (!node || !root.visible) return false;
       out.copy(node.worldPos);
       return true;
+    },
+    getSpacecraftPickCandidates: (out) => {
+      if (!root.visible) return;
+      nodes.forEach((node) => {
+        if (!node.orbitGroup.visible) return;
+        out.push(node.pickCandidate);
+      });
     },
     update: ({ simDays, elapsedSec, camera, hosts, visible, selectedId = null, reducedMotion = false }) => {
       root.visible = visible;
@@ -554,6 +576,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
 
         // Fade beacon glow sprite to 0 when camera is within ~8x model radius so it never obscures the spacecraft
         const modelWorldRadius = CRAFT_TARGET_RADIUS * s;
+        node.pickCandidate.radiusScene = modelWorldRadius;
+        node.pickCandidate.meshRoot = node.nasaModel ?? node.placeholder;
         const beaconCloseFade = THREE.MathUtils.smoothstep(
           camDist,
           modelWorldRadius * 7.0,

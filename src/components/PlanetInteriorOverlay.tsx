@@ -194,7 +194,7 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <Compass className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <span className="text-[10.5px] font-semibold text-amber-100 truncate">
-                      Journey Inside · Layer {journeyStep + 1} of {layersTopDown.length}
+                      Inside {planet.name} · Layer {journeyStep + 1} / {layersTopDown.length}
                     </span>
                   </div>
                   <button
@@ -208,6 +208,22 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                   </button>
                 </div>
 
+                {/* Compact depth gauge */}
+                <div className="rounded-md bg-[#060a14]/90 border border-slate-800/90 px-2 py-1.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-white truncate">
+                      {journeyLayer.name}
+                    </span>
+                    <span className="text-[10px] font-mono-tabular text-amber-200 shrink-0">
+                      {journeyLayer.outerDepthKm.toLocaleString()}–{journeyLayer.innerDepthKm.toLocaleString()} km deep
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono-tabular text-slate-300">
+                    <span>Temp: <span className="text-amber-300">{journeyLayer.tempRangeK}</span></span>
+                    <span>Pressure: <span className="text-cyan-300">{journeyLayer.pressureRangeGPa}</span></span>
+                  </div>
+                </div>
+
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -216,7 +232,7 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                     className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-slate-700/90 bg-[#070b14] text-[11px] font-medium text-slate-200 hover:border-amber-400/50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <ArrowLeft className="w-3 h-3" />
-                    <span>Back</span>
+                    <span>Shallower</span>
                   </button>
                   <button
                     type="button"
@@ -227,13 +243,13 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                     className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-amber-400/55 bg-amber-500/20 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <span>
-                      {journeyStep >= layersTopDown.length - 1 ? 'At Core' : 'Next Deeper'}
+                      {journeyStep >= layersTopDown.length - 1 ? 'At Core' : 'Deeper'}
                     </span>
                     <ArrowRight className="w-3 h-3" />
                   </button>
                 </div>
                 <div className="text-[9.5px] text-amber-200/75 text-center">
-                  Use ← / → arrow keys to step from surface to center (Esc to exit)
+                  Use ← / → arrow keys to step deeper or shallower (Esc to exit)
                 </div>
               </div>
             ) : (

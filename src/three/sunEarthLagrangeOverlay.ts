@@ -18,6 +18,7 @@ import {
   resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+import type { SpacecraftPickCandidate } from './spacecraftPicking';
 
 export interface BuiltSunEarthLagrangeMarker {
   meta: SunEarthLagrangePointMeta;
@@ -30,6 +31,7 @@ export interface BuiltSunEarthLagrangeOverlay {
   root: THREE.Group;
   markers: ReadonlyArray<BuiltSunEarthLagrangeMarker>;
   getSpacecraftPosition: (id: NasaSpacecraftId, out: THREE.Vector3) => boolean;
+  getSpacecraftPickCandidates: (out: SpacecraftPickCandidate[]) => void;
   update: (
     earthPos: { x: number; y: number; z: number },
     earthAheadPos: { x: number; y: number; z: number },
@@ -448,6 +450,40 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
   const _hJwstScratch: HorizonsStateVector = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
   const _hEarthScratch: HorizonsStateVector = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 
+  const dscovrCandidate: {
+    id: NasaSpacecraftId;
+    worldPos: THREE.Vector3;
+    radiusScene: number;
+    meshRoot: THREE.Object3D | null;
+  } = {
+    id: 'dscovr',
+    worldPos: craftWorldPositions.dscovr!,
+    radiusScene: 0.72,
+    meshRoot: null,
+  };
+  const jwstCandidate: {
+    id: NasaSpacecraftId;
+    worldPos: THREE.Vector3;
+    radiusScene: number;
+    meshRoot: THREE.Object3D | null;
+  } = {
+    id: 'jwst',
+    worldPos: craftWorldPositions.jwst!,
+    radiusScene: 0.92,
+    meshRoot: null,
+  };
+  const romanCandidate: {
+    id: NasaSpacecraftId;
+    worldPos: THREE.Vector3;
+    radiusScene: number;
+    meshRoot: THREE.Object3D | null;
+  } = {
+    id: 'roman',
+    worldPos: craftWorldPositions.roman!,
+    radiusScene: 0.85,
+    meshRoot: romanPivot,
+  };
+
   const update = (
     earthPos: { x: number; y: number; z: number },
     earthAheadPos: { x: number; y: number; z: number },
@@ -540,8 +576,12 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
 
         if (m.meta.id === 'L1') {
           craftWorldPositions.dscovr?.copy(m.spacecraftPivot.position);
+          dscovrCandidate.radiusScene = 0.72 * craftScale;
+          dscovrCandidate.meshRoot = m.spacecraftPivot;
         } else if (m.meta.id === 'L2') {
           craftWorldPositions.jwst?.copy(m.spacecraftPivot.position);
+          jwstCandidate.radiusScene = 0.92 * craftScale;
+          jwstCandidate.meshRoot = m.spacecraftPivot;
           // Position Nancy Grace Roman Space Telescope on a companion L2 halo offset beside JWST
           const romanPhase = reducedMotion ? 0.8 : elapsedSec * 0.55 + 0.8;
           const sideOffset = 1.45;
@@ -556,6 +596,8 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
           const romanScale = THREE.MathUtils.clamp(dCamRoman * 0.024, 0.46, 1.35);
           romanPivot.scale.setScalar(romanScale);
           craftWorldPositions.roman?.copy(romanPivot.position);
+          romanCandidate.radiusScene = 0.85 * romanScale;
+          romanCandidate.meshRoot = romanPivot;
         }
 
         // Fade reticle glow out when camera inspects the L1/L2 spacecraft up close
@@ -629,6 +671,11 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     return true;
   };
 
+  const getSpacecraftPickCandidates = (out: SpacecraftPickCandidate[]): void => {
+    if (!root.visible) return;
+    out.push(dscovrCandidate, jwstCandidate, romanCandidate);
+  };
+
   const dispose = () => {
     disposed = true;
     loadedSpacecraftModels.forEach((model) => {
@@ -645,6 +692,7 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     root,
     markers,
     getSpacecraftPosition,
+    getSpacecraftPickCandidates,
     update,
     dispose,
   };

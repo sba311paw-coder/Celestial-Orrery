@@ -106,6 +106,18 @@ import { LiveEclipsePanel } from './components/LiveEclipsePanel';
 import { CloseApproachesPanel } from './components/CloseApproachesPanel';
 import { MoreSystemsDropdown } from './components/MoreSystemsDropdown';
 import { NasaSpacecraftInspectorCard } from './components/NasaSpacecraftInspectorCard';
+import {
+  formatBlackHoleInfoCard,
+  formatCosmicWebInfoCard,
+  formatGalaxyCatalogInfoCard,
+  formatInteriorLayerInfoCard,
+  formatMilkyWayLandmarkInfoCard,
+  formatMoonInfoCard,
+  formatPlanetInfoCard,
+  formatSpacecraftInfoCard,
+  FormattedInfoCard,
+} from './data/infoCardFormatter';
+import type { XrInfoPanelActionResult } from './three/xrInfoPanel';
 import { OfflineBanner } from './components/OfflineBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
@@ -558,7 +570,14 @@ export default function App() {
   const [liveEclipsePanelOpen, setLiveEclipsePanelOpen] = useState<boolean>(false);
   const [selectedNasaSpacecraftId, setSelectedNasaSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
+  const [realSizeSpacecraftId, setRealSizeSpacecraftId] =
+    useState<NasaSpacecraftId | null>(null);
   const [nasaSpacecraftFocusSignal, setNasaSpacecraftFocusSignal] = useState<number>(0);
+  useEffect(() => {
+    if (!selectedNasaSpacecraftId || realSizeSpacecraftId !== selectedNasaSpacecraftId) {
+      setRealSizeSpacecraftId(null);
+    }
+  }, [selectedNasaSpacecraftId, realSizeSpacecraftId]);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() =>
     loadDockCollapsedPreference()
   );
@@ -701,7 +720,10 @@ export default function App() {
   useEffect(() => {
     setInteriorJourneyStep(null);
     setHighlightedInteriorLayerId(null);
-  }, [focusedBodyId, activeSystemId]);
+    setDisplaySettings((prev) =>
+      prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
+    );
+  }, [focusedBodyId, focusedMoonId, activeSystemId]);
   const [discoveryMode, setDiscoveryMode] = useState<boolean>(false);
   const activeToolsCount =
     (discoveryMode ? 1 : 0) +
@@ -875,22 +897,42 @@ export default function App() {
     [activeSystemId, allStarSystems]
   );
 
-  const focusedPlanetForInterior = useMemo(
-    () =>
-      focusedBodyId && focusedBodyId !== activeSystem.star.id
-        ? activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null
-        : null,
-    [activeSystem, focusedBodyId]
+  const focusedPlanetForInterior = useMemo(() => {
+    if (focusedMoonId === 'moon' && focusedBodyId === 'earth') {
+      const earthBody = activeSystem.planets.find((p) => p.id === 'earth');
+      const lunaSpec = earthBody?.moons?.find((m) => m.id === 'moon');
+      if (earthBody && lunaSpec) {
+        return {
+          ...earthBody,
+          id: 'moon',
+          name: 'Moon',
+          kind: 'terrestrial' as const,
+          spectralOrClass: 'Natural Satellite (Luna)',
+          radiusKm: 1737.4,
+          massEarth: 0.0123,
+          visualRadius: lunaSpec.radiusScene,
+          swatchColor: lunaSpec.color,
+          moons: undefined,
+        };
+      }
+    }
+    if (focusedBodyId && focusedBodyId !== activeSystem.star.id && !focusedMoonId) {
+      return activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null;
+    }
+    return null;
+  }, [activeSystem, focusedBodyId, focusedMoonId]);
+
+  const activeInteriorProfile = useMemo(
+    () => (focusedPlanetForInterior ? buildPlanetaryInteriorProfile(focusedPlanetForInterior) : null),
+    [focusedPlanetForInterior]
   );
 
   const activeJourneyLayer = useMemo(() => {
-    if (!focusedPlanetForInterior || interiorJourneyStep === null) return null;
-    const layers = getJourneyLayersSurfaceToCore(
-      buildPlanetaryInteriorProfile(focusedPlanetForInterior)
-    );
+    if (!activeInteriorProfile || interiorJourneyStep === null) return null;
+    const layers = getJourneyLayersSurfaceToCore(activeInteriorProfile);
     if (interiorJourneyStep < 0 || interiorJourneyStep >= layers.length) return null;
     return layers[interiorJourneyStep];
-  }, [focusedPlanetForInterior, interiorJourneyStep]);
+  }, [activeInteriorProfile, interiorJourneyStep]);
 
   const effectiveHighlightedInteriorLayerId = activeJourneyLayer
     ? activeJourneyLayer.id
@@ -902,11 +944,154 @@ export default function App() {
 
   const handleStartInteriorJourney = useCallback(() => {
     if (!focusedPlanetForInterior) return;
+    setRealSizeSpacecraftId(null);
     setDisplaySettings((prev) =>
       prev.showPlanetInterior ? prev : { ...prev, showPlanetInterior: true }
     );
     setInteriorJourneyStep(0);
   }, [focusedPlanetForInterior]);
+
+  const handleExitInteriorJourney = useCallback(() => {
+    setInteriorJourneyStep(null);
+    setHighlightedInteriorLayerId(null);
+    setDisplaySettings((prev) =>
+      prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
+    );
+  }, []);
+
+  const activeXrInfoCard: FormattedInfoCard | null = useMemo(() => {
+    if (interiorJourneyStep !== null && activeInteriorProfile && activeJourneyLayer) {
+      const totalSteps = getJourneyLayersSurfaceToCore(activeInteriorProfile).length;
+      return formatInteriorLayerInfoCard(
+        activeInteriorProfile,
+        activeJourneyLayer,
+        interiorJourneyStep,
+        totalSteps
+      );
+    }
+    if (
+      selectedNasaSpacecraftId &&
+      activeSystem.id === 'solar' &&
+      !displaySettings.galaxyView &&
+      !displaySettings.starClusterView &&
+      NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId]
+    ) {
+      return formatSpacecraftInfoCard(NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId], {
+        inRealSize: realSizeSpacecraftId === selectedNasaSpacecraftId,
+      });
+    }
+    if (displaySettings.galaxyView) {
+      if (selectedBlackHoleId) {
+        const bh = BLACK_HOLES_CATALOG.find((b) => b.id === selectedBlackHoleId);
+        if (bh) return formatBlackHoleInfoCard(bh);
+      }
+      if (selectedLandmarkId) {
+        const lm = MILKY_WAY_LANDMARKS.find((l) => l.id === selectedLandmarkId);
+        if (lm) return formatMilkyWayLandmarkInfoCard(lm);
+      }
+      if (selectedGalaxyId) {
+        const gal = NEIGHBOR_GALAXIES_CATALOG.find((g) => g.id === selectedGalaxyId);
+        if (gal) return formatGalaxyCatalogInfoCard(gal);
+      }
+      if (selectedCosmicWebId) {
+        const cw = COSMIC_WEB_NODES.find((n) => n.id === selectedCosmicWebId);
+        if (cw) return formatCosmicWebInfoCard(cw);
+      }
+      return null;
+    }
+    if (focusedBodyId) {
+      const parentBody =
+        focusedBodyId === activeSystem.star.id
+          ? activeSystem.star
+          : activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null;
+      if (parentBody) {
+        if (focusedMoonId && parentBody.moons) {
+          const moonSpec = parentBody.moons.find((m) => m.id === focusedMoonId);
+          if (moonSpec) {
+            return formatMoonInfoCard(moonSpec, parentBody, {
+              canGoInside: moonSpec.id === 'moon',
+            });
+          }
+        }
+        return formatPlanetInfoCard(parentBody, {
+          canGoInside: parentBody.id !== activeSystem.star.id,
+        });
+      }
+    }
+    return null;
+  }, [
+    interiorJourneyStep,
+    activeInteriorProfile,
+    activeJourneyLayer,
+    selectedNasaSpacecraftId,
+    realSizeSpacecraftId,
+    activeSystem,
+    displaySettings.galaxyView,
+    displaySettings.starClusterView,
+    selectedBlackHoleId,
+    selectedLandmarkId,
+    selectedGalaxyId,
+    selectedCosmicWebId,
+    focusedBodyId,
+    focusedMoonId,
+  ]);
+
+  const handleXrInfoPanelAction = useCallback(
+    (action: XrInfoPanelActionResult) => {
+      if (action.type === 'handled-internally') return;
+      if (action.type === 'close') {
+        if (realSizeSpacecraftId) {
+          setRealSizeSpacecraftId(null);
+        }
+        if (interiorJourneyStep !== null) {
+          handleExitInteriorJourney();
+        }
+        setSelectedNasaSpacecraftId(null);
+        setFocusedBodyId(null);
+        setFocusedMoonId(null);
+        setSelectedBlackHoleId(null);
+        setSelectedLandmarkId(null);
+        setSelectedGalaxyId(null);
+        setSelectedCosmicWebId(null);
+        return;
+      }
+      if (action.type === 'go-inside') {
+        handleStartInteriorJourney();
+        return;
+      }
+      if (action.type === 'exit-inside') {
+        handleExitInteriorJourney();
+        return;
+      }
+      if (action.type === 'prev-layer') {
+        setInteriorJourneyStep((prev) => (prev !== null ? Math.max(0, prev - 1) : null));
+        return;
+      }
+      if (action.type === 'next-layer') {
+        if (!activeInteriorProfile) return;
+        const maxStep = Math.max(0, getJourneyLayersSurfaceToCore(activeInteriorProfile).length - 1);
+        setInteriorJourneyStep((prev) => (prev !== null ? Math.min(maxStep, prev + 1) : null));
+        return;
+      }
+      if (action.type === 'real-size') {
+        if (selectedNasaSpacecraftId) {
+          setRealSizeSpacecraftId(selectedNasaSpacecraftId);
+        }
+        return;
+      }
+      if (action.type === 'exit-real-size') {
+        setRealSizeSpacecraftId(null);
+      }
+    },
+    [
+      realSizeSpacecraftId,
+      interiorJourneyStep,
+      handleExitInteriorJourney,
+      handleStartInteriorJourney,
+      activeInteriorProfile,
+      selectedNasaSpacecraftId,
+    ]
+  );
 
   const activeSystemResonances = useMemo(
     () => detectSystemResonances(activeSystem, 2.5),
@@ -1813,9 +1998,10 @@ export default function App() {
   }, []);
 
   const handleSelectNasaSpacecraft = useCallback(
-    (craftId: NasaSpacecraftId | null) => {
+    (craftId: NasaSpacecraftId | null, options?: { focusCamera?: boolean }) => {
       if (!craftId) {
         setSelectedNasaSpacecraftId(null);
+        setRealSizeSpacecraftId(null);
         return;
       }
       setCelestialVoyageActive(false);
@@ -1838,7 +2024,9 @@ export default function App() {
         parallaxView: false,
       }));
       setSelectedNasaSpacecraftId(craftId);
-      setNasaSpacecraftFocusSignal((n) => n + 1);
+      if (options?.focusCamera) {
+        setNasaSpacecraftFocusSignal((n) => n + 1);
+      }
     },
     [activeSystemId]
   );
@@ -1898,7 +2086,7 @@ export default function App() {
           setNasaSpacecraftFocusSignal((n) => n + 1);
           return;
         }
-        handleSelectNasaSpacecraft(item.spacecraftId);
+        handleSelectNasaSpacecraft(item.spacecraftId, { focusCamera: true });
         return;
       }
 
@@ -4461,6 +4649,7 @@ export default function App() {
         voyagerFocusSignal={voyagerFocusSignal}
         onSelectVoyager={setSelectedVoyagerId}
         selectedNasaSpacecraftId={selectedNasaSpacecraftId}
+        realSizeSpacecraftId={realSizeSpacecraftId}
         nasaSpacecraftFocusSignal={nasaSpacecraftFocusSignal}
         onSelectNasaSpacecraft={handleSelectNasaSpacecraft}
         customSmallBodies={customSmallBodies}
@@ -4488,7 +4677,10 @@ export default function App() {
         onWebXrStatusChange={setWebXrStatus}
         onFastTravelComplete={handleFastTravelComplete}
         highlightedInteriorLayerId={effectiveHighlightedInteriorLayerId}
+        interiorJourneyStep={interiorJourneyStep}
         interiorJourneyDepthFrac={interiorJourneyDepthFrac}
+        xrInfoCard={activeXrInfoCard}
+        onXrInfoPanelAction={handleXrInfoPanelAction}
         onLagrangeThresholdEntries={handleLagrangeThresholdEntries}
         onOpenLagrangePotentialSurface={(pointId) => {
           setLagrangePotentialPointId(pointId);
@@ -5743,11 +5935,11 @@ export default function App() {
 
       {/* Top-Right Telemetry Stack: Planetary Interior Cutaway, Bio-Signatures, Perturbations, L1–L5 Sparklines, Resonance Chains, Period Histogram, Star Cluster View, Discovery Mode, Parallax Measurement & Moon Phases */}
       {(() => {
-        const focusedPlanetData =
-          focusedBodyId && !focusedMoonId
-            ? activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null
-            : null;
-        const showPlanetInterior = !celestialVoyageActive && Boolean(focusedPlanetData);
+        const focusedPlanetData = focusedPlanetForInterior;
+        const showPlanetInterior =
+          !celestialVoyageActive &&
+          Boolean(focusedPlanetData) &&
+          (displaySettings.showPlanetInterior || interiorJourneyStep !== null);
         const showVoyagerPanel =
           !celestialVoyageActive &&
           displaySettings.showVoyagerTrajectories &&
@@ -5807,15 +5999,20 @@ export default function App() {
                   onHighlightLayer={setHighlightedInteriorLayerId}
                   onToggleInterior={() => {
                     if (displaySettings.showPlanetInterior) {
-                      setInteriorJourneyStep(null);
+                      handleExitInteriorJourney();
+                    } else {
+                      handleToggleDisplaySetting('showPlanetInterior');
                     }
-                    handleToggleDisplaySetting('showPlanetInterior');
                   }}
                   journeyStep={interiorJourneyStep}
                   onStartJourney={handleStartInteriorJourney}
                   onChangeJourneyStep={(step) => {
+                    if (step === null) {
+                      handleExitInteriorJourney();
+                      return;
+                    }
                     setInteriorJourneyStep(step);
-                    if (step !== null && !displaySettings.showPlanetInterior) {
+                    if (!displaySettings.showPlanetInterior) {
                       handleUpdateDisplaySettings({ showPlanetInterior: true });
                     }
                   }}
@@ -5960,16 +6157,29 @@ export default function App() {
               {activeNasaCraftAsset ? (
                 <NasaSpacecraftInspectorCard
                   asset={activeNasaCraftAsset}
-                  onRecenter={() => setNasaSpacecraftFocusSignal((n) => n + 1)}
+                  inRealSize={realSizeSpacecraftId === activeNasaCraftAsset.id}
+                  onToggleRealSize={() =>
+                    setRealSizeSpacecraftId((prev) =>
+                      prev === activeNasaCraftAsset.id ? null : activeNasaCraftAsset.id
+                    )
+                  }
+                  onRecenter={() => {
+                    setRealSizeSpacecraftId(null);
+                    setNasaSpacecraftFocusSignal((n) => n + 1);
+                  }}
                   onFocusHost={() => {
                     const hostId =
                       activeNasaCraftAsset.hostType === 'lagrange'
                         ? 'earth'
                         : activeNasaCraftAsset.hostId;
+                    setRealSizeSpacecraftId(null);
                     setSelectedNasaSpacecraftId(null);
                     handleSelectBody(hostId);
                   }}
-                  onClose={() => setSelectedNasaSpacecraftId(null)}
+                  onClose={() => {
+                    setRealSizeSpacecraftId(null);
+                    setSelectedNasaSpacecraftId(null);
+                  }}
                 />
               ) : null}
             </OverlayPresence>

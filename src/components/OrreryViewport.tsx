@@ -424,6 +424,34 @@ import {
   BuiltPlanetInteriorCutaway,
 } from '../three/planetInteriorCutaway';
 import {
+  buildPlanetInteriorDive,
+  BuiltPlanetInteriorDive,
+  computeInteriorDiveCameraPosition,
+  computeInteriorDiveLookTarget,
+} from '../three/planetInteriorDive';
+import {
+  buildPlanetaryInteriorProfile,
+  getJourneyLayersSurfaceToCore,
+} from '../data/planetaryInteriors';
+import {
+  computeSpacecraftScreenDiameterPx,
+  pickSpacecraftAtScreenPoint,
+  pickSpacecraftFromWorldRay,
+  PlanetDiskOccluder,
+  SpacecraftPickCandidate,
+} from '../three/spacecraftPicking';
+import {
+  buildXrInfoPanel,
+  BuiltXrInfoPanel,
+  XrInfoPanelActionResult,
+} from '../three/xrInfoPanel';
+import { buildXrComfortFade, BuiltXrComfortFade } from '../three/xrComfortFade';
+import {
+  buildRealSizeShowcase,
+  BuiltRealSizeShowcase,
+} from '../three/realSizeShowcase';
+import type { FormattedInfoCard } from '../data/infoCardFormatter';
+import {
   COSMIC_WEB_NODES,
   CosmicScaleMode,
   CosmicWebSceneNode,
@@ -578,6 +606,7 @@ export interface OrreryViewportProps {
   voyagerFocusSignal?: number;
   onSelectVoyager?: (voyagerId: VoyagerId | null) => void;
   selectedNasaSpacecraftId?: NasaSpacecraftId | null;
+  realSizeSpacecraftId?: NasaSpacecraftId | null;
   nasaSpacecraftFocusSignal?: number;
   onSelectNasaSpacecraft?: (spacecraftId: NasaSpacecraftId | null) => void;
   customSmallBodies?: CustomSmallBody[];
@@ -611,7 +640,10 @@ export interface OrreryViewportProps {
   onWebXrStatusChange?: (status: WebXrStatusSnapshot) => void;
   onFastTravelComplete?: () => void;
   highlightedInteriorLayerId?: string | null;
+  interiorJourneyStep?: number | null;
   interiorJourneyDepthFrac?: number | null;
+  xrInfoCard?: FormattedInfoCard | null;
+  onXrInfoPanelAction?: (action: XrInfoPanelActionResult) => void;
   onLagrangeThresholdEntries?: (entries: LagrangeThresholdEntryEvent[]) => void;
   onOpenLagrangePotentialSurface?: (pointId: LagrangeTargetId) => void;
   onSetSurfaceMaterialSource?: (source: SurfaceMaterialSource) => void;
@@ -836,6 +868,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   voyagerFocusSignal = 0,
   onSelectVoyager,
   selectedNasaSpacecraftId = null,
+  realSizeSpacecraftId = null,
   nasaSpacecraftFocusSignal = 0,
   onSelectNasaSpacecraft,
   customSmallBodies = EMPTY_CUSTOM_SMALL_BODIES,
@@ -874,7 +907,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   onSelectResonanceChainLink,
   onHoverResonanceChainLink,
   highlightedInteriorLayerId = null,
+  interiorJourneyStep = null,
   interiorJourneyDepthFrac = null,
+  xrInfoCard = null,
+  onXrInfoPanelAction,
   onXrMenuAction,
 }) => {
   const {
@@ -1227,6 +1263,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedVoyagerId,
     onSelectVoyager,
     selectedNasaSpacecraftId,
+    realSizeSpacecraftId,
     onSelectNasaSpacecraft,
     customSmallBodies,
     customBodyDraftPreview,
@@ -1247,7 +1284,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedResonanceChainLinkId,
     hoveredResonanceChainLinkId,
     highlightedInteriorLayerId,
+    interiorJourneyStep,
     interiorJourneyDepthFrac,
+    xrInfoCard,
+    onXrInfoPanelAction,
     onXrMenuAction,
   });
   propsRef.current = {
@@ -1301,6 +1341,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedVoyagerId,
     onSelectVoyager,
     selectedNasaSpacecraftId,
+    realSizeSpacecraftId,
     onSelectNasaSpacecraft,
     customSmallBodies,
     customBodyDraftPreview,
@@ -1321,7 +1362,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedResonanceChainLinkId,
     hoveredResonanceChainLinkId,
     highlightedInteriorLayerId,
+    interiorJourneyStep,
     interiorJourneyDepthFrac,
+    xrInfoCard,
+    onXrInfoPanelAction,
     onXrMenuAction,
   };
 
@@ -1967,6 +2011,53 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     // Floating 3D in-headset spatial menu (attached to xrRig so dimensions stay in real-world meters)
     const xrSpatialMenu: BuiltXrSpatialMenu = buildXrSpatialMenu();
     xrRig.add(xrSpatialMenu.root);
+
+    // Floating 3D in-headset info card panel (attached to xrRig so dimensions stay in real-world meters)
+    const xrInfoPanel: BuiltXrInfoPanel = buildXrInfoPanel();
+    xrRig.add(xrInfoPanel.root);
+    let lastXrInfoCardRef: FormattedInfoCard | null = null;
+
+    // Head-locked comfort fade-to-dark veil for automatic XR transitions (works in VR & AR passthrough)
+    const xrComfortFade: BuiltXrComfortFade = buildXrComfortFade();
+    xrRig.add(xrComfortFade.mesh);
+
+    const _xrHeadPosRig = new THREE.Vector3();
+    const _xrHeadFwdRig = new THREE.Vector3();
+    const _xrHeadQuatRig = new THREE.Quaternion();
+    const _xrRigInvQuat = new THREE.Quaternion();
+    const _xrRigInvMat = new THREE.Matrix4();
+    const _xrPanelRayOrigin = new THREE.Vector3();
+    const _xrPanelRayDir = new THREE.Vector3();
+    const _xrPanelRay = new THREE.Ray();
+
+    // Preallocated spacecraft picking scratch arrays (zero per-frame allocations)
+    const _spacecraftPickCandidates: SpacecraftPickCandidate[] = [];
+    const _planetDiskOccluders: PlanetDiskOccluder[] = [];
+    const _occluderPool: Array<{ id: string; worldPos: THREE.Vector3; radiusScene: number }> = [];
+
+    // Lazy-loaded true 3D interior dive & Real size spacecraft showcase state
+    let activeInteriorDive: BuiltPlanetInteriorDive | null = null;
+    let activeInteriorDiveSmooth = false;
+    let lastInteriorDiveStep: number | null = null;
+    let lastInteriorDiveBodyId: string | null = null;
+    let hiddenInteriorMoonMesh: THREE.Object3D | null = null;
+    let savedDesktopNearBeforeDive: number | null = null;
+    let savedDesktopMinDistBeforeDive: number | null = null;
+    const _diveCenter = new THREE.Vector3();
+    const _prevDiveCenter = new THREE.Vector3();
+    let hasPrevDiveCenter = false;
+    const _diveDelta = new THREE.Vector3();
+    const _diveViewDir = new THREE.Vector3(0.45, 0.22, 0.86).normalize();
+    const _diveCamGoal = new THREE.Vector3();
+    const _diveLookGoal = new THREE.Vector3();
+
+    let activeRealSizeShowcase: BuiltRealSizeShowcase | null = null;
+    let activeRealSizeCraftId: NasaSpacecraftId | null = null;
+    let activeRealSizeInXr = false;
+    const savedPreRealSizeCamPos = new THREE.Vector3();
+    const savedPreRealSizeTarget = new THREE.Vector3();
+    let hasSavedPreRealSizeCam = false;
+    const _rsForward = new THREE.Vector3();
 
     // Spatial AR hit-test surface reticle (attached to xrRig so local space = real-world meters)
     const arReticle: BuiltArPlacementReticle = buildArPlacementReticle();
@@ -3677,6 +3768,65 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           return;
         }
       }
+
+      // Click any of the 9 NASA spacecraft (Parker, Hubble, TESS, Kepler, Juno, Cassini, DSCOVR, JWST, Roman).
+      // Beats belt rocks, stars, and orbit lines, but yields to a planet when clicking inside the planet's disk.
+      // Selects the spacecraft and opens its info card WITHOUT flying the camera unless Recenter is clicked.
+      if (
+        propsRef.current.system.id === 'solar' &&
+        !propsRef.current.displaySettings.galaxyView &&
+        !propsRef.current.displaySettings.starClusterView &&
+        !propsRef.current.displaySettings.parallaxView &&
+        !activeRealSizeShowcase
+      ) {
+        _spacecraftPickCandidates.length = 0;
+        nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        if (_spacecraftPickCandidates.length > 0) {
+          _planetDiskOccluders.length = 0;
+          let occIdx = 0;
+          if (builtStar) {
+            let entry = _occluderPool[occIdx];
+            if (!entry) {
+              entry = { id: '', worldPos: new THREE.Vector3(), radiusScene: 0 };
+              _occluderPool[occIdx] = entry;
+            }
+            entry.id = builtStar.data.id;
+            entry.worldPos.set(0, 0, 0);
+            entry.radiusScene = builtStar.data.visualRadius;
+            _planetDiskOccluders.push(entry);
+            occIdx += 1;
+          }
+          for (let i = 0; i < builtPlanets.length; i += 1) {
+            const bp = builtPlanets[i];
+            let entry = _occluderPool[occIdx];
+            if (!entry) {
+              entry = { id: '', worldPos: new THREE.Vector3(), radiusScene: 0 };
+              _occluderPool[occIdx] = entry;
+            }
+            entry.id = bp.data.id;
+            entry.worldPos.copy(bp.root.position);
+            entry.radiusScene = bp.data.visualRadius;
+            _planetDiskOccluders.push(entry);
+            occIdx += 1;
+          }
+          const craftHit = pickSpacecraftAtScreenPoint({
+            pointerX: e.clientX - upRect.left,
+            pointerY: e.clientY - upRect.top,
+            viewportWidth: upRect.width,
+            viewportHeight: upRect.height,
+            camera,
+            candidates: _spacecraftPickCandidates,
+            planetOccluders: _planetDiskOccluders,
+            isTouch: e.pointerType === 'touch',
+          });
+          if (craftHit) {
+            propsRef.current.onSelectNasaSpacecraft?.(craftHit.id);
+            return;
+          }
+        }
+      }
+
       const lagrangeHit = pickLagrangeMarkerAtPointer(
         e.clientX - upRect.left,
         e.clientY - upRect.top,
@@ -5668,6 +5818,56 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         });
         xrSpatialMenu.updateFollowPose(xrCam, xrRig, dt);
 
+        // Compute viewer head pose in xrRig local space (physical meters) for 3D info card & comfort fade
+        xrRig.updateMatrixWorld(true);
+        _xrRigInvMat.copy(xrRig.matrixWorld).invert();
+        xrCam.getWorldPosition(_xrHeadPosRig).applyMatrix4(_xrRigInvMat);
+        xrCam.getWorldQuaternion(_xrHeadQuatRig);
+        _xrRigInvQuat.copy(xrRig.quaternion).invert();
+        _xrHeadFwdRig
+          .set(0, 0, -1)
+          .applyQuaternion(_xrHeadQuatRig)
+          .applyQuaternion(_xrRigInvQuat)
+          .normalize();
+
+        // Sync world-space 3D info panel (canvas redraws ONLY when card content or hover changes)
+        const nextXrCard = propsRef.current.xrInfoCard ?? null;
+        if (nextXrCard !== lastXrInfoCardRef) {
+          lastXrInfoCardRef = nextXrCard;
+          xrInfoPanel.setCard(nextXrCard);
+        }
+        if (xrInfoPanel.isOpen()) {
+          xrInfoPanel.update({
+            headPosRig: _xrHeadPosRig,
+            headForwardRig: _xrHeadFwdRig,
+            dtSec: dt,
+            elapsedSec: elapsed,
+          });
+          // Update hover state from the first visible controller ray
+          let hoveredBtn: ReturnType<BuiltXrInfoPanel['raycast']> = null;
+          for (let i = 0; i < xrControllers.length; i += 1) {
+            if (!xrRays[i]?.root.visible) continue;
+            xrControllers[i].updateMatrixWorld(true);
+            _xrMat4.identity().extractRotation(xrControllers[i].matrixWorld);
+            _xrPanelRayOrigin.setFromMatrixPosition(xrControllers[i].matrixWorld);
+            _xrPanelRayDir.set(0, 0, -1).applyMatrix4(_xrMat4).normalize();
+            _xrPanelRay.origin.copy(_xrPanelRayOrigin);
+            _xrPanelRay.direction.copy(_xrPanelRayDir);
+            const h = xrInfoPanel.raycast(_xrPanelRay);
+            if (h) {
+              hoveredBtn = h;
+              break;
+            }
+          }
+          xrInfoPanel.setHoveredButton(hoveredBtn?.buttonId ?? null);
+        }
+
+        // Step head-locked comfort fade-to-dark veil
+        xrComfortFade.update(dt);
+        if (xrComfortFade.isActive()) {
+          xrComfortFade.mesh.position.copy(_xrHeadPosRig);
+        }
+
         // Hand-based single-pinch drag & two-hand pinch scaling (Vision Pro, Android XR, Quest hands)
         if (activeXrPinches.size > 0 && currentXrFrame) {
           const refSpace = renderer.xr.getReferenceSpace();
@@ -5928,6 +6128,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       } else {
         xrSpatialMenu.root.visible = false;
+        xrInfoPanel.root.visible = false;
+        xrComfortFade.mesh.visible = false;
         let focusedParallaxStarPos: THREE.Vector3 | null = null;
         let focusedParallaxViewDist = 34;
         if (curParallaxView && curParallaxStarFocus) {
@@ -6549,7 +6751,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   _nasaCraftFocusPos
                 );
             if (trackedOk) {
-              if (prevTrackedNasaCraftId === curSelectedNasaSpacecraftId) {
+              const nearCraft =
+                camera.position.distanceTo(_nasaCraftFocusPos) < 28 ||
+                cameraFlightRef.current.active;
+              if (prevTrackedNasaCraftId === curSelectedNasaSpacecraftId && nearCraft) {
                 _nasaCraftDeltaPos.subVectors(_nasaCraftFocusPos, prevNasaCraftPos);
                 if (_nasaCraftDeltaPos.lengthSq() < 1600) {
                   if (cameraFlightRef.current.active && cameraFlightRef.current.useCustomGoal) {
@@ -6780,10 +6985,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      // Planetary Interior Cutaway reveal: when visiting a selected planet, smoothly slide open
-      // its 90° cutaway octant facing the visitor camera to reveal its concentric internal layers.
+      // True 3D "Go inside" dive for planets AND the Moon:
+      // Clicking a planet/Moon shows the normal intact globe. Only when the user starts
+      // "Journey inside" (`interiorJourneyStep !== null`) do we lazy-build nested layer
+      // spheres with inside faces visible and move the camera / XR rig strictly inside
+      // `[innerFrac * R, outerFrac * R]` looking toward the centre.
+      const curInteriorJourneyStep = propsRef.current.interiorJourneyStep ?? null;
+      const isMoonDive =
+        curInteriorJourneyStep !== null &&
+        curMoonFocus === 'moon' &&
+        Boolean(focusedMoon) &&
+        Boolean(focusedPlanet);
+      const isPlanetDive =
+        curInteriorJourneyStep !== null &&
+        !isMoonDive &&
+        Boolean(focusedPlanet) &&
+        !focusedMoon;
+      const isInteriorDiveActive = (isMoonDive || isPlanetDive) && !activeRealSizeShowcase;
+
+      // Keep cutaway closed when normal globe is shown or when full inside-dive is active
       const activeInteriorPlanetId =
-        curShowPlanetInterior && focusedPlanet && !focusedMoon
+        !isInteriorDiveActive && curShowPlanetInterior && focusedPlanet && !focusedMoon
           ? focusedPlanet.data.id
           : null;
       const interiorFocusChanged = activeInteriorPlanetId !== lastInteriorTargetId;
@@ -6794,6 +7016,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
         const wantsCutaway = activeInteriorPlanetId === bp.data.id;
+        const isBeingDived = isPlanetDive && focusedPlanet?.data.id === bp.data.id;
         let interior = planetInteriors.get(bp.data.id);
 
         if (wantsCutaway && !interior) {
@@ -6817,14 +7040,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               surfMat.roughness,
               surfMat.metalness
             );
-            // Aim open octant directly toward the approaching visitor camera during flight
-            // (and once on initial open or during guided Journey Inside), then hold steady
             if (cameraFlightRef.current.active) {
               interior.aimTowardDirection(
                 _goalPos.x - bp.root.position.x,
                 _goalPos.z - bp.root.position.z
               );
-            } else if (interiorFocusChanged || curInteriorJourneyDepthFrac !== null) {
+            } else if (interiorFocusChanged) {
               const viewerPos =
                 isXrPresenting && activeXrMode === 'vr' ? xrRig.position : camera.position;
               interior.aimTowardDirection(
@@ -6834,7 +7055,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
 
-          // Open smoothly as the camera arrives (starting at 30% of flight progress)
           const flight = cameraFlightRef.current;
           const openTarget =
             wantsCutaway && (!flight.active || flight.progress >= 0.3) ? 1 : 0;
@@ -6845,96 +7065,326 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             wantsCutaway ? curHighlightedInteriorLayerId : null
           );
           const cutawayShowing = prog > 0.015;
-          bp.surfaceMesh.visible = !cutawayShowing;
-          if (bp.cloudMesh) bp.cloudMesh.visible = !cutawayShowing;
-          if (bp.atmosphereMesh) bp.atmosphereMesh.visible = !cutawayShowing;
+          bp.surfaceMesh.visible = !cutawayShowing && !isBeingDived;
+          if (bp.cloudMesh) bp.cloudMesh.visible = !cutawayShowing && !isBeingDived;
+          if (bp.atmosphereMesh) bp.atmosphereMesh.visible = !cutawayShowing && !isBeingDived;
+        } else {
+          bp.surfaceMesh.visible = !isBeingDived;
+          if (bp.cloudMesh) bp.cloudMesh.visible = !isBeingDived;
+          if (bp.atmosphereMesh) bp.atmosphereMesh.visible = !isBeingDived;
+        }
+      }
 
-          // Guided "Journey inside" smooth camera (and VR rig) descent from surface -> core
-          if (
-            wantsCutaway &&
-            curInteriorJourneyDepthFrac !== null &&
-            !cameraFlightRef.current.active &&
-            prog > 0.25
-          ) {
-            const clampedDepth = THREE.MathUtils.clamp(curInteriorJourneyDepthFrac, 0, 1);
-            const pRadius = bp.data.visualRadius;
-            const targetHorizDist = pRadius * THREE.MathUtils.lerp(1.52, 3.2, clampedDepth);
-            const targetElev = pRadius * THREE.MathUtils.lerp(0.26, 0.92, clampedDepth);
-            const dampRate = prefersReducedMotion ? 18 : 4.2;
+      if (isInteriorDiveActive && curInteriorJourneyStep !== null) {
+        const diveBodyData = isMoonDive && focusedMoon && focusedPlanet
+          ? {
+              ...focusedPlanet.data,
+              id: 'moon',
+              name: 'Moon',
+              kind: 'terrestrial' as const,
+              radiusKm: 1737.4,
+              massEarth: 0.0123,
+              visualRadius: focusedMoon.spec.radiusScene,
+            }
+          : focusedPlanet!.data;
+        const diveRadius = isMoonDive && focusedMoon
+          ? focusedMoon.spec.radiusScene
+          : focusedPlanet!.data.visualRadius;
 
-            if (isXrPresenting && activeXrMode === 'vr') {
-              const dx = xrRig.position.x - bp.root.position.x;
-              const dz = xrRig.position.z - bp.root.position.z;
-              const hLen = Math.hypot(dx, dz) || 1;
-              const dirX = dx / hLen;
-              const dirZ = dz / hLen;
-              xrRig.position.x = THREE.MathUtils.damp(
-                xrRig.position.x,
-                bp.root.position.x + dirX * targetHorizDist,
-                dampRate,
-                dt
-              );
-              xrRig.position.y = THREE.MathUtils.damp(
-                xrRig.position.y,
-                bp.root.position.y + targetElev * 0.55,
-                dampRate,
-                dt
-              );
-              xrRig.position.z = THREE.MathUtils.damp(
-                xrRig.position.z,
-                bp.root.position.z + dirZ * targetHorizDist,
-                dampRate,
-                dt
-              );
-            } else if (!isXrPresenting) {
-              const dx = camera.position.x - bp.root.position.x;
-              const dz = camera.position.z - bp.root.position.z;
-              const hLen = Math.hypot(dx, dz) || 1;
-              const dirX = dx / hLen;
-              const dirZ = dz / hLen;
+        if (isMoonDive && focusedMoon) {
+          focusedMoon.mesh.getWorldPosition(_diveCenter);
+          focusedMoon.mesh.visible = false;
+          hiddenInteriorMoonMesh = focusedMoon.mesh;
+        } else {
+          _diveCenter.copy(focusedPlanet!.root.position);
+          if (hiddenInteriorMoonMesh) {
+            hiddenInteriorMoonMesh.visible = true;
+            hiddenInteriorMoonMesh = null;
+          }
+        }
+
+        if (
+          !activeInteriorDive ||
+          activeInteriorDive.bodyId !== diveBodyData.id ||
+          activeInteriorDiveSmooth !== isXrSmoothMode
+        ) {
+          if (activeInteriorDive) {
+            scene.remove(activeInteriorDive.root);
+            activeInteriorDive.dispose();
+          }
+          const diveProfile = buildPlanetaryInteriorProfile(diveBodyData);
+          activeInteriorDive = buildPlanetInteriorDive(diveProfile, diveRadius, isXrSmoothMode);
+          activeInteriorDiveSmooth = isXrSmoothMode;
+          scene.add(activeInteriorDive.root);
+          hasPrevDiveCenter = false;
+        }
+
+        const diveProfile = buildPlanetaryInteriorProfile(diveBodyData);
+        const layersTopDown = getJourneyLayersSurfaceToCore(diveProfile);
+        const clampedStep = Math.max(
+          0,
+          Math.min(layersTopDown.length - 1, curInteriorJourneyStep)
+        );
+        const activeLayer = layersTopDown[clampedStep];
+
+        activeInteriorDive.update({
+          planetCenter: _diveCenter,
+          activeLayerIndex: clampedStep,
+          elapsedSec: elapsed,
+          smoothMode: isXrSmoothMode,
+        });
+
+        const stepOrBodyChanged =
+          clampedStep !== lastInteriorDiveStep || diveBodyData.id !== lastInteriorDiveBodyId;
+        lastInteriorDiveStep = clampedStep;
+        lastInteriorDiveBodyId = diveBodyData.id;
+
+        if (activeLayer) {
+          computeInteriorDiveCameraPosition({
+            planetCenter: _diveCenter,
+            planetRadiusScene: diveRadius,
+            layer: activeLayer,
+            viewDir: _diveViewDir,
+            out: _diveCamGoal,
+          });
+          computeInteriorDiveLookTarget(_diveCenter, _diveLookGoal);
+
+          if (isXrPresenting) {
+            // Ride along with orbiting planet/Moon inside the interior shell
+            if (hasPrevDiveCenter) {
+              _diveDelta.subVectors(_diveCenter, _prevDiveCenter);
+              xrRig.position.add(_diveDelta);
+            }
+            if (stepOrBodyChanged) {
+              const targetX = _diveCamGoal.x;
+              const targetY = _diveCamGoal.y;
+              const targetZ = _diveCamGoal.z;
+              const lookX = _diveLookGoal.x;
+              const lookZ = _diveLookGoal.z;
+              xrComfortFade.trigger(() => {
+                xrRig.position.set(targetX, targetY, targetZ);
+                xrRig.rotation.set(
+                  0,
+                  computeVrRigYawRadians(xrRig.position, { x: lookX, z: lookZ }),
+                  0
+                );
+                xrManualOffset = true;
+              }, 0.30);
+            }
+          } else {
+            // Tighten near plane & OrbitControls minimum distance safely while inside
+            if (savedDesktopNearBeforeDive === null) {
+              savedDesktopNearBeforeDive = camera.near;
+              savedDesktopMinDistBeforeDive = controls.minDistance;
+            }
+            const desiredNear = Math.max(0.005, Math.min(0.03, diveRadius * 0.012));
+            if (Math.abs(camera.near - desiredNear) > 0.001) {
+              camera.near = desiredNear;
+              camera.updateProjectionMatrix();
+            }
+            controls.minDistance = 0.01;
+
+            if (hasPrevDiveCenter) {
+              _diveDelta.subVectors(_diveCenter, _prevDiveCenter);
+              camera.position.add(_diveDelta);
+              controls.target.add(_diveDelta);
+            }
+
+            if (!cameraFlightRef.current.active) {
+              const dampRate = prefersReducedMotion ? 18 : 5.2;
               camera.position.x = THREE.MathUtils.damp(
                 camera.position.x,
-                bp.root.position.x + dirX * targetHorizDist,
+                _diveCamGoal.x,
                 dampRate,
                 dt
               );
               camera.position.y = THREE.MathUtils.damp(
                 camera.position.y,
-                bp.root.position.y + targetElev,
+                _diveCamGoal.y,
                 dampRate,
                 dt
               );
               camera.position.z = THREE.MathUtils.damp(
                 camera.position.z,
-                bp.root.position.z + dirZ * targetHorizDist,
+                _diveCamGoal.z,
                 dampRate,
                 dt
               );
               controls.target.x = THREE.MathUtils.damp(
                 controls.target.x,
-                bp.root.position.x + dirX * pRadius * clampedDepth * 0.25,
+                _diveLookGoal.x,
                 dampRate,
                 dt
               );
               controls.target.y = THREE.MathUtils.damp(
                 controls.target.y,
-                bp.root.position.y,
+                _diveLookGoal.y,
                 dampRate,
                 dt
               );
               controls.target.z = THREE.MathUtils.damp(
                 controls.target.z,
-                bp.root.position.z + dirZ * pRadius * clampedDepth * 0.25,
+                _diveLookGoal.z,
                 dampRate,
                 dt
               );
             }
           }
-        } else {
-          bp.surfaceMesh.visible = true;
-          if (bp.cloudMesh) bp.cloudMesh.visible = true;
-          if (bp.atmosphereMesh) bp.atmosphereMesh.visible = true;
+          _prevDiveCenter.copy(_diveCenter);
+          hasPrevDiveCenter = true;
         }
+      } else if (activeInteriorDive) {
+        const exitedRadius = activeInteriorDive.planetRadiusScene;
+        scene.remove(activeInteriorDive.root);
+        activeInteriorDive.dispose();
+        activeInteriorDive = null;
+        lastInteriorDiveStep = null;
+        lastInteriorDiveBodyId = null;
+        hasPrevDiveCenter = false;
+
+        if (hiddenInteriorMoonMesh) {
+          hiddenInteriorMoonMesh.visible = true;
+          hiddenInteriorMoonMesh = null;
+        }
+        if (savedDesktopNearBeforeDive !== null) {
+          camera.near = savedDesktopNearBeforeDive;
+          camera.updateProjectionMatrix();
+          savedDesktopNearBeforeDive = null;
+        }
+        if (savedDesktopMinDistBeforeDive !== null) {
+          controls.minDistance = savedDesktopMinDistBeforeDive;
+          savedDesktopMinDistBeforeDive = null;
+        }
+        // Return viewer outside the intact globe cleanly
+        const exitStandoff = Math.max(3.6, exitedRadius * 3.4);
+        if (isXrPresenting) {
+          const cx = _prevDiveCenter.x;
+          const cy = _prevDiveCenter.y;
+          const cz = _prevDiveCenter.z;
+          xrComfortFade.trigger(() => {
+            xrRig.position.set(
+              cx + _diveViewDir.x * exitStandoff,
+              cy + exitStandoff * 0.25,
+              cz + _diveViewDir.z * exitStandoff
+            );
+            xrRig.rotation.set(
+              0,
+              computeVrRigYawRadians(xrRig.position, { x: cx, z: cz }),
+              0
+            );
+            xrManualOffset = false;
+          }, 0.30);
+        } else {
+          camera.position
+            .copy(_prevDiveCenter)
+            .addScaledVector(_diveViewDir, exitStandoff);
+          controls.target.copy(_prevDiveCenter);
+        }
+      }
+
+      // True 1:1 meter "Real size" spacecraft showcase (desktop/phone & WebXR VR/AR)
+      const curRealSizeCraftId = propsRef.current.realSizeSpacecraftId ?? null;
+      if (
+        curRealSizeCraftId !== activeRealSizeCraftId ||
+        (activeRealSizeShowcase && activeRealSizeInXr !== isXrPresenting)
+      ) {
+        const teardownRealSize = () => {
+          if (activeRealSizeShowcase) {
+            activeRealSizeShowcase.root.parent?.remove(activeRealSizeShowcase.root);
+            activeRealSizeShowcase.dispose();
+            activeRealSizeShowcase = null;
+          }
+          systemRoot.visible = true;
+          sunLensFlare.mesh.visible = true;
+          if (!curRealSizeCraftId) {
+            activeRealSizeCraftId = null;
+            activeRealSizeInXr = false;
+            if (!isXrPresenting && hasSavedPreRealSizeCam) {
+              camera.position.copy(savedPreRealSizeCamPos);
+              controls.target.copy(savedPreRealSizeTarget);
+              hasSavedPreRealSizeCam = false;
+            }
+          }
+        };
+
+        const enterRealSize = (craftId: NasaSpacecraftId) => {
+          const asset = NASA_SPACECRAFT_ASSETS[craftId];
+          if (!asset) return;
+          if (!isXrPresenting && !hasSavedPreRealSizeCam) {
+            savedPreRealSizeCamPos.copy(camera.position);
+            savedPreRealSizeTarget.copy(controls.target);
+            hasSavedPreRealSizeCam = true;
+          }
+          teardownRealSize();
+          const showcase = buildRealSizeShowcase(asset, isXrSmoothMode);
+          activeRealSizeShowcase = showcase;
+          activeRealSizeCraftId = craftId;
+          activeRealSizeInXr = isXrPresenting;
+
+          systemRoot.visible = false;
+          sunEarthLagrangeOverlay.root.visible = false;
+          if (nasaMissionsOverlay) nasaMissionsOverlay.root.visible = false;
+          sunLensFlare.mesh.visible = false;
+          beltSelectionRing.visible = false;
+
+          const realMeters = asset.realSizeMeters ?? 4.0;
+          if (isXrPresenting) {
+            // Place on floor (y = 0) ~3 m in front of viewer at 1:1 physical meters
+            _rsForward.set(_xrHeadFwdRig.x, 0, _xrHeadFwdRig.z);
+            if (_rsForward.lengthSq() < 1e-4) _rsForward.set(0, 0, -1);
+            else _rsForward.normalize();
+            const standDist = Math.max(3.0, Math.min(7.5, realMeters * 0.45));
+            showcase.root.position.set(
+              _xrHeadPosRig.x + _rsForward.x * standDist,
+              0,
+              _xrHeadPosRig.z + _rsForward.z * standDist
+            );
+            showcase.root.lookAt(_xrHeadPosRig.x, 0, _xrHeadPosRig.z);
+            xrRig.add(showcase.root);
+          } else {
+            showcase.root.position.set(0, 0, 0);
+            scene.add(showcase.root);
+            cancelCameraFlight(cameraFlightRef.current);
+            const d = showcase.recommendedCameraDistanceMeters;
+            camera.position.set(
+              d * 0.58,
+              Math.max(2.1, realMeters * 0.34),
+              d * 0.92
+            );
+            controls.target.copy(showcase.focusTargetLocal);
+            controls.update();
+          }
+        };
+
+        if (curRealSizeCraftId) {
+          if (isXrPresenting) {
+            const targetId = curRealSizeCraftId;
+            activeRealSizeCraftId = targetId;
+            activeRealSizeInXr = true;
+            xrComfortFade.trigger(() => {
+              enterRealSize(targetId);
+            }, 0.30);
+          } else {
+            enterRealSize(curRealSizeCraftId);
+          }
+        } else if (activeRealSizeShowcase) {
+          if (isXrPresenting) {
+            activeRealSizeCraftId = null;
+            activeRealSizeInXr = false;
+            xrComfortFade.trigger(() => {
+              teardownRealSize();
+            }, 0.30);
+          } else {
+            teardownRealSize();
+          }
+        }
+      }
+      if (activeRealSizeShowcase) {
+        systemRoot.visible = false;
+        sunEarthLagrangeOverlay.root.visible = false;
+        if (nasaMissionsOverlay) nasaMissionsOverlay.root.visible = false;
+        sunLensFlare.mesh.visible = false;
+        activeRealSizeShowcase.update(elapsed);
       }
 
       // 3D Gravity Assist Indicator Overlay (uses live planet positions & orbital velocity vectors)
@@ -9383,35 +9833,40 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         );
       }
 
-      // Project clickable 3D NASA Spacecraft Fleet labels (Hubble, TESS, Kepler, Parker, Juno, Cassini)
-      // plus Nancy Grace Roman Space Telescope next to JWST at Sun–Earth L2.
+      // Project clickable 3D NASA Spacecraft labels for ALL 9 spacecraft (Parker, Hubble, TESS,
+      // Kepler, Juno, Cassini, DSCOVR, JWST, Roman) whenever their model is >= ~6 px on screen.
+      _spacecraftPickCandidates.length = 0;
+      nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+      sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
       const projectedNasaCraftIds: NasaSpacecraftId[] = [
         ...NASA_ORBITING_FLEET_IDS,
-        'roman',
+        ...NASA_LAGRANGE_SPACECRAFT_IDS,
       ];
       for (let i = 0; i < projectedNasaCraftIds.length; i++) {
         const craftId = projectedNasaCraftIds[i];
         const el = nasaSpacecraftLabelRefs.current[craftId];
         if (!el) continue;
-        const isRoman = craftId === 'roman';
-        if (isRoman) {
-          if (!sunEarthLagrangeActive || !hudLabelsAllowed || !solarSystemLabelsActive) {
-            el.style.opacity = '0';
-            el.style.pointerEvents = 'none';
-            continue;
-          }
-          if (!sunEarthLagrangeOverlay.getSpacecraftPosition('roman', _nasaCraftPickVec)) {
+        const isLagrangeCraft = NASA_LAGRANGE_SPACECRAFT_IDS.includes(craftId);
+        if (activeRealSizeShowcase || !hudLabelsAllowed || !solarSystemLabelsActive) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        if (isLagrangeCraft) {
+          if (
+            !sunEarthLagrangeActive ||
+            !sunEarthLagrangeOverlay.getSpacecraftPosition(craftId, _nasaCraftPickVec)
+          ) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
           }
         } else {
-          if (!nasaFleetActive || !nasaMissionsOverlay || !hudLabelsAllowed || !solarSystemLabelsActive) {
-            el.style.opacity = '0';
-            el.style.pointerEvents = 'none';
-            continue;
-          }
-          if (!nasaMissionsOverlay.getSpacecraftPosition(craftId, _nasaCraftPickVec)) {
+          if (
+            !nasaFleetActive ||
+            !nasaMissionsOverlay ||
+            !nasaMissionsOverlay.getSpacecraftPosition(craftId, _nasaCraftPickVec)
+          ) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -9419,13 +9874,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         const craftAsset = NASA_SPACECRAFT_ASSETS[craftId];
         const isCraftSelected = curSelectedNasaSpacecraftId === craftId;
-        const isHostFocused = isRoman ? curFocus === 'earth' : curFocus === craftAsset.hostId;
-        const camDistToCraft = camera.position.distanceTo(_nasaCraftPickVec);
-        if (!isCraftSelected && !isHostFocused && camDistToCraft > 44) {
+        const cand = _spacecraftPickCandidates.find((c) => c.id === craftId);
+        const radiusScene = cand?.radiusScene ?? Math.max(0.45, craftAsset.sceneScale * 0.72);
+        const screenDiamPx = computeSpacecraftScreenDiameterPx(
+          _nasaCraftPickVec,
+          radiusScene,
+          camera,
+          cw,
+          ch
+        );
+        if (!isCraftSelected && screenDiamPx < 6) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
         }
+        const camDistToCraft = camera.position.distanceTo(_nasaCraftPickVec);
         _projVec
           .set(
             _nasaCraftPickVec.x,
@@ -11502,42 +11965,44 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       propsRef.current.onSelectBody(null);
       const isGalView = propsRef.current.displaySettings.galaxyView;
       const galScale = propsRef.current.galaxyScaleMode ?? 'milky-way';
-      if (activeXrMode === 'ar') {
-        const activeRadius = getActiveSpatialOuterRadius(
-          propsRef.current.system.orreryOuterRadius,
-          isGalView,
-          galScale
-        );
-        arCurrentDiameterMeters = getArScalePreset(
-          propsRef.current.displaySettings.arScalePreset
-        ).diameterMeters;
-        const arPose = computeArTabletopRigPose(
-          activeRadius,
-          propsRef.current.displaySettings.arScalePreset,
-          activeXrRefSpaceType
-        );
-        lastArSpatialRadius = activeRadius;
-        xrRig.scale.setScalar(arPose.invScale);
-        xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
-        xrRig.rotation.set(0, 0, 0);
-        emitWebXrStatus({ arSurfacePlaced: false });
-        xrManualOffset = false;
-        return;
-      }
-      if (isGalView) {
-        if (galScale === 'milky-way') {
-          xrRig.position.set(0, 148, 198);
-        } else if (galScale === 'cosmic-web') {
-          xrRig.position.set(92, 445, 610);
-        } else {
-          xrRig.position.set(62, 415, 575);
+      xrComfortFade.trigger(() => {
+        if (activeXrMode === 'ar') {
+          const activeRadius = getActiveSpatialOuterRadius(
+            propsRef.current.system.orreryOuterRadius,
+            isGalView,
+            galScale
+          );
+          arCurrentDiameterMeters = getArScalePreset(
+            propsRef.current.displaySettings.arScalePreset
+          ).diameterMeters;
+          const arPose = computeArTabletopRigPose(
+            activeRadius,
+            propsRef.current.displaySettings.arScalePreset,
+            activeXrRefSpaceType
+          );
+          lastArSpatialRadius = activeRadius;
+          xrRig.scale.setScalar(arPose.invScale);
+          xrRig.position.set(arPose.rigPos[0], arPose.rigPos[1], arPose.rigPos[2]);
+          xrRig.rotation.set(0, 0, 0);
+          emitWebXrStatus({ arSurfacePlaced: false });
+          xrManualOffset = false;
+          return;
         }
-      } else {
-        const defPos = propsRef.current.system.defaultCameraPos;
-        xrRig.position.set(defPos[0], defPos[1], defPos[2]);
-      }
-      xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }), 0);
-      xrManualOffset = false;
+        if (isGalView) {
+          if (galScale === 'milky-way') {
+            xrRig.position.set(0, 148, 198);
+          } else if (galScale === 'cosmic-web') {
+            xrRig.position.set(92, 445, 610);
+          } else {
+            xrRig.position.set(62, 415, 575);
+          }
+        } else {
+          const defPos = propsRef.current.system.defaultCameraPos;
+          xrRig.position.set(defPos[0], defPos[1], defPos[2]);
+        }
+        xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }), 0);
+        xrManualOffset = false;
+      }, 0.30);
     };
 
     const performXrTapSelection = (rayOrigin: THREE.Vector3, rayDir: THREE.Vector3) => {
@@ -11571,6 +12036,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
+      // 1b. Check in-headset 3D info card panel (Close, Go inside, Real size, Prev/Next, Shallower/Deeper)
+      if (xrInfoPanel.isOpen()) {
+        xrInfoPanel.root.updateMatrixWorld(true);
+        const infoHit = xrInfoPanel.raycast(xrRaycaster.ray);
+        if (infoHit) {
+          if (infoHit.buttonId) {
+            const actionResult = xrInfoPanel.triggerButton(infoHit.buttonId);
+            propsRef.current.onXrInfoPanelAction?.(actionResult);
+          }
+          return;
+        }
+      }
+
       // 2. In Galaxy / Local Group view, support direct XR gaze-pinch & controller picking of galaxies, landmarks, and black holes
       if (propsRef.current.displaySettings.galaxyView && galacticLayer) {
         const curScale = propsRef.current.galaxyScaleMode ?? 'milky-way';
@@ -11596,7 +12074,57 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      // 3. Pick planets & host stars (VR fly-to, AR inspect)
+      // 2b. Pick any of the 9 NASA spacecraft via world ray (works with controllers, hand pinch, and visionOS transient-pointer)
+      if (
+        propsRef.current.system.id === 'solar' &&
+        !propsRef.current.displaySettings.galaxyView &&
+        !propsRef.current.displaySettings.starClusterView &&
+        !activeRealSizeShowcase
+      ) {
+        _spacecraftPickCandidates.length = 0;
+        nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        if (_spacecraftPickCandidates.length > 0) {
+          _planetDiskOccluders.length = 0;
+          let occIdx = 0;
+          if (builtStar) {
+            let entry = _occluderPool[occIdx];
+            if (!entry) {
+              entry = { id: '', worldPos: new THREE.Vector3(), radiusScene: 0 };
+              _occluderPool[occIdx] = entry;
+            }
+            entry.id = builtStar.data.id;
+            entry.worldPos.set(0, 0, 0);
+            entry.radiusScene = builtStar.data.visualRadius;
+            _planetDiskOccluders.push(entry);
+            occIdx += 1;
+          }
+          for (let i = 0; i < builtPlanets.length; i += 1) {
+            const bp = builtPlanets[i];
+            let entry = _occluderPool[occIdx];
+            if (!entry) {
+              entry = { id: '', worldPos: new THREE.Vector3(), radiusScene: 0 };
+              _occluderPool[occIdx] = entry;
+            }
+            entry.id = bp.data.id;
+            entry.worldPos.copy(bp.root.position);
+            entry.radiusScene = bp.data.visualRadius;
+            _planetDiskOccluders.push(entry);
+            occIdx += 1;
+          }
+          const xrCraftHit = pickSpacecraftFromWorldRay({
+            ray: xrRaycaster.ray,
+            candidates: _spacecraftPickCandidates,
+            planetOccluders: _planetDiskOccluders,
+          });
+          if (xrCraftHit) {
+            propsRef.current.onSelectNasaSpacecraft?.(xrCraftHit.id);
+            return;
+          }
+        }
+      }
+
+      // 3. Pick planets & host stars (VR comfort fade-to-dark fly-to, AR inspect)
       const hits = xrRaycaster.intersectObjects(rayTargets, false);
       if (hits.length > 0) {
         const bodyId = hits[0].object.userData?.bodyId as string | undefined;
@@ -11615,18 +12143,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const py = targetPlanet.root.position.y;
           const pz = targetPlanet.root.position.z;
           const radialLen = Math.hypot(px, pz) || 1;
-          xrRig.position.set(
-            px + (px / radialLen) * offsetDist,
-            py + offsetDist * 0.28,
-            pz + (pz / radialLen) * offsetDist
-          );
-          xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: px, z: pz }), 0);
-          xrManualOffset = false;
+          xrComfortFade.trigger(() => {
+            xrRig.position.set(
+              px + (px / radialLen) * offsetDist,
+              py + offsetDist * 0.28,
+              pz + (pz / radialLen) * offsetDist
+            );
+            xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: px, z: pz }), 0);
+            xrManualOffset = false;
+          }, 0.30);
         } else if (builtStar && bodyId === builtStar.data.id) {
           const starDist = Math.max(12, builtStar.data.visualRadius * 5.2);
-          xrRig.position.set(0, starDist * 0.35, starDist);
-          xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }), 0);
-          xrManualOffset = false;
+          xrComfortFade.trigger(() => {
+            xrRig.position.set(0, starDist * 0.35, starDist);
+            xrRig.rotation.set(0, computeVrRigYawRadians(xrRig.position, { x: 0, z: 0 }), 0);
+            xrManualOffset = false;
+          }, 0.30);
         }
         return;
       }
@@ -11844,6 +12376,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       xrSpatialMenu.setOpen(false);
       xrSpatialMenu.root.visible = false;
       xrSpatialMenu.resetFollowPose();
+      xrInfoPanel.setCard(null);
+      lastXrInfoCardRef = null;
+      xrComfortFade.mesh.visible = false;
       arReticle.root.visible = false;
       xrManualOffset = false;
 
@@ -12287,6 +12822,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         xrRays[i].dispose();
       }
       xrSpatialMenu.dispose();
+      xrInfoPanel.dispose();
+      xrComfortFade.dispose();
+      if (activeInteriorDive) {
+        scene.remove(activeInteriorDive.root);
+        activeInteriorDive.dispose();
+        activeInteriorDive = null;
+      }
+      if (activeRealSizeShowcase) {
+        activeRealSizeShowcase.root.parent?.remove(activeRealSizeShowcase.root);
+        activeRealSizeShowcase.dispose();
+        activeRealSizeShowcase = null;
+      }
       arReticle.dispose();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
@@ -12838,7 +13385,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           !galaxyView &&
           !starClusterView &&
           !parallaxView &&
-          ([...NASA_ORBITING_FLEET_IDS, 'roman'] as NasaSpacecraftId[]).map((craftId) => {
+          ([...NASA_ORBITING_FLEET_IDS, ...NASA_LAGRANGE_SPACECRAFT_IDS] as NasaSpacecraftId[]).map((craftId) => {
             const craft = NASA_SPACECRAFT_ASSETS[craftId];
             const isSelCraft = selectedNasaSpacecraftId === craftId;
             return (
@@ -12853,7 +13400,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   if (e.button === 0) {
                     labelPointerHandledRef.current = true;
                     onSelectNasaSpacecraft?.(craftId);
-                    pendingNasaSpacecraftFocusRef.current = craftId;
                   }
                 }}
                 onClick={() => {
@@ -12862,9 +13408,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     return;
                   }
                   onSelectNasaSpacecraft?.(craftId);
-                  pendingNasaSpacecraftFocusRef.current = craftId;
                 }}
-                title={`${craft.name} (${craft.orbitDescription}) — Click to frame NASA 3D model`}
+                title={`${craft.name} (${craft.orbitDescription}) — Click to open info card`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
                 className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap transition-colors cursor-pointer ${
                   isSelCraft

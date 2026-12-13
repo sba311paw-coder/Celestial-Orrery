@@ -154,7 +154,7 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   surfaceMaterialSource: 'albedo-map',
   bodyMaterialOverrides: {},
   venusShowMagellanSurface: false,
-  showPlanetInterior: true,
+  showPlanetInterior: false,
   vrEnvironment: DEFAULT_VR_ENVIRONMENT,
   vrEnvironmentDesktopPreview: true,
   arScalePreset: 'tabletop',
