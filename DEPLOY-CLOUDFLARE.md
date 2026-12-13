@@ -32,7 +32,7 @@ Fill in these exact values:
 | :--- | :--- |
 | **Production branch** | `main` (or your default branch) |
 | **Framework preset** | **None** |
-| **Build command** | `npm install && npm run build` |
+| **Build command** | `npm run build` |
 | **Build output directory** | `dist` |
 
 Cloudflare automatically detects the `functions/` folder in the repository root and deploys:

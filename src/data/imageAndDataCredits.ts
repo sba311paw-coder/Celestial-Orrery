@@ -104,6 +104,26 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     url: 'https://ssd.jpl.nasa.gov/horizons/',
   },
   {
+    id: 'nasa-jpl-cneos-cad',
+    title: 'NASA/JPL-Caltech Center for Near Earth Object Studies (CNEOS): Close Approach Data',
+    category: 'Scientific Data',
+    credit: 'NASA/JPL-Caltech Center for Near Earth Object Studies (CNEOS): Close Approach Data and Sentry',
+    license: 'NASA Public Domain (U.S. Government Work)',
+    description:
+      'Daily precomputed Earth close-approach table (asteroids and comets passing within 0.05 au) compiled offline from the NASA/JPL SBDB Close-Approach Data API.',
+    url: 'https://cneos.jpl.nasa.gov/ca/',
+  },
+  {
+    id: 'nasa-jpl-cneos-sentry',
+    title: 'NASA/JPL-Caltech Center for Near Earth Object Studies (CNEOS): Sentry',
+    category: 'Scientific Data',
+    credit: 'NASA/JPL-Caltech Center for Near Earth Object Studies (CNEOS): Close Approach Data and Sentry',
+    license: 'NASA Public Domain (U.S. Government Work)',
+    description:
+      'Automated asteroid monitoring summary (Palermo and Torino scales) cross-referenced with Earth close approaches to highlight objects where further observations help refine orbits.',
+    url: 'https://cneos.jpl.nasa.gov/sentry/',
+  },
+  {
     id: 'catalogs-and-ephemerides',
     title: 'Orbital, Stellar, Extragalactic & Black Hole Catalogs',
     category: 'Scientific Data',

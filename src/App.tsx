@@ -103,6 +103,7 @@ import {
   subscribeHorizonsTable,
 } from './data/horizonsEphemeris';
 import { LiveEclipsePanel } from './components/LiveEclipsePanel';
+import { CloseApproachesPanel } from './components/CloseApproachesPanel';
 import { MoreSystemsDropdown } from './components/MoreSystemsDropdown';
 import { NasaSpacecraftInspectorCard } from './components/NasaSpacecraftInspectorCard';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -613,6 +614,7 @@ export default function App() {
     loadCustomSmallBodies()
   );
   const [customBodiesOpen, setCustomBodiesOpen] = useState<boolean>(false);
+  const [closeApproachesOpen, setCloseApproachesOpen] = useState<boolean>(false);
   const [customBodyInitialType, setCustomBodyInitialType] =
     useState<CustomSmallBodyType>('comet');
   const [selectedCustomBodyId, setSelectedCustomBodyId] = useState<string | null>(null);
@@ -712,6 +714,7 @@ export default function App() {
     (transitLogOpen ? 1 : 0) +
     (fastForwardOpen ? 1 : 0) +
     (customBodiesOpen ? 1 : 0) +
+    (closeApproachesOpen ? 1 : 0) +
     (displaySettings.showDopplerShift ? 1 : 0) +
     (notesOpen ? 1 : 0) +
     (glossaryOpen ? 1 : 0) +
@@ -3088,6 +3091,22 @@ export default function App() {
     [activeSystem, syncEclipsesForEpoch]
   );
 
+  const handleGoToApproachDate = useCallback(
+    (targetSimDays: number, existingBodyId: string | null) => {
+      handleSeekSimDays(targetSimDays, false);
+      if (existingBodyId) {
+        handleSelectAndFocusCustomBody(existingBodyId);
+      } else {
+        setSelectedCustomBodyId(null);
+        setFocusedBodyId('earth');
+        setFocusedMoonId(null);
+        setFocusedParallaxStarId(null);
+        setFocusSignal((n) => n + 1);
+      }
+    },
+    [handleSeekSimDays, handleSelectAndFocusCustomBody]
+  );
+
   const handleSelectActiveEclipse = useCallback((eclipse: ActiveEclipseTelemetry) => {
     setFocusedBodyId(eclipse.planetId);
     setFocusedMoonId(null);
@@ -4992,6 +5011,29 @@ export default function App() {
                     <button
                       type="button"
                       role="menuitemcheckbox"
+                      aria-checked={closeApproachesOpen}
+                      onClick={() => {
+                        setCloseApproachesOpen((o) => !o);
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                        closeApproachesOpen
+                          ? 'border-teal-400/65 bg-teal-500/20 text-teal-100'
+                          : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-teal-500/45 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Radar className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                        <span className="truncate">Earth Close Approaches</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-teal-300/90">
+                        NASA CNEOS
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
                       aria-checked={liveEclipsePanelOpen}
                       onClick={() => {
                         setLiveEclipsePanelOpen((o) => !o);
@@ -6178,6 +6220,21 @@ export default function App() {
             }}
           />
         )}
+
+      {/* NASA/JPL CNEOS Earth Close Approaches & Sentry Watch List Panel */}
+      {!zenMode && (
+        <CloseApproachesPanel
+          isOpen={closeApproachesOpen}
+          activeSystemId={activeSystem.id}
+          currentSimDays={displayDays}
+          customBodies={customSmallBodies}
+          onSwitchToSolarSystem={handleReturnToSolarSystem}
+          onAddCustomBody={handleAddCustomBody}
+          onSelectAndFocusCustomBody={(id) => handleSelectAndFocusCustomBody(id)}
+          onGoToApproachDate={handleGoToApproachDate}
+          onClose={() => setCloseApproachesOpen(false)}
+        />
+      )}
 
       {/* Live Doppler Shift H-alpha Spectrograph HUD Bar */}
       {displaySettings.showDopplerShift &&

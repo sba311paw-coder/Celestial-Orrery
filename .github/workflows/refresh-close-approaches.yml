@@ -1,0 +1,40 @@
+name: Refresh NASA JPL Close Approaches and Sentry Data
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Daily at 06:17 UTC (~31 commits/month, well within Cloudflare Pages' 500 builds/month free tier)
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-close-approaches:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch daily NASA/JPL CAD and Sentry data
+        run: node scripts/build-close-approaches.mjs
+
+      - name: Fetch daily NASA Exoplanet Archive confirmed count
+        run: node scripts/build-exoplanet-count.mjs
+
+      - name: Commit updated NEO and exoplanet data if changed
+        run: |
+          if git diff --quiet -- public/data/neo/ public/data/exoplanets/ && [ -z "$(git ls-files --others --exclude-standard -- public/data/neo/ public/data/exoplanets/)" ]; then
+            echo "No changes in public/data/neo/ or public/data/exoplanets/ — nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/neo/ public/data/exoplanets/
+          git commit -m "data(neo): refresh daily close approaches, Sentry list, and exoplanet count"
+          git push

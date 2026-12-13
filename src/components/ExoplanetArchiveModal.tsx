@@ -56,20 +56,39 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
   const [confirmedCount, setConfirmedCount] = useState<number | null>(null);
   const [countIsLive, setCountIsLive] = useState<boolean>(false);
 
-  // Fetch live confirmed exoplanet total from NASA Exoplanet Archive TAP on modal open
+  // Fetch live confirmed exoplanet total from NASA Exoplanet Archive TAP on modal open,
+  // preferring public/data/exoplanets/count.json before the hard-coded 6,128 baseline
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
+    let apiResolved = false;
+
+    fetch('/data/exoplanets/count.json')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { count?: unknown } | null) => {
+        if (!active || apiResolved || !data) return;
+        const staticCount = Number(data.count);
+        if (Number.isFinite(staticCount) && staticCount > 5000) {
+          setConfirmedCount(Math.round(staticCount));
+          setCountIsLive(false);
+        }
+      })
+      .catch(() => {
+        // Fall through to hard-coded baseline if static file is unavailable
+      });
 
     fetch(apiUrl('/api/exoplanets/count'))
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { count?: number; live?: boolean } | null) => {
-        if (!active || !data || typeof data.count !== 'number') return;
-        setConfirmedCount(data.count);
+      .then((data: { count?: unknown; live?: boolean } | null) => {
+        if (!active || !data) return;
+        const apiCount = Number(data.count);
+        if (!Number.isFinite(apiCount) || apiCount <= 5000) return;
+        apiResolved = true;
+        setConfirmedCount(Math.round(apiCount));
         setCountIsLive(Boolean(data.live));
       })
       .catch(() => {
-        // Keep silent fallback
+        // Keep static snapshot count (or hard-coded baseline if static snapshot also failed)
       });
 
     return () => {
