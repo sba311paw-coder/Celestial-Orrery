@@ -100,6 +100,7 @@ import {
   appendOrbitalTrailPoint,
   applyMoonSurfaceMaterial,
   applyPlanetSurfaceMaterial,
+  applyStarSurfaceTexture,
   buildAsteroidBelt,
   buildEclipticGridGroup,
   buildHeliosphereBoundaryGroup,
@@ -2748,7 +2749,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       );
 
       // Build Star & Spectral Classification Halo
+      const initStarSettings = propsRef.current.displaySettings;
       builtStar = buildStarGroup(sys.star, textures);
+      applyStarSurfaceTexture(builtStar, initStarSettings.surfaceMaterialSource, albedoManager);
       systemRoot.add(builtStar.root);
       rayTargets.push(builtStar.rayProxy);
 
@@ -2821,7 +2824,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           built,
           initSettings.surfaceColorMode,
           effPlanetSrc,
-          albedoManager
+          albedoManager,
+          undefined,
+          { venusShowMagellanSurface: initSettings.venusShowMagellanSurface }
         );
         for (let mIdx = 0; mIdx < built.moons.length; mIdx++) {
           const bm = built.moons[mIdx];
@@ -4607,6 +4612,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         lightDelayScale: curLightDelayScale,
         surfaceColorMode: curSurfaceColorMode,
         surfaceMaterialSource: curSurfaceMaterialSource,
+        venusShowMagellanSurface: curVenusShowMagellanSurface,
         bodyMaterialOverrides: curBodyMaterialOverrides,
         showPlanetInterior: curShowPlanetInterior,
         vrEnvironment: curVrEnvironment,
@@ -4974,6 +4980,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       );
 
       if (builtStar) {
+        applyStarSurfaceTexture(builtStar, curSurfaceMaterialSource, albedoManager);
         builtStar.photosphereMaterial.uniforms.uTime.value = elapsed;
         builtStar.photosphereMaterial.uniforms.uRadiance.value = glowParams.photosphereRadianceBoost;
         builtStar.photosphereMaterial.uniforms.uLimbGlow.value = glowParams.photosphereLimbGlow;
@@ -5119,7 +5126,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           effPlanetSrc,
           albedoManager,
           undefined,
-          { skipEarthCloudsAndNight: isXrPhoneOrSmooth }
+          {
+            skipEarthCloudsAndNight: isXrPhoneOrSmooth,
+            venusShowMagellanSurface: curVenusShowMagellanSurface,
+          }
         );
         for (let mIdx = 0; mIdx < bp.moons.length; mIdx++) {
           const bm = bp.moons[mIdx];
@@ -8261,6 +8271,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           rotationSpeed: curGalaxyLayerOptions.rotationSpeed,
           turntableOrbit: curGalaxyLayerOptions.turntableOrbit,
           starGlowIntensity: glowParams.clusterGlowGain,
+          useEhtImageQuad: isXrPhoneOrSmooth,
         });
       }
       if (curGalaxyView && elapsed - lastGalaxyDistReportTime >= 0.1) {

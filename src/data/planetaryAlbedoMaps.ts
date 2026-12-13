@@ -1,5 +1,6 @@
 import { StarSystemData } from './systems';
 import { buildNasaAssetProxyUrl, NASA_SURFACE_MAPS } from './nasa3dResources';
+import { SSC_TEXTURES } from './solarSystemScopeTextures';
 
 function nasaMapUrl(bodyId: string): string | undefined {
   const entry = NASA_SURFACE_MAPS[bodyId];
@@ -56,12 +57,13 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'mercury',
     bodyName: 'Mercury',
     category: 'planet',
-    mapKind: 'procedural',
-    missionSource: "Procedural (artist's model)",
-    shortDatasetLabel: "Procedural (artist's model)",
+    assetUrl: SSC_TEXTURES.mercury.localPath,
+    mapKind: 'photographic',
+    missionSource: 'Solar System Scope (NASA MESSENGER mosaic, CC BY 4.0)',
+    shortDatasetLabel: 'SSC / MESSENGER',
     geometricAlbedo: 0.142,
     bondAlbedo: 0.088,
-    spectralNote: 'Procedural cratered silicate regolith model calibrated to NASA albedo fact sheet',
+    spectralNote: 'Cratered silicate regolith & Caloris Basin mapped from NASA MESSENGER (CC BY 4.0)',
     pbrCalibration: {
       roughness: 0.94,
       metalness: 0.03,
@@ -169,12 +171,13 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     bodyId: 'uranus',
     bodyName: 'Uranus',
     category: 'planet',
-    mapKind: 'procedural',
-    missionSource: "Procedural (artist's model)",
-    shortDatasetLabel: "Procedural (artist's model)",
+    assetUrl: SSC_TEXTURES.uranus.localPath,
+    mapKind: 'photographic',
+    missionSource: 'Solar System Scope (NASA Voyager 2 mosaic, CC BY 4.0)',
+    shortDatasetLabel: 'SSC / Voyager 2',
     geometricAlbedo: 0.488,
     bondAlbedo: 0.3,
-    spectralNote: 'Procedural methane-haze model calibrated to NASA albedo fact sheet',
+    spectralNote: 'Cyan-aquamarine methane haze & subtle polar hood from Solar System Scope (CC BY 4.0)',
     pbrCalibration: {
       roughness: 0.72,
       metalness: 0.0,

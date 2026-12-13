@@ -4,6 +4,11 @@ import {
   getPlanetaryAlbedoDescriptor,
   PlanetaryAlbedoDescriptor,
 } from '../data/planetaryAlbedoMaps';
+import {
+  resolveSscTextureUrl,
+  SSC_TEXTURES,
+  SscTextureKey,
+} from '../data/solarSystemScopeTextures';
 import { getMarsGeography } from './planetaryGeography';
 import { getMaxPlanetTextureWidth } from './realSkySphere';
 
@@ -768,6 +773,8 @@ export class PlanetaryAlbedoTextureManager {
   >();
   private activeWidthCap: number | null = null;
   private loadingIds = new Set<string>();
+  private sscAuxTextures = new Map<SscTextureKey, THREE.Texture>();
+  private sscAuxRequested = new Set<SscTextureKey>();
   private disposed = false;
   private maxAnisotropy: number;
   private version = 0;
@@ -936,9 +943,62 @@ export class PlanetaryAlbedoTextureManager {
     attemptLoad(resolved.primaryUrl, resolved.fallbackUrl);
   }
 
+  /**
+   * Loads one of the auxiliary local-only Solar System Scope textures on demand
+   * (Sun, Saturn ring alpha, Venus cloud-top atmosphere, Earth night-lights, Earth clouds).
+   * Returns `null` while loading or if missing so callers cleanly keep their procedural fallback.
+   */
+  public getSscAuxiliaryTexture(
+    key: SscTextureKey,
+    onReady?: () => void
+  ): THREE.Texture | null {
+    const cached = this.sscAuxTextures.get(key);
+    if (cached) return cached;
+    if (this.disposed || this.sscAuxRequested.has(key) || typeof Image === 'undefined') {
+      return null;
+    }
+
+    this.sscAuxRequested.add(key);
+    const meta = SSC_TEXTURES[key];
+    const { primaryUrl } = resolveSscTextureUrl(key);
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+
+    img.onload = () => {
+      if (this.disposed) return;
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = meta.isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.wrapS = key === 'saturnRing' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = this.maxAnisotropy;
+      tex.needsUpdate = true;
+
+      this.sscAuxTextures.set(key, tex);
+      this.version += 1;
+      onReady?.();
+    };
+
+    img.onerror = () => {
+      // Missing local texture: leave unset so procedural fallback continues seamlessly.
+    };
+
+    img.src = primaryUrl;
+    return null;
+  }
+
   public dispose(): void {
     this.disposed = true;
     this.loadingIds.clear();
+    this.sscAuxRequested.clear();
+    for (const tex of this.sscAuxTextures.values()) {
+      tex.dispose();
+    }
+    this.sscAuxTextures.clear();
     for (const [bodyId, backup] of this.fullResBackups.entries()) {
       const active = this.bundles.get(bodyId);
       if (!active || active.map !== backup.map) backup.map.dispose();

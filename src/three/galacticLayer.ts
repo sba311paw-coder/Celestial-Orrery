@@ -26,7 +26,9 @@ import {
   BlackHoleRecord,
   getMilkyWayBlackHoleScenePosition,
   MILKY_WAY_BLACK_HOLES,
+  resolveEhtImageUrls,
 } from '../data/blackHoles';
+import { selectBlackHoleRaySteps } from '../data/blackHolePhysics';
 import {
   GALAXY_INTERIOR_SCENE_RADIUS,
   GalaxyInteriorObject,
@@ -38,6 +40,7 @@ import {
   NasaSupernovaRemnantAsset,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+import { isLowMemoryOrMobileDevice } from './realSkySphere';
 
 export interface GalacticLayerFrameUpdate {
   elapsed: number;
@@ -72,6 +75,8 @@ export interface GalacticLayerFrameUpdate {
   rotationSpeed?: number;
   turntableOrbit?: boolean;
   starGlowIntensity?: number;
+  /** When true (Smooth mode or XR on phones), show the self-hosted EHT photo on the in-place quad instead of running the GR shader */
+  useEhtImageQuad?: boolean;
 }
 
 export interface BuiltGalacticLayer {
@@ -2365,6 +2370,225 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     cwStemColAttr.needsUpdate = true;
   }
 
+  // -------------------------------------------------------------------------
+  // In-Place Camera-Facing Black Hole Quad (Sgr A* and M87*, one active at a time)
+  // Runs a lightweight WebGL1 Schwarzschild GR shader when approaching Sgr A* or M87*,
+  // or swaps to the self-hosted EHT radio image in Smooth mode and XR on phones.
+  // -------------------------------------------------------------------------
+  const inPlaceSteps = selectBlackHoleRaySteps({
+    isMobile: isLowMemoryOrMobileDevice(),
+    variant: 'in-place',
+  });
+  const inPlaceStepScale = (48.0 / inPlaceSteps).toFixed(4);
+  const inPlaceBhShaderMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uInclination: { value: (25 * Math.PI) / 180 },
+      uYaw: { value: 0.4 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      varying vec2 vUv;
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float uInclination;
+      uniform float uYaw;
+
+      vec3 blackbodyColor(float kelvin) {
+        float k = clamp(kelvin, 900.0, 40000.0);
+        float t = k * 0.01;
+        float r = t <= 66.0 ? 1.0 : 1.2929362 * pow(max(t - 60.0, 0.1), -0.1332048);
+        float g = t <= 66.0
+          ? 0.3900816 * log(max(t, 1.0)) - 0.6318414
+          : 1.1298909 * pow(max(t - 60.0, 0.1), -0.0755148);
+        float b = t >= 66.0
+          ? 1.0
+          : (t <= 19.0 ? 0.0 : 0.5432068 * log(max(t - 10.0, 1.0)) - 1.1962541);
+        float lowFade = clamp((k - 700.0) / 1400.0, 0.15, 1.0);
+        return clamp(vec3(r, g, b), 0.0, 1.0) * lowFade;
+      }
+
+      void main() {
+        vec2 p = vUv - 0.5;
+        float rad = length(p);
+        float edgeMask = smoothstep(0.5, 0.30, rad);
+        if (edgeMask <= 0.002 || uOpacity <= 0.002) {
+          discard;
+        }
+
+        float camDist = 18.0;
+        float inc = clamp(uInclination, 0.12, 1.45);
+        vec3 ro = vec3(
+          sin(inc) * sin(uYaw) * camDist,
+          cos(inc) * camDist,
+          sin(inc) * cos(uYaw) * camDist
+        );
+        vec3 fwd = normalize(-ro);
+        vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+        vec3 up = cross(right, fwd);
+        vec3 rd = normalize(fwd + (right * p.x + up * p.y) * 1.12);
+
+        vec3 pos = ro;
+        vec3 vel = rd;
+        vec3 accum = vec3(0.0);
+        float absorbed = 0.0;
+        float minR = 100.0;
+        float transmittance = 1.0;
+
+        const float R_ISCO = 3.0;
+        const float R_OUTER = 10.5;
+        const float NT_PEAK = 0.21384106;
+
+        for (int i = 0; i < ${inPlaceSteps}; i++) {
+          float r = length(pos);
+          minR = min(minR, r);
+          if (r <= 1.02) {
+            absorbed = 1.0;
+            break;
+          }
+          if (r > 26.0 && dot(pos, vel) > 0.0) {
+            break;
+          }
+          float stepLen = clamp((r - 0.92) * 0.21 * ${inPlaceStepScale}, 0.085, 0.95 * ${inPlaceStepScale});
+          vec3 L = cross(pos, vel);
+          float h2 = dot(L, L);
+          float r2 = r * r;
+          vec3 accel = -1.5 * h2 * pos / (r2 * r2 * r);
+          vec3 nextVel = normalize(vel + accel * stepLen);
+          vec3 nextPos = pos + normalize(vel + nextVel) * stepLen;
+
+          if ((pos.y > 0.0 && nextPos.y <= 0.0) || (pos.y < 0.0 && nextPos.y >= 0.0)) {
+            float tHit = abs(pos.y) / max(1e-5, abs(pos.y - nextPos.y));
+            vec3 hit = mix(pos, nextPos, tHit);
+            float hr = length(hit.xz);
+            if (hr > R_ISCO && hr <= R_OUTER) {
+              float ntRaw = pow(hr, -0.75) * pow(max(0.0, 1.0 - sqrt(R_ISCO / hr)), 0.25);
+              float tNorm = clamp(ntRaw / NT_PEAK, 0.0, 1.0);
+              float tEmitK = 1400.0 + 7800.0 * tNorm;
+              vec3 gasDir = normalize(vec3(-hit.z, 0.0, hit.x));
+              float cosPsi = clamp(dot(normalize(-vel), gasDir), -1.0, 1.0);
+              float beta = sqrt(1.0 / (2.0 * (hr - 1.0)));
+              float gFactor = sqrt(max(0.0, 1.0 - 1.5 / hr)) / max(0.20, 1.0 - beta * cosPsi);
+              float g2 = gFactor * gFactor;
+              float g4 = clamp(g2 * g2, 0.05, 8.5);
+              float angle = atan(hit.z, hit.x);
+              float rings = 0.72 + 0.28 * sin(hr * 8.0 + angle * 2.0 - uTime * 1.4);
+              float outerFade = smoothstep(R_OUTER, R_OUTER - 2.2, hr);
+              float emiss = pow(tNorm, 1.65) * outerFade * rings * g4 * 1.15;
+              accum += blackbodyColor(tEmitK * gFactor) * emiss * transmittance;
+              transmittance *= mix(0.68, 0.28, clamp(tNorm * 0.85, 0.0, 1.0));
+            }
+          }
+          pos = nextPos;
+          vel = nextVel;
+        }
+
+        float photonRing = exp(-pow((minR - 1.51) * 12.0, 2.0)) * (1.0 - absorbed * 0.45);
+        vec3 col = accum + blackbodyColor(6400.0) * photonRing * 0.62;
+        col = col / (col + vec3(0.92));
+        col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.05));
+
+        float lum = max(col.r, max(col.g, col.b));
+        float shadowAlpha = absorbed * 0.96;
+        float finalAlpha = clamp(max(shadowAlpha, lum * 1.35), 0.0, 1.0) * edgeMask * uOpacity;
+        gl_FragColor = vec4(col, finalAlpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+
+  const inPlaceBhImageMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: null as THREE.Texture | null },
+      uOpacity: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform sampler2D uMap;
+      uniform float uOpacity;
+      void main() {
+        float rad = length(vUv - 0.5);
+        float edgeMask = smoothstep(0.5, 0.30, rad);
+        if (edgeMask <= 0.002 || uOpacity <= 0.002) {
+          discard;
+        }
+        vec3 texCol = texture2D(uMap, vUv).rgb;
+        float lum = max(texCol.r, max(texCol.g, texCol.b));
+        float coreShadow = smoothstep(0.18, 0.08, rad) * 0.92;
+        float alpha = clamp(max(coreShadow, lum * 1.45), 0.0, 1.0) * edgeMask * uOpacity;
+        gl_FragColor = vec4(texCol, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+
+  const inPlaceBhGeo = new THREE.PlaneGeometry(1, 1);
+  const inPlaceBhQuad = new THREE.Mesh(inPlaceBhGeo, inPlaceBhShaderMat);
+  inPlaceBhQuad.name = 'in-place-black-hole-quad';
+  inPlaceBhQuad.visible = false;
+  inPlaceBhQuad.renderOrder = 14;
+  root.add(inPlaceBhQuad);
+
+  const ehtQuadTextures = new Map<'sgra' | 'm87', THREE.Texture>();
+  const ehtQuadRequested = new Set<'sgra' | 'm87'>();
+  const ehtQuadLoader = new THREE.TextureLoader();
+
+  function getOrLoadEhtQuadTexture(target: 'sgra' | 'm87'): THREE.Texture | null {
+    const cached = ehtQuadTextures.get(target);
+    if (cached) return cached;
+    if (ehtQuadRequested.has(target)) return null;
+    ehtQuadRequested.add(target);
+
+    const urls =
+      target === 'sgra'
+        ? resolveEhtImageUrls(
+            '/textures/eht/sgra-eht.jpg',
+            'https://cdn.eso.org/images/screen/eso2208-eht-mwa.jpg'
+          )
+        : resolveEhtImageUrls(
+            '/textures/eht/m87-eht.jpg',
+            'https://cdn.eso.org/images/screen/eso1907a.jpg'
+          );
+
+    const onLoaded = (tex: THREE.Texture) => {
+      if (galacticLayerDisposed) {
+        tex.dispose();
+        return;
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      ehtQuadTextures.set(target, tex);
+    };
+
+    ehtQuadLoader.load(urls.primaryUrl, onLoaded, undefined, () => {
+      if (galacticLayerDisposed) return;
+      ehtQuadLoader.load(urls.fallbackUrl, onLoaded, undefined, () => {
+        // Leave quad gracefully hidden/fallback if both local and proxy fail
+      });
+    });
+    return null;
+  }
+
   return {
     root,
     getGalaxyNodes: () => galaxyNodes,
@@ -2513,6 +2737,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       rotationSpeed = 1.0,
       turntableOrbit = false,
       starGlowIntensity = 1.0,
+      useEhtImageQuad = false,
     }) => {
       const clampedOpacity = THREE.MathUtils.clamp(opacity, 0, 1);
       root.visible = clampedOpacity > 0.005;
@@ -3093,6 +3318,86 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         hoverReticleGroup.scale.setScalar(hoverRadius);
         hoverRingMat.opacity = 0.68 * clampedOpacity;
       }
+
+      // In-place black hole quad: fade in ONE camera-facing quad when approaching Sgr A* or M87*
+      let bhQuadTarget: 'sgra' | 'm87' | null = null;
+      let bhQuadAlpha = 0;
+      let bhQuadSize = 10.5;
+      let bhQuadIncRad = (25 * Math.PI) / 180;
+
+      if (scaleMode === 'milky-way' && mwAlpha > 0.12 && showBlackHoles) {
+        const distSgrA = camera.position.length();
+        const proximityFade = 1.0 - THREE.MathUtils.smoothstep(distSgrA, 22, 68);
+        const alpha = proximityFade * mwAlpha;
+        if (alpha > 0.015) {
+          bhQuadTarget = 'sgra';
+          bhQuadAlpha = alpha;
+          bhQuadSize = 10.5;
+          bhQuadIncRad = (25 * Math.PI) / 180;
+          _tmpVec.set(0, 0, 0);
+        }
+      } else if (isDeepInside && enteredGalaxyId === 'gal-m87' && intAlpha > 0.12) {
+        const distM87Core = camera.position.length();
+        const proximityFade = 1.0 - THREE.MathUtils.smoothstep(distM87Core, 24, 76);
+        const alpha = proximityFade * intAlpha;
+        if (alpha > 0.015) {
+          bhQuadTarget = 'm87';
+          bhQuadAlpha = alpha;
+          bhQuadSize = 13.5;
+          bhQuadIncRad = (17 * Math.PI) / 180;
+          _tmpVec.set(0, 0, 0);
+        }
+      } else if (scaleMode === 'local-group' && !isDeepInside && lgAlpha > 0.12) {
+        const m87Node = galaxyNodeById.get('gal-m87');
+        const m87Visible =
+          m87Node && (visibleGalaxyIds === null || visibleGalaxyIds.has('gal-m87'));
+        if (m87Node && m87Visible) {
+          _tmpVec.set(m87Node.sceneX, m87Node.sceneY, m87Node.sceneZ);
+          if (localGroupGroup.rotation.y !== 0) {
+            _tmpVec.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
+          }
+          const distM87 = camera.position.distanceTo(_tmpVec);
+          const proximityFade = 1.0 - THREE.MathUtils.smoothstep(distM87, 16, 52);
+          const alpha = proximityFade * lgAlpha;
+          if (alpha > 0.015) {
+            bhQuadTarget = 'm87';
+            bhQuadAlpha = alpha;
+            bhQuadSize = 11.0;
+            bhQuadIncRad = (17 * Math.PI) / 180;
+          }
+        }
+      }
+
+      if (bhQuadTarget && bhQuadAlpha > 0.015) {
+        inPlaceBhQuad.position.copy(_tmpVec);
+        inPlaceBhQuad.quaternion.copy(camera.quaternion);
+        inPlaceBhQuad.scale.setScalar(bhQuadSize);
+
+        if (useEhtImageQuad) {
+          const ehtTex = getOrLoadEhtQuadTexture(bhQuadTarget);
+          if (ehtTex) {
+            if (inPlaceBhQuad.material !== inPlaceBhImageMat) {
+              inPlaceBhQuad.material = inPlaceBhImageMat;
+            }
+            inPlaceBhImageMat.uniforms.uMap.value = ehtTex;
+            inPlaceBhImageMat.uniforms.uOpacity.value = bhQuadAlpha;
+            inPlaceBhQuad.visible = true;
+          } else {
+            inPlaceBhQuad.visible = false;
+          }
+        } else {
+          if (inPlaceBhQuad.material !== inPlaceBhShaderMat) {
+            inPlaceBhQuad.material = inPlaceBhShaderMat;
+          }
+          inPlaceBhShaderMat.uniforms.uTime.value = elapsed;
+          inPlaceBhShaderMat.uniforms.uOpacity.value = bhQuadAlpha;
+          inPlaceBhShaderMat.uniforms.uInclination.value = bhQuadIncRad;
+          inPlaceBhShaderMat.uniforms.uYaw.value = 0.35 + elapsed * 0.07;
+          inPlaceBhQuad.visible = true;
+        }
+      } else {
+        inPlaceBhQuad.visible = false;
+      }
     },
     dispose: () => {
       galacticLayerDisposed = true;
@@ -3105,6 +3410,10 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           sn.model = null;
         }
       }
+      ehtQuadTextures.forEach((tex) => tex.dispose());
+      ehtQuadTextures.clear();
+      inPlaceBhShaderMat.dispose();
+      inPlaceBhImageMat.dispose();
       sharedGlowTex.dispose();
       bhAmberTex.dispose();
       bhCyanTex.dispose();

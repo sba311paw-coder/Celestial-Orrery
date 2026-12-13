@@ -39,6 +39,7 @@ import {
   getExtragalacticBlackHoleByHostGalaxyId,
   MILKY_WAY_BLACK_HOLES,
   NASA_SVS_BLACK_HOLE_GUIDE,
+  resolveEhtImageUrls,
 } from '../data/blackHoles';
 import {
   computeBlackHolePhysics,
@@ -402,8 +403,13 @@ const BlackHoleScienceDetails: React.FC<{
     [blackHole.massSolar, blackHole.distanceLy]
   );
 
-  const ehtSrc = blackHole.ehtImage ? buildSpaceImageProxyUrl(blackHole.ehtImage.imageUrl) : null;
-  const svsSrc = buildSpaceImageProxyUrl(NASA_SVS_BLACK_HOLE_GUIDE.imageUrl);
+  const ehtUrls = blackHole.ehtImage
+    ? resolveEhtImageUrls(blackHole.ehtImage.localImageUrl, blackHole.ehtImage.imageUrl)
+    : null;
+  const svsUrls = resolveEhtImageUrls(
+    NASA_SVS_BLACK_HOLE_GUIDE.localImageUrl,
+    NASA_SVS_BLACK_HOLE_GUIDE.imageUrl
+  );
 
   return (
     <div className="space-y-2">
@@ -450,7 +456,7 @@ const BlackHoleScienceDetails: React.FC<{
             {formatBhLength(physics.shadowDiameterKm)}
           </div>
           <div className="text-[9px] text-slate-400 truncate">
-            Apparent: {formatBhAngularMicroarcsec(physics.shadowAngularMicroarcsec)}
+            Predicted: {formatBhAngularMicroarcsec(physics.shadowAngularMicroarcsec)}
           </div>
         </div>
         <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
@@ -470,12 +476,36 @@ const BlackHoleScienceDetails: React.FC<{
         </div>
       </div>
 
+      {/* Predicted Shadow vs EHT Measured Ring comparison */}
+      <div className="rounded-lg border border-slate-800/90 bg-[#080f1d] px-2.5 py-2 space-y-1 text-[10px]">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-slate-400">Predicted shadow from mass and distance:</span>
+          <span className="font-mono-tabular font-semibold text-orange-200 shrink-0">
+            {formatBhAngularMicroarcsec(physics.shadowAngularMicroarcsec)}
+          </span>
+        </div>
+        {blackHole.ehtImage && (
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-slate-400">EHT measured ring:</span>
+            <span className="font-mono-tabular font-semibold text-amber-200 text-right">
+              {blackHole.ehtImage.measuredRingShort}
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* Real Event Horizon Telescope Radio Image (Sgr A* & M87*) */}
-      {blackHole.ehtImage && ehtSrc && (
+      {blackHole.ehtImage && ehtUrls && (
         <div className="rounded-lg border border-amber-500/35 bg-[#080d1a] overflow-hidden">
           <div className="relative bg-black">
             <img
-              src={ehtSrc}
+              src={ehtUrls.primaryUrl}
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.dataset.fallbackApplied === '1') return;
+                img.dataset.fallbackApplied = '1';
+                img.src = ehtUrls.fallbackUrl;
+              }}
               alt={`${blackHole.name} — Event Horizon Telescope radio image`}
               loading="lazy"
               className="w-full h-28 object-cover"
@@ -486,9 +516,14 @@ const BlackHoleScienceDetails: React.FC<{
           </div>
           <div className="p-2 space-y-1 text-[10px]">
             <div className="text-amber-200/95 font-medium">
-              Measured EHT ring: {blackHole.ehtImage.measuredRingUas}
+              EHT measured ring: {blackHole.ehtImage.measuredRingUas}
             </div>
             <p className="text-slate-400 leading-snug">{blackHole.ehtImage.caption}</p>
+            {blackHole.newsLine && (
+              <p className="text-[10px] text-cyan-200/90 bg-cyan-950/35 border border-cyan-500/25 rounded px-2 py-1.5 leading-snug">
+                {blackHole.newsLine}
+              </p>
+            )}
             <div className="flex items-center justify-between gap-2 pt-0.5 text-[9px] text-slate-400">
               <span className="truncate">
                 {blackHole.ehtImage.credit} · {blackHole.ehtImage.license}
@@ -525,7 +560,13 @@ const BlackHoleScienceDetails: React.FC<{
         className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-800/85 bg-[#090f1e] hover:border-cyan-400/45 transition-colors group"
       >
         <img
-          src={svsSrc}
+          src={svsUrls.primaryUrl}
+          onError={(e) => {
+            const img = e.currentTarget;
+            if (img.dataset.fallbackApplied === '1') return;
+            img.dataset.fallbackApplied = '1';
+            img.src = svsUrls.fallbackUrl;
+          }}
           alt="NASA SVS 13326 labeled accretion disk diagram"
           loading="lazy"
           className="w-16 h-11 rounded object-cover border border-slate-800 shrink-0 bg-black"

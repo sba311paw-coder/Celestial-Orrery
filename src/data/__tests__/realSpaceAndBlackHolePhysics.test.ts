@@ -306,13 +306,16 @@ describe('Honest planetary surface maps, galaxy search queries & credits', () =>
     expect(hasRealSurfaceMap('jupiter')).toBe(true);
     expect(hasRealSurfaceMap('saturn')).toBe(true);
 
-    expect(PLANETARY_ALBEDO_CATALOG.mercury.mapKind).toBe('procedural');
-    expect(PLANETARY_ALBEDO_CATALOG.mercury.assetUrl).toBeUndefined();
-    expect(hasRealSurfaceMap('mercury')).toBe(false);
+    expect(PLANETARY_ALBEDO_CATALOG.mercury.mapKind).toBe('photographic');
+    expect(PLANETARY_ALBEDO_CATALOG.mercury.assetUrl).toBe('/textures/ssc/2k_mercury.jpg');
+    expect(hasRealSurfaceMap('mercury')).toBe(true);
 
-    expect(PLANETARY_ALBEDO_CATALOG.uranus.mapKind).toBe('procedural');
-    expect(PLANETARY_ALBEDO_CATALOG.uranus.assetUrl).toBeUndefined();
-    expect(hasRealSurfaceMap('uranus')).toBe(false);
+    expect(PLANETARY_ALBEDO_CATALOG.uranus.mapKind).toBe('photographic');
+    expect(PLANETARY_ALBEDO_CATALOG.uranus.assetUrl).toBe('/textures/ssc/2k_uranus.jpg');
+    expect(hasRealSurfaceMap('uranus')).toBe(true);
+
+    // Exoplanets without direct global spacecraft maps remain procedural
+    expect(hasRealSurfaceMap('trappist-e')).toBe(false);
   });
 
   it('produces meaningful NASA search queries for galaxies and maintains complete credit entries', () => {

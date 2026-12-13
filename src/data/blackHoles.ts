@@ -13,6 +13,7 @@ import {
   mapMilkyWayKlyToScene,
   SOLAR_GALACTOCENTRIC_RADIUS_KLY,
 } from './galacticCatalog';
+import { apiUrl } from '../utils/apiUrl';
 
 export type BlackHoleCategory =
   | 'dormant-stellar'
@@ -63,14 +64,26 @@ export interface BlackHoleRecord {
   highlights: string;
   /** Explicit public-domain / open-science source */
   publicDomainSource: string;
+  /** Published or model-favoured viewing inclination in degrees from the spin/jet axis */
+  viewingInclinationDeg?: number;
+  /** Human-readable viewing inclination note */
+  viewingInclinationLabel?: string;
+  /** Optional concise recent-discovery update line */
+  newsLine?: string;
   /** Optional real Event Horizon Telescope radio-interferometry image (M87*, Sgr A*) */
   ehtImage?: BlackHoleEhtImage;
 }
 
 export interface BlackHoleEhtImage {
+  /** Self-hosted static path under /textures/eht/ (loaded first, no live proxy hit) */
+  localImageUrl: string;
+  /** Original upstream allowlisted URL used only as proxy fallback */
   imageUrl: string;
   sourcePageUrl: string;
   measuredRingUas: string;
+  measuredRingShort: string;
+  /** Square-cropped angular field of view in microarcseconds (µas) for matched scale comparison */
+  fieldOfViewUas: number;
   credit: string;
   license: string;
   caption: string;
@@ -78,6 +91,7 @@ export interface BlackHoleEhtImage {
 
 export const NASA_SVS_BLACK_HOLE_GUIDE = {
   title: 'How a black hole bends light (NASA SVS 13326)',
+  localImageUrl: '/textures/eht/nasa-svs-13326-bh-labeled.jpg',
   imageUrl: 'https://svs.gsfc.nasa.gov/vis/a010000/a013300/a013326/BH_labeled.jpg',
   sourcePageUrl: 'https://svs.gsfc.nasa.gov/13326',
   credit: "NASA's Goddard Space Flight Center/Jeremy Schnittman",
@@ -85,6 +99,41 @@ export const NASA_SVS_BLACK_HOLE_GUIDE = {
   summary:
     'Annotated relativistic visualization showing the photon ring, Doppler-beamed accretion disk, and gravitationally lensed far side of the disk.',
 } as const;
+
+/**
+ * Resolves the local-first self-hosted URL for EHT and NASA SVS black hole images,
+ * falling back to the safe /api/space-image proxy only if the local asset is unavailable.
+ */
+export function resolveEhtImageUrls(
+  localImageUrl: string,
+  remoteImageUrl: string
+): { primaryUrl: string; fallbackUrl: string } {
+  return {
+    primaryUrl: localImageUrl,
+    fallbackUrl: apiUrl(`/api/space-image?src=${encodeURIComponent(remoteImageUrl)}`),
+  };
+}
+
+/**
+ * Returns the default viewing inclination (degrees from the polar/jet axis)
+ * for a given black hole: M87* = 17° (published jet angle), Sgr A* = 25° (model-favoured),
+ * and 60° for all other catalog black holes.
+ */
+export function getBlackHoleDefaultInclination(bh: BlackHoleRecord): {
+  deg: number;
+  label: string;
+} {
+  if (typeof bh.viewingInclinationDeg === 'number' && Number.isFinite(bh.viewingInclinationDeg)) {
+    return {
+      deg: bh.viewingInclinationDeg,
+      label: bh.viewingInclinationLabel ?? `${bh.viewingInclinationDeg}°`,
+    };
+  }
+  return {
+    deg: 60,
+    label: '60° (default inclined view)',
+  };
+}
 
 const DEG_TO_RAD = Math.PI / 180;
 /** Schwarzschild radius of 1 Solar mass: 2 G M☉ / c² ≈ 2.95325008 km */
@@ -370,14 +419,19 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     highlights:
       'Our galaxy’s central supermassive black hole; EHT polarized imaging (2024) revealed organized spiraling magnetic fields threading the photon ring.',
     publicDomainSource: 'Event Horizon Telescope & ESO VLTI GRAVITY (Open Science)',
+    viewingInclinationDeg: 25,
+    viewingInclinationLabel: '25° (model-favoured)',
     ehtImage: {
+      localImageUrl: '/textures/eht/sgra-eht.jpg',
       imageUrl: 'https://cdn.eso.org/images/screen/eso2208-eht-mwa.jpg',
       sourcePageUrl: 'https://www.eso.org/public/images/eso2208-eht-mwa/',
-      measuredRingUas: '≈ 51.8 µas (EHT 1.3 mm VLBI)',
+      measuredRingUas: '51.8 ± 2.3 µas (EHT 2022)',
+      measuredRingShort: '51.8 ± 2.3 µas (EHT 2022)',
+      fieldOfViewUas: 130,
       credit: 'EHT Collaboration',
       license: 'CC BY 4.0',
       caption:
-        'First direct Event Horizon Telescope radio image of Sagittarius A*, showing a glowing emission ring surrounding the central dark shadow.',
+        'First direct Event Horizon Telescope 1.3 mm radio image of Sagittarius A* (2022), showing a glowing emission ring surrounding the central dark shadow.',
     },
   }),
   // --- Extragalactic Supermassive Black Holes (linked to Neighbor Galaxies) ---
@@ -467,9 +521,9 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     categoryLabel: 'Supermassive BH',
     scope: 'extragalactic',
     massSolar: 6_500_000_000,
-    massLabel: '6.5 × 10⁹ M☉',
-    distanceLy: 53_500_000,
-    distanceLabel: '53.5 Mly',
+    massLabel: '(6.5 ± 0.7) × 10⁹ M☉',
+    distanceLy: 54_794_000,
+    distanceLabel: '16.8 Mpc (~54.8 Mly)',
     constellation: 'Virgo',
     galLonDeg: 283.78,
     galLatDeg: 74.49,
@@ -478,20 +532,27 @@ export const BLACK_HOLES_CATALOG: BlackHoleRecord[] = [
     galZ_kly: 0,
     hostGalaxyId: 'gal-m87',
     discoveryMethod: 'Event Horizon Telescope VLBI',
-    yearLabel: '2019 · 2024 Multi-Epoch',
+    yearLabel: '2019 · 2025 Multi-Epoch',
     environmentLabel: '5,000-ly relativistic plasma jet · Shadow larger than Solar System',
     colorHex: '#f59e0b',
     highlights:
       'First black hole shadow ever directly imaged; its Schwarzschild radius (~128 AU) exceeds the entire Solar System heliopause.',
     publicDomainSource: 'Event Horizon Telescope & NASA Chandra (Open Science)',
+    viewingInclinationDeg: 17,
+    viewingInclinationLabel: '17° from jet direction',
+    newsLine:
+      'EHT 2017, 2018 & 2021 observations show the ring size stayed steady at 43.9 ± 0.6 µas (A&A, Dec 2025) while the magnetic-field pattern flipped direction, and 2021 data gave the first EHT view of the jet’s base (Sep 2025).',
     ehtImage: {
+      localImageUrl: '/textures/eht/m87-eht.jpg',
       imageUrl: 'https://cdn.eso.org/images/screen/eso1907a.jpg',
       sourcePageUrl: 'https://www.eso.org/public/images/eso1907a/',
-      measuredRingUas: '≈ 42 µas (EHT 1.3 mm VLBI)',
+      measuredRingUas: '43.9 ± 0.6 µas (2017–2021 steady, A&A Dec 2025; 42 ± 3 µas in 2017)',
+      measuredRingShort: '43.9 ± 0.6 µas (2017–2021; 42 ± 3 µas in 2017)',
+      fieldOfViewUas: 100,
       credit: 'EHT Collaboration',
       license: 'CC BY 4.0',
       caption:
-        'Historic 2019 Event Horizon Telescope image of M87*, showing a bright asymmetric lensed ring around a 6.5-billion-solar-mass shadow.',
+        'Event Horizon Telescope 1.3 mm radio image of M87* (2017 epoch shown), with multi-year 2017/2018/2021 data confirming a steady ring diameter around the 6.5-billion-solar-mass shadow.',
     },
   },
   {

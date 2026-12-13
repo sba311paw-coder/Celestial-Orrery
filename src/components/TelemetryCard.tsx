@@ -95,6 +95,8 @@ interface TelemetryCardProps {
   surfaceMaterialSource?: SurfaceMaterialSource;
   bodyMaterialOverrides?: Record<string, SurfaceMaterialSource>;
   onSetBodyMaterialOverride?: (bodyId: string, source: SurfaceMaterialSource | null) => void;
+  venusShowMagellanSurface?: boolean;
+  onToggleVenusMagellanSurface?: () => void;
   onSelectBody: (bodyId: string | null) => void;
   onSelectMoon?: (bodyId: string, moonId: string) => void;
   onResetOverview: () => void;
@@ -156,6 +158,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   surfaceMaterialSource = 'procedural',
   bodyMaterialOverrides = EMPTY_BODY_MATERIAL_OVERRIDES,
   onSetBodyMaterialOverride,
+  venusShowMagellanSurface = false,
+  onToggleVenusMagellanSurface,
   onSelectBody,
   onSelectMoon,
   onResetOverview,
@@ -2083,18 +2087,51 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     className={`font-mono-tabular text-right truncate ${
                       effSrc === 'albedo-map' ? 'text-emerald-300' : 'text-cyan-200'
                     }`}
-                    title={effSrc === 'albedo-map' ? planetAlbedo.missionSource : "Procedural (artist's model)"}
+                    title={
+                      effSrc === 'albedo-map'
+                        ? activeBody.id === 'venus' && !venusShowMagellanSurface
+                          ? 'Solar System Scope Venus cloud-top atmosphere (CC BY 4.0)'
+                          : planetAlbedo.missionSource
+                        : "Procedural (artist's model)"
+                    }
                   >
-                    {effSrc === 'albedo-map' ? planetAlbedo.shortDatasetLabel : "Procedural (artist's model)"}
+                    {effSrc === 'albedo-map'
+                      ? activeBody.id === 'venus' && !venusShowMagellanSurface
+                        ? 'Venus Cloud-Top Atmosphere'
+                        : planetAlbedo.shortDatasetLabel
+                      : "Procedural (artist's model)"}
                   </span>
                 </div>
+                {activeBody.id === 'venus' && effSrc === 'albedo-map' && onToggleVenusMagellanSurface && (
+                  <button
+                    type="button"
+                    aria-pressed={venusShowMagellanSurface}
+                    onClick={onToggleVenusMagellanSurface}
+                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded border text-[10px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                      venusShowMagellanSurface
+                        ? 'border-amber-400/55 bg-amber-500/18 text-amber-200 hover:bg-amber-500/25'
+                        : 'border-slate-700/80 bg-[#070d18] text-slate-200 hover:border-amber-400/45 hover:text-amber-200'
+                    }`}
+                  >
+                    <span>
+                      {venusShowMagellanSurface
+                        ? 'Showing surface (Magellan radar)'
+                        : 'See surface (Magellan radar)'}
+                    </span>
+                    <span className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                      {venusShowMagellanSurface ? 'Cloud Tops' : 'Radar'}
+                    </span>
+                  </button>
+                )}
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
                   <span>Geometric Albedo {formatAlbedoValue(planetAlbedo.geometricAlbedo)}</span>
                   <span>Bond {formatAlbedoValue(planetAlbedo.bondAlbedo)}</span>
                 </div>
                 <p className="text-[10px] text-slate-400 leading-snug">
                   {effSrc === 'albedo-map'
-                    ? `${planetAlbedo.missionSource} — ${planetAlbedo.spectralNote}.`
+                    ? activeBody.id === 'venus' && !venusShowMagellanSurface
+                      ? 'Showing thick sulfuric-acid cloud-top atmosphere (Textures: Solar System Scope, CC BY 4.0). Toggle above to view NASA Magellan radar surface.'
+                      : `${planetAlbedo.missionSource} — ${planetAlbedo.spectralNote}.`
                     : `Procedural (artist's model) active; switch to Real Map for ${planetAlbedo.shortDatasetLabel}.`}
                 </p>
               </div>

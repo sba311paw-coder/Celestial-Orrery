@@ -74,6 +74,7 @@ export interface OrreryDisplaySettings {
   surfaceColorMode: SurfaceColorMode;
   surfaceMaterialSource: SurfaceMaterialSource;
   bodyMaterialOverrides: Record<string, SurfaceMaterialSource>;
+  venusShowMagellanSurface: boolean;
   showPlanetInterior: boolean;
   vrEnvironment: VrEnvironmentId;
   vrEnvironmentDesktopPreview: boolean;
@@ -152,6 +153,7 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   surfaceColorMode: 'true-color',
   surfaceMaterialSource: 'albedo-map',
   bodyMaterialOverrides: {},
+  venusShowMagellanSurface: false,
   showPlanetInterior: true,
   vrEnvironment: DEFAULT_VR_ENVIRONMENT,
   vrEnvironmentDesktopPreview: true,

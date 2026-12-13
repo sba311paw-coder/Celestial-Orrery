@@ -30,7 +30,7 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     credit: 'Event Horizon Telescope Collaboration',
     license: 'CC BY 4.0',
     description:
-      '1.3 mm VLBI horizon-scale radio image of the 6.5-billion-solar-mass supermassive black hole in Messier 87 (~42 µas emission ring).',
+      'Self-hosted 1.3 mm VLBI horizon-scale radio image of the (6.5 ± 0.7) × 10⁹ M☉ black hole in Messier 87 at 16.8 Mpc (42 ± 3 µas in 2017; 43.9 ± 0.6 µas steady across 2017, 2018 & 2021, A&A Dec 2025).',
     url: 'https://www.eso.org/public/images/eso1907a/',
   },
   {
@@ -40,7 +40,7 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     credit: 'Event Horizon Telescope Collaboration',
     license: 'CC BY 4.0',
     description:
-      '1.3 mm VLBI horizon-scale radio image of the Milky Way central black hole (~51.8 µas emission ring).',
+      'Self-hosted 1.3 mm VLBI horizon-scale radio image of the 4.30 × 10⁶ M☉ Milky Way central black hole (51.8 ± 2.3 µas emission ring, EHT 2022).',
     url: 'https://www.eso.org/public/images/eso2208-eht-mwa/',
   },
   {
@@ -57,20 +57,20 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     id: 'nasa-3d-resources',
     title: 'Planetary & Lunar Surface Maps, Asteroid Shapes, and 3D Spacecraft (NASA-3D-Resources)',
     category: 'Real Photo / Mosaic',
-    credit: 'NASA (Earth, Moon, Mars, Venus, Jupiter, Saturn, Neptune, Bennu, Kleopatra, Toutatis & spacecraft 3D assets)',
+    credit: 'NASA (Earth, Moon, Mars, Venus Magellan radar, Jupiter, Saturn, Neptune, Bennu, Kleopatra, Toutatis & spacecraft 3D assets)',
     license: 'NASA Public Domain',
     description:
-      'Self-hosted copies of 29 public-domain NASA global mosaics, spacecraft GLBs, and asteroid STL shape models served from /nasa/ with /api/nasa-3d/* fallback. Mercury, Uranus, and exoplanets remain clearly labelled procedural models.',
+      'Self-hosted copies of 29 public-domain NASA global mosaics, spacecraft GLBs, and asteroid STL shape models served from /nasa/ with /api/nasa-3d/* fallback. Exoplanets remain clearly labelled procedural models.',
     url: 'https://github.com/nasa/NASA-3D-Resources',
   },
   {
     id: 'solar-system-scope-textures',
-    title: 'Solar System Scope Planet & Sky Textures',
+    title: 'Solar System Scope Planet, Sun, Ring, Cloud & Night-Lights Textures',
     category: 'Real Photo / Mosaic',
     credit: 'Textures: Solar System Scope, CC BY 4.0',
     license: 'CC BY 4.0',
     description:
-      'Optional CC BY 4.0 planetary, Earth clouds/night-lights, Venus atmosphere, and Saturn ring textures supported under /textures/ssc/ (with automatic fallback to NASA maps and procedural shaders when absent).',
+      'Uses 7 Solar System Scope 2K textures (Sun photosphere, Mercury, Uranus, Saturn radial ring alpha, Venus cloud-top atmosphere, Earth night-side city lights, and Earth cloud cover) served locally from /textures/ssc/ with procedural fallback if unavailable.',
     url: 'https://www.solarsystemscope.com/textures',
   },
   {

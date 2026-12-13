@@ -142,3 +142,179 @@ export function formatHawkingTemp(tempK: number): string {
   if (!Number.isFinite(tempK) || tempK <= 0) return '—';
   return `${tempK.toExponential(2)} K`;
 }
+
+/** Non-spinning Schwarzschild ISCO radius in units of R_s */
+export const SCHWARZSCHILD_ISCO_RS = 3.0;
+
+/** Radius (in R_s) where the Novikov-Thorne thin-disk temperature profile peaks: (49/36) * 3 = 49/12 ≈ 4.0833 R_s */
+export const NOVIKOV_THORNE_PEAK_RS = 49 / 12;
+
+/** Typical Event Horizon Telescope 1.3 mm VLBI angular resolution (FWHM) in microarcseconds */
+export const EHT_BEAM_FWHM_UAS = 20;
+
+const FWHM_TO_SIGMA = 1 / (2 * Math.sqrt(2 * Math.LN2));
+
+const NOVIKOV_THORNE_RAW_PEAK =
+  Math.pow(NOVIKOV_THORNE_PEAK_RS, -0.75) *
+  Math.pow(1 - Math.sqrt(SCHWARZSCHILD_ISCO_RS / NOVIKOV_THORNE_PEAK_RS), 0.25);
+
+/**
+ * Normalized Novikov-Thorne thin-disk effective temperature profile for a non-spinning
+ * Schwarzschild black hole:
+ *   T(r) ∝ r^(-3/4) * (1 - sqrt(r_isco / r))^(1/4)
+ * Returns 0 at and inside r_isco (default 3 R_s) and peaks at 1.0 at r = (49/36) * r_isco ≈ 4.0833 R_s.
+ */
+export function computeNovikovThorneTempNormalized(
+  rOverRs: number,
+  rIscoRs: number = SCHWARZSCHILD_ISCO_RS
+): number {
+  if (!Number.isFinite(rOverRs) || !Number.isFinite(rIscoRs) || rIscoRs <= 0) return 0;
+  if (rOverRs <= rIscoRs) return 0;
+  const innerFactor = 1 - Math.sqrt(rIscoRs / rOverRs);
+  if (innerFactor <= 0) return 0;
+  const raw = Math.pow(rOverRs, -0.75) * Math.pow(innerFactor, 0.25);
+  const peakR = (49 / 36) * rIscoRs;
+  const peakRaw =
+    rIscoRs === SCHWARZSCHILD_ISCO_RS
+      ? NOVIKOV_THORNE_RAW_PEAK
+      : Math.pow(peakR, -0.75) * Math.pow(1 - Math.sqrt(rIscoRs / peakR), 0.25);
+  return peakRaw > 0 ? Math.min(1, raw / peakRaw) : 0;
+}
+
+/**
+ * Local orbital speed β = v/c for a circular geodesic orbit around a Schwarzschild
+ * black hole, measured by a local static observer:
+ *   β = sqrt(R_s / (2 * (r - R_s)))
+ */
+export function computeCircularOrbitBeta(rOverRs: number): number {
+  if (!Number.isFinite(rOverRs) || rOverRs <= 1.5) return 0;
+  return Math.sqrt(1 / (2 * (rOverRs - 1)));
+}
+
+/**
+ * Exact Schwarzschild circular-orbit frequency shift factor g = ν_obs / ν_emit:
+ *   g = sqrt(1 - 1.5 * R_s / r) / (1 - β * cos(ψ))
+ * where β = sqrt(R_s / (2 * (r - R_s))) and ψ is the angle between the photon
+ * propagation direction toward the observer and the gas velocity vector
+ * (cosPsi > 0 approaching side, cosPsi < 0 receding side, cosPsi = 0 transverse).
+ */
+export function computeSchwarzschildShiftFactor(rOverRs: number, cosPsi: number): number {
+  if (!Number.isFinite(rOverRs) || rOverRs <= 1.5) return 0;
+  const clampedCos = Math.max(-1, Math.min(1, Number.isFinite(cosPsi) ? cosPsi : 0));
+  const gravAndTransverse = Math.sqrt(Math.max(0, 1 - 1.5 / rOverRs));
+  const beta = computeCircularOrbitBeta(rOverRs);
+  const denom = Math.max(0.12, 1 - beta * clampedCos);
+  return gravAndTransverse / denom;
+}
+
+/**
+ * Relativistic bolometric surface-brightness scaling from Liouville's theorem:
+ *   I_obs / I_emit = g^4
+ */
+export function computeObservedDiskIntensityFactor(g: number): number {
+  if (!Number.isFinite(g) || g <= 0) return 0;
+  const g2 = g * g;
+  return g2 * g2;
+}
+
+/**
+ * Smooth Planckian blackbody Kelvin-to-linear-RGB ramp (deep red → amber → white → blue-white),
+ * matching the WebGL black hole accretion disk shader.
+ */
+export function blackbodyKelvinToRgb(kelvin: number): [number, number, number] {
+  const k = Math.max(900, Math.min(40000, Number.isFinite(kelvin) ? kelvin : 1500));
+  const t = k / 100;
+
+  let r: number;
+  if (t <= 66) {
+    r = 1.0;
+  } else {
+    r = 1.292936186 * Math.pow(t - 60, -0.1332047592);
+  }
+
+  let g: number;
+  if (t <= 66) {
+    g = 0.3900815788 * Math.log(t) - 0.6318414438;
+  } else {
+    g = 1.129890861 * Math.pow(t - 60, -0.0755148492);
+  }
+
+  let b: number;
+  if (t >= 66) {
+    b = 1.0;
+  } else if (t <= 19) {
+    b = 0.0;
+  } else {
+    b = 0.5432067891 * Math.log(t - 10) - 1.1962540891;
+  }
+
+  // Deep-red dim tail below 1800 K so outer cool disk fades cleanly through crimson
+  const lowTempFade = Math.max(0.15, Math.min(1.0, (k - 700) / 1400));
+  return [
+    Math.max(0, Math.min(1, r)) * lowTempFade,
+    Math.max(0, Math.min(1, g)) * lowTempFade,
+    Math.max(0, Math.min(1, b)) * lowTempFade,
+  ];
+}
+
+/**
+ * Selects the geodesic ray-marching step count by device class:
+ * - Close-up modal: 160 steps on desktop, 64 steps on phones and XR headsets.
+ * - In-place 3D galaxy quad: 48 steps on desktop, 32 steps on phones and XR headsets.
+ */
+export function selectBlackHoleRaySteps(options: {
+  isMobile: boolean;
+  isXr?: boolean;
+  variant?: 'modal' | 'in-place';
+}): number {
+  const constrained = Boolean(options.isMobile || options.isXr);
+  if (options.variant === 'in-place') {
+    return constrained ? 32 : 48;
+  }
+  return constrained ? 64 : 160;
+}
+
+/**
+ * Computes the half-width of the simulation frame (in Schwarzschild radii R_s)
+ * needed to match a square EHT image of angular width `fovUas` for a black hole
+ * whose critical shadow diameter (3√3 R_s) subtends `shadowAngularMicroarcsec`.
+ */
+export function computeSimulationHalfSpanRs(
+  fovUas: number,
+  shadowAngularMicroarcsec: number
+): number {
+  if (
+    !Number.isFinite(fovUas) ||
+    !Number.isFinite(shadowAngularMicroarcsec) ||
+    fovUas <= 0 ||
+    shadowAngularMicroarcsec <= 0
+  ) {
+    return 11.0;
+  }
+  const shadowRadiusRs = SCHWARZSCHILD_SHADOW_DIAMETER_FACTOR * 0.5;
+  return (fovUas / shadowAngularMicroarcsec) * shadowRadiusRs;
+}
+
+/**
+ * Converts a Gaussian beam FWHM in microarcseconds (e.g. ~20 µas for EHT 1.3 mm VLBI)
+ * into a CSS blur standard deviation in pixels for a canvas of `widthPx` spanning `fovUas`.
+ */
+export function computeGaussianSigmaPxForFwhm(
+  fwhmUas: number,
+  fovUas: number,
+  widthPx: number
+): number {
+  if (
+    !Number.isFinite(fwhmUas) ||
+    !Number.isFinite(fovUas) ||
+    !Number.isFinite(widthPx) ||
+    fwhmUas <= 0 ||
+    fovUas <= 0 ||
+    widthPx <= 0
+  ) {
+    return 0;
+  }
+  const sigmaUas = fwhmUas * FWHM_TO_SIGMA;
+  return (sigmaUas / fovUas) * widthPx;
+}
+

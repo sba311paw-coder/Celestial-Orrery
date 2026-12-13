@@ -3508,11 +3508,12 @@ describe('Dynamic surface material system (Procedural vs. Real-World Planetary A
       expect(desc.mapKind).toBe('photographic');
       expect(desc.assetUrl).toMatch(/^\/api\/nasa-3d\//);
     }
-    // Mercury & Uranus stay honestly procedural with no fake NASA mosaic asset
-    for (const procId of ['mercury', 'uranus']) {
-      const desc = PLANETARY_ALBEDO_CATALOG[procId];
-      expect(desc.mapKind).toBe('procedural');
-      expect(desc.assetUrl).toBeUndefined();
+    // Mercury & Uranus use self-hosted Solar System Scope CC BY 4.0 textures (local-first, procedural fallback if missing)
+    for (const sscId of ['mercury', 'uranus']) {
+      const desc = PLANETARY_ALBEDO_CATALOG[sscId];
+      expect(desc.mapKind).toBe('photographic');
+      expect(desc.assetUrl).toBe(`/textures/ssc/2k_${sscId}.jpg`);
+      expect(desc.missionSource).toContain('CC BY 4.0');
     }
 
     const solar = STAR_SYSTEMS.find((s) => s.id === 'solar')!;

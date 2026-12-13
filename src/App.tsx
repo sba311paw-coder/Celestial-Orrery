@@ -5608,6 +5608,13 @@ export default function App() {
               };
             })
           }
+          venusShowMagellanSurface={displaySettings.venusShowMagellanSurface}
+          onToggleVenusMagellanSurface={() =>
+            setDisplaySettings((prev) => ({
+              ...prev,
+              venusShowMagellanSurface: !prev.venusShowMagellanSurface,
+            }))
+          }
           onSelectBody={handleSelectBody}
           onSelectMoon={handleSelectMoon}
           onResetOverview={handleResetOverview}

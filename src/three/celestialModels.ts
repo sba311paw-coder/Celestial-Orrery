@@ -348,6 +348,9 @@ export interface BuiltPlanet {
   trueColorMap: THREE.Texture;
   proceduralBumpMap: THREE.Texture;
   proceduralRoughnessMap: THREE.Texture;
+  proceduralCloudMap: THREE.Texture | null;
+  proceduralNightLightsMap: THREE.Texture | null;
+  proceduralRingMap: THREE.Texture | null;
   getFalseAlbedoMap: () => THREE.Texture;
   baseBumpScale: number;
   baseRoughness: number;
@@ -359,7 +362,10 @@ export interface BuiltPlanet {
   appliedSurfaceMode: SurfaceColorMode;
   appliedMaterialSource: SurfaceMaterialSource;
   appliedAlbedoVersion: number;
+  appliedVenusMagellanSurface: boolean;
   nightLightsUniform: { value: number } | null;
+  nightLightsMapUniform: { value: THREE.Texture | null } | null;
+  ringShadowMapUniform: { value: THREE.Texture | null } | null;
   ringShadowPosUniform: { value: THREE.Vector3 } | null;
   ringDynamicLightingUniform: { value: number } | null;
   ringStarRadiusUniform: { value: number } | null;
@@ -372,6 +378,8 @@ export interface BuiltStar {
   root: THREE.Group;
   photosphere: THREE.Mesh;
   photosphereMaterial: THREE.ShaderMaterial;
+  appliedSurfaceSource: SurfaceMaterialSource;
+  appliedAlbedoVersion: number;
   chromosphere: THREE.Mesh;
   chromosphereMaterial: THREE.ShaderMaterial;
   coronaSprite: THREE.Sprite;
@@ -397,7 +405,11 @@ export interface BuiltAsteroidBelt {
 /**
  * Remaps RingGeometry UVs from planar to radial (u: 0 inner -> 1 outer, v: angle).
  */
-function applyRadialRingUVs(geo: THREE.RingGeometry, innerR: number, outerR: number): void {
+export function applyRadialRingUVs(
+  geo: THREE.RingGeometry,
+  innerR: number,
+  outerR: number
+): void {
   const pos = geo.attributes.position;
   const uv = geo.attributes.uv;
   const v3 = new THREE.Vector3();
@@ -443,7 +455,9 @@ export function buildStarGroup(
   const outerGlowColor = new THREE.Color(glowPalette.outerGlowHex);
   const R = starData.visualRadius;
 
-  // 1. Animated Photosphere ShaderMaterial (boiling convection cells + limb darkening + spectral limb glow)
+  // 1. Animated Photosphere ShaderMaterial (boiling convection cells + optional SSC Sun map + limb darkening + spectral limb glow)
+  const fallbackSunTex = new THREE.DataTexture(new Uint8Array([255, 220, 140, 255]), 1, 1);
+  fallbackSunTex.needsUpdate = true;
   const photosphereMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -453,12 +467,16 @@ export function buildStarGroup(
       uMidColor: { value: palette.mid },
       uEdgeColor: { value: palette.edge },
       uGlowColor: { value: innerGlowColor.clone() },
+      uSurfaceMap: { value: fallbackSunTex },
+      uUseSurfaceMap: { value: 0.0 },
     },
     vertexShader: `
       varying vec3 vNormal;
       varying vec3 vWorldPos;
       varying vec3 vLocalPos;
+      varying vec2 vUv;
       void main() {
+        vUv = uv;
         vLocalPos = normalize(position);
         vNormal = normalize(normalMatrix * normal);
         vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -474,9 +492,12 @@ export function buildStarGroup(
       uniform vec3 uMidColor;
       uniform vec3 uEdgeColor;
       uniform vec3 uGlowColor;
+      uniform sampler2D uSurfaceMap;
+      uniform float uUseSurfaceMap;
       varying vec3 vNormal;
       varying vec3 vWorldPos;
       varying vec3 vLocalPos;
+      varying vec2 vUv;
 
       float hash(vec3 p) {
         p = fract(p * 0.3183099 + 0.1);
@@ -508,26 +529,33 @@ export function buildStarGroup(
       }
 
       void main() {
-        vec3 p = vLocalPos * 4.8 + vec3(uTime * 0.08, -uTime * 0.05, uTime * 0.06);
-        float n1 = fbm(p);
-        float n2 = fbm(p * 2.4 - vec3(uTime * 0.12));
-        float plasma = clamp(n1 * 0.62 + n2 * 0.38, 0.0, 1.0);
-
-        // Active mid-latitude sunspot belt + bright magnetic faculae
-        float spotBelt = exp(-pow((abs(vLocalPos.y) - 0.24) / 0.16, 2.0));
-        float spotField = fbm(vLocalPos * 6.5 + vec3(0.0, 0.0, uTime * 0.02));
-        float spotMask = spotBelt * smoothstep(0.68, 0.80, spotField);
-        float faculae = spotBelt * smoothstep(0.60, 0.68, spotField) * (1.0 - smoothstep(0.68, 0.74, spotField));
-
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float ndotv = max(0.0, dot(normalize(vNormal), viewDir));
         float limb = pow(ndotv, 0.44);
 
-        vec3 col = mix(uEdgeColor, uMidColor, smoothstep(0.14, 0.62, plasma));
-        col = mix(col, uCoreColor, smoothstep(0.54, 0.92, plasma) * (0.45 + 0.55 * limb));
-        col += uCoreColor * faculae * 0.36;
-        col *= mix(1.0, 0.22, spotMask);
-        col *= (0.86 + 0.50 * limb) * uRadiance;
+        vec3 col;
+        if (uUseSurfaceMap > 0.5) {
+          vec2 driftUv = vec2(fract(vUv.x + uTime * 0.0025), vUv.y);
+          vec3 mapCol = texture2D(uSurfaceMap, driftUv).rgb;
+          col = mapCol * (0.78 + 0.46 * limb) * uRadiance;
+        } else {
+          vec3 p = vLocalPos * 4.8 + vec3(uTime * 0.08, -uTime * 0.05, uTime * 0.06);
+          float n1 = fbm(p);
+          float n2 = fbm(p * 2.4 - vec3(uTime * 0.12));
+          float plasma = clamp(n1 * 0.62 + n2 * 0.38, 0.0, 1.0);
+
+          // Active mid-latitude sunspot belt + bright magnetic faculae
+          float spotBelt = exp(-pow((abs(vLocalPos.y) - 0.24) / 0.16, 2.0));
+          float spotField = fbm(vLocalPos * 6.5 + vec3(0.0, 0.0, uTime * 0.02));
+          float spotMask = spotBelt * smoothstep(0.68, 0.80, spotField);
+          float faculae = spotBelt * smoothstep(0.60, 0.68, spotField) * (1.0 - smoothstep(0.68, 0.74, spotField));
+
+          col = mix(uEdgeColor, uMidColor, smoothstep(0.14, 0.62, plasma));
+          col = mix(col, uCoreColor, smoothstep(0.54, 0.92, plasma) * (0.45 + 0.55 * limb));
+          col += uCoreColor * faculae * 0.36;
+          col *= mix(1.0, 0.22, spotMask);
+          col *= (0.86 + 0.50 * limb) * uRadiance;
+        }
         float spectralRim = pow(1.0 - ndotv, 2.15);
         col += uGlowColor * spectralRim * uLimbGlow;
 
@@ -670,6 +698,8 @@ export function buildStarGroup(
     root,
     photosphere,
     photosphereMaterial,
+    appliedSurfaceSource: 'procedural',
+    appliedAlbedoVersion: -1,
     chromosphere,
     chromosphereMaterial: chromoMat,
     coronaSprite,
@@ -680,6 +710,40 @@ export function buildStarGroup(
     focusRing,
     rayProxy,
   };
+}
+
+/**
+ * Applies the Solar System Scope `2k_sun.jpg` emissive photosphere texture to Sol
+ * when Real Maps is active, cleanly falling back to the animated procedural convection
+ * shader whenever the file is missing or Procedural mode is selected.
+ */
+export function applyStarSurfaceTexture(
+  star: BuiltStar,
+  materialSource: SurfaceMaterialSource,
+  albedoManager?: PlanetaryAlbedoTextureManager | null
+): void {
+  const managerVersion = albedoManager ? albedoManager.getVersion() : -1;
+  const wantsSunMap = star.data.id === 'sol' && materialSource === 'albedo-map';
+  if (
+    star.appliedSurfaceSource === materialSource &&
+    (!wantsSunMap || star.appliedAlbedoVersion === managerVersion)
+  ) {
+    return;
+  }
+  star.appliedSurfaceSource = materialSource;
+  if (wantsSunMap && albedoManager) {
+    const sunTex = albedoManager.getSscAuxiliaryTexture('sun');
+    if (sunTex) {
+      star.photosphereMaterial.uniforms.uSurfaceMap.value = sunTex;
+      star.photosphereMaterial.uniforms.uUseSurfaceMap.value = 1.0;
+    } else {
+      star.photosphereMaterial.uniforms.uUseSurfaceMap.value = 0.0;
+    }
+    star.appliedAlbedoVersion = managerVersion;
+  } else {
+    star.photosphereMaterial.uniforms.uUseSurfaceMap.value = 0.0;
+    star.appliedAlbedoVersion = -1;
+  }
 }
 
 export function buildPlanetGroup(
@@ -737,9 +801,11 @@ export function buildPlanetGroup(
   };
 
   let nightLightsUniform: { value: number } | null = null;
+  let nightLightsMapUniform: { value: THREE.Texture | null } | null = null;
   const nightTex = texSet.nightLightsMap ?? null;
   if (nightTex) {
     nightLightsUniform = { value: 1.0 };
+    nightLightsMapUniform = { value: nightTex };
   }
 
   const ringInnerRWorld = body.rings ? R * body.rings.innerScale : 1.0;
@@ -747,23 +813,25 @@ export function buildPlanetGroup(
   const ringOpacityVal = body.rings ? body.rings.opacity : 0.0;
   const ringShadowEnabledUniform: { value: number } | null =
     ringTexForPlanet && body.rings ? { value: 1.0 } : null;
+  const ringShadowMapUniform: { value: THREE.Texture | null } | null =
+    ringTexForPlanet && body.rings ? { value: ringTexForPlanet } : null;
 
   surfaceMat.onBeforeCompile = (shader) => {
     shader.uniforms.uDynamicLighting = planetShadowUniforms.uDynamicLighting;
     shader.uniforms.uStarRadius = planetShadowUniforms.uStarRadius;
     shader.uniforms.uPlanetPos = planetShadowUniforms.uPlanetPos;
     shader.uniforms.uMoonOccluders = planetShadowUniforms.uMoonOccluders;
-    if (nightTex && nightLightsUniform) {
-      shader.uniforms.uNightLightsMap = { value: nightTex };
+    if (nightTex && nightLightsUniform && nightLightsMapUniform) {
+      shader.uniforms.uNightLightsMap = nightLightsMapUniform;
       shader.uniforms.uNightLightsEnabled = nightLightsUniform;
     }
-    if (ringTexForPlanet && body.rings && ringShadowEnabledUniform) {
+    if (ringTexForPlanet && body.rings && ringShadowEnabledUniform && ringShadowMapUniform) {
       shader.uniforms.uRingNormal = planetShadowUniforms.uRingNormal;
       shader.uniforms.uRingInnerR = { value: ringInnerRWorld };
       shader.uniforms.uRingOuterR = { value: ringOuterRWorld };
       shader.uniforms.uRingOpacity = { value: ringOpacityVal };
       shader.uniforms.uRingShadowEnabled = ringShadowEnabledUniform;
-      shader.uniforms.uRingMap = { value: ringTexForPlanet };
+      shader.uniforms.uRingMap = ringShadowMapUniform;
     }
 
     shader.vertexShader = shader.vertexShader
@@ -883,16 +951,17 @@ export function buildPlanetGroup(
 
   // 2. Cloud / Storm Deck Layer
   let cloudMesh: THREE.Mesh | null = null;
+  let proceduralCloudMap: THREE.Texture | null = null;
   const baseCloudOpacity =
-    body.textureType === 'venus' ? 0.85 : body.textureType === 'earth' ? 0.56 : 0.72;
+    body.textureType === 'venus' ? 0.96 : body.textureType === 'earth' ? 0.56 : 0.72;
   if (body.hasClouds) {
-    const cloudTex = textures.getCloudTexture(
+    proceduralCloudMap = textures.getCloudTexture(
       body.cloudTint ?? '#ffffff',
       variantIndex + 2,
       body.textureType
     );
     const cloudMat = new THREE.MeshStandardMaterial({
-      map: cloudTex,
+      map: proceduralCloudMap,
       transparent: true,
       opacity: baseCloudOpacity,
       roughness: 0.92,
@@ -1076,6 +1145,7 @@ export function buildPlanetGroup(
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+           float ringSunLit = 1.0;
            if (uDynamicLighting > 0.5) {
              vec3 dirToStar = normalize(-vRingWorldPos);
              float distToStar = length(vRingWorldPos);
@@ -1085,12 +1155,19 @@ export function buildPlanetGroup(
                float perpDist = length(toPlanet - dirToStar * proj);
                float penumbra = max(0.03, uStarRadius * (proj / max(0.1, distToStar)) * 0.55);
                float ringShadow = smoothstep(uPlanetRadius * 0.94 - penumbra * 0.4, uPlanetRadius * 1.02 + penumbra, perpDist);
-               diffuseColor.rgb *= mix(0.08, 1.0, ringShadow);
+               ringSunLit = mix(0.08, 1.0, ringShadow);
+               diffuseColor.rgb *= ringSunLit;
              }
            }`
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+           // Ensure both faces of icy planetary rings scatter sunlight cleanly even at low solar elevation
+           reflectedLight.directDiffuse += diffuseColor.rgb * 0.42 * ringSunLit;`
         );
     };
-    ringMat.customProgramCacheKey = () => `planetary-ring-shadow-${body.id}`;
+    ringMat.customProgramCacheKey = () => `planetary-ring-shadow-bilateral-${body.id}`;
 
     ringMesh = new THREE.Mesh(ringGeo, ringMat);
     ringMesh.receiveShadow = !isSoftwareGl;
@@ -1502,6 +1579,9 @@ export function buildPlanetGroup(
     trueColorMap: texSet.map,
     proceduralBumpMap: texSet.bumpMap,
     proceduralRoughnessMap: texSet.roughnessMap,
+    proceduralCloudMap,
+    proceduralNightLightsMap: nightTex,
+    proceduralRingMap: ringTexForPlanet,
     getFalseAlbedoMap: texSet.getFalseAlbedoMap,
     baseBumpScale,
     baseRoughness,
@@ -1513,19 +1593,24 @@ export function buildPlanetGroup(
     appliedSurfaceMode: 'true-color',
     appliedMaterialSource: 'procedural',
     appliedAlbedoVersion: -1,
+    appliedVenusMagellanSurface: false,
     nightLightsUniform,
+    nightLightsMapUniform,
     ringShadowPosUniform,
     ringDynamicLightingUniform,
     ringStarRadiusUniform,
     ringShadowEnabledUniform,
+    ringShadowMapUniform,
     planetShadowUniforms,
   };
 }
 
 /**
  * Dynamic surface material controller: switches a planet's PBR material smoothly between
- * procedural textures, real-world planetary albedo maps (with calibrated roughness/relief/cloud
- * attenuation), and false-color geological albedo mapping with zero scene teardown.
+ * procedural textures, real-world planetary albedo maps (including Solar System Scope
+ * textures for Mercury, Uranus, Venus cloud-top atmosphere, Earth clouds/night lights,
+ * and Saturn rings, with procedural fallback), and false-color geological albedo mapping
+ * with zero scene teardown.
  */
 export function applyPlanetSurfaceMaterial(
   planet: BuiltPlanet,
@@ -1533,12 +1618,14 @@ export function applyPlanetSurfaceMaterial(
   materialSource: SurfaceMaterialSource,
   albedoManager?: PlanetaryAlbedoTextureManager | null,
   onPhotographicReady?: () => void,
-  options?: { skipEarthCloudsAndNight?: boolean }
+  options?: { skipEarthCloudsAndNight?: boolean; venusShowMagellanSurface?: boolean }
 ): void {
   const managerVersion = albedoManager ? albedoManager.getVersion() : -1;
   const wantsRealAlbedo = colorMode === 'true-color' && materialSource === 'albedo-map';
   const skipEarthExtra =
     planet.data.id === 'earth' && Boolean(options?.skipEarthCloudsAndNight);
+  const venusShowMagellan =
+    planet.data.id === 'venus' && Boolean(options?.venusShowMagellanSurface);
 
   if (planet.data.id === 'earth') {
     if (planet.cloudMesh) {
@@ -1550,9 +1637,43 @@ export function applyPlanetSurfaceMaterial(
     }
   }
 
+  const restoreProceduralCloudLayer = (opacityValue: number) => {
+    if (!planet.cloudMesh) return;
+    const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
+    let changed = false;
+    if (cloudMat.map !== planet.proceduralCloudMap) {
+      cloudMat.map = planet.proceduralCloudMap;
+      changed = true;
+    }
+    if (cloudMat.alphaMap !== null) {
+      cloudMat.alphaMap = null;
+      changed = true;
+    }
+    cloudMat.color.setHex(0xffffff);
+    cloudMat.opacity = opacityValue;
+    if (changed) cloudMat.needsUpdate = true;
+  };
+
+  const restoreProceduralAuxiliaryLayers = () => {
+    if (planet.nightLightsMapUniform && planet.proceduralNightLightsMap) {
+      planet.nightLightsMapUniform.value = planet.proceduralNightLightsMap;
+    }
+    if (planet.ringMesh && planet.proceduralRingMap) {
+      const ringMat = planet.ringMesh.material as THREE.MeshStandardMaterial;
+      if (ringMat.map !== planet.proceduralRingMap) {
+        ringMat.map = planet.proceduralRingMap;
+        ringMat.needsUpdate = true;
+      }
+      if (planet.ringShadowMapUniform) {
+        planet.ringShadowMapUniform.value = planet.proceduralRingMap;
+      }
+    }
+  };
+
   if (
     planet.appliedSurfaceMode === colorMode &&
     planet.appliedMaterialSource === materialSource &&
+    planet.appliedVenusMagellanSurface === venusShowMagellan &&
     (!wantsRealAlbedo || planet.appliedAlbedoVersion === managerVersion)
   ) {
     return;
@@ -1560,6 +1681,7 @@ export function applyPlanetSurfaceMaterial(
 
   planet.appliedSurfaceMode = colorMode;
   planet.appliedMaterialSource = materialSource;
+  planet.appliedVenusMagellanSurface = venusShowMagellan;
 
   const mat = planet.surfaceMesh.material as THREE.MeshStandardMaterial;
   const isFalse = colorMode === 'false-albedo';
@@ -1580,17 +1702,85 @@ export function applyPlanetSurfaceMaterial(
       planet.nightLightsUniform.value = 0.0;
     }
     mat.needsUpdate = true;
+    restoreProceduralAuxiliaryLayers();
 
     if (planet.cloudMesh) {
-      const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
       const isSolidWorld =
         planet.data.kind === 'terrestrial' || planet.data.kind === 'super-earth';
-      cloudMat.opacity = planet.baseCloudOpacity * (isSolidWorld ? 0.12 : 0.25);
+      restoreProceduralCloudLayer(planet.baseCloudOpacity * (isSolidWorld ? 0.12 : 0.25));
     }
     if (planet.atmosphereMesh) {
       const atmoMat = planet.atmosphereMesh.material as THREE.ShaderMaterial;
       atmoMat.uniforms.uOpacity.value = planet.baseAtmosphereOpacity * 0.45;
     }
+    return;
+  }
+
+  // Apply Solar System Scope auxiliary maps on demand when Real Map is active
+  if (wantsRealAlbedo && albedoManager) {
+    if (planet.data.id === 'saturn' && planet.ringMesh) {
+      const sscRing = albedoManager.getSscAuxiliaryTexture('saturnRing', onPhotographicReady);
+      const targetRingTex = sscRing ?? planet.proceduralRingMap;
+      if (targetRingTex) {
+        const ringMat = planet.ringMesh.material as THREE.MeshStandardMaterial;
+        if (ringMat.map !== targetRingTex) {
+          ringMat.map = targetRingTex;
+          ringMat.needsUpdate = true;
+        }
+        if (planet.ringShadowMapUniform) {
+          planet.ringShadowMapUniform.value = targetRingTex;
+        }
+      }
+    }
+
+    if (planet.data.id === 'earth' && !skipEarthExtra && planet.nightLightsMapUniform) {
+      const sscNight = albedoManager.getSscAuxiliaryTexture('earthNight', onPhotographicReady);
+      planet.nightLightsMapUniform.value = sscNight ?? planet.proceduralNightLightsMap;
+    }
+  } else {
+    restoreProceduralAuxiliaryLayers();
+  }
+
+  // Venus cloud-top atmosphere mode (default when Real Map is active and Magellan toggle is off)
+  if (wantsRealAlbedo && albedoManager && planet.data.id === 'venus' && !venusShowMagellan) {
+    const sscVenusAtmo = albedoManager.getSscAuxiliaryTexture(
+      'venusAtmosphere',
+      onPhotographicReady
+    );
+    if (sscVenusAtmo) {
+      mat.map = sscVenusAtmo;
+      mat.bumpMap = null;
+      mat.roughnessMap = null;
+      mat.roughness = 0.86;
+      mat.metalness = 0.0;
+      mat.bumpScale = 0.0;
+      mat.needsUpdate = true;
+
+      if (planet.cloudMesh) {
+        // Keep cloud shell subtle so the real SSC cloud-top map shines cleanly
+        restoreProceduralCloudLayer(0.08);
+      }
+      if (planet.atmosphereMesh) {
+        const atmoMat = planet.atmosphereMesh.material as THREE.ShaderMaterial;
+        atmoMat.uniforms.uOpacity.value = planet.baseAtmosphereOpacity * 0.92;
+      }
+      planet.appliedAlbedoVersion = managerVersion;
+      return;
+    }
+    // If SSC cloud-top texture is missing or still loading, fall through to procedural cloud-covered Venus
+    mat.map = planet.trueColorMap;
+    mat.bumpMap = planet.proceduralBumpMap;
+    mat.roughnessMap = planet.proceduralRoughnessMap;
+    mat.roughness = planet.baseRoughness;
+    mat.metalness = planet.baseMetalness;
+    mat.bumpScale = planet.baseBumpScale;
+    mat.needsUpdate = true;
+    restoreProceduralCloudLayer(planet.baseCloudOpacity);
+    if (planet.atmosphereMesh) {
+      const atmoMat = planet.atmosphereMesh.material as THREE.ShaderMaterial;
+      atmoMat.uniforms.uOpacity.value = planet.baseAtmosphereOpacity;
+    }
+    planet.appliedAlbedoVersion = managerVersion;
     return;
   }
 
@@ -1618,10 +1808,31 @@ export function applyPlanetSurfaceMaterial(
     mat.needsUpdate = true;
 
     if (planet.cloudMesh) {
-      const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
-      cloudMat.opacity = planet.baseCloudOpacity * cal.cloudOpacityFactor;
       if (planet.data.id === 'earth') {
         planet.cloudMesh.visible = !skipEarthExtra;
+        const sscClouds = !skipEarthExtra && albedoManager
+          ? albedoManager.getSscAuxiliaryTexture('earthClouds', onPhotographicReady)
+          : null;
+        if (sscClouds) {
+          // Greyscale SSC cloud map applied as alphaMap on a pure-white cloud shell
+          const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
+          let changed = false;
+          if (cloudMat.map !== null) {
+            cloudMat.map = null;
+            changed = true;
+          }
+          if (cloudMat.alphaMap !== sscClouds) {
+            cloudMat.alphaMap = sscClouds;
+            changed = true;
+          }
+          cloudMat.color.setHex(0xffffff);
+          cloudMat.opacity = 0.88;
+          if (changed) cloudMat.needsUpdate = true;
+        } else {
+          restoreProceduralCloudLayer(planet.baseCloudOpacity * cal.cloudOpacityFactor);
+        }
+      } else {
+        restoreProceduralCloudLayer(planet.baseCloudOpacity * cal.cloudOpacityFactor);
       }
     }
     if (planet.atmosphereMesh) {
@@ -1649,8 +1860,7 @@ export function applyPlanetSurfaceMaterial(
   mat.needsUpdate = true;
 
   if (planet.cloudMesh) {
-    const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
-    cloudMat.opacity = planet.baseCloudOpacity;
+    restoreProceduralCloudLayer(planet.baseCloudOpacity);
     if (planet.data.id === 'earth') {
       planet.cloudMesh.visible = !skipEarthExtra;
     }
