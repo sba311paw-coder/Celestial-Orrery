@@ -97,11 +97,33 @@ export interface BuiltGalacticLayer {
   getLandmarkPosition: (id: string, out: THREE.Vector3) => boolean;
   getBlackHolePosition: (id: string, out: THREE.Vector3) => boolean;
   getArmLabelPosition: (armId: string, out: THREE.Vector3) => boolean;
+  /** Populates up to 5 well-spaced world-space candidate points along a Milky Way spiral arm */
+  getArmLabelCandidatePositions: (armId: string, outList: THREE.Vector3[]) => number;
+  /** Returns current effective opacity multiplier for Fermi & eROSITA bubbles (for testing/telemetry) */
+  getGalacticBubbleOpacity: () => { fermi: number; erosita: number };
   getGalaxyPosition: (id: string, out: THREE.Vector3) => boolean;
   getCosmicWebPosition: (id: string, out: THREE.Vector3) => boolean;
   getVisualRadiusForTarget: (scaleMode: CosmicScaleMode, id: string | null) => number;
   update: (params: GalacticLayerFrameUpdate) => void;
   dispose: () => void;
+}
+
+/**
+ * Smoothly fades the Fermi gamma-ray and eROSITA X-ray bubbles by camera distance
+ * to the galactic centre:
+ * - Nearly invisible (0.0) when close to or inside the bubbles (<= innerDist)
+ * - Clearly visible as faint outlines (1.0) when viewing the full Milky Way (>= outerDist)
+ */
+export function computeGalacticBubbleDistanceFade(
+  cameraDistanceToCore: number,
+  innerDist = 72,
+  outerDist = 185
+): number {
+  if (!Number.isFinite(cameraDistanceToCore)) return 0;
+  if (cameraDistanceToCore <= innerDist) return 0;
+  if (cameraDistanceToCore >= outerDist) return 1;
+  const t = (cameraDistanceToCore - innerDist) / (outerDist - innerDist);
+  return t * t * (3 - 2 * t);
 }
 
 function createSeededRng(seed: number): () => number {
@@ -122,6 +144,8 @@ const DEG_TO_RAD = Math.PI / 180;
 const _tmpColor = new THREE.Color();
 const _tmpColor2 = new THREE.Color();
 const _tmpVec = new THREE.Vector3();
+const _camWorldPos = new THREE.Vector3();
+const _mwCenterWorldPos = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
 
 function createSoftStarCloudShaderMaterial(basePointScale: number): THREE.ShaderMaterial {
@@ -177,7 +201,9 @@ function createFresnelBubbleMaterial(
   hexColor: string,
   baseOpacity: number,
   rimPower: number,
-  additive = true
+  additive = true,
+  side: THREE.Side = THREE.DoubleSide,
+  interiorFillFactor = 0.24
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -185,6 +211,7 @@ function createFresnelBubbleMaterial(
       uOpacity: { value: 0 },
       uBaseOpacity: { value: baseOpacity },
       uRimPower: { value: rimPower },
+      uInteriorFill: { value: interiorFillFactor },
     },
     vertexShader: `
       varying vec3 vNormalView;
@@ -203,16 +230,17 @@ function createFresnelBubbleMaterial(
       uniform float uOpacity;
       uniform float uBaseOpacity;
       uniform float uRimPower;
+      uniform float uInteriorFill;
       void main() {
         float ndotv = abs(dot(normalize(vNormalView), normalize(vViewDir)));
         float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), uRimPower);
-        float alpha = (uBaseOpacity * 0.24 + fresnel * uBaseOpacity) * uOpacity;
+        float alpha = (uBaseOpacity * uInteriorFill + fresnel * uBaseOpacity) * uOpacity;
         gl_FragColor = vec4(uColor * (0.78 + fresnel * 0.55), clamp(alpha, 0.0, 0.92));
       }
     `,
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     fog: false,
   });
@@ -717,6 +745,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   const mwArmLinesGroup = new THREE.Group();
   mwArmLinesGroup.name = 'milky-way-spiral-arm-guides';
   const armLabelPositions = new Map<string, THREE.Vector3>();
+  const armLabelCandidatePositions = new Map<string, THREE.Vector3[]>();
 
   for (const arm of MILKY_WAY_SPIRAL_ARMS) {
     const segs = 64;
@@ -740,8 +769,17 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     line.userData.baseOpacity = arm.isMajor ? 0.34 : 0.24;
     mwArmLinesGroup.add(line);
 
-    const midPt = evaluateSpiralArmPoint(arm, arm.id === 'arm-orion-spur' ? 0.55 : 0.62);
-    armLabelPositions.set(arm.id, new THREE.Vector3(midPt.x, 2.2, midPt.z));
+    // Precompute well-spaced points along the outer/mid arm (away from galactic centre)
+    const sampleTs =
+      arm.id === 'arm-orion-spur'
+        ? [0.62, 0.82, 0.42, 0.24, 0.94]
+        : [0.64, 0.78, 0.52, 0.88, 0.42];
+    const pts = sampleTs.map((t) => {
+      const p = evaluateSpiralArmPoint(arm, t);
+      return new THREE.Vector3(p.x, 2.2, p.z);
+    });
+    armLabelCandidatePositions.set(arm.id, pts);
+    armLabelPositions.set(arm.id, pts[0].clone());
   }
   mwDiskGroup.add(mwArmLinesGroup);
 
@@ -989,10 +1027,12 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   const mwStructurePointMats: THREE.ShaderMaterial[] = [];
 
   // (a) Twin Fermi Gamma-Ray Bubbles (±25 kly) & outer eROSITA X-Ray Bubbles (±42 kly)
+  // FrontSide-only faint Fresnel outlines (no back faces washing across the screen)
   const bubbleSphereGeo = new THREE.SphereGeometry(1, 32, 24);
-  const fermiMat = createFresnelBubbleMaterial('#f472b6', 0.38, 2.3, true);
-  const erositaMat = createFresnelBubbleMaterial('#fb923c', 0.22, 2.8, true);
+  const fermiMat = createFresnelBubbleMaterial('#f472b6', 0.2, 3.8, true, THREE.FrontSide, 0.015);
+  const erositaMat = createFresnelBubbleMaterial('#fb923c', 0.13, 4.2, true, THREE.FrontSide, 0.01);
   mwBubbleMaterials.push(fermiMat, erositaMat);
+  const fermiErositaLobes: THREE.Mesh[] = [];
 
   for (const sign of [1, -1] as const) {
     const fermiLobe = new THREE.Mesh(bubbleSphereGeo, fermiMat);
@@ -1000,12 +1040,14 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     fermiLobe.position.set(0, sign * 22.5, 0);
     fermiLobe.renderOrder = 3;
     mwStructuresGroup.add(fermiLobe);
+    fermiErositaLobes.push(fermiLobe);
 
     const erositaLobe = new THREE.Mesh(bubbleSphereGeo, erositaMat);
     erositaLobe.scale.set(27.5, 34.5, 27.5);
     erositaLobe.position.set(0, sign * 33.5, 0);
     erositaLobe.renderOrder = 2;
     mwStructuresGroup.add(erositaLobe);
+    fermiErositaLobes.push(erositaLobe);
   }
 
   // (b) Local Supernova Bubble (~1,000 ly cavity enclosing Solar System)
@@ -2726,6 +2768,22 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       }
       return true;
     },
+    getArmLabelCandidatePositions: (armId: string, outList: THREE.Vector3[]) => {
+      const pts = armLabelCandidatePositions.get(armId);
+      if (!pts) return 0;
+      const count = Math.min(pts.length, outList.length);
+      for (let i = 0; i < count; i++) {
+        outList[i].copy(pts[i]);
+        if (mwDiskGroup.rotation.y !== 0) {
+          outList[i].applyAxisAngle(_yAxis, mwDiskGroup.rotation.y);
+        }
+      }
+      return count;
+    },
+    getGalacticBubbleOpacity: () => ({
+      fermi: fermiMat.uniforms.uOpacity.value as number,
+      erosita: erositaMat.uniforms.uOpacity.value as number,
+    }),
     getGalaxyPosition: (id: string, out: THREE.Vector3) => {
       const n = galaxyNodeById.get(id);
       if (!n) return false;
@@ -2850,7 +2908,14 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
 
         mwStars.material.uniforms.uOpacity.value = mwAlpha;
         mwStars.material.uniforms.uGlowIntensity.value = glowGain;
-        const camDistToCore = camera.position.length();
+        // World-space distance to galactic centre works consistently across desktop, Smooth mode, and WebXR rigs
+        if (camera.parent) {
+          camera.getWorldPosition(_camWorldPos);
+        } else {
+          _camWorldPos.copy(camera.position);
+        }
+        milkyWayGroup.getWorldPosition(_mwCenterWorldPos);
+        const camDistToCore = _camWorldPos.distanceTo(_mwCenterWorldPos);
         const coreHazeFade = THREE.MathUtils.smoothstep(camDistToCore, 28, 128);
         mwCoreSpriteMat.opacity = 0.28 * coreHazeFade * mwAlpha;
 
@@ -2943,9 +3008,15 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         // Milky Way 3D Anatomical Structures (Fermi/eROSITA Bubbles, Local Bubble, Radcliffe Wave, Sgr Stream)
         mwStructuresGroup.visible = showGalacticStructures;
         if (showGalacticStructures) {
-          for (let i = 0; i < mwBubbleMaterials.length; i++) {
-            mwBubbleMaterials[i].uniforms.uOpacity.value = mwAlpha;
+          const bubbleDistFade = computeGalacticBubbleDistanceFade(camDistToCore);
+          const fermiErositaOpacity = mwAlpha * bubbleDistFade;
+          fermiMat.uniforms.uOpacity.value = fermiErositaOpacity;
+          erositaMat.uniforms.uOpacity.value = fermiErositaOpacity;
+          const showBubbleLobes = fermiErositaOpacity > 0.004;
+          for (let i = 0; i < fermiErositaLobes.length; i++) {
+            fermiErositaLobes[i].visible = showBubbleLobes;
           }
+          localBubbleMat.uniforms.uOpacity.value = mwAlpha;
           for (let i = 0; i < mwStructureLineMats.length; i++) {
             mwStructureLineMats[i].mat.opacity = mwStructureLineMats[i].baseOpacity * mwAlpha;
           }

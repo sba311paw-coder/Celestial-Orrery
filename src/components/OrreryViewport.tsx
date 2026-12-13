@@ -711,6 +711,21 @@ const _galaxyWorldPos = new THREE.Vector3();
 const _galaxyFocusPos = new THREE.Vector3();
 const _galaxyDirScratch = new THREE.Vector3();
 const _galaxyTanScratch = new THREE.Vector3();
+const _mwArmCandidateVecs: THREE.Vector3[] = [
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+];
+const _MW_ARM_PRIORITY: Record<string, number> = {
+  'arm-scutum-centaurus': 840,
+  'arm-perseus': 830,
+  'arm-sagittarius-carina': 820,
+  'arm-norma-outer': 810,
+  'arm-orion-spur': 800,
+};
+const _CORE_NEIGHBOR_FALLBACK_OFFSET_Y = [32, -32, 58] as const;
 const _GALAXY_PRIMARY_LABEL_IDS = new Set<string>([
   'gal-milky-way',
   'gal-lmc',
@@ -10486,7 +10501,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           anchorY = 1.0,
           translateAnchor = 'translate(-50%, -100%)',
           bypassCap = false,
-          zIndex?: string
+          zIndex?: string,
+          pinned = false,
+          fallbackOffsetY?: readonly number[],
+          fallbackPositions?: ReadonlyArray<{ x: number; y: number }>
         ) => {
           const dims = getCachedLabelDimensions(el, labelDimsCache, fallbackW, fallbackH);
           galaxyDeclutterCandidates.push({
@@ -10499,7 +10517,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             anchorY,
             priority,
             distance,
+            pinned,
             bypassCap,
+            fallbackOffsetY,
+            fallbackPositions,
           });
           galaxyDeclutterTargets.set(id, {
             el,
@@ -10510,20 +10531,39 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           });
         };
 
-        // Milky Way Landmarks (suppress landmark label when its linked black hole is actively selected)
+        // Project Milky Way galactic centre once so arm labels can prefer points clear of the centre
+        let mwCenterOnScreen = false;
+        let mwCenterSx = cw * 0.5;
+        let mwCenterSy = ch * 0.5;
+        if (showGalacticLabels && isMilkyWayMode) {
+          _projVec.set(0, 0, 0).project(camera);
+          if (_projVec.z >= -1 && _projVec.z <= 1) {
+            mwCenterOnScreen = true;
+            mwCenterSx = ((_projVec.x + 1) / 2) * cw;
+            mwCenterSy = ((-_projVec.y + 1) / 2) * ch;
+          }
+        }
+
+        // Milky Way Landmarks (Sgr A* is owned by the pinned bh-sgr-a label when black holes are shown)
         const selectedBhLinkedLandmarkId =
           curGalaxyLayerOptions.showBlackHoles && curSelectedBlackHoleId
             ? MILKY_WAY_BLACK_HOLES.find((b) => b.id === curSelectedBlackHoleId)
                 ?.linkedLandmarkId ?? null
             : null;
+        const sgrALandmarkActive =
+          curSelectedLandmarkId === 'mw-sgr-a' || hoveredLmId === 'mw-sgr-a';
         for (let i = 0; i < MILKY_WAY_LANDMARKS.length; i++) {
           const lm = MILKY_WAY_LANDMARKS[i];
           const el = mwLandmarkLabelRefs.current[lm.id];
           if (!el) continue;
+          const isSgrALm = lm.id === 'mw-sgr-a';
+          const suppressSgrALmForBh =
+            isSgrALm && curGalaxyLayerOptions.showBlackHoles && !sgrALandmarkActive;
           if (
             !showGalacticLabels ||
             !isMilkyWayMode ||
-            selectedBhLinkedLandmarkId === lm.id
+            selectedBhLinkedLandmarkId === lm.id ||
+            suppressSgrALmForBh
           ) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
@@ -10550,20 +10590,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const isSel = curSelectedLandmarkId === lm.id;
           const isHov = hoveredLmId === lm.id;
           const isSol = lm.category === 'solar-system';
-          const isCore = lm.category === 'galactic-core';
+          const isCoreNeighbor = !isSgrALm && lm.category === 'galactic-core';
           const isShowcase =
-            isCore ||
             isSol ||
             lm.category === 'supernova-remnant' ||
             lm.id === 'mw-carina-nebula' ||
             lm.id === 'mw-orion-nebula' ||
             lm.id === 'mw-omega-centauri';
-          const priority = isSel
-            ? 1000
-            : isHov
-              ? 900
-              : isCore
-                ? 680
+          const isPinned = isSgrALm || isSel || isHov;
+          const priority = isSgrALm
+            ? isSel
+              ? 1200
+              : isHov
+                ? 1150
+                : 1100
+            : isSel
+              ? 1050
+              : isHov
+                ? 1000
                 : isSol
                   ? 670
                   : isShowcase
@@ -10576,27 +10620,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             sy,
             camera.position.distanceTo(_galaxyWorldPos),
             priority,
-            ((isSel || isHov || isSol ? 1.0 : 0.86) * smoothedGalaxyOpacity).toFixed(2),
+            ((isPinned || isSol ? 1.0 : 0.86) * smoothedGalaxyOpacity).toFixed(2),
             true,
             136,
             24,
             0.5,
             1.0,
             'translate(-50%, -100%)',
-            isSel || isHov,
-            isHov ? '28' : isSel ? '24' : isCore || isSol ? '16' : '10'
+            isPinned,
+            isSgrALm ? '30' : isHov ? '28' : isSel ? '24' : isSol ? '16' : '10',
+            isPinned,
+            isCoreNeighbor ? _CORE_NEIGHBOR_FALLBACK_OFFSET_Y : undefined
           );
         }
 
-        // Milky Way Public-Domain Black Holes (Gaia DR4, Chandra, Hubble IMBH)
+        // Milky Way Public-Domain Black Holes (Sgr A* is always pinned first in Milky Way view)
         for (let i = 0; i < MILKY_WAY_BLACK_HOLES.length; i++) {
           const bh = MILKY_WAY_BLACK_HOLES[i];
           const el = mwBlackHoleLabelRefs.current[bh.id];
           if (!el) continue;
+          const isSgrA = bh.id === 'bh-sgr-a';
           const isSelBh = curSelectedBlackHoleId === bh.id;
           const isHovBh = hoveredBhId === bh.id;
-          // Avoid overlapping Sgr A* & Omega Cen landmark labels unless directly selected or hovered as a black hole
-          const suppressDuplicate = Boolean(bh.linkedLandmarkId) && !isSelBh && !isHovBh;
+          // Suppress duplicate linked black holes (e.g. Omega Cen) unless selected/hovered;
+          // Sgr A* stays pinned unless the mw-sgr-a landmark itself is actively selected/hovered.
+          const suppressDuplicate = isSgrA
+            ? sgrALandmarkActive && !isSelBh && !isHovBh
+            : Boolean(bh.linkedLandmarkId) && !isSelBh && !isHovBh;
           if (
             !showGalacticLabels ||
             !isMilkyWayMode ||
@@ -10625,12 +10675,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             el.style.pointerEvents = 'none';
             continue;
           }
-          const priority = isSelBh
-            ? 1000
-            : isHovBh
-              ? 900
-              : bh.category === 'supermassive'
-                ? 680
+          const isPinnedBh = isSgrA || isSelBh || isHovBh;
+          const priority = isSgrA
+            ? isSelBh
+              ? 1200
+              : isHovBh
+                ? 1150
+                : 1100
+            : isSelBh
+              ? 1050
+              : isHovBh
+                ? 1000
                 : 620;
           pushGalaxyDeclutter(
             `mw-bh:${bh.id}`,
@@ -10639,19 +10694,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             sy,
             camera.position.distanceTo(_galaxyWorldPos),
             priority,
-            ((isSelBh || isHovBh ? 1.0 : 0.88) * smoothedGalaxyOpacity).toFixed(2),
+            ((isPinnedBh ? 1.0 : 0.88) * smoothedGalaxyOpacity).toFixed(2),
             true,
             128,
             24,
             0.5,
             1.0,
             'translate(-50%, -100%)',
-            isSelBh || isHovBh,
-            isHovBh ? '28' : isSelBh ? '24' : '15'
+            isPinnedBh,
+            isSgrA ? '30' : isHovBh ? '28' : isSelBh ? '24' : '15',
+            isPinnedBh
           );
         }
 
-        // Milky Way Spiral Arm Guides (lowest priority: never sit on top of any object label)
+        // Milky Way Spiral Arm Names (Group 2: right after pinned labels, ahead of objects, never counted toward cap)
         for (let i = 0; i < MILKY_WAY_SPIRAL_ARMS.length; i++) {
           const arm = MILKY_WAY_SPIRAL_ARMS[i];
           const el = mwArmLabelRefs.current[arm.id];
@@ -10660,37 +10716,71 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             el.style.opacity = '0';
             continue;
           }
-          if (!galacticLayer.getArmLabelPosition(arm.id, _galaxyWorldPos)) {
+          const candCount = galacticLayer.getArmLabelCandidatePositions(
+            arm.id,
+            _mwArmCandidateVecs
+          );
+          if (candCount === 0) {
             el.style.opacity = '0';
             continue;
           }
-          _projVec.set(_galaxyWorldPos.x, _galaxyWorldPos.y + 1.5, _galaxyWorldPos.z).project(camera);
-          if (_projVec.z > 1 || _projVec.z < -1) {
+
+          const armScreenCandidates: Array<{
+            x: number;
+            y: number;
+            dist: number;
+            clearOfCenter: boolean;
+          }> = [];
+          for (let ci = 0; ci < candCount; ci++) {
+            const pt = _mwArmCandidateVecs[ci];
+            _projVec.set(pt.x, pt.y + 1.2, pt.z).project(camera);
+            if (_projVec.z > 1 || _projVec.z < -1) continue;
+            const csx = ((_projVec.x + 1) / 2) * cw;
+            const csy = ((-_projVec.y + 1) / 2) * ch;
+            if (csx < 52 || csx > cw - 52 || csy < 56 || csy > ch - 76) continue;
+            const distFromCenter = mwCenterOnScreen
+              ? Math.hypot(csx - mwCenterSx, csy - mwCenterSy)
+              : 999;
+            armScreenCandidates.push({
+              x: csx,
+              y: csy,
+              dist: camera.position.distanceTo(pt),
+              clearOfCenter: distFromCenter >= 78,
+            });
+          }
+
+          if (armScreenCandidates.length === 0) {
             el.style.opacity = '0';
             continue;
           }
-          const sx = ((_projVec.x + 1) / 2) * cw;
-          const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 48 || sx > cw - 48 || sy < 56 || sy > ch - 76) {
-            el.style.opacity = '0';
-            continue;
-          }
+
+          // Prefer candidate points well clear of the galactic centre while keeping natural arm order
+          armScreenCandidates.sort((a, b) => Number(b.clearOfCenter) - Number(a.clearOfCenter));
+          const primaryArmPt = armScreenCandidates[0];
+          const fallbackArmPts =
+            armScreenCandidates.length > 1
+              ? armScreenCandidates.slice(1).map((p) => ({ x: p.x, y: p.y }))
+              : undefined;
+
           pushGalaxyDeclutter(
             `mw-arm:${arm.id}`,
             el,
-            sx,
-            sy,
-            camera.position.distanceTo(_galaxyWorldPos),
-            100,
-            (0.72 * smoothedGalaxyOpacity).toFixed(2),
+            primaryArmPt.x,
+            primaryArmPt.y,
+            primaryArmPt.dist,
+            _MW_ARM_PRIORITY[arm.id] ?? 800,
+            (0.84 * smoothedGalaxyOpacity).toFixed(2),
             false,
-            132,
+            116,
             20,
             0.5,
             0.5,
             'translate(-50%, -50%)',
+            true,
+            '8',
             false,
-            '4'
+            undefined,
+            fallbackArmPts
           );
         }
 
@@ -13124,7 +13214,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               className="pointer-events-none absolute font-display text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap"
             >
-              {arm.name}
+              {arm.shortLabel}
             </div>
           ))}
 

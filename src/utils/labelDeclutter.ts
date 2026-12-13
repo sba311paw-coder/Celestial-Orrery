@@ -27,14 +27,18 @@ export interface DeclutterLabelCandidate {
   anchorX?: number;
   /** Vertical anchor fraction: 1.0 = above anchor (-100%), 0.5 = centered, 0 = below anchor */
   anchorY?: number;
-  /** Higher priority always wins placement */
+  /** Higher priority always wins placement within the same group */
   priority: number;
   /** Distance from camera in scene units (closer wins tie-breaks) */
   distance: number;
-  /** Selected/hovered labels bypass the soft visible count cap */
+  /** Pinned labels (e.g. Sgr A*, selected, hovered) are placed first and never count toward or get dropped by the cap */
+  pinned?: boolean;
+  /** Labels that bypass the soft visible count cap (e.g. spiral arm names, selected/hovered) */
   bypassCap?: boolean;
   /** Optional vertical pixel offsets to try if the primary position collides */
   fallbackOffsetY?: readonly number[];
+  /** Optional alternative screen coordinates (e.g. points along a spiral arm) to try if the primary position collides */
+  fallbackPositions?: ReadonlyArray<{ x: number; y: number }>;
 }
 
 export interface DeclutterPlacement {
@@ -49,7 +53,7 @@ export interface DeclutterPlacement {
 export interface DeclutterOptions {
   /** Minimum pixel clearance between any two placed label boxes (default 4) */
   paddingPx?: number;
-  /** Maximum number of visible non-bypassCap labels (undefined = no cap) */
+  /** Maximum number of visible non-pinned, non-bypassCap labels (undefined = no cap) */
   maxVisible?: number;
   /** Optional viewport width for validating shifted fallback positions */
   viewportWidth?: number;
@@ -121,8 +125,11 @@ function isBoxWithinViewport(
 }
 
 /**
- * Greedily places screen-space labels in priority order (then nearest camera distance),
- * ensuring no two visible labels overlap within `paddingPx` pixels.
+ * Greedily places screen-space labels in group & priority order:
+ * 1. Pinned labels (`pinned: true`) first, never capped and never counting toward `maxVisible`.
+ * 2. Remaining labels by descending `priority`, then ascending `distance`.
+ *    Labels with `bypassCap: true` (such as spiral arm names) never count toward `maxVisible`.
+ * Ensures no two visible labels overlap within `paddingPx` pixels.
  *
  * Returns a Map keyed by candidate `id` for O(1) lookup in the animation loop.
  */
@@ -136,8 +143,11 @@ export function declutterScreenLabels(
 
   if (candidates.length === 0) return result;
 
-  // Sort a shallow copy by descending priority, then ascending camera distance
+  // Sort a shallow copy: pinned first, then descending priority, then ascending camera distance
   const sorted = candidates.slice().sort((a, b) => {
+    const aPinned = a.pinned ? 1 : 0;
+    const bPinned = b.pinned ? 1 : 0;
+    if (bPinned !== aPinned) return bPinned - aPinned;
     if (b.priority !== a.priority) return b.priority - a.priority;
     if (a.distance !== b.distance) return a.distance - b.distance;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -150,9 +160,10 @@ export function declutterScreenLabels(
     const c = sorted[i];
     const ax = c.anchorX ?? 0.5;
     const ay = c.anchorY ?? 1.0;
+    const skipsCap = Boolean(c.pinned || c.bypassCap);
 
     if (
-      !c.bypassCap &&
+      !skipsCap &&
       typeof maxVisible === 'number' &&
       nonBypassCount >= maxVisible
     ) {
@@ -167,17 +178,29 @@ export function declutterScreenLabels(
       continue;
     }
 
-    const offsetsToTry = c.fallbackOffsetY && c.fallbackOffsetY.length > 0
-      ? [0, ...c.fallbackOffsetY]
-      : [0];
+    const spots: Array<{ x: number; y: number; offsetY: number; isFallback: boolean }> = [
+      { x: c.x, y: c.y, offsetY: 0, isFallback: false },
+    ];
+    if (c.fallbackOffsetY && c.fallbackOffsetY.length > 0) {
+      for (let oi = 0; oi < c.fallbackOffsetY.length; oi++) {
+        const dy = c.fallbackOffsetY[oi];
+        spots.push({ x: c.x, y: c.y + dy, offsetY: dy, isFallback: true });
+      }
+    }
+    if (c.fallbackPositions && c.fallbackPositions.length > 0) {
+      for (let pi = 0; pi < c.fallbackPositions.length; pi++) {
+        const fp = c.fallbackPositions[pi];
+        spots.push({ x: fp.x, y: fp.y, offsetY: fp.y - c.y, isFallback: true });
+      }
+    }
 
     let placed = false;
-    for (let oi = 0; oi < offsetsToTry.length; oi++) {
-      const dy = offsetsToTry[oi];
-      const box = computeLabelBox(c.x, c.y + dy, c.width, c.height, ax, ay);
+    for (let si = 0; si < spots.length; si++) {
+      const spot = spots[si];
+      const box = computeLabelBox(spot.x, spot.y, c.width, c.height, ax, ay);
 
-      // For shifted fallbacks, keep inside viewport bounds
-      if (dy !== 0 && !isBoxWithinViewport(box, options)) {
+      // For shifted/fallback placements, keep inside viewport bounds
+      if (spot.isFallback && !isBoxWithinViewport(box, options)) {
         continue;
       }
 
@@ -191,15 +214,15 @@ export function declutterScreenLabels(
 
       if (!collides) {
         placedBoxes.push(box);
-        if (!c.bypassCap) {
+        if (!skipsCap) {
           nonBypassCount++;
         }
         result.set(c.id, {
           id: c.id,
           visible: true,
-          x: c.x,
-          y: c.y + dy,
-          offsetY: dy,
+          x: spot.x,
+          y: spot.y,
+          offsetY: spot.offsetY,
           box,
         });
         placed = true;
