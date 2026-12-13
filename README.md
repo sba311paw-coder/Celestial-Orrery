@@ -1,6 +1,6 @@
 # Celestial-Orrery
 
-![Celestial-Orrery — All 36 Galaxies Cosmic Panorama (140 Mly)](./celestial-orrery-36-galaxies-2031-02-16.png)
+![Celestial-Orrery — All 36 Galaxies Cosmic Panorama (140 Mly)](./celestial-orrery-36-galaxies-2029-02-09.png)
 
 ## Introduction
 
@@ -16,7 +16,7 @@ Every orbital position, stellar coordinate, black hole record, spacecraft trajec
 
 | Solar System Overview & 360° Ecliptic Orrery Dial | Inner Solar System, G2V Spectral Halo & Asteroid Belt |
 | :---: | :---: |
-| ![Solar System Overview and Ecliptic Polar Grid](./celestial-orrery-36-galaxies-2029-02-09.png) | ![Inner Solar System Spectral Halo and Asteroid Belt](./celestial-orrery-solar-2027-02-13.png) |
+| ![Solar System Overview and Ecliptic Polar Grid](./celestial-orrery-36-galaxies-2026-12-13.png) | ![Inner Solar System Spectral Halo and Asteroid Belt](./celestial-orrery-solar-2027-02-13.png) |
 | *Full Solar System overview with calibrated 360° ecliptic polar dial, instanced main asteroid belt, outer gas and ice giants, and solar diffraction flare.* | *Inner Solar System perspective highlighting the Sun's golden G2V spectral halo, green habitable zone with Earth and the Moon, Mars, and surrounding asteroid belt.* |
 
 ### 2. Heliopause, Spacetime Gravity Wells & Voyager 1 & 2
