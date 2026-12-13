@@ -1,214 +1,300 @@
 /**
- * Shared Asynchronous Three.js Loader for NASA 3D Resources (.glb & .stl)
+ * Shared Asynchronous Loader & Cache for Authentic NASA 3D Assets (GLB & STL)
  *
- * Features:
- * - Singleton GLTFLoader & STLLoader with promise deduplication and geometry/scene caching
- * - Automatic bounding-box centering and unit-radius normalization
- * - Space-lit PBR material tuning (legible gold foil, solar arrays, and emissive supernova shells)
- * - Clean recursive GPU disposal helpers so switching views/systems never leaks WebGL buffers
+ * - Configures Three.js DRACOLoader with self-hosted decoders at `/nasa/draco/`
+ *   so Draco-compressed NASA `.glb` spacecraft models decode with zero external CDN calls.
+ * - Supports local-first static URLs (`/nasa/...`) with automatic fallback to `/api/nasa-3d/*`.
+ * - Logs one concise console warning with URL and error reason on load failures.
+ * - Keeps authentic PBR materials on spacecraft (no emissive map tint wash) with a weak
+ *   local fill light so shadow sides stay visible; reserves emissive lift for volumetric
+ *   supernova remnants.
  */
 
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { ResolvedNasaAssetUrls } from '../data/nasa3dResources';
+
+export interface NormalizedGlbOptions {
+  /** Target bounding sphere radius in scene units */
+  targetRadius: number;
+  /** Optional subtle emissive lift (used only for volumetric supernova remnants) */
+  emissiveLift?: number;
+  /** Optional emissive tint hex (used only for volumetric supernova remnants) */
+  emissiveTintHex?: string;
+  /** If true, renders emissive volumetric supernova remnant meshes with soft depth handling */
+  volumetricRemnant?: boolean;
+  /** Optional weak fill light intensity for spacecraft shadow-side readability (default 0.72) */
+  fillLightIntensity?: number;
+}
+
+export type AssetUrlInput = string | ResolvedNasaAssetUrls;
+
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('/nasa/draco/');
 
 const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
+
 const stlLoader = new STLLoader();
 
 const glbTemplateCache = new Map<string, Promise<THREE.Group | null>>();
 const stlGeometryCache = new Map<string, Promise<THREE.BufferGeometry | null>>();
 
-const _box = new THREE.Box3();
-const _size = new THREE.Vector3();
-const _center = new THREE.Vector3();
+function formatErrorReason(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'string' && err.trim()) return err.trim();
+  if (err && typeof err === 'object' && 'type' in err) {
+    return String((err as { type?: unknown }).type || 'network error');
+  }
+  return 'unknown load error';
+}
 
-export interface GlbCloneOptions {
-  /** Target max half-extent (radius) in local units after normalization. Default = 1.0 */
-  targetRadius?: number;
-  /** Optional emissive lift (0..1) so dark metallic spacecraft or volumetric remnants stay crisp in space */
-  emissiveLift?: number;
-  /** Optional emissive color tint when emissiveLift > 0 */
-  emissiveTintHex?: string;
-  /** If true, renders materials double-sided and uses additive/luminous look for volumetric supernova shells */
-  volumetricRemnant?: boolean;
+function normalizeUrlInput(input: AssetUrlInput): { primaryUrl: string; fallbackUrl: string | null } {
+  if (typeof input === 'string') {
+    return { primaryUrl: input, fallbackUrl: null };
+  }
+  return { primaryUrl: input.primaryUrl, fallbackUrl: input.fallbackUrl ?? null };
+}
+
+function loadSingleGlb(url: string): Promise<THREE.Group | null> {
+  return new Promise<THREE.Group | null>((resolve) => {
+    gltfLoader.load(
+      url,
+      (gltf) => {
+        const root = gltf.scene || gltf.scenes?.[0];
+        if (!root) {
+          console.warn(`[NASA 3D] Empty glTF scene from ${url}`);
+          resolve(null);
+          return;
+        }
+        root.updateMatrixWorld(true);
+        resolve(root);
+      },
+      undefined,
+      (err) => {
+        console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
+        resolve(null);
+      }
+    );
+  });
+}
+
+function fetchGlbTemplate(input: AssetUrlInput): Promise<THREE.Group | null> {
+  const { primaryUrl, fallbackUrl } = normalizeUrlInput(input);
+  const cacheKey = fallbackUrl ? `${primaryUrl}|${fallbackUrl}` : primaryUrl;
+  const cached = glbTemplateCache.get(cacheKey);
+  if (cached) return cached;
+
+  const promise = (async () => {
+    const primary = await loadSingleGlb(primaryUrl);
+    if (primary) return primary;
+    if (fallbackUrl && fallbackUrl !== primaryUrl) {
+      return loadSingleGlb(fallbackUrl);
+    }
+    return null;
+  })();
+
+  glbTemplateCache.set(cacheKey, promise);
+  return promise;
 }
 
 /**
- * Loads a NASA .glb model once, centers and normalizes it to unit max radius (radius = 1),
- * and returns a fresh cloned THREE.Group with cloned materials safe for independent disposal.
+ * Loads a NASA GLB model, clones its hierarchy, centers its bounding box at origin,
+ * scales it uniformly to `targetRadius`, and applies realistic PBR lighting or
+ * volumetric supernova remnant shading.
  */
 export async function loadNormalizedGlbModel(
-  url: string,
-  options: GlbCloneOptions = {}
+  urlOrUrls: AssetUrlInput,
+  options: NormalizedGlbOptions
 ): Promise<THREE.Group | null> {
-  if (typeof window === 'undefined') return null;
-
-  let templatePromise = glbTemplateCache.get(url);
-  if (!templatePromise) {
-    templatePromise = new Promise<THREE.Group | null>((resolve) => {
-      gltfLoader.load(
-        url,
-        (gltf) => {
-          const root = new THREE.Group();
-          const scene = gltf.scene;
-          scene.updateMatrixWorld(true);
-          _box.setFromObject(scene);
-
-          if (!_box.isEmpty()) {
-            _box.getCenter(_center);
-            _box.getSize(_size);
-            const maxDim = Math.max(_size.x, _size.y, _size.z, 1e-5);
-            // Normalize so the model's max half-extent equals 1.0
-            const normScale = 2.0 / maxDim;
-            scene.position.sub(_center).multiplyScalar(normScale);
-            scene.scale.multiplyScalar(normScale);
-          }
-
-          root.add(scene);
-          resolve(root);
-        },
-        undefined,
-        () => {
-          // Graceful fallback: keep procedural mesh active without noisy console errors
-          resolve(null);
-        }
-      );
-    });
-    glbTemplateCache.set(url, templatePromise);
-  }
-
-  const template = await templatePromise;
+  const template = await fetchGlbTemplate(urlOrUrls);
   if (!template) return null;
 
   const clone = template.clone(true);
-  const targetRadius = options.targetRadius ?? 1.0;
-  clone.scale.setScalar(targetRadius);
+  clone.updateMatrixWorld(true);
 
-  const emissiveLift = options.emissiveLift ?? 0.14;
-  const tintColor = options.emissiveTintHex ? new THREE.Color(options.emissiveTintHex) : null;
+  const box = new THREE.Box3().setFromObject(clone);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
 
-  clone.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.material) return;
+  const maxDim = Math.max(size.x, size.y, size.z);
+  if (!Number.isFinite(maxDim) || maxDim <= 1e-6) {
+    return null;
+  }
 
-    const tuneMaterial = (srcMat: THREE.Material): THREE.Material => {
-      const mat = srcMat.clone();
-      const std = mat as THREE.MeshStandardMaterial;
+  const wrapper = new THREE.Group();
+  const inner = new THREE.Group();
+  const scale = (options.targetRadius * 2) / maxDim;
 
-      if (options.volumetricRemnant) {
-        std.side = THREE.DoubleSide;
-        if ('emissive' in std && std.emissive) {
-          if (std.map) {
-            std.emissiveMap = std.map;
-            std.emissive.setHex(0xffffff);
-          } else if (std.color) {
-            std.emissive.copy(std.color);
+  clone.position.sub(center);
+  inner.add(clone);
+  inner.scale.setScalar(scale);
+
+  const emissiveLift = options.emissiveLift ?? 0.35;
+  const tintColor = options.emissiveTintHex
+    ? new THREE.Color(options.emissiveTintHex)
+    : new THREE.Color(0xffffff);
+
+  clone.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    obj.castShadow = false;
+    obj.receiveShadow = false;
+
+    const processMat = (rawMat: THREE.Material): THREE.Material => {
+      const mat = rawMat.clone();
+      if (
+        mat instanceof THREE.MeshStandardMaterial ||
+        mat instanceof THREE.MeshPhysicalMaterial
+      ) {
+        if (options.volumetricRemnant) {
+          // Volumetric supernova remnants (Cas A, Cygnus Loop, G292) are self-luminous emission shells
+          mat.emissive = tintColor.clone();
+          if (mat.map) {
+            mat.emissiveMap = mat.map;
           }
-          std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 0, emissiveLift);
-        }
-        if ('roughness' in std) {
-          std.roughness = Math.min(std.roughness, 0.55);
-        }
-        if ('metalness' in std) {
-          std.metalness = Math.min(std.metalness, 0.25);
-        }
-        std.depthWrite = true;
-      } else {
-        // Spacecraft PBR tuning: readable metallic gold/silver accents under orbital sun + fill lighting
-        if ('emissive' in std && std.emissive && emissiveLift > 0) {
-          if (std.map && !std.emissiveMap) {
-            std.emissiveMap = std.map;
-            std.emissive.setHex(0xdbeafe);
-            std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 0, emissiveLift * 0.7);
-          } else if (std.color) {
-            std.emissive.copy(tintColor ?? std.color);
-            std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 0, emissiveLift);
+          mat.emissiveIntensity = Math.max(0.55, emissiveLift);
+          mat.transparent = true;
+          mat.opacity = Math.min(mat.opacity, 0.9);
+          mat.side = THREE.DoubleSide;
+          mat.depthWrite = false;
+          mat.roughness = 0.65;
+          mat.metalness = 0.05;
+        } else {
+          // Authentic spacecraft PBR: preserve glTF base color, roughness, metalness, and normal maps
+          // without overwriting emissiveMap or washing the hull in an artificial tint
+          mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 0.85);
+          if (mat.map) {
+            mat.map.colorSpace = THREE.SRGBColorSpace;
           }
         }
-        if ('envMapIntensity' in std) {
-          std.envMapIntensity = Math.max(std.envMapIntensity ?? 1, 1.25);
-        }
+        mat.needsUpdate = true;
       }
-      mat.needsUpdate = true;
       return mat;
     };
 
-    if (Array.isArray(mesh.material)) {
-      mesh.material = mesh.material.map(tuneMaterial);
-    } else {
-      mesh.material = tuneMaterial(mesh.material);
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(processMat);
+    } else if (obj.material) {
+      obj.material = processMat(obj.material);
     }
   });
 
-  return clone;
-}
+  wrapper.add(inner);
 
-/**
- * Loads a NASA .stl mesh once, centers it at the origin, normalizes it to unit max radius,
- * computes smooth vertex normals, and returns a cloned BufferGeometry ready for custom materials.
- */
-export async function loadNormalizedStlGeometry(
-  url: string,
-  options?: { rotateFlatUp?: boolean }
-): Promise<THREE.BufferGeometry | null> {
-  if (typeof window === 'undefined') return null;
-
-  const cacheKey = `${url}|${options?.rotateFlatUp ? 'flat' : 'raw'}`;
-  let geoPromise = stlGeometryCache.get(cacheKey);
-  if (!geoPromise) {
-    geoPromise = new Promise<THREE.BufferGeometry | null>((resolve) => {
-      stlLoader.load(
-        url,
-        (geo) => {
-          if (options?.rotateFlatUp) {
-            // NASA 3D-printing terrain STLs are Z-up; rotate -90° around X so elevation is +Y up
-            geo.rotateX(-Math.PI / 2);
-          }
-          geo.computeBoundingBox();
-          if (geo.boundingBox && !geo.boundingBox.isEmpty()) {
-            geo.boundingBox.getCenter(_center);
-            geo.boundingBox.getSize(_size);
-            geo.translate(-_center.x, -_center.y, -_center.z);
-            const maxDim = Math.max(_size.x, _size.y, _size.z, 1e-5);
-            const s = 2.0 / maxDim;
-            geo.scale(s, s, s);
-          }
-          geo.computeVertexNormals();
-          geo.computeBoundingSphere();
-          resolve(geo);
-        },
-        undefined,
-        () => {
-          resolve(null);
-        }
+  // Add a subtle local fill light near spacecraft so the shadow side stays legible in deep space
+  if (!options.volumetricRemnant) {
+    const fillIntensity = options.fillLightIntensity ?? 0.72;
+    if (fillIntensity > 0) {
+      const fillLight = new THREE.PointLight(
+        0xdbeafe,
+        fillIntensity,
+        Math.max(4, options.targetRadius * 14),
+        1.5
       );
-    });
-    stlGeometryCache.set(cacheKey, geoPromise);
+      fillLight.position.set(
+        -options.targetRadius * 2.2,
+        options.targetRadius * 1.4,
+        -options.targetRadius * 2.2
+      );
+      wrapper.add(fillLight);
+    }
   }
 
-  const cached = await geoPromise;
-  return cached ? cached.clone() : null;
+  return wrapper;
+}
+
+function loadSingleStl(url: string): Promise<THREE.BufferGeometry | null> {
+  return new Promise<THREE.BufferGeometry | null>((resolve) => {
+    stlLoader.load(
+      url,
+      (rawGeo) => {
+        if (!rawGeo || !rawGeo.attributes.position || rawGeo.attributes.position.count === 0) {
+          console.warn(`[NASA 3D] Empty STL geometry from ${url}`);
+          rawGeo?.dispose();
+          resolve(null);
+          return;
+        }
+        rawGeo.computeBoundingBox();
+        const box = rawGeo.boundingBox;
+        if (box) {
+          const center = new THREE.Vector3();
+          const size = new THREE.Vector3();
+          box.getCenter(center);
+          box.getSize(size);
+          rawGeo.translate(-center.x, -center.y, -center.z);
+          const maxDim = Math.max(size.x, size.y, size.z);
+          if (maxDim > 1e-6) {
+            const inv = 2 / maxDim;
+            rawGeo.scale(inv, inv, inv);
+          }
+        }
+        rawGeo.computeVertexNormals();
+        rawGeo.computeBoundingSphere();
+        resolve(rawGeo);
+      },
+      undefined,
+      (err) => {
+        console.warn(`[NASA 3D] Failed to load STL (${url}): ${formatErrorReason(err)}`);
+        resolve(null);
+      }
+    );
+  });
+}
+
+export interface NormalizedStlOptions {
+  /** Rotate Z-up STL terrain tiles by -90 deg around X into Three.js Y-up space */
+  rotateFlatUp?: boolean;
 }
 
 /**
- * Recursively disposes cloned materials (and optionally geometries) on an Object3D subtree.
- * Note: For GLB clones sharing cached template geometries, pass `disposeGeometries = false`
- * so subsequent clones remain valid!
+ * Loads a NASA STL mesh (asteroid radar/laser scan or planetary terrain relief),
+ * centers it at the origin, normalizes its max half-extent to `1.0` (unit radius),
+ * computes smooth vertex normals, caches the template geometry, and returns a clone.
  */
-export function disposeClonedModelTree(
-  obj: THREE.Object3D,
-  disposeGeometries = false
-): void {
-  obj.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (disposeGeometries && mesh.geometry) {
-      mesh.geometry.dispose();
+export async function loadNormalizedStlGeometry(
+  urlOrUrls: AssetUrlInput,
+  options?: NormalizedStlOptions
+): Promise<THREE.BufferGeometry | null> {
+  const { primaryUrl, fallbackUrl } = normalizeUrlInput(urlOrUrls);
+  const rotateKey = options?.rotateFlatUp ? ':flat' : '';
+  const cacheKey = `${fallbackUrl ? `${primaryUrl}|${fallbackUrl}` : primaryUrl}${rotateKey}`;
+  let cached = stlGeometryCache.get(cacheKey);
+  if (!cached) {
+    cached = (async () => {
+      const raw = (await loadSingleStl(primaryUrl)) ??
+        (fallbackUrl && fallbackUrl !== primaryUrl ? await loadSingleStl(fallbackUrl) : null);
+      if (!raw) return null;
+      if (options?.rotateFlatUp) {
+        raw.rotateX(-Math.PI / 2);
+        raw.computeBoundingBox();
+        raw.computeBoundingSphere();
+      }
+      return raw;
+    })();
+    stlGeometryCache.set(cacheKey, cached);
+  }
+
+  const template = await cached;
+  return template ? template.clone() : null;
+}
+
+/**
+ * Disposes cloned materials inside a GLB wrapper without disposing shared cached geometries/textures.
+ */
+export function disposeClonedModelTree(group: THREE.Object3D, disposeGeometry = false): void {
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (disposeGeometry) {
+      obj.geometry.dispose();
     }
-    const mat = mesh.material;
-    if (Array.isArray(mat)) {
-      mat.forEach((m) => m.dispose());
-    } else if (mat) {
-      mat.dispose();
+    if (Array.isArray(obj.material)) {
+      obj.material.forEach((m) => m.dispose());
+    } else if (obj.material) {
+      obj.material.dispose();
     }
   });
 }

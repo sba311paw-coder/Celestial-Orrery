@@ -509,8 +509,9 @@ export const STAR_SYSTEMS: StarSystemData[] = [
         atmosphereColor: '#fef08a',
         atmosphereOpacity: 0.18,
         rings: {
-          innerScale: 1.35,
-          outerScale: 2.48,
+          // C-ring inner edge (74,658 km) to A-ring outer edge (136,775 km), scaled to Saturn equatorial radius (60,268 km)
+          innerScale: 1.2388,
+          outerScale: 2.2695,
           palette: 'saturn',
           opacity: 0.92,
         },

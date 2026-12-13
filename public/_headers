@@ -10,3 +10,10 @@
 
 /.well-known/assetlinks.json
   Content-Type: application/json
+
+/nasa/*
+  Cache-Control: public, max-age=2592000
+
+/textures/*
+  Cache-Control: public, max-age=2592000
+

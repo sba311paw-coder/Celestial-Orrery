@@ -819,7 +819,7 @@ export function buildPlanetGroup(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
          float sunFacing = dot(normalize(vWorldNormalCity), normalize(-vWorldPosSurf));
-         float nightFactor = smoothstep(0.14, -0.22, sunFacing);
+         float nightFactor = smoothstep(0.06, -0.24, sunFacing);
          vec3 cityGlow = texture2D(uNightLightsMap, vCityUv).rgb;
          totalEmissiveRadiance += cityGlow * nightFactor * uNightLightsEnabled * 1.25;`
       );
@@ -1532,10 +1532,23 @@ export function applyPlanetSurfaceMaterial(
   colorMode: SurfaceColorMode,
   materialSource: SurfaceMaterialSource,
   albedoManager?: PlanetaryAlbedoTextureManager | null,
-  onPhotographicReady?: () => void
+  onPhotographicReady?: () => void,
+  options?: { skipEarthCloudsAndNight?: boolean }
 ): void {
   const managerVersion = albedoManager ? albedoManager.getVersion() : -1;
   const wantsRealAlbedo = colorMode === 'true-color' && materialSource === 'albedo-map';
+  const skipEarthExtra =
+    planet.data.id === 'earth' && Boolean(options?.skipEarthCloudsAndNight);
+
+  if (planet.data.id === 'earth') {
+    if (planet.cloudMesh) {
+      planet.cloudMesh.visible = !skipEarthExtra;
+    }
+    if (planet.nightLightsUniform) {
+      const wantsNight = colorMode !== 'false-albedo' && !skipEarthExtra;
+      planet.nightLightsUniform.value = wantsNight ? 1.0 : 0.0;
+    }
+  }
 
   if (
     planet.appliedSurfaceMode === colorMode &&
@@ -1600,13 +1613,16 @@ export function applyPlanetSurfaceMaterial(
       mat.emissiveIntensity = planet.baseEmissiveIntensity;
     }
     if (planet.nightLightsUniform) {
-      planet.nightLightsUniform.value = 1.0;
+      planet.nightLightsUniform.value = skipEarthExtra ? 0.0 : 1.0;
     }
     mat.needsUpdate = true;
 
     if (planet.cloudMesh) {
       const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
       cloudMat.opacity = planet.baseCloudOpacity * cal.cloudOpacityFactor;
+      if (planet.data.id === 'earth') {
+        planet.cloudMesh.visible = !skipEarthExtra;
+      }
     }
     if (planet.atmosphereMesh) {
       const atmoMat = planet.atmosphereMesh.material as THREE.ShaderMaterial;
@@ -1628,13 +1644,16 @@ export function applyPlanetSurfaceMaterial(
     mat.emissiveIntensity = planet.baseEmissiveIntensity;
   }
   if (planet.nightLightsUniform) {
-    planet.nightLightsUniform.value = 1.0;
+    planet.nightLightsUniform.value = skipEarthExtra ? 0.0 : 1.0;
   }
   mat.needsUpdate = true;
 
   if (planet.cloudMesh) {
     const cloudMat = planet.cloudMesh.material as THREE.MeshStandardMaterial;
     cloudMat.opacity = planet.baseCloudOpacity;
+    if (planet.data.id === 'earth') {
+      planet.cloudMesh.visible = !skipEarthExtra;
+    }
   }
   if (planet.atmosphereMesh) {
     const atmoMat = planet.atmosphereMesh.material as THREE.ShaderMaterial;
@@ -1806,16 +1825,41 @@ export function buildOrreryDialGroup(
   return { dialGroup, hzMesh, hzDiscoveryGroup };
 }
 
+function createSharedBeltRockGeometry(baseRadius = 0.18): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(baseRadius, 2);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const r = Math.hypot(vx, vy, vz) || 1;
+    const nx = vx / r;
+    const ny = vy / r;
+    const nz = vz / r;
+    // 3-octave smooth deterministic rock lobes + minor crater dip
+    const n1 = Math.sin(nx * 2.7 + 0.8) * Math.cos(ny * 2.4 - 0.5) * Math.cos(nz * 2.6 + 0.3);
+    const n2 = Math.sin(nx * 5.6 - nz * 4.9 + 1.4) * Math.cos(ny * 5.1 + 0.7);
+    const n3 = Math.cos((nx + ny - nz) * 8.4 + 2.1);
+    const radial = 1.0 + n1 * 0.2 + n2 * 0.09 + n3 * 0.04;
+    pos.setXYZ(i, vx * 1.14 * radial, vy * 0.84 * radial, vz * 0.96 * radial);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 export function buildAsteroidBelt(
   innerR: number,
   outerR: number,
   count: number
 ): BuiltAsteroidBelt {
-  const geo = new THREE.DodecahedronGeometry(0.18, 0);
+  const geo = createSharedBeltRockGeometry(0.18);
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.9,
-    metalness: 0.15,
+    roughness: 0.92,
+    metalness: 0.1,
+    flatShading: false,
   });
 
   const mesh = new THREE.InstancedMesh(geo, mat, count);
@@ -1859,9 +1903,18 @@ export function buildAsteroidBelt(
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
 
-    // Silicate gray, carbonaceous slate, and metallic ochre tinting
-    const tone = 0.38 + Math.random() * 0.34;
-    c.setRGB(tone * 1.04, tone * 0.98, tone * 0.92);
+    // Realistic Main Belt albedo distribution: ~72% dark grey-brown C-type, ~23% lighter grey S-type, ~5% M-type
+    const pick = Math.random();
+    if (pick < 0.72) {
+      const v = 0.22 + Math.random() * 0.1;
+      c.setRGB(v * 1.05, v * 0.98, v * 0.92);
+    } else if (pick < 0.95) {
+      const v = 0.48 + Math.random() * 0.14;
+      c.setRGB(v * 1.01, v, v * 0.98);
+    } else {
+      const v = 0.52 + Math.random() * 0.1;
+      c.setRGB(v * 0.98, v, v * 1.03);
+    }
     mesh.setColorAt(i, c);
   }
 

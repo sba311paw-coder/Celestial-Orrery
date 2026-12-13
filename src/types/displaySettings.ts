@@ -150,7 +150,7 @@ export const DEFAULT_DISPLAY_SETTINGS: OrreryDisplaySettings = {
   lightTravelDelay: false,
   lightDelayScale: 'visual',
   surfaceColorMode: 'true-color',
-  surfaceMaterialSource: 'procedural',
+  surfaceMaterialSource: 'albedo-map',
   bodyMaterialOverrides: {},
   showPlanetInterior: true,
   vrEnvironment: DEFAULT_VR_ENVIRONMENT,

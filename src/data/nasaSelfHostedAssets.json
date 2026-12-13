@@ -1,0 +1,205 @@
+[
+  {
+    "id": "voyager-probe",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Voyager Probe (A)/Voyager Probe (A).glb",
+    "localPath": "/nasa/models/voyager-probe.glb"
+  },
+  {
+    "id": "jwst",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/James Webb Space Telescope (B)/James Webb Space Telescope (B).glb",
+    "localPath": "/nasa/models/jwst.glb"
+  },
+  {
+    "id": "dscovr",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Deep Space Climate Observatory (DSCOVR) (Triana)/Deep Space Climate Observatory (DSCOVR) (Triana).glb",
+    "localPath": "/nasa/models/dscovr.glb"
+  },
+  {
+    "id": "parker-solar-probe",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Parker Solar Probe/Parker Solar Probe.glb",
+    "localPath": "/nasa/models/parker-solar-probe.glb"
+  },
+  {
+    "id": "hubble",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Hubble Space Telescope (A)/Hubble Space Telescope (A).glb",
+    "localPath": "/nasa/models/hubble.glb"
+  },
+  {
+    "id": "tess",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Transiting Exoplanet Survey Satellite (TESS) (B)/Transiting Exoplanet Survey Satellite (TESS) (B).glb",
+    "localPath": "/nasa/models/tess.glb"
+  },
+  {
+    "id": "kepler",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Kepler (B)/Kepler (B).glb",
+    "localPath": "/nasa/models/kepler.glb"
+  },
+  {
+    "id": "juno",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Juno (B)/Juno (B).glb",
+    "localPath": "/nasa/models/juno.glb"
+  },
+  {
+    "id": "cassini-huygens",
+    "category": "model",
+    "kind": "glb",
+    "repoPath": "3D Models/Cassini-Huygens (B)/Cassini-Huygens (B).glb",
+    "localPath": "/nasa/models/cassini-huygens.glb"
+  },
+  {
+    "id": "venus",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Venus/Venus.jpg",
+    "localPath": "/nasa/maps/venus.jpg"
+  },
+  {
+    "id": "earth",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Earth (A)/Earth (A).jpg",
+    "localPath": "/nasa/maps/earth.jpg"
+  },
+  {
+    "id": "mars",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Mars/Mars.jpg",
+    "localPath": "/nasa/maps/mars.jpg"
+  },
+  {
+    "id": "jupiter",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Jupiter/Jupiter.jpg",
+    "localPath": "/nasa/maps/jupiter.jpg"
+  },
+  {
+    "id": "saturn",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Saturn/Saturn.jpg",
+    "localPath": "/nasa/maps/saturn.jpg"
+  },
+  {
+    "id": "neptune",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Neptune/Neptune.jpg",
+    "localPath": "/nasa/maps/neptune.jpg"
+  },
+  {
+    "id": "moon",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Moon/Moon.jpg",
+    "localPath": "/nasa/maps/moon.jpg"
+  },
+  {
+    "id": "phobos",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Mars - Phobos/Mars - Phobos.jpg",
+    "localPath": "/nasa/maps/phobos.jpg"
+  },
+  {
+    "id": "deimos",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Mars - Deimos/Mars - Deimos.jpg",
+    "localPath": "/nasa/maps/deimos.jpg"
+  },
+  {
+    "id": "io",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Jupiter - Io (A)/Jupiter - Io (A).jpg",
+    "localPath": "/nasa/maps/io.jpg"
+  },
+  {
+    "id": "europa",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Jupiter - Europa/Jupiter - Europa.jpg",
+    "localPath": "/nasa/maps/europa.jpg"
+  },
+  {
+    "id": "ganymede",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Jupiter - Ganymede/Jupiter - Ganymede.jpg",
+    "localPath": "/nasa/maps/ganymede.jpg"
+  },
+  {
+    "id": "callisto",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Jupiter - Callisto/Jupiter - Callisto.jpg",
+    "localPath": "/nasa/maps/callisto.jpg"
+  },
+  {
+    "id": "enceladus",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Saturn - Enceladus/Saturn - Enceladus.jpg",
+    "localPath": "/nasa/maps/enceladus.jpg"
+  },
+  {
+    "id": "titan",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Saturn - Titan/Saturn - Titan.jpg",
+    "localPath": "/nasa/maps/titan.jpg"
+  },
+  {
+    "id": "titania",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Uranus - Titania/Uranus - Titania.jpg",
+    "localPath": "/nasa/maps/titania.jpg"
+  },
+  {
+    "id": "triton",
+    "category": "map",
+    "kind": "jpg",
+    "repoPath": "Images and Textures/Neptune - Triton/Neptune - Triton.jpg",
+    "localPath": "/nasa/maps/triton.jpg"
+  },
+  {
+    "id": "bennu",
+    "category": "shape",
+    "kind": "stl",
+    "repoPath": "3D Printing/Asteroid 101955 Bennu/Asteroid 101955 Bennu.stl",
+    "localPath": "/nasa/shapes/bennu.stl"
+  },
+  {
+    "id": "kleopatra",
+    "category": "shape",
+    "kind": "stl",
+    "repoPath": "3D Printing/Asteroid 216 Kleopatra/Asteroid 216 Kleopatra.stl",
+    "localPath": "/nasa/shapes/kleopatra.stl"
+  },
+  {
+    "id": "toutatis",
+    "category": "shape",
+    "kind": "stl",
+    "repoPath": "3D Printing/Asteroid 4179 Toutatis/Asteroid 4179 Toutatis.stl",
+    "localPath": "/nasa/shapes/toutatis.stl"
+  }
+]

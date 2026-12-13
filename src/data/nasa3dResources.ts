@@ -9,10 +9,27 @@
  */
 
 import { apiUrl } from '../utils/apiUrl';
+import SELF_HOSTED_NASA_ASSETS from './nasaSelfHostedAssets.json';
+
+export interface SelfHostedNasaAssetSpec {
+  id: string;
+  category: 'model' | 'map' | 'shape';
+  kind: 'glb' | 'jpg' | 'stl';
+  repoPath: string;
+  localPath: string;
+}
+
+const SELF_HOSTED_BY_REPO_PATH: ReadonlyMap<string, SelfHostedNasaAssetSpec> = new Map(
+  (SELF_HOSTED_NASA_ASSETS as ReadonlyArray<SelfHostedNasaAssetSpec>).map((entry) => [
+    entry.repoPath,
+    entry,
+  ])
+);
 
 export type NasaSpacecraftId =
   | 'voyager-probe'
   | 'jwst'
+  | 'roman'
   | 'dscovr'
   | 'parker-solar-probe'
   | 'cassini-huygens'
@@ -25,12 +42,19 @@ export interface NasaSpacecraftAsset {
   id: NasaSpacecraftId;
   name: string;
   shortLabel: string;
-  repoPath: string;
+  repoPath?: string;
+  localPath?: string;
+  /** True when the spacecraft uses a lightweight in-code simplified 3D model instead of a GLB */
+  procedural?: boolean;
+  /** Optional explicit model badge label (e.g. "Simplified model") */
+  modelSourceLabel?: string;
   approxSizeMB: number;
   hostType: 'interstellar' | 'lagrange' | 'star' | 'planet' | 'heliocentric';
   hostId: string;
   orbitDescription: string;
   missionSummary: string;
+  /** Optional plain-language mission facts shown in the spacecraft info card */
+  missionFacts?: ReadonlyArray<string>;
   colorHex: string;
   /** Orbit scene scale multiplier relative to host visual radius (for planet/star orbiters) */
   orbitRadiusFactor?: number;
@@ -47,6 +71,7 @@ export interface NasaSurfaceMapAsset {
   bodyName: string;
   category: 'planet' | 'moon';
   repoPath: string;
+  localPath?: string;
   missionSource: string;
   shortDatasetLabel: string;
   approxSizeMB: number;
@@ -65,6 +90,7 @@ export interface NasaAsteroidShapeAsset {
   name: string;
   designation: string;
   repoPath: string;
+  localPath?: string;
   approxSizeMB: number;
   sourceLabel: string;
   /** Substrings used to match clicked belt asteroids or custom small bodies */
@@ -118,12 +144,42 @@ export function buildNasaAssetProxyUrl(repoPath: string): string {
   return `${NASA_PROXY_PREFIX}${encoded}`;
 }
 
+/**
+ * Returns the self-hosted static path (e.g. `/nasa/models/hubble.glb`) if this NASA asset
+ * is bundled under `public/nasa/`, or `null` if it is served via the `/api/nasa-3d/*` proxy.
+ */
+export function getSelfHostedNasaPath(repoPath: string | undefined): string | null {
+  if (!repoPath) return null;
+  const cleaned = repoPath.replace(/^\/+/, '');
+  return SELF_HOSTED_BY_REPO_PATH.get(cleaned)?.localPath ?? null;
+}
+
+export interface ResolvedNasaAssetUrls {
+  primaryUrl: string;
+  fallbackUrl: string | null;
+}
+
+/**
+ * Resolves a NASA-3D-Resources repo path into a local-first static URL with automatic
+ * fallback to `/api/nasa-3d/*` if the local copy is missing. Large scans, supernovas,
+ * and non-bundled shapes resolve directly to the proxy URL with `fallbackUrl: null`.
+ */
+export function resolveNasaAssetUrls(repoPath: string): ResolvedNasaAssetUrls {
+  const proxyUrl = buildNasaAssetProxyUrl(repoPath);
+  const localPath = getSelfHostedNasaPath(repoPath);
+  if (localPath) {
+    return { primaryUrl: localPath, fallbackUrl: proxyUrl };
+  }
+  return { primaryUrl: proxyUrl, fallbackUrl: null };
+}
+
 export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpacecraftAsset>> = {
   'voyager-probe': {
     id: 'voyager-probe',
     name: 'Voyager 1 & 2 Interstellar Probes',
     shortLabel: 'Voyager',
     repoPath: '3D Models/Voyager Probe (A)/Voyager Probe (A).glb',
+    localPath: '/nasa/models/voyager-probe.glb',
     approxSizeMB: 0.27,
     hostType: 'interstellar',
     hostId: 'sol',
@@ -138,6 +194,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     name: 'James Webb Space Telescope',
     shortLabel: 'JWST',
     repoPath: '3D Models/James Webb Space Telescope (B)/James Webb Space Telescope (B).glb',
+    localPath: '/nasa/models/jwst.glb',
     approxSizeMB: 0.96,
     hostType: 'lagrange',
     hostId: 'L2',
@@ -147,12 +204,35 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     colorHex: '#f59e0b',
     sceneScale: 1.55,
   },
+  roman: {
+    id: 'roman',
+    name: 'Nancy Grace Roman Space Telescope',
+    shortLabel: 'Roman',
+    procedural: true,
+    modelSourceLabel: 'Simplified model',
+    approxSizeMB: 0,
+    hostType: 'lagrange',
+    hostId: 'L2',
+    orbitDescription: 'Sun–Earth L2 Halo Orbit (~1.5 million km from Earth)',
+    missionSummary:
+      'NASA wide-field infrared space telescope launched 30 August 2026 on a SpaceX Falcon Heavy to Sun–Earth L2 (~1.5 million km from Earth). Its 2.4 m mirror matches Hubble in size while capturing a ~100× larger field of view with a 300-megapixel Wide Field Instrument and a Coronagraph Instrument. NASA revealed Roman’s first images on 7 December 2026 — including a 1.3-billion-pixel view of the Carina Nebula’s Cosmic Cliffs and a view toward the Milky Way center holding ~300 million stars — ahead of science operations starting January 2027.',
+    missionFacts: [
+      'Launched 30 August 2026 on a SpaceX Falcon Heavy to Sun–Earth L2 (~1.5 million km from Earth).',
+      '2.4 m mirror (same size as Hubble’s) with a ~100× larger field of view.',
+      'Carries a 300-megapixel Wide Field Instrument and a Coronagraph Instrument.',
+      'First images revealed 7 December 2026: 1.3-billion-pixel Carina Nebula Cosmic Cliffs and Milky Way center (~300 million stars).',
+      'Primary science mission planned to begin January 2027.',
+    ],
+    colorHex: '#c084fc',
+    sceneScale: 1.4,
+  },
   dscovr: {
     id: 'dscovr',
     name: 'DSCOVR (Deep Space Climate Observatory)',
     shortLabel: 'DSCOVR',
     repoPath:
       '3D Models/Deep Space Climate Observatory (DSCOVR) (Triana)/Deep Space Climate Observatory (DSCOVR) (Triana).glb',
+    localPath: '/nasa/models/dscovr.glb',
     approxSizeMB: 0.11,
     hostType: 'lagrange',
     hostId: 'L1',
@@ -167,6 +247,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     name: 'Parker Solar Probe',
     shortLabel: 'Parker Solar',
     repoPath: '3D Models/Parker Solar Probe/Parker Solar Probe.glb',
+    localPath: '/nasa/models/parker-solar-probe.glb',
     approxSizeMB: 0.42,
     hostType: 'star',
     hostId: 'sol',
@@ -184,6 +265,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     name: 'Hubble Space Telescope',
     shortLabel: 'Hubble',
     repoPath: '3D Models/Hubble Space Telescope (A)/Hubble Space Telescope (A).glb',
+    localPath: '/nasa/models/hubble.glb',
     approxSizeMB: 1.62,
     hostType: 'planet',
     hostId: 'earth',
@@ -202,6 +284,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     shortLabel: 'TESS',
     repoPath:
       '3D Models/Transiting Exoplanet Survey Satellite (TESS) (B)/Transiting Exoplanet Survey Satellite (TESS) (B).glb',
+    localPath: '/nasa/models/tess.glb',
     approxSizeMB: 1.62,
     hostType: 'planet',
     hostId: 'earth',
@@ -219,6 +302,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     name: 'Kepler Space Telescope',
     shortLabel: 'Kepler',
     repoPath: '3D Models/Kepler (B)/Kepler (B).glb',
+    localPath: '/nasa/models/kepler.glb',
     approxSizeMB: 0.01,
     hostType: 'heliocentric',
     hostId: 'earth',
@@ -236,6 +320,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     name: 'Juno Jupiter Orbiter',
     shortLabel: 'Juno',
     repoPath: '3D Models/Juno (B)/Juno (B).glb',
+    localPath: '/nasa/models/juno.glb',
     approxSizeMB: 0.25,
     hostType: 'planet',
     hostId: 'jupiter',
@@ -253,6 +338,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     name: 'Cassini–Huygens Saturn Orbiter',
     shortLabel: 'Cassini',
     repoPath: '3D Models/Cassini-Huygens (B)/Cassini-Huygens (B).glb',
+    localPath: '/nasa/models/cassini-huygens.glb',
     approxSizeMB: 0.39,
     hostType: 'planet',
     hostId: 'saturn',
@@ -274,6 +360,12 @@ export const NASA_ORBITING_FLEET_IDS: ReadonlyArray<NasaSpacecraftId> = [
   'kepler',
   'juno',
   'cassini-huygens',
+];
+
+export const NASA_LAGRANGE_SPACECRAFT_IDS: ReadonlyArray<NasaSpacecraftId> = [
+  'dscovr',
+  'jwst',
+  'roman',
 ];
 
 export const NASA_SURFACE_MAPS: Readonly<Record<string, NasaSurfaceMapAsset>> = {
@@ -440,6 +532,7 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     name: '101955 Bennu',
     designation: '(101955) Bennu',
     repoPath: '3D Printing/Asteroid 101955 Bennu/Asteroid 101955 Bennu.stl',
+    localPath: '/nasa/shapes/bennu.stl',
     approxSizeMB: 2.34,
     sourceLabel: 'NASA OSIRIS-REx OLA Laser Altimetry Shape Model',
     matchTokens: ['bennu', '101955'],
@@ -449,6 +542,7 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     name: '216 Kleopatra',
     designation: '(216) Kleopatra',
     repoPath: '3D Printing/Asteroid 216 Kleopatra/Asteroid 216 Kleopatra.stl',
+    localPath: '/nasa/shapes/kleopatra.stl',
     approxSizeMB: 0.2,
     sourceLabel: 'Arecibo Delay-Doppler Radar Dog-Bone Shape Model',
     matchTokens: ['kleopatra', '216'],
@@ -458,6 +552,7 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     name: '4179 Toutatis',
     designation: '(4179) Toutatis',
     repoPath: '3D Printing/Asteroid 4179 Toutatis/Asteroid 4179 Toutatis.stl',
+    localPath: '/nasa/shapes/toutatis.stl',
     approxSizeMB: 0.61,
     sourceLabel: 'NASA Goldstone/Arecibo Radar Shape Model',
     matchTokens: ['toutatis', '4179'],

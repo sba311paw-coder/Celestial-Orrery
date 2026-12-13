@@ -15,10 +15,16 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
   onFocusHost,
   onClose,
 }) => {
+  const isLagrangeHost = asset.hostType === 'lagrange';
   const hostName =
     asset.hostId === 'sol'
       ? 'Sol'
-      : asset.hostId.charAt(0).toUpperCase() + asset.hostId.slice(1);
+      : isLagrangeHost
+        ? `Sun–Earth ${asset.hostId}`
+        : asset.hostId.charAt(0).toUpperCase() + asset.hostId.slice(1);
+  const hostButtonLabel = isLagrangeHost ? 'View Earth' : `View ${hostName}`;
+  const modelSourceLabel =
+    asset.modelSourceLabel ?? (asset.procedural ? 'Simplified model' : 'NASA 3D GLB');
 
   return (
     <section
@@ -37,7 +43,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
               {asset.name}
             </h2>
             <p className="text-[10px] text-slate-400 truncate">
-              NASA 3D Spacecraft · Orbiting {hostName}
+              {asset.procedural ? 'Simplified Model' : 'NASA 3D Spacecraft'} · Orbiting {hostName}
             </p>
           </div>
         </div>
@@ -63,16 +69,32 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
 
         <p className="text-[11px] text-slate-300 leading-relaxed">{asset.missionSummary}</p>
 
+        {asset.missionFacts && asset.missionFacts.length > 0 && (
+          <ul className="space-y-1 pt-1 border-t border-slate-800/80 text-[10.5px] text-slate-300 list-disc pl-4">
+            {asset.missionFacts.map((fact, idx) => (
+              <li key={idx} className="leading-snug">
+                {fact}
+              </li>
+            ))}
+          </ul>
+        )}
+
         <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80 font-mono-tabular text-[10px]">
           <div>
-            <div className="text-slate-500">Inclination</div>
+            <div className="text-slate-500">
+              {isLagrangeHost ? 'Station' : 'Inclination'}
+            </div>
             <div className="text-slate-200">
-              {asset.inclinationDeg !== undefined ? `${asset.inclinationDeg.toFixed(1)}°` : '—'}
+              {isLagrangeHost
+                ? `Sun–Earth ${asset.hostId}`
+                : asset.inclinationDeg !== undefined
+                  ? `${asset.inclinationDeg.toFixed(1)}°`
+                  : '—'}
             </div>
           </div>
           <div>
             <div className="text-slate-500">Model Source</div>
-            <div className="text-slate-200">NASA 3D GLB</div>
+            <div className="text-slate-200">{modelSourceLabel}</div>
           </div>
         </div>
 
@@ -91,7 +113,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
             className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-slate-900/85 hover:border-slate-500 text-[11px] font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
           >
             <Orbit className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>View {hostName}</span>
+            <span>{hostButtonLabel}</span>
           </button>
         </div>
       </div>

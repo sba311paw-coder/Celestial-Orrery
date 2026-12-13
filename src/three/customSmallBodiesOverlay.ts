@@ -27,7 +27,7 @@ import {
   syncOrbitalTrailAppearance,
   syncOrbitalTrailDepthUniforms,
 } from './celestialModels';
-import { buildNasaAssetProxyUrl, matchNasaAsteroidShape } from '../data/nasa3dResources';
+import { matchNasaAsteroidShape, resolveNasaAssetUrls } from '../data/nasa3dResources';
 import { loadNormalizedStlGeometry } from './nasaAssetLoader';
 
 export interface CustomSmallBodiesUpdateParams {
@@ -45,6 +45,8 @@ export interface CustomSmallBodiesUpdateParams {
   orbitDepthDecay: boolean;
   depthNear: number;
   depthFar: number;
+  /** True in Smooth mode or XR on phones: uses icosahedron detail 2 instead of detail 4 */
+  lowDetailMode?: boolean;
 }
 
 export interface BuiltCustomSmallBodiesOverlay {
@@ -126,21 +128,202 @@ function createComaTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * Generates an irregular, cratered rocky polyhedron geometry seeded deterministically
- * by the body ID so every custom asteroid/comet nucleus has a distinct silhouette.
- */
-function createIrregularNucleusGeometry(
-  baseRadius: number,
-  seedStr: string
-): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(baseRadius, 2);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  const seed = hashStringToSeed(seedStr) * 19.7 + 1.3;
+export interface AsteroidSurfaceShading {
+  taxonomy: 'C-type' | 'S-type' | 'M-type' | 'unknown';
+  colorHex: string;
+  roughness: number;
+  metalness: number;
+}
 
-  const stretchX = 1.0 + 0.26 * Math.sin(seed * 3.1);
-  const stretchY = 0.78 + 0.18 * Math.cos(seed * 5.7);
-  const stretchZ = 0.92 + 0.22 * Math.sin(seed * 7.3);
+function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+}
+
+/**
+ * Maps real asteroid geometric albedo and/or taxonomic spectral type (from SBDB)
+ * to realistic rock reflectance colors:
+ * - C-type / dark carbonaceous (albedo ~0.03-0.10): dark grey-brown
+ * - S-type / stony silicate (albedo ~0.15-0.30): lighter neutral grey
+ * - M-type / metallic: medium cool grey with slight metallic sheen
+ * - Unknown: dark neutral grey (never green, tan, or pastel)
+ */
+export function resolveAsteroidAlbedoColor(params: {
+  albedo?: number | null;
+  spectralType?: string | null;
+  name?: string | null;
+}): AsteroidSurfaceShading {
+  const spec = (params.spectralType ?? '').trim().toUpperCase();
+  const albedo =
+    typeof params.albedo === 'number' && Number.isFinite(params.albedo) && params.albedo >= 0
+      ? params.albedo
+      : null;
+  const nameLower = (params.name ?? '').toLowerCase();
+
+  const isCTypeSpec = /^[CBGFDPT]/.test(spec);
+  const isSTypeSpec = /^[SQVAKLR]/.test(spec);
+  const isMTypeSpec = /^[MEX]/.test(spec) || nameLower.includes('kleopatra');
+
+  if (isMTypeSpec) {
+    const t = albedo !== null ? Math.max(0, Math.min(1, (albedo - 0.1) / 0.2)) : 0.5;
+    const base = 118 + t * 24;
+    return {
+      taxonomy: 'M-type',
+      colorHex: rgbToHex(base * 0.98, base * 1.0, base * 1.03),
+      roughness: 0.56,
+      metalness: 0.48,
+    };
+  }
+
+  if (isCTypeSpec || (albedo !== null && albedo <= 0.11 && !isSTypeSpec)) {
+    const a = albedo !== null ? Math.max(0.03, Math.min(0.11, albedo)) : 0.055;
+    const t = (a - 0.03) / 0.08;
+    // Dark grey-brown carbonaceous regolith (#36322f .. #4f4a45)
+    const r = 54 + t * 25;
+    const g = 50 + t * 24;
+    const b = 47 + t * 22;
+    return {
+      taxonomy: 'C-type',
+      colorHex: rgbToHex(r, g, b),
+      roughness: 0.94,
+      metalness: 0.06,
+    };
+  }
+
+  if (isSTypeSpec || (albedo !== null && albedo >= 0.14)) {
+    const a = albedo !== null ? Math.max(0.14, Math.min(0.32, albedo)) : 0.21;
+    const t = (a - 0.14) / 0.18;
+    // Lighter neutral stony grey (#7a7875 .. #9b9995)
+    const r = 122 + t * 33;
+    const g = 120 + t * 33;
+    const b = 117 + t * 32;
+    return {
+      taxonomy: 'S-type',
+      colorHex: rgbToHex(r, g, b),
+      roughness: 0.87,
+      metalness: 0.11,
+    };
+  }
+
+  if (albedo !== null) {
+    const t = Math.max(0, Math.min(1, (albedo - 0.11) / 0.03));
+    const v = 84 + t * 28;
+    return {
+      taxonomy: 'unknown',
+      colorHex: rgbToHex(v + 2, v, v - 2),
+      roughness: 0.91,
+      metalness: 0.08,
+    };
+  }
+
+  // Unknown spectral type & albedo: dark neutral grey
+  return {
+    taxonomy: 'unknown',
+    colorHex: '#52504e',
+    roughness: 0.92,
+    metalness: 0.08,
+  };
+}
+
+function hash3(ix: number, iy: number, iz: number, seed: number): number {
+  let h =
+    Math.imul(ix ^ 0x9e3779b9, 0x85ebca6b) ^
+    Math.imul(iy ^ 0xc2b2ae35, 0x27d4eb2f) ^
+    Math.imul(iz ^ seed, 0x165667b1);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+function valueNoise3D(x: number, y: number, z: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const uz = fz * fz * (3 - 2 * fz);
+
+  const n000 = hash3(ix, iy, iz, seed);
+  const n100 = hash3(ix + 1, iy, iz, seed);
+  const n010 = hash3(ix, iy + 1, iz, seed);
+  const n110 = hash3(ix + 1, iy + 1, iz, seed);
+  const n001 = hash3(ix, iy, iz + 1, seed);
+  const n101 = hash3(ix + 1, iy, iz + 1, seed);
+  const n011 = hash3(ix, iy + 1, iz + 1, seed);
+  const n111 = hash3(ix + 1, iy + 1, iz + 1, seed);
+
+  const x00 = n000 + (n100 - n000) * ux;
+  const x10 = n010 + (n110 - n010) * ux;
+  const x01 = n001 + (n101 - n001) * ux;
+  const x11 = n011 + (n111 - n011) * ux;
+  const y0 = x00 + (x10 - x00) * uy;
+  const y1 = x01 + (x11 - x01) * uy;
+  return y0 + (y1 - y0) * uz;
+}
+
+function fbm3D(x: number, y: number, z: number, seed: number, octaves = 4): number {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1.0;
+  let norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * (valueNoise3D(x * freq, y * freq, z * freq, seed + o * 1013) * 2 - 1);
+    norm += amp;
+    freq *= 2.05;
+    amp *= 0.5;
+  }
+  return norm > 0 ? sum / norm : 0;
+}
+
+/**
+ * Generates a smooth, irregular, cratered asteroid mesh using an IcosahedronGeometry
+ * (detail 4 on desktop/full, detail 2 in Smooth mode or XR on phones), 4 octaves of
+ * seeded 3D noise, and 6-12 crater bowls with slightly raised rims, plus smooth vertex normals.
+ */
+export function createSmoothCrateredAsteroidGeometry(
+  baseRadius: number,
+  seedStr: string,
+  detail = 4
+): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(baseRadius, detail);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const seedUnit = hashStringToSeed(seedStr);
+  const seedInt = Math.floor(seedUnit * 0x7fffffff) | 1;
+
+  // Deterministic triaxial elongation for realistic irregular small-body silhouettes
+  const stretchX = 1.08 + 0.24 * Math.sin(seedUnit * 19.3);
+  const stretchY = 0.74 + 0.16 * Math.cos(seedUnit * 31.7);
+  const stretchZ = 0.88 + 0.2 * Math.sin(seedUnit * 47.1);
+
+  // Place 6 to 12 deterministic impact craters on the unit sphere
+  const craterCount = 6 + (seedInt % 7);
+  const craters: Array<{
+    dx: number;
+    dy: number;
+    dz: number;
+    angRadius: number;
+    depth: number;
+  }> = [];
+
+  for (let c = 0; c < craterCount; c++) {
+    const u1 = hash3(c, 1, 7, seedInt);
+    const u2 = hash3(c, 3, 13, seedInt);
+    const u3 = hash3(c, 5, 29, seedInt);
+    const zDir = u1 * 2 - 1;
+    const phi = u2 * Math.PI * 2;
+    const rHoriz = Math.sqrt(Math.max(0, 1 - zDir * zDir));
+    craters.push({
+      dx: rHoriz * Math.cos(phi),
+      dy: zDir,
+      dz: rHoriz * Math.sin(phi),
+      angRadius: 0.22 + u3 * 0.26,
+      depth: 0.055 + u3 * 0.065,
+    });
+  }
 
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i);
@@ -151,18 +334,43 @@ function createIrregularNucleusGeometry(
     const ny = vy / r;
     const nz = vz / r;
 
-    // Multi-frequency rocky lumps + subtle impact crater depressions
-    const lump =
-      0.16 * Math.sin(nx * 3.4 + seed) * Math.cos(ny * 3.1 - seed * 0.7) +
-      0.11 * Math.cos(nz * 5.2 + seed * 1.4) +
-      0.06 * Math.sin((nx + ny + nz) * 7.8 + seed * 2.1);
-    const crater = Math.max(0, Math.sin(nx * 4.2 - nz * 3.8 + seed * 1.9)) > 0.86 ? -0.1 : 0;
-    const scale = 1.0 + lump + crater;
+    // 4-octave seeded 3D fBM noise for smooth irregular lobes + regolith relief
+    const broadLobe = fbm3D(nx * 1.45, ny * 1.45, nz * 1.45, seedInt, 4) * 0.22;
+    const fineRelief = fbm3D(nx * 4.4, ny * 4.4, nz * 4.4, seedInt + 7919, 3) * 0.045;
 
-    pos.setXYZ(i, vx * stretchX * scale, vy * stretchY * scale, vz * stretchZ * scale);
+    // Smooth crater bowls with slightly raised rims
+    let craterDisp = 0;
+    for (let c = 0; c < craters.length; c++) {
+      const cr = craters[c];
+      const dot = Math.max(-1, Math.min(1, nx * cr.dx + ny * cr.dy + nz * cr.dz));
+      const ang = Math.acos(dot);
+      if (ang < cr.angRadius * 1.38) {
+        const u = ang / cr.angRadius;
+        if (u < 1.0) {
+          // Smooth parabolic/cosine bowl floor
+          const bowl = -cr.depth * (1 - u * u) * (1 - 0.25 * u * u);
+          craterDisp += bowl;
+        } else {
+          // Slightly raised ejecta rim collar between 1.0 and 1.38 crater radii
+          const rimT = (u - 1.0) / 0.38;
+          const rim = Math.sin(rimT * Math.PI) * cr.depth * 0.24;
+          craterDisp += rim;
+        }
+      }
+    }
+
+    const radialScale = Math.max(0.58, 1.0 + broadLobe + fineRelief + craterDisp);
+    pos.setXYZ(
+      i,
+      nx * baseRadius * stretchX * radialScale,
+      ny * baseRadius * stretchY * radialScale,
+      nz * baseRadius * stretchZ * radialScale
+    );
   }
+
   pos.needsUpdate = true;
   geo.computeVertexNormals();
+  geo.computeBoundingSphere();
   return geo;
 }
 
@@ -206,7 +414,11 @@ interface BuiltCustomBodyNode {
   lastSimDays: number;
 }
 
-function buildGeometrySignature(body: CustomSmallBody, systemId: string): string {
+function buildGeometrySignature(
+  body: CustomSmallBody,
+  systemId: string,
+  detailLevel: number
+): string {
   return [
     systemId,
     body.bodyType,
@@ -217,6 +429,9 @@ function buildGeometrySignature(body: CustomSmallBody, systemId: string): string
     body.argPeriapsisDeg.toFixed(3),
     body.colorHex,
     body.diameterKm.toFixed(2),
+    body.albedo ?? '',
+    body.spectralType ?? '',
+    detailLevel,
   ].join('|');
 }
 
@@ -275,7 +490,11 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
 
   let lastDraftSig = '';
 
-  function createNodeForBody(body: CustomSmallBody, system: StarSystemData): BuiltCustomBodyNode {
+  function createNodeForBody(
+    body: CustomSmallBody,
+    system: StarSystemData,
+    detailLevel: number
+  ): BuiltCustomBodyNode {
     const nodeRoot = new THREE.Group();
     nodeRoot.name = `custom-body-${body.id}`;
 
@@ -342,100 +561,70 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
     );
 
     if (body.bodyType === 'asteroid') {
-      // Primary cratered rocky silicate body
-      const mainGeo = createIrregularNucleusGeometry(0.46 * visualScale, body.id);
+      const shading = resolveAsteroidAlbedoColor({
+        albedo: body.albedo,
+        spectralType: body.spectralType,
+        name: body.name,
+      });
+
+      // Smooth cratered irregular asteroid mesh (detail 4 desktop / detail 2 Smooth or XR phone)
+      const mainGeo = createSmoothCrateredAsteroidGeometry(
+        0.5 * visualScale,
+        body.id,
+        detailLevel
+      );
       const mainMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(body.colorHex).lerp(new THREE.Color('#a89b8c'), 0.62),
-        roughness: 0.88,
-        metalness: 0.14,
-        emissive: new THREE.Color(body.colorHex),
-        emissiveIntensity: 0.22,
+        color: new THREE.Color(shading.colorHex),
+        roughness: shading.roughness,
+        metalness: shading.metalness,
+        flatShading: false,
       });
       const mainMesh = new THREE.Mesh(mainGeo, mainMat);
       nucleusPivot.add(mainMesh);
 
-      // Secondary rocky contact-binary lobe (3-part composite asteroid silhouette)
-      const lobeGeo = createIrregularNucleusGeometry(0.26 * visualScale, `${body.id}-lobe`);
-      const lobeMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#7c7166'),
-        roughness: 0.94,
-        metalness: 0.08,
-        emissive: new THREE.Color(body.colorHex),
-        emissiveIntensity: 0.12,
-      });
-      const lobeMesh = new THREE.Mesh(lobeGeo, lobeMat);
-      lobeMesh.position.set(0.32 * visualScale, 0.08 * visualScale, -0.1 * visualScale);
-      nucleusPivot.add(lobeMesh);
-
-      // Metallic mineral outcrop accent
-      const glintGeo = new THREE.DodecahedronGeometry(0.14 * visualScale, 0);
-      const glintMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#cbd5e1'),
-        roughness: 0.42,
-        metalness: 0.65,
-        emissive: new THREE.Color(body.colorHex),
-        emissiveIntensity: 0.18,
-      });
-      const glintMesh = new THREE.Mesh(glintGeo, glintMat);
-      glintMesh.position.set(-0.24 * visualScale, 0.16 * visualScale, 0.18 * visualScale);
-      nucleusPivot.add(glintMesh);
-
-      // If this asteroid matches a verified NASA 3D STL radar/mission scan (Bennu, Kleopatra, Eros, Itokawa, Toutatis, Vesta),
-      // asynchronously upgrade the procedural polyhedron to the authentic NASA 3D shape mesh.
+      // If this asteroid matches a verified NASA 3D STL scan (Bennu, Kleopatra, Toutatis self-hosted;
+      // Eros, Itokawa, Vesta via proxy), upgrade to the real NASA 3D shape mesh.
       const nasaShape = matchNasaAsteroidShape(body.name);
       if (nasaShape) {
         const bodyId = body.id;
-        const stlUrl = buildNasaAssetProxyUrl(nasaShape.repoPath);
-        void loadNormalizedStlGeometry(stlUrl).then((stlGeo) => {
+        const stlUrls = resolveNasaAssetUrls(nasaShape.repoPath);
+        void loadNormalizedStlGeometry(stlUrls).then((stlGeo) => {
           if (!stlGeo || overlayDisposed || !nodes.has(bodyId)) {
             stlGeo?.dispose();
             return;
           }
-          const isMetallic = nasaShape.id === 'kleopatra';
+          const stlShading = resolveAsteroidAlbedoColor({
+            albedo: body.albedo,
+            spectralType: body.spectralType ?? (nasaShape.id === 'kleopatra' ? 'M' : undefined),
+            name: body.name,
+          });
           const stlMat = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(body.colorHex).lerp(
-              new THREE.Color(isMetallic ? '#cbd5e1' : '#9c9288'),
-              0.58
-            ),
-            roughness: isMetallic ? 0.52 : 0.88,
-            metalness: isMetallic ? 0.58 : 0.12,
-            emissive: new THREE.Color(body.colorHex),
-            emissiveIntensity: 0.16,
+            color: new THREE.Color(stlShading.colorHex),
+            roughness: stlShading.roughness,
+            metalness: stlShading.metalness,
+            flatShading: false,
           });
           const stlMesh = new THREE.Mesh(stlGeo, stlMat);
           stlMesh.scale.setScalar(0.62 * visualScale);
-          // Hide procedural fallback lobes while keeping them cleanly disposable via parent traversal
           mainMesh.visible = false;
-          lobeMesh.visible = false;
-          glintMesh.visible = false;
           nucleusPivot.add(stlMesh);
         });
       }
     } else {
-      // Dark porous icy-carbonaceous comet nucleus
-      const nucGeo = createIrregularNucleusGeometry(0.34 * visualScale, body.id);
+      // Dark porous carbonaceous comet nucleus (smooth irregular cratered shape)
+      const nucGeo = createSmoothCrateredAsteroidGeometry(
+        0.36 * visualScale,
+        body.id,
+        detailLevel
+      );
       const nucMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#3b4656'),
-        roughness: 0.92,
-        metalness: 0.08,
-        emissive: new THREE.Color('#bae6fd'),
-        emissiveIntensity: 0.35,
+        color: new THREE.Color('#3a3b3e'),
+        roughness: 0.94,
+        metalness: 0.06,
+        flatShading: false,
       });
       const nucMesh = new THREE.Mesh(nucGeo, nucMat);
       nucleusPivot.add(nucMesh);
-
-      // Frosted volatile ice patch accent
-      const iceGeo = createIrregularNucleusGeometry(0.2 * visualScale, `${body.id}-ice`);
-      const iceMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#e0f2fe'),
-        roughness: 0.48,
-        metalness: 0.1,
-        emissive: new THREE.Color(body.colorHex),
-        emissiveIntensity: 0.45,
-      });
-      const iceMesh = new THREE.Mesh(iceGeo, iceMat);
-      iceMesh.position.set(0.16 * visualScale, 0.06 * visualScale, 0.12 * visualScale);
-      nucleusPivot.add(iceMesh);
     }
 
     // Subtle selection reticle ring
@@ -548,7 +737,7 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       lastSimDays: Number.NaN,
     };
 
-    refreshNodeOrbitGeometry(node, body, system);
+    refreshNodeOrbitGeometry(node, body, system, detailLevel);
     root.add(nodeRoot);
     return node;
   }
@@ -556,7 +745,8 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
   function refreshNodeOrbitGeometry(
     node: BuiltCustomBodyNode,
     body: CustomSmallBody,
-    system: StarSystemData
+    system: StarSystemData,
+    detailLevel: number
   ): void {
     const curve = buildCustomOrbitCurvePoints(body, system, ORBIT_SEGMENTS);
     node.orbitPosAttr.array.set(curve.points);
@@ -586,7 +776,7 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       node.apoapsisPip.userData.hasApoapsis = false;
     }
 
-    node.geometrySig = buildGeometrySignature(body, system.id);
+    node.geometrySig = buildGeometrySignature(body, system.id, detailLevel);
     node.lastSimDays = Number.NaN;
   }
 
@@ -615,12 +805,14 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       orbitDepthDecay,
       depthNear,
       depthFar,
+      lowDetailMode = false,
     } = params;
+    const detailLevel = lowDetailMode ? 2 : 4;
 
     // 1. Update live dashed draft preview orbit when editing in the panel
     if (draftPreview && draftPreview.semiMajorAxisAU > 0) {
       const previewBody = createCustomBodyFromDraft(system.id, draftPreview, '__draft__');
-      const sig = buildGeometrySignature(previewBody, system.id);
+      const sig = buildGeometrySignature(previewBody, system.id, detailLevel);
       if (sig !== lastDraftSig) {
         const curve = buildCustomOrbitCurvePoints(previewBody, system, ORBIT_SEGMENTS);
         draftPosAttr.array.set(curve.points);
@@ -658,12 +850,12 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
         node = undefined;
       }
       if (!node) {
-        node = createNodeForBody(body, system);
+        node = createNodeForBody(body, system, detailLevel);
         nodes.set(body.id, node);
       } else {
-        const nextSig = buildGeometrySignature(body, system.id);
+        const nextSig = buildGeometrySignature(body, system.id, detailLevel);
         if (node.geometrySig !== nextSig) {
-          refreshNodeOrbitGeometry(node, body, system);
+          refreshNodeOrbitGeometry(node, body, system, detailLevel);
         }
       }
 

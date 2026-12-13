@@ -1,10 +1,28 @@
 import * as THREE from 'three';
+import { NASA_SURFACE_MAPS, resolveNasaAssetUrls } from '../data/nasa3dResources';
 import {
   getPlanetaryAlbedoDescriptor,
   PlanetaryAlbedoDescriptor,
 } from '../data/planetaryAlbedoMaps';
 import { getMarsGeography } from './planetaryGeography';
 import { getMaxPlanetTextureWidth } from './realSkySphere';
+
+export function isPhoneViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  const minScreen = Math.min(window.innerWidth || 1024, window.innerHeight || 1024);
+  const touchCapable =
+    typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
+  return touchCapable && minScreen <= 540;
+}
+
+export function computeSafePlanetAnisotropy(
+  rendererMaxAnisotropy: number,
+  isPhone = isPhoneViewport()
+): number {
+  const cap = isPhone ? 4 : 8;
+  const safeMax = Number.isFinite(rendererMaxAnisotropy) ? rendererMaxAnisotropy : 1;
+  return Math.max(1, Math.min(Math.floor(safeMax), cap));
+}
 
 export interface AlbedoTextureBundle {
   bodyId: string;
@@ -109,6 +127,7 @@ function configureAlbedoTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = maxAnisotropy;
+  tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   if (isColor) {
@@ -754,7 +773,7 @@ export class PlanetaryAlbedoTextureManager {
   private version = 0;
 
   constructor(maxAnisotropy: number) {
-    this.maxAnisotropy = Math.max(1, maxAnisotropy);
+    this.maxAnisotropy = computeSafePlanetAnisotropy(maxAnisotropy);
   }
 
   public getVersion(): number {
@@ -857,50 +876,64 @@ export class PlanetaryAlbedoTextureManager {
     descriptor: PlanetaryAlbedoDescriptor,
     onPhotographicReady?: () => void
   ): void {
-    const url = descriptor.assetUrl;
-    if (!url || this.loadingIds.has(bodyId) || this.disposed) return;
+    const nasaMapEntry = NASA_SURFACE_MAPS[bodyId];
+    const resolved = nasaMapEntry
+      ? resolveNasaAssetUrls(nasaMapEntry.repoPath)
+      : descriptor.assetUrl
+        ? { primaryUrl: descriptor.assetUrl, fallbackUrl: null }
+        : null;
+    if (!resolved || this.loadingIds.has(bodyId) || this.disposed) return;
 
     this.loadingIds.add(bodyId);
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
 
-    img.onload = () => {
-      this.loadingIds.delete(bodyId);
-      if (this.disposed) return;
+    const attemptLoad = (url: string, fallbackUrl: string | null) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.decoding = 'async';
 
-      const processed = processEquirectangularPhotoToMaps(img, bodyId, this.maxAnisotropy);
-      if (!processed) return;
+      img.onload = () => {
+        this.loadingIds.delete(bodyId);
+        if (this.disposed) return;
 
-      const prev = this.bundles.get(bodyId);
-      if (prev) {
-        prev.map.dispose();
-        prev.bumpMap.dispose();
-        prev.roughnessMap.dispose();
-        prev.map = processed.map;
-        prev.bumpMap = processed.bumpMap;
-        prev.roughnessMap = processed.roughnessMap;
-        prev.isPhotographicLoaded = true;
-      } else {
-        this.bundles.set(bodyId, {
-          bodyId,
-          descriptor,
-          map: processed.map,
-          bumpMap: processed.bumpMap,
-          roughnessMap: processed.roughnessMap,
-          isPhotographicLoaded: true,
-        });
-      }
+        const processed = processEquirectangularPhotoToMaps(img, bodyId, this.maxAnisotropy);
+        if (!processed) return;
 
-      this.version += 1;
-      onPhotographicReady?.();
+        const prev = this.bundles.get(bodyId);
+        if (prev) {
+          prev.map.dispose();
+          prev.bumpMap.dispose();
+          prev.roughnessMap.dispose();
+          prev.map = processed.map;
+          prev.bumpMap = processed.bumpMap;
+          prev.roughnessMap = processed.roughnessMap;
+          prev.isPhotographicLoaded = true;
+        } else {
+          this.bundles.set(bodyId, {
+            bodyId,
+            descriptor,
+            map: processed.map,
+            bumpMap: processed.bumpMap,
+            roughnessMap: processed.roughnessMap,
+            isPhotographicLoaded: true,
+          });
+        }
+
+        this.version += 1;
+        onPhotographicReady?.();
+      };
+
+      img.onerror = () => {
+        if (fallbackUrl && fallbackUrl !== url && !this.disposed) {
+          attemptLoad(fallbackUrl, null);
+          return;
+        }
+        this.loadingIds.delete(bodyId);
+      };
+
+      img.src = url;
     };
 
-    img.onerror = () => {
-      this.loadingIds.delete(bodyId);
-    };
-
-    img.src = url;
+    attemptLoad(resolved.primaryUrl, resolved.fallbackUrl);
   }
 
   public dispose(): void {

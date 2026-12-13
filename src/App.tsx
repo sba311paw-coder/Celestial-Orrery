@@ -126,6 +126,7 @@ import {
   filterCelestialSearchItems,
 } from './data/celestialSearch';
 import {
+  NASA_LAGRANGE_SPACECRAFT_IDS,
   NASA_ORBITING_FLEET_IDS,
   NASA_SPACECRAFT_ASSETS,
   NasaSpacecraftId,
@@ -1868,7 +1869,11 @@ export default function App() {
           handleFocusVoyager(item.spacecraftId);
           return;
         }
-        if (item.spacecraftId === 'jwst' || item.spacecraftId === 'dscovr') {
+        if (
+          item.spacecraftId === 'jwst' ||
+          item.spacecraftId === 'dscovr' ||
+          item.spacecraftId === 'roman'
+        ) {
           if (activeSystemId !== 'solar') {
             setActiveSystemId('solar');
             simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
@@ -1883,10 +1888,14 @@ export default function App() {
             starClusterView: false,
             parallaxView: false,
           }));
-          setSelectedNasaSpacecraftId(null);
-          setFocusedBodyId('earth');
+          setFocusedBodyId(null);
           setFocusedMoonId(null);
-          setFocusSignal((n) => n + 1);
+          setFocusedParallaxStarId(null);
+          setSelectedBeltAsteroid(null);
+          setBeltAsteroidCloseUp(false);
+          setSelectedCustomBodyId(null);
+          setSelectedNasaSpacecraftId(item.spacecraftId);
+          setNasaSpacecraftFocusSignal((n) => n + 1);
           return;
         }
         handleSelectNasaSpacecraft(item.spacecraftId);
@@ -5744,7 +5753,9 @@ export default function App() {
           !displaySettings.starClusterView &&
           Boolean(selectedBeltAsteroid);
         const activeNasaCraftAsset =
-          selectedNasaSpacecraftId && NASA_ORBITING_FLEET_IDS.includes(selectedNasaSpacecraftId)
+          selectedNasaSpacecraftId &&
+          (NASA_ORBITING_FLEET_IDS.includes(selectedNasaSpacecraftId) ||
+            NASA_LAGRANGE_SPACECRAFT_IDS.includes(selectedNasaSpacecraftId))
             ? NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId]
             : null;
         const showNasaCraftCard =
@@ -5944,7 +5955,10 @@ export default function App() {
                   asset={activeNasaCraftAsset}
                   onRecenter={() => setNasaSpacecraftFocusSignal((n) => n + 1)}
                   onFocusHost={() => {
-                    const hostId = activeNasaCraftAsset.hostId;
+                    const hostId =
+                      activeNasaCraftAsset.hostType === 'lagrange'
+                        ? 'earth'
+                        : activeNasaCraftAsset.hostId;
                     setSelectedNasaSpacecraftId(null);
                     handleSelectBody(hostId);
                   }}

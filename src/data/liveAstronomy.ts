@@ -182,6 +182,17 @@ function readSbdbPhysPar(
   return Number.isFinite(n) ? n : null;
 }
 
+function readSbdbPhysParString(
+  physPar: Array<{ name?: unknown; value?: unknown }> | undefined,
+  key: string
+): string | null {
+  if (!Array.isArray(physPar)) return null;
+  const found = physPar.find((el) => el && el.name === key);
+  if (!found || typeof found.value !== 'string') return null;
+  const trimmed = found.value.trim();
+  return trimmed ? trimmed : null;
+}
+
 /**
  * Parses a raw JSON response from `https://ssd-api.jpl.nasa.gov/sbdb.api`
  * into either a calibrated `SbdbLookupResult` (with a ready-to-simulate `CustomSmallBodyDraft`)
@@ -319,6 +330,11 @@ export function parseSbdbPayload(
 
   const diameterKm = readSbdbPhysPar(rawPhysPar, 'diameter');
   const hMag = readSbdbPhysPar(rawPhysPar, 'H');
+  const albedoVal = readSbdbPhysPar(rawPhysPar, 'albedo');
+  const spectralType =
+    readSbdbPhysParString(rawPhysPar, 'spec_B') ??
+    readSbdbPhysParString(rawPhysPar, 'spec_T') ??
+    undefined;
   const moidAu =
     orbit.moid !== undefined && orbit.moid !== null && Number.isFinite(Number(orbit.moid))
       ? Number(orbit.moid)
@@ -353,6 +369,8 @@ export function parseSbdbPayload(
     epochSimDays: currentSimDays,
     colorHex,
     diameterKm: diameterKm !== null ? Math.max(0.05, Math.min(1200, diameterKm)) : isComet ? 8 : 2,
+    albedo: albedoVal !== null && albedoVal >= 0 ? albedoVal : undefined,
+    spectralType,
     notes: notesParts.join(' · ').slice(0, 120),
   };
 

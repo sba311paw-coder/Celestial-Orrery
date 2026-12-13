@@ -9,17 +9,18 @@
  * - Juno (polar orbit around Jupiter)
  * - Cassini–Huygens (ring-grazing inclined orbit around Saturn)
  *
- * Each spacecraft displays a lightweight procedural placeholder while its NASA .glb loads
- * asynchronously, accompanied by a delicate inclined orbital track and subtle beacon glow.
+ * Loads self-hosted static `.glb` files under `/nasa/models/` first with automatic fallback
+ * to `/api/nasa-3d/*`. Shape-correct simplified placeholders appear only while loading or if
+ * a download fails. Beacon glow fades to zero when the camera moves close to the spacecraft.
  */
 
 import * as THREE from 'three';
 import {
-  buildNasaAssetProxyUrl,
   NASA_ORBITING_FLEET_IDS,
   NASA_SPACECRAFT_ASSETS,
   NasaSpacecraftAsset,
   NasaSpacecraftId,
+  resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 import {
@@ -68,10 +69,22 @@ interface FleetCraftNode {
 }
 
 const ORBIT_RING_SEGMENTS = 96;
+const CRAFT_TARGET_RADIUS = 0.85;
 const _origin = new THREE.Vector3(0, 0, 0);
 const _tmpWorld = new THREE.Vector3();
 const _hCraftScratch: HorizonsStateVector = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 const _hHostScratch: HorizonsStateVector = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+
+// Scratch vectors & matrix for Hubble real-world sky pointing & solar-wing tracking
+const _hubbleFixedSkyDir = new THREE.Vector3(0.36, 0.74, -0.57).normalize();
+const _hubbleAwayFromEarth = new THREE.Vector3();
+const _hubblePointAxis = new THREE.Vector3();
+const _hubbleToSun = new THREE.Vector3();
+const _hubbleWingNormal = new THREE.Vector3();
+const _hubbleWingSpan = new THREE.Vector3();
+const _hubbleRotMat = new THREE.Matrix4();
+const _parentInvQuat = new THREE.Quaternion();
+const _hubbleWorldQuat = new THREE.Quaternion();
 
 function createFleetBeaconTexture(hexColor: string): THREE.CanvasTexture {
   const size = 64;
@@ -95,35 +108,145 @@ function createFleetBeaconTexture(hexColor: string): THREE.CanvasTexture {
   return tex;
 }
 
-function createPlaceholderCraft(colorHex: string): THREE.Group {
+/**
+ * Shape-correct simplified Hubble placeholder (used only while GLB loads or if loading fails):
+ * Real proportions: ~13.2 m long x 4.2 m wide silver cylinder, two flat blue-grey solar wings
+ * (~7.6 m x 2.5 m each), and an open hinged aperture door at the forward (+Z) end.
+ */
+function createHubblePlaceholder(): THREE.Group {
   const g = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#e2e8f0'),
-    metalness: 0.7,
-    roughness: 0.3,
-    emissive: new THREE.Color(colorHex),
-    emissiveIntensity: 0.3,
+  g.name = 'hubble-simplified-placeholder';
+
+  const foilMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#d4dbe4'),
+    metalness: 0.78,
+    roughness: 0.34,
+  });
+  const darkBaffleMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#1e293b'),
+    metalness: 0.3,
+    roughness: 0.85,
+  });
+  const solarWingMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#3b5578'),
+    metalness: 0.42,
+    roughness: 0.38,
+  });
+  const strutMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#94a3b8'),
+    metalness: 0.65,
+    roughness: 0.4,
+  });
+
+  // 13.2 m long x 4.2 m wide -> scaled to length 1.56, radius 0.25 (ratio 13.2 / 4.2 = 3.14)
+  const aftBody = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.72, 20), foilMat);
+  aftBody.rotation.x = Math.PI / 2;
+  aftBody.position.z = -0.36;
+  g.add(aftBody);
+
+  // Forward optical tube assembly (slightly narrower ~3.1 m diameter)
+  const fwdTube = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.84, 20), foilMat);
+  fwdTube.rotation.x = Math.PI / 2;
+  fwdTube.position.z = 0.4;
+  g.add(fwdTube);
+
+  // Dark optical aperture recess
+  const apertureBaffle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 18), darkBaffleMat);
+  apertureBaffle.rotation.x = Math.PI / 2;
+  apertureBaffle.position.z = 0.81;
+  g.add(apertureBaffle);
+
+  // Open hinged aperture door angled back ~115 deg at the +Z rim
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(0, 0.19, 0.82);
+  doorPivot.rotation.x = -0.62;
+  const doorDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.195, 0.025, 18), foilMat);
+  doorDisc.position.set(0, 0.19, 0);
+  doorPivot.add(doorDisc);
+  g.add(doorPivot);
+
+  // Two flat blue-grey solar wings (~7.6 m x 2.5 m -> 0.88 x 0.29 each side, facing +Y)
+  const wingGeo = new THREE.BoxGeometry(0.88, 0.024, 0.29);
+  const leftWing = new THREE.Mesh(wingGeo, solarWingMat);
+  leftWing.position.set(-0.72, 0, -0.02);
+  g.add(leftWing);
+
+  const rightWing = new THREE.Mesh(wingGeo, solarWingMat);
+  rightWing.position.set(0.72, 0, -0.02);
+  g.add(rightWing);
+
+  const spar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.48, 8), strutMat);
+  spar.rotation.z = Math.PI / 2;
+  spar.position.set(0, 0, -0.02);
+  g.add(spar);
+
+  // Subtle fill light so the placeholder's shadow side remains legible while loading
+  const fill = new THREE.PointLight(0xdbeafe, 0.55, 8, 1.5);
+  fill.position.set(-1.5, 1.1, -1.4);
+  g.add(fill);
+
+  return g;
+}
+
+/**
+ * Shape-correct simplified spacecraft bus + solar panel placeholder for non-Hubble missions
+ * (used only while the NASA `.glb` loads or if loading fails).
+ */
+function createBoxBusPlaceholder(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'spacecraft-bus-placeholder';
+
+  const busMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#cbd5e1'),
+    metalness: 0.72,
+    roughness: 0.36,
+  });
+  const foilMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#b89a56'),
+    metalness: 0.76,
+    roughness: 0.34,
   });
   const panelMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#1d4ed8'),
-    metalness: 0.55,
-    roughness: 0.25,
-    emissive: new THREE.Color('#38bdf8'),
-    emissiveIntensity: 0.2,
+    color: new THREE.Color('#2d476c'),
+    metalness: 0.42,
+    roughness: 0.38,
   });
 
-  const bus = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), bodyMat);
+  // Main spacecraft box bus wrapped in thermal foil
+  const bus = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.44), foilMat);
   g.add(bus);
 
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.34), panelMat);
-  g.add(wing);
+  // Two flat solar panels extending laterally
+  const panelGeo = new THREE.BoxGeometry(0.68, 0.025, 0.28);
+  const leftPanel = new THREE.Mesh(panelGeo, panelMat);
+  leftPanel.position.set(-0.56, 0, 0);
+  g.add(leftPanel);
 
-  const dish = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.14, 12, 1, true), bodyMat);
-  dish.position.z = 0.26;
+  const rightPanel = new THREE.Mesh(panelGeo, panelMat);
+  rightPanel.position.set(0.56, 0, 0);
+  g.add(rightPanel);
+
+  // High-gain antenna dish on forward face
+  const dish = new THREE.Mesh(
+    new THREE.ConeGeometry(0.2, 0.09, 16, 1, true),
+    busMat
+  );
+  dish.position.z = 0.27;
   dish.rotation.x = Math.PI / 2;
   g.add(dish);
 
+  const fill = new THREE.PointLight(0xdbeafe, 0.55, 8, 1.5);
+  fill.position.set(-1.4, 1.0, -1.4);
+  g.add(fill);
+
   return g;
+}
+
+function createPlaceholderCraft(id: NasaSpacecraftId): THREE.Group {
+  if (id === 'hubble') {
+    return createHubblePlaceholder();
+  }
+  return createBoxBusPlaceholder();
 }
 
 function createUnitOrbitLoop(
@@ -217,7 +340,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     orbitGroup.add(orbitLine);
 
     const craftPivot = new THREE.Group();
-    const placeholder = createPlaceholderCraft(asset.colorHex);
+    const placeholder = createPlaceholderCraft(id);
     craftPivot.add(placeholder);
 
     const bTex = createFleetBeaconTexture(asset.colorHex);
@@ -259,11 +382,10 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     modelsLoadedRequested = true;
 
     nodes.forEach((node) => {
-      const url = buildNasaAssetProxyUrl(node.asset.repoPath);
-      void loadNormalizedGlbModel(url, {
-        targetRadius: 0.85,
-        emissiveLift: 0.2,
-        emissiveTintHex: node.asset.colorHex,
+      if (node.asset.procedural || !node.asset.repoPath) return;
+      const urls = resolveNasaAssetUrls(node.asset.repoPath);
+      void loadNormalizedGlbModel(urls, {
+        targetRadius: CRAFT_TARGET_RADIUS,
       }).then((model) => {
         if (!model || disposed) {
           if (model) disposeClonedModelTree(model, false);
@@ -333,7 +455,6 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
               const ux = dx / distAU;
               const uy = dz / distAU;
               const uz = dy / distAU;
-              // Scale Jovicentric distance (~0.0005..0.025 AU) cleanly outside Jupiter's visual sphere
               const normDist = Math.min(1.6, distAU / 0.014);
               const rScene = host.visualRadius * (1.28 + normDist * 1.1);
               node.orbitGroup.position.copy(host.position);
@@ -350,7 +471,6 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         if (!usedHorizons) {
           node.orbitGroup.rotation.set(node.baseRotX, 0, node.baseRotZ);
           if (asset.hostType === 'heliocentric') {
-            // Kepler trails Earth along ~1.01 AU heliocentric ring
             node.orbitGroup.position.set(0, 0, 0);
             const orbitR = host.orbitRadiusScene * 1.035;
             node.orbitLine.scale.setScalar(orbitR);
@@ -364,13 +484,11 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             const orbitR = host.visualRadius * (asset.orbitRadiusFactor ?? 1.6);
             node.orbitLine.scale.setScalar(orbitR);
             const period = Math.max(0.5, asset.orbitalPeriodDays ?? 10);
-            // Smooth orbital progression combining simulation time and gentle real-time motion
             const ang =
               node.phaseOffsetRad +
               (simDays / period) * Math.PI * 2 +
               elapsedSec * (0.28 / Math.sqrt(period));
             craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
-            // Slight eccentricity for Parker Solar Probe & TESS
             const ecc =
               asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.26 : 0.0;
             const r = orbitR * (1 - ecc * Math.cos(ang));
@@ -383,9 +501,37 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         node.craftPivot.getWorldPosition(_tmpWorld);
         node.worldPos.copy(_tmpWorld);
 
-        // Orient Parker heat shield toward the Sun, others toward host/Sun
+        // Realistic spacecraft attitude orientation
         if (asset.id === 'parker-solar-probe') {
+          // Parker thermal protection shield faces the Sun
           node.craftPivot.lookAt(_origin);
+        } else if (asset.id === 'hubble') {
+          // Point Hubble's long optical axis away from Earth toward a fixed sky direction,
+          // rolling around the boresight so its solar wings face the Sun.
+          _hubbleAwayFromEarth.subVectors(_tmpWorld, host.position).normalize();
+          _hubblePointAxis.copy(_hubbleFixedSkyDir);
+          const earthDot = _hubblePointAxis.dot(_hubbleAwayFromEarth);
+          if (earthDot < 0.25) {
+            _hubblePointAxis
+              .addScaledVector(_hubbleAwayFromEarth, 0.25 - earthDot + 0.15)
+              .normalize();
+          }
+          _hubbleToSun.copy(_tmpWorld).negate().normalize();
+          // Project Sun vector orthogonal to telescope boresight so +Y (wing normal) tracks the Sun
+          _hubbleWingNormal
+            .copy(_hubbleToSun)
+            .addScaledVector(_hubblePointAxis, -_hubbleToSun.dot(_hubblePointAxis));
+          if (_hubbleWingNormal.lengthSq() < 1e-4) {
+            _hubbleWingNormal.set(0, 1, 0);
+          } else {
+            _hubbleWingNormal.normalize();
+          }
+          _hubbleWingSpan.crossVectors(_hubbleWingNormal, _hubblePointAxis).normalize();
+          _hubbleWingNormal.crossVectors(_hubblePointAxis, _hubbleWingSpan).normalize();
+          _hubbleRotMat.makeBasis(_hubbleWingSpan, _hubbleWingNormal, _hubblePointAxis);
+          _hubbleWorldQuat.setFromRotationMatrix(_hubbleRotMat);
+          node.orbitGroup.getWorldQuaternion(_parentInvQuat).invert();
+          node.craftPivot.quaternion.multiplyQuaternions(_parentInvQuat, _hubbleWorldQuat);
         } else {
           node.craftPivot.lookAt(host.position);
           node.craftPivot.rotateY(elapsedSec * 0.18);
@@ -393,7 +539,6 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
 
         const isSelected = selectedId === asset.id;
         const camDist = Math.max(1.2, camera.position.distanceTo(_tmpWorld));
-        // Subtle when zoomed far out; rich crisp NASA 3D spacecraft detail when zoomed into host
         const distFactor = isSelected
           ? THREE.MathUtils.clamp(camDist * 0.045, 0.58, 1.45)
           : THREE.MathUtils.clamp(camDist * 0.015, 0.34, 1.35);
@@ -406,7 +551,17 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         node.orbitMat.uniforms.uCraftPhase.value = craftPhase01;
         node.orbitMat.uniforms.uTime.value = elapsedSec;
         node.orbitMat.uniforms.uAnimStrength.value = reducedMotion ? 0.0 : 1.0;
-        node.beaconMat.opacity = isSelected ? 0.92 : 0.32 + nearBoost * 0.56;
+
+        // Fade beacon glow sprite to 0 when camera is within ~8x model radius so it never obscures the spacecraft
+        const modelWorldRadius = CRAFT_TARGET_RADIUS * s;
+        const beaconCloseFade = THREE.MathUtils.smoothstep(
+          camDist,
+          modelWorldRadius * 7.0,
+          modelWorldRadius * 13.0
+        );
+        const baseBeaconOpacity = isSelected ? 0.92 : 0.32 + nearBoost * 0.56;
+        node.beaconMat.opacity = baseBeaconOpacity * beaconCloseFade;
+        node.beaconSprite.visible = node.beaconMat.opacity > 0.01;
       });
     },
     dispose: () => {

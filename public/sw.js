@@ -3,6 +3,8 @@
 const CACHE_NAME = '__ORRERY_CACHE_NAME__';
 const SPACE_IMAGE_CACHE_NAME = 'orrery-space-images-v1';
 const SPACE_IMAGE_CACHE_MAX_ENTRIES = 60;
+const NASA_MEDIA_CACHE_NAME = 'orrery-nasa-media-v1';
+const NASA_MEDIA_CACHE_MAX_ENTRIES = 40;
 const PRECACHE_URLS = /*__ORRERY_PRECACHE_URLS__*/ [
   '/',
   '/index.html',
@@ -41,7 +43,12 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME && key !== SPACE_IMAGE_CACHE_NAME)
+            .filter(
+              (key) =>
+                key !== CACHE_NAME &&
+                key !== SPACE_IMAGE_CACHE_NAME &&
+                key !== NASA_MEDIA_CACHE_NAME
+            )
             .map((staleKey) => caches.delete(staleKey))
         )
       )
@@ -82,6 +89,28 @@ self.addEventListener('fetch', (event) => {
 
   // Never cache anything else under /api/
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
+
+  // Cache-first runtime caching (max 40 entries, never precached) for self-hosted
+  // NASA 3D models, planet maps, Draco decoders, and optional planetary textures.
+  if (url.pathname.startsWith('/nasa/') || url.pathname.startsWith('/textures/')) {
+    event.respondWith(
+      caches.open(NASA_MEDIA_CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((response) => {
+            if (response && response.status === 200 && response.type === 'basic') {
+              const clone = response.clone();
+              cache
+                .put(request, clone)
+                .then(() => trimCache(NASA_MEDIA_CACHE_NAME, NASA_MEDIA_CACHE_MAX_ENTRIES));
+            }
+            return response;
+          });
+        })
+      )
+    );
+    return;
+  }
 
   // Network-first for HTML navigations so fresh deploys are picked up immediately;
   // fall back to the cached page, then to /offline.html, when offline.

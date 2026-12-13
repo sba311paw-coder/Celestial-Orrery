@@ -55,13 +55,42 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
   },
   {
     id: 'nasa-3d-resources',
-    title: 'Planetary & Lunar Surface Maps and 3D Models (NASA-3D-Resources)',
+    title: 'Planetary & Lunar Surface Maps, Asteroid Shapes, and 3D Spacecraft (NASA-3D-Resources)',
     category: 'Real Photo / Mosaic',
-    credit: 'NASA (Earth, Moon, Mars, Venus, Jupiter, Saturn, Neptune & spacecraft/supernova 3D assets)',
+    credit: 'NASA (Earth, Moon, Mars, Venus, Jupiter, Saturn, Neptune, Bennu, Kleopatra, Toutatis & spacecraft 3D assets)',
     license: 'NASA Public Domain',
     description:
-      'Public-domain NASA global mosaics and 3D models loaded lazily via the server proxy. Mercury, Uranus, and exoplanets are explicitly labelled as procedural artist models.',
+      'Self-hosted copies of 29 public-domain NASA global mosaics, spacecraft GLBs, and asteroid STL shape models served from /nasa/ with /api/nasa-3d/* fallback. Mercury, Uranus, and exoplanets remain clearly labelled procedural models.',
     url: 'https://github.com/nasa/NASA-3D-Resources',
+  },
+  {
+    id: 'solar-system-scope-textures',
+    title: 'Solar System Scope Planet & Sky Textures',
+    category: 'Real Photo / Mosaic',
+    credit: 'Textures: Solar System Scope, CC BY 4.0',
+    license: 'CC BY 4.0',
+    description:
+      'Optional CC BY 4.0 planetary, Earth clouds/night-lights, Venus atmosphere, and Saturn ring textures supported under /textures/ssc/ (with automatic fallback to NASA maps and procedural shaders when absent).',
+    url: 'https://www.solarsystemscope.com/textures',
+  },
+  {
+    id: 'nasa-roman-space-telescope-facts',
+    title: 'Nancy Grace Roman Space Telescope Mission Facts & First Images',
+    category: 'Scientific Data',
+    credit: 'NASA / Goddard Space Flight Center / Space Telescope Science Institute',
+    license: 'NASA Public Domain',
+    description:
+      'Published mission milestones for the Nancy Grace Roman Space Telescope: launched 30 August 2026 on Falcon Heavy to Sun–Earth L2 (~1.5 million km), 2.4 m mirror (~100× Hubble field of view), 300-megapixel Wide Field Instrument and Coronagraph Instrument, first images revealed 7 December 2026 (including the 1.3-billion-pixel Carina Nebula Cosmic Cliffs and Milky Way center), science mission starting January 2027.',
+    url: 'https://www.nasa.gov/image-article/nasas-roman-space-telescope-first-images-revealed/',
+  },
+  {
+    id: 'nasa-roman-space-telescope-model',
+    title: 'Nancy Grace Roman Space Telescope 3D Representation',
+    category: 'Simulation / Model',
+    credit: 'Celestial Orrery Procedural 3D Model',
+    license: 'Application Simulation',
+    description:
+      'Simplified in-code 3D model of the Nancy Grace Roman Space Telescope at Sun–Earth L2 (cylindrical telescope barrel, tilted aperture cover, spacecraft bus, and flat solar panel & sunshade), clearly labelled "Simplified model" in the inspector.',
   },
   {
     id: 'nasa-image-library',

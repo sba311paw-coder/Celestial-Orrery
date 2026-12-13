@@ -59,6 +59,10 @@ export interface CustomSmallBody {
   colorHex: string;
   /** Physical body diameter in km (telemetry & nucleus scale) */
   diameterKm: number;
+  /** Optional geometric albedo (e.g. 0.04 C-type, 0.24 S-type) */
+  albedo?: number;
+  /** Optional taxonomic spectral type (e.g. 'C', 'S', 'M', 'Sq', 'B') */
+  spectralType?: string;
   /** Visibility toggle */
   visible: boolean;
   /** Optional short astronomical description */
@@ -77,6 +81,8 @@ export interface CustomSmallBodyDraft {
   epochSimDays: number;
   colorHex: string;
   diameterKm: number;
+  albedo?: number;
+  spectralType?: string;
   notes?: string;
 }
 
@@ -836,6 +842,8 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: 45,
           colorHex: '#fb923c',
           diameterKm: 0.37,
+          albedo: 0.23,
+          spectralType: 'Sq',
           notes: 'Near-Earth asteroid famous for its ultra-close April 2029 flyby beneath geostationary satellites.',
         },
       },
@@ -854,6 +862,8 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: 168,
           colorHex: '#cbd5e1',
           diameterKm: 939,
+          albedo: 0.09,
+          spectralType: 'C',
           notes: 'Largest body in the Main Asteroid Belt between Mars and Jupiter.',
         },
       },
@@ -890,6 +900,7 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: -35,
           colorHex: '#a78bfa',
           diameterKm: 0.23,
+          albedo: 0.08,
           notes: 'First confirmed interstellar object passing through the Solar System on an unbound hyperbolic trajectory.',
         },
       },
@@ -946,6 +957,8 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: 101.7,
           colorHex: '#94a3b8',
           diameterKm: 0.49,
+          albedo: 0.044,
+          spectralType: 'B',
           notes:
             'Spinning-top carbonaceous rubble pile mapped in 3D by NASA OSIRIS-REx OLA laser altimetry.',
         },
@@ -965,6 +978,8 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: 240,
           colorHex: '#f59e0b',
           diameterKm: 122,
+          albedo: 0.149,
+          spectralType: 'M',
           notes:
             'Iconic dog-bone shaped M-type metallic triple asteroid reconstructed via Arecibo delay-Doppler radar.',
         },
@@ -984,6 +999,8 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: 310,
           colorHex: '#d6d3d1',
           diameterKm: 16.8,
+          albedo: 0.25,
+          spectralType: 'S',
           notes:
             'Elongated Amor-class stony asteroid orbited and landed upon by NASA NEAR Shoemaker (2001).',
         },
@@ -1003,6 +1020,8 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: 185,
           colorHex: '#cbd5e1',
           diameterKm: 0.33,
+          albedo: 0.27,
+          spectralType: 'S',
           notes:
             'Bilobed contact-binary S-type rubble pile mapped and sampled by JAXA Hayabusa.',
         },
@@ -1022,6 +1041,8 @@ export function getPresetsForSystem(system: StarSystemData): CustomSmallBodyPres
           meanAnomalyEpochDeg: 72,
           colorHex: '#fb923c',
           diameterKm: 2.45,
+          albedo: 0.19,
+          spectralType: 'S',
           notes:
             'Chaotically tumbling bilobed near-Earth asteroid reconstructed by NASA Goldstone & Arecibo radar.',
         },
@@ -1179,6 +1200,11 @@ export function createCustomBodyFromDraft(
     epochSimDays: Number.isFinite(draft.epochSimDays) ? Number(draft.epochSimDays) : 0,
     colorHex: draft.colorHex || (draft.bodyType === 'comet' ? '#38bdf8' : '#fb923c'),
     diameterKm: Math.max(0.05, Number.isFinite(draft.diameterKm) ? draft.diameterKm : 10),
+    albedo:
+      typeof draft.albedo === 'number' && Number.isFinite(draft.albedo) && draft.albedo >= 0
+        ? draft.albedo
+        : undefined,
+    spectralType: draft.spectralType?.trim() || undefined,
     visible: true,
     notes: draft.notes?.trim() || undefined,
   };

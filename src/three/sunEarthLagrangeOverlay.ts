@@ -12,7 +12,11 @@ import {
   SunEarthLagrangePointMeta,
 } from '../data/sunEarthLagrange';
 import { computeLagrangeMarkerPulse } from '../data/lagrangePath';
-import { buildNasaAssetProxyUrl, NASA_SPACECRAFT_ASSETS } from '../data/nasa3dResources';
+import {
+  NASA_SPACECRAFT_ASSETS,
+  NasaSpacecraftId,
+  resolveNasaAssetUrls,
+} from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 
 export interface BuiltSunEarthLagrangeMarker {
@@ -25,6 +29,7 @@ export interface BuiltSunEarthLagrangeMarker {
 export interface BuiltSunEarthLagrangeOverlay {
   root: THREE.Group;
   markers: ReadonlyArray<BuiltSunEarthLagrangeMarker>;
+  getSpacecraftPosition: (id: NasaSpacecraftId, out: THREE.Vector3) => boolean;
   update: (
     earthPos: { x: number; y: number; z: number },
     earthAheadPos: { x: number; y: number; z: number },
@@ -69,7 +74,6 @@ function createSubtleLagrangeMarkerTexture(
   const cx = size / 2;
   const cy = size / 2;
 
-  // Soft low-contrast radial glow halo
   const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 52);
   grad.addColorStop(0, `${cssHex}55`);
   grad.addColorStop(0.45, `${cssHex}18`);
@@ -85,7 +89,6 @@ function createSubtleLagrangeMarkerTexture(
   ctx.lineJoin = 'round';
 
   if (stability === 'saddle') {
-    // Subtle diamond reticle
     const r = 24;
     ctx.lineWidth = 3.2;
     ctx.globalAlpha = 0.92;
@@ -97,7 +100,6 @@ function createSubtleLagrangeMarkerTexture(
     ctx.closePath();
     ctx.stroke();
 
-    // Cardinal hairline equilibrium ticks outside the diamond
     ctx.lineWidth = 2.4;
     ctx.globalAlpha = 0.72;
     const innerTick = r + 6;
@@ -113,13 +115,11 @@ function createSubtleLagrangeMarkerTexture(
     ctx.lineTo(cx + outerTick, cy);
     ctx.stroke();
 
-    // Precision center pivot dot
     ctx.globalAlpha = 0.96;
     ctx.beginPath();
     ctx.arc(cx, cy, 5, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Subtle concentric gravity-well ring for stable L4/L5 Trojan basins
     ctx.lineWidth = 3.2;
     ctx.globalAlpha = 0.9;
     ctx.beginPath();
@@ -132,7 +132,6 @@ function createSubtleLagrangeMarkerTexture(
     ctx.arc(cx, cy, 36, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Equilateral 3-point triad notches at 120° intervals
     ctx.lineWidth = 2.6;
     ctx.globalAlpha = 0.85;
     for (let i = 0; i < 3; i++) {
@@ -145,7 +144,6 @@ function createSubtleLagrangeMarkerTexture(
       ctx.stroke();
     }
 
-    // Center equilibrium nucleus
     ctx.globalAlpha = 0.95;
     ctx.beginPath();
     ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
@@ -159,8 +157,128 @@ function createSubtleLagrangeMarkerTexture(
 }
 
 /**
+ * Lightweight simplified 3D model of the Nancy Grace Roman Space Telescope:
+ * - Silver-white cylindrical telescope barrel with a tilted aperture cover on top
+ * - Hexagonal spacecraft bus at the base
+ * - Large flat dark solar panel & sunshade on the Sun-facing (+Z) side
+ */
+function createRomanTelescopeModel(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'roman-space-telescope-simplified';
+
+  const barrelMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#e2e8f0'),
+    metalness: 0.55,
+    roughness: 0.34,
+  });
+  const busMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#c2a564'),
+    metalness: 0.72,
+    roughness: 0.36,
+  });
+  const darkBaffleMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#111827'),
+    metalness: 0.25,
+    roughness: 0.88,
+  });
+  const solarShadeMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#1f324d'),
+    metalness: 0.45,
+    roughness: 0.35,
+  });
+  const shadeBackMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#94a3b8'),
+    metalness: 0.6,
+    roughness: 0.42,
+  });
+
+  // 1. Hexagonal spacecraft bus at the base (-Y)
+  const bus = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.34, 6), busMat);
+  bus.position.set(0, -0.56, 0);
+  g.add(bus);
+
+  // 2. Silver-white telescope barrel above the bus
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.31, 0.92, 24), barrelMat);
+  barrel.position.set(0, 0.04, 0);
+  g.add(barrel);
+
+  // Dark optical opening recessed at top of barrel
+  const apertureRecess = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.24, 0.05, 20),
+    darkBaffleMat
+  );
+  apertureRecess.position.set(0, 0.49, 0);
+  g.add(apertureRecess);
+
+  // 3. Tilted deployable aperture cover / sun baffle on top of barrel
+  const coverGroup = new THREE.Group();
+  coverGroup.position.set(0, 0.5, 0.26);
+  coverGroup.rotation.x = -0.45;
+  const coverPlate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.31, 0.31, 0.035, 22),
+    barrelMat
+  );
+  coverPlate.position.set(0, 0.14, -0.2);
+  coverGroup.add(coverPlate);
+  g.add(coverGroup);
+
+  // 4. Large flat dark solar panel & sunshade on one side (+Z faces the Sun after lookAt)
+  const sunshadePanel = new THREE.Mesh(new THREE.BoxGeometry(1.06, 1.38, 0.032), solarShadeMat);
+  sunshadePanel.position.set(0, 0.06, 0.42);
+  g.add(sunshadePanel);
+
+  // Thin silver thermal backing behind the solar array
+  const sunshadeBack = new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.32, 0.014), shadeBackMat);
+  sunshadeBack.position.set(0, 0.06, 0.395);
+  g.add(sunshadeBack);
+
+  // Structural struts linking barrel/bus to sunshade
+  const strutGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.24, 8);
+  strutGeo.rotateX(Math.PI / 2);
+  for (const sy of [-0.34, 0.34]) {
+    const strut = new THREE.Mesh(strutGeo, shadeBackMat);
+    strut.position.set(0, sy, 0.3);
+    g.add(strut);
+  }
+
+  // Subtle fill light so the shadow side remains legible
+  const fillLight = new THREE.PointLight(0xdbeafe, 0.72, 12, 1.5);
+  fillLight.position.set(-1.8, 1.2, -1.8);
+  g.add(fillLight);
+
+  return g;
+}
+
+/**
+ * Simple box-bus placeholder shown for DSCOVR / JWST only while their NASA GLB loads.
+ */
+function createLagrangePlaceholder(): THREE.Group {
+  const g = new THREE.Group();
+  const busMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#c2a564'),
+    metalness: 0.72,
+    roughness: 0.36,
+  });
+  const panelMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#2d476c'),
+    metalness: 0.42,
+    roughness: 0.38,
+  });
+  const bus = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.36), busMat);
+  g.add(bus);
+  const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.025, 0.24), panelMat);
+  leftWing.position.set(-0.48, 0, 0);
+  g.add(leftWing);
+  const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.025, 0.24), panelMat);
+  rightWing.position.set(0.48, 0, 0);
+  g.add(rightWing);
+  return g;
+}
+
+/**
  * Builds the subtle Sun–Earth L1–L5 Lagrange point marker overlay for the Solar System,
- * enhanced with authentic NASA 3D GLB models of DSCOVR at L1 and JWST at L2.
+ * enhanced with authentic NASA 3D GLB models of DSCOVR at L1 and JWST at L2,
+ * plus the simplified procedural Nancy Grace Roman Space Telescope beside JWST at L2.
  */
 export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
   const root = new THREE.Group();
@@ -169,6 +287,25 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
   let disposed = false;
   let lagrangeModelsRequested = false;
   const loadedSpacecraftModels: THREE.Group[] = [];
+  const ownedProceduralGroups: THREE.Group[] = [];
+
+  const dscovrPlaceholder = createLagrangePlaceholder();
+  const jwstPlaceholder = createLagrangePlaceholder();
+  ownedProceduralGroups.push(dscovrPlaceholder, jwstPlaceholder);
+
+  // Roman Space Telescope pivot beside JWST at Sun–Earth L2
+  const romanPivot = new THREE.Group();
+  romanPivot.name = 'lagrange-spacecraft-roman';
+  const romanModel = createRomanTelescopeModel();
+  romanPivot.add(romanModel);
+  ownedProceduralGroups.push(romanModel);
+  root.add(romanPivot);
+
+  const craftWorldPositions: Partial<Record<NasaSpacecraftId, THREE.Vector3>> = {
+    dscovr: new THREE.Vector3(),
+    jwst: new THREE.Vector3(),
+    roman: new THREE.Vector3(),
+  };
 
   const markers: BuiltSunEarthLagrangeMarker[] = SUN_EARTH_LAGRANGE_POINTS.map((meta) => {
     const tex = createSubtleLagrangeMarkerTexture(meta.stability, meta.cssHex);
@@ -185,9 +322,15 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     root.add(sprite);
 
     let spacecraftPivot: THREE.Group | undefined;
-    if (meta.id === 'L1' || meta.id === 'L2') {
+    if (meta.id === 'L1') {
       spacecraftPivot = new THREE.Group();
-      spacecraftPivot.name = `lagrange-spacecraft-${meta.id}`;
+      spacecraftPivot.name = 'lagrange-spacecraft-L1';
+      spacecraftPivot.add(dscovrPlaceholder);
+      root.add(spacecraftPivot);
+    } else if (meta.id === 'L2') {
+      spacecraftPivot = new THREE.Group();
+      spacecraftPivot.name = 'lagrange-spacecraft-L2';
+      spacecraftPivot.add(jwstPlaceholder);
       root.add(spacecraftPivot);
     }
 
@@ -208,36 +351,38 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
 
     if (l1Marker?.spacecraftPivot) {
       const dscovrAsset = NASA_SPACECRAFT_ASSETS.dscovr;
-      void loadNormalizedGlbModel(buildNasaAssetProxyUrl(dscovrAsset.repoPath), {
-        targetRadius: 0.72,
-        emissiveLift: 0.22,
-        emissiveTintHex: dscovrAsset.colorHex,
-      }).then((model) => {
-        if (!model || disposed || !l1Marker.spacecraftPivot) {
-          if (model) disposeClonedModelTree(model, false);
-          return;
-        }
-        l1Marker.spacecraftPivot.add(model);
-        loadedSpacecraftModels.push(model);
-      });
+      if (dscovrAsset.repoPath) {
+        void loadNormalizedGlbModel(resolveNasaAssetUrls(dscovrAsset.repoPath), {
+          targetRadius: 0.72,
+        }).then((model) => {
+          if (!model || disposed || !l1Marker.spacecraftPivot) {
+            if (model) disposeClonedModelTree(model, false);
+            return;
+          }
+          l1Marker.spacecraftPivot.add(model);
+          dscovrPlaceholder.visible = false;
+          loadedSpacecraftModels.push(model);
+        });
+      }
     }
 
     if (l2Marker?.spacecraftPivot) {
       const jwstAsset = NASA_SPACECRAFT_ASSETS.jwst;
-      void loadNormalizedGlbModel(buildNasaAssetProxyUrl(jwstAsset.repoPath), {
-        targetRadius: 0.92,
-        emissiveLift: 0.24,
-        emissiveTintHex: jwstAsset.colorHex,
-      }).then((model) => {
-        if (!model || disposed || !l2Marker.spacecraftPivot) {
-          if (model) disposeClonedModelTree(model, false);
-          return;
-        }
-        // Orient JWST sunshield toward the Sun (+Z faces origin after lookAt)
-        model.rotation.y = Math.PI * 0.5;
-        l2Marker.spacecraftPivot.add(model);
-        loadedSpacecraftModels.push(model);
-      });
+      if (jwstAsset.repoPath) {
+        void loadNormalizedGlbModel(resolveNasaAssetUrls(jwstAsset.repoPath), {
+          targetRadius: 0.92,
+        }).then((model) => {
+          if (!model || disposed || !l2Marker.spacecraftPivot) {
+            if (model) disposeClonedModelTree(model, false);
+            return;
+          }
+          // Orient JWST sunshield toward the Sun (+Z faces origin after lookAt)
+          model.rotation.y = Math.PI * 0.5;
+          l2Marker.spacecraftPivot.add(model);
+          jwstPlaceholder.visible = false;
+          loadedSpacecraftModels.push(model);
+        });
+      }
     }
   }
 
@@ -336,7 +481,17 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     const hJwst = hTable ? sampleHorizonsBodyState(hTable, 'jwst', hJd, _hJwstScratch) : null;
     const hEarth = hTable && hJwst ? sampleHorizonsBodyState(hTable, 'earth', hJd, _hEarthScratch) : null;
 
-    // Update subtle marker icon sprites with gentle camera-distance scaling
+    // Compute orbital tangent basis once (used for Trojan arc and Roman offset next to JWST at L2)
+    _uVec.set(earthPos.x, earthPos.y, earthPos.z).normalize();
+    _aheadVec.set(earthAheadPos.x, earthAheadPos.y, earthAheadPos.z);
+    _nVec.copy(_uVec).cross(_aheadVec);
+    if (_nVec.lengthSq() < 1e-8) {
+      _nVec.set(0, 1, 0);
+    } else {
+      _nVec.normalize();
+    }
+    _tVec.copy(_nVec).cross(_uVec).normalize();
+
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i];
       m.sprite.position.copy(m.position);
@@ -357,9 +512,9 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
       const s = baseScale * gentleBreath;
       m.sprite.scale.set(s, s, 1);
 
+      let closeFade = 1.0;
       if (m.spacecraftPivot) {
         if (m.meta.id === 'L2' && hJwst && hEarth) {
-          // Real Horizons geocentric L2 halo offset (dx, dz, dy) scaled to the L2 visual clearance
           const dx = hJwst.x - hEarth.x;
           const dy = hJwst.y - hEarth.y;
           const dz = hJwst.z - hEarth.z;
@@ -368,14 +523,13 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
             m.position.y - earthPos.y,
             m.position.z - earthPos.z
           );
-          const scale = l2DistScene / 0.01; // ~0.010 AU Sun-Earth L2 equilibrium distance
+          const scale = l2DistScene / 0.01;
           m.spacecraftPivot.position.set(
             earthPos.x + dx * scale,
             earthPos.y + dz * scale,
             earthPos.z + dy * scale
           );
         } else {
-          // Gentle halo/Lissajous vertical float around L1/L2 equilibrium point
           const bob = reducedMotion ? 0 : Math.sin(elapsedSec * 1.4 + i * 1.7) * 0.14;
           m.spacecraftPivot.position.set(m.position.x, m.position.y + bob, m.position.z);
         }
@@ -383,10 +537,34 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
         const craftScale =
           THREE.MathUtils.clamp(dCam * 0.022, 0.42, 1.45) * (isSelected || isHovered ? 1.22 : 1.0);
         m.spacecraftPivot.scale.setScalar(craftScale);
+
+        if (m.meta.id === 'L1') {
+          craftWorldPositions.dscovr?.copy(m.spacecraftPivot.position);
+        } else if (m.meta.id === 'L2') {
+          craftWorldPositions.jwst?.copy(m.spacecraftPivot.position);
+          // Position Nancy Grace Roman Space Telescope on a companion L2 halo offset beside JWST
+          const romanPhase = reducedMotion ? 0.8 : elapsedSec * 0.55 + 0.8;
+          const sideOffset = 1.45;
+          const vertOffset = 0.55 + Math.sin(romanPhase) * 0.14;
+          romanPivot.position
+            .copy(m.position)
+            .addScaledVector(_tVec, sideOffset)
+            .addScaledVector(_nVec, vertOffset);
+          // Orient Roman's flat dark solar panel & sunshade (+Z) toward the Sun
+          romanPivot.lookAt(_originVec);
+          const dCamRoman = Math.max(1.5, cameraPos.distanceTo(romanPivot.position));
+          const romanScale = THREE.MathUtils.clamp(dCamRoman * 0.024, 0.46, 1.35);
+          romanPivot.scale.setScalar(romanScale);
+          craftWorldPositions.roman?.copy(romanPivot.position);
+        }
+
+        // Fade reticle glow out when camera inspects the L1/L2 spacecraft up close
+        const craftRadius = (m.meta.id === 'L2' ? 0.92 : 0.72) * craftScale;
+        closeFade = THREE.MathUtils.smoothstep(dCam, craftRadius * 6.5, craftRadius * 12.5);
       }
 
       const mat = m.sprite.material as THREE.SpriteMaterial;
-      mat.opacity = isHovered
+      const baseOpacity = isHovered
         ? 1.0
         : isSelected
           ? 0.98
@@ -395,6 +573,8 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
             : pulse
               ? pulse.reticleOpacity
               : 0.84;
+      mat.opacity = baseOpacity * closeFade;
+      m.sprite.visible = mat.opacity > 0.01;
     }
 
     // Collinear line: L3 -> Sun -> L1 -> Earth -> L2
@@ -423,16 +603,6 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     triAttr.needsUpdate = true;
 
     // ±60° Trojan orbital corridor arc along Earth's orbit
-    _uVec.set(earthPos.x, earthPos.y, earthPos.z).normalize();
-    _aheadVec.set(earthAheadPos.x, earthAheadPos.y, earthAheadPos.z);
-    _nVec.copy(_uVec).cross(_aheadVec);
-    if (_nVec.lengthSq() < 1e-8) {
-      _nVec.set(0, 1, 0);
-    } else {
-      _nVec.normalize();
-    }
-    _tVec.copy(_nVec).cross(_uVec).normalize();
-
     const startRad = -Math.PI / 3;
     const spanRad = (Math.PI * 2) / 3;
     for (let s = 0; s <= ARC_SEGMENTS; s++) {
@@ -451,17 +621,30 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     return true;
   };
 
+  const getSpacecraftPosition = (id: NasaSpacecraftId, out: THREE.Vector3): boolean => {
+    if (!root.visible) return false;
+    const pos = craftWorldPositions[id];
+    if (!pos) return false;
+    out.copy(pos);
+    return true;
+  };
+
   const dispose = () => {
     disposed = true;
     loadedSpacecraftModels.forEach((model) => {
       disposeClonedModelTree(model, false);
     });
     loadedSpacecraftModels.length = 0;
+    ownedProceduralGroups.forEach((grp) => {
+      disposeClonedModelTree(grp, true);
+    });
+    ownedProceduralGroups.length = 0;
   };
 
   return {
     root,
     markers,
+    getSpacecraftPosition,
     update,
     dispose,
   };

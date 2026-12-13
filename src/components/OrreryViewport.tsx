@@ -149,7 +149,10 @@ import {
   snapTimeScaleEaser,
   stepTimeScaleEaser,
 } from '../data/timeScaleEasing';
-import { PlanetaryAlbedoTextureManager } from '../three/planetaryAlbedoTextures';
+import {
+  isPhoneViewport,
+  PlanetaryAlbedoTextureManager,
+} from '../three/planetaryAlbedoTextures';
 import { ProceduralTextureLibrary } from '../three/proceduralTextures';
 import {
   buildRealSkySphere,
@@ -475,10 +478,11 @@ import {
   NasaFleetHostBodyState,
 } from '../three/nasaMissionsOverlay';
 import {
-  buildNasaAssetProxyUrl,
+  NASA_LAGRANGE_SPACECRAFT_IDS,
   NASA_ORBITING_FLEET_IDS,
   NASA_SPACECRAFT_ASSETS,
   NasaSpacecraftId,
+  resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { loadNormalizedStlGeometry } from '../three/nasaAssetLoader';
 
@@ -4618,6 +4622,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // Leaving XR or choosing Full restores every overlay & texture resolution automatically.
       const isXrSmoothMode =
         isXrPresenting && (curDisplay.headsetQuality ?? 'smooth') === 'smooth';
+      const isXrPhoneOrSmooth =
+        isXrSmoothMode || (isXrPresenting && isPhoneViewport());
       if (isXrSmoothMode !== xrSmoothTextureCapApplied) {
         xrSmoothTextureCapApplied = isXrSmoothMode;
         const capPx = isXrSmoothMode ? 2048 : null;
@@ -5090,6 +5096,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           orbitDepthDecay: curDepthFadeTrails,
           depthNear: _trailDepthRange.near,
           depthFar: _trailDepthRange.far,
+          lowDetailMode: isXrPhoneOrSmooth,
         });
       } else if (customSmallBodiesOverlay) {
         customSmallBodiesOverlay.root.visible = false;
@@ -5110,7 +5117,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           bp,
           curSurfaceColorMode,
           effPlanetSrc,
-          albedoManager
+          albedoManager,
+          undefined,
+          { skipEarthCloudsAndNight: isXrPhoneOrSmooth }
         );
         for (let mIdx = 0; mIdx < bp.moons.length; mIdx++) {
           const bm = bp.moons[mIdx];
@@ -6521,13 +6530,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             prevTrackedCustomBodyId = null;
           }
 
-          // Resolve pending NASA 3D Spacecraft (Hubble, Parker, TESS, Kepler, Juno, Cassini) camera flight
-          if (nasaFleetActive && nasaMissionsOverlay && pendingNasaSpacecraftFocusRef.current) {
+          // Resolve pending NASA 3D Spacecraft (orbiting fleet + Sun-Earth L1/L2 craft including Roman) camera flight
+          if (pendingNasaSpacecraftFocusRef.current) {
             const craftReqId = pendingNasaSpacecraftFocusRef.current;
-            if (nasaMissionsOverlay.getSpacecraftPosition(craftReqId, _nasaCraftFocusPos)) {
+            const isLagrangeCraft = NASA_LAGRANGE_SPACECRAFT_IDS.includes(craftReqId);
+            const hasPosition = isLagrangeCraft
+              ? curSys.id === 'solar' &&
+                curShowSunEarthLagrange &&
+                sunEarthLagrangeOverlay.root.visible &&
+                sunEarthLagrangeOverlay.getSpacecraftPosition(craftReqId, _nasaCraftFocusPos)
+              : nasaFleetActive &&
+                Boolean(nasaMissionsOverlay) &&
+                nasaMissionsOverlay!.getSpacecraftPosition(craftReqId, _nasaCraftFocusPos);
+            if (hasPosition) {
               pendingNasaSpacecraftFocusRef.current = null;
               const asset = NASA_SPACECRAFT_ASSETS[craftReqId];
-              const hostInfo = nasaFleetHosts[asset.hostId];
+              const hostInfo =
+                nasaFleetHosts[asset.hostId] ??
+                (isLagrangeCraft ? nasaFleetHosts['earth'] : undefined);
               cameraFlightRef.current.customGoalTarget.copy(_nasaCraftFocusPos);
               if (hostInfo) {
                 _galaxyDirScratch.subVectors(_nasaCraftFocusPos, hostInfo.position);
@@ -6559,20 +6579,35 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
 
-          // Continuously track focused NASA orbiting spacecraft (e.g. Hubble around Earth) during flight & idle
-          if (
-            nasaFleetActive &&
-            nasaMissionsOverlay &&
+          // Continuously track focused NASA orbiting or Sun-Earth L1/L2 spacecraft (e.g. Hubble, JWST, Roman)
+          const isTrackedLagrangeCraft = Boolean(
             curSelectedNasaSpacecraftId &&
-            NASA_ORBITING_FLEET_IDS.includes(curSelectedNasaSpacecraftId) &&
+              NASA_LAGRANGE_SPACECRAFT_IDS.includes(curSelectedNasaSpacecraftId)
+          );
+          const isTrackedFleetCraft = Boolean(
+            curSelectedNasaSpacecraftId &&
+              NASA_ORBITING_FLEET_IDS.includes(curSelectedNasaSpacecraftId)
+          );
+          if (
+            curSelectedNasaSpacecraftId &&
+            (isTrackedFleetCraft || isTrackedLagrangeCraft) &&
             !curFocus
           ) {
-            if (
-              nasaMissionsOverlay.getSpacecraftPosition(
-                curSelectedNasaSpacecraftId,
-                _nasaCraftFocusPos
-              )
-            ) {
+            const trackedOk = isTrackedLagrangeCraft
+              ? curSys.id === 'solar' &&
+                curShowSunEarthLagrange &&
+                sunEarthLagrangeOverlay.root.visible &&
+                sunEarthLagrangeOverlay.getSpacecraftPosition(
+                  curSelectedNasaSpacecraftId,
+                  _nasaCraftFocusPos
+                )
+              : nasaFleetActive &&
+                Boolean(nasaMissionsOverlay) &&
+                nasaMissionsOverlay!.getSpacecraftPosition(
+                  curSelectedNasaSpacecraftId,
+                  _nasaCraftFocusPos
+                );
+            if (trackedOk) {
               if (prevTrackedNasaCraftId === curSelectedNasaSpacecraftId) {
                 _nasaCraftDeltaPos.subVectors(_nasaCraftFocusPos, prevNasaCraftPos);
                 if (_nasaCraftDeltaPos.lengthSq() < 1600) {
@@ -6648,8 +6683,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     (beltNasaShapeMesh.material as THREE.Material).dispose();
                     beltNasaShapeMesh = null;
                   }
-                  const stlUrl = buildNasaAssetProxyUrl(nasaShape.repoPath);
-                  void loadNormalizedStlGeometry(stlUrl).then((geo) => {
+                  const stlUrls = resolveNasaAssetUrls(nasaShape.repoPath);
+                  void loadNormalizedStlGeometry(stlUrls).then((geo) => {
                     if (!geo || isViewportDisposed || reqToken !== beltNasaShapeRequestToken) {
                       geo?.dispose();
                       return;
@@ -6657,10 +6692,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     const isMetal = beltProfile.spectralType === 'M-type';
                     const mat = new THREE.MeshStandardMaterial({
                       color: new THREE.Color(beltProfile.colorHex),
-                      roughness: isMetal ? 0.36 : 0.84,
-                      metalness: isMetal ? 0.65 : 0.14,
-                      emissive: new THREE.Color(beltProfile.colorHex),
-                      emissiveIntensity: 0.14,
+                      roughness: isMetal ? 0.42 : 0.9,
+                      metalness: isMetal ? 0.58 : 0.04,
+                      flatShading: false,
                     });
                     const mesh = new THREE.Mesh(geo, mat);
                     mesh.renderOrder = 6;
@@ -9201,23 +9235,42 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Project clickable 3D NASA Spacecraft Fleet labels (Hubble, TESS, Kepler, Parker, Juno, Cassini)
-      for (let i = 0; i < NASA_ORBITING_FLEET_IDS.length; i++) {
-        const craftId = NASA_ORBITING_FLEET_IDS[i];
+      // plus Nancy Grace Roman Space Telescope next to JWST at Sun–Earth L2.
+      const projectedNasaCraftIds: NasaSpacecraftId[] = [
+        ...NASA_ORBITING_FLEET_IDS,
+        'roman',
+      ];
+      for (let i = 0; i < projectedNasaCraftIds.length; i++) {
+        const craftId = projectedNasaCraftIds[i];
         const el = nasaSpacecraftLabelRefs.current[craftId];
         if (!el) continue;
-        if (!nasaFleetActive || !nasaMissionsOverlay || !hudLabelsAllowed) {
-          el.style.opacity = '0';
-          el.style.pointerEvents = 'none';
-          continue;
-        }
-        if (!nasaMissionsOverlay.getSpacecraftPosition(craftId, _nasaCraftPickVec)) {
-          el.style.opacity = '0';
-          el.style.pointerEvents = 'none';
-          continue;
+        const isRoman = craftId === 'roman';
+        if (isRoman) {
+          if (!sunEarthLagrangeActive || !hudLabelsAllowed) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          if (!sunEarthLagrangeOverlay.getSpacecraftPosition('roman', _nasaCraftPickVec)) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+        } else {
+          if (!nasaFleetActive || !nasaMissionsOverlay || !hudLabelsAllowed) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          if (!nasaMissionsOverlay.getSpacecraftPosition(craftId, _nasaCraftPickVec)) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
         }
         const craftAsset = NASA_SPACECRAFT_ASSETS[craftId];
         const isCraftSelected = curSelectedNasaSpacecraftId === craftId;
-        const isHostFocused = curFocus === craftAsset.hostId;
+        const isHostFocused = isRoman ? curFocus === 'earth' : curFocus === craftAsset.hostId;
         const camDistToCraft = camera.position.distanceTo(_nasaCraftPickVec);
         if (!isCraftSelected && !isHostFocused && camDistToCraft > 44) {
           el.style.opacity = '0';
@@ -12118,7 +12171,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           !galaxyView &&
           !starClusterView &&
           !parallaxView &&
-          NASA_ORBITING_FLEET_IDS.map((craftId) => {
+          ([...NASA_ORBITING_FLEET_IDS, 'roman'] as NasaSpacecraftId[]).map((craftId) => {
             const craft = NASA_SPACECRAFT_ASSETS[craftId];
             const isSelCraft = selectedNasaSpacecraftId === craftId;
             return (

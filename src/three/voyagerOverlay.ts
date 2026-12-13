@@ -6,7 +6,7 @@ import {
   VoyagerEpochSnapshot,
   VoyagerId,
 } from '../data/voyagerMissions';
-import { buildNasaAssetProxyUrl, NASA_SPACECRAFT_ASSETS } from '../data/nasa3dResources';
+import { NASA_SPACECRAFT_ASSETS, resolveNasaAssetUrls } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 
 export interface BuiltVoyagerOverlay {
@@ -277,21 +277,21 @@ export function buildVoyagerOverlay(
     };
     tracks.set(mission.id, trackEntry);
 
-    // Asynchronously upgrade procedural probe to NASA's real Voyager 3D GLB model
+    // Asynchronously upgrade procedural probe to NASA's real Voyager 3D GLB model (local-first, proxy fallback)
     const voyagerAsset = NASA_SPACECRAFT_ASSETS['voyager-probe'];
-    void loadNormalizedGlbModel(buildNasaAssetProxyUrl(voyagerAsset.repoPath), {
-      targetRadius: 1.45,
-      emissiveLift: 0.22,
-      emissiveTintHex: mission.colorHex,
-    }).then((nasaModel) => {
-      if (!nasaModel || disposed) {
-        if (nasaModel) disposeClonedModelTree(nasaModel, false);
-        return;
-      }
-      trackEntry.nasaCraftGroup = nasaModel;
-      trackEntry.craftPivot.add(nasaModel);
-      trackEntry.proceduralCraft.visible = false;
-    });
+    if (voyagerAsset.repoPath) {
+      void loadNormalizedGlbModel(resolveNasaAssetUrls(voyagerAsset.repoPath), {
+        targetRadius: 1.45,
+      }).then((nasaModel) => {
+        if (!nasaModel || disposed) {
+          if (nasaModel) disposeClonedModelTree(nasaModel, false);
+          return;
+        }
+        trackEntry.nasaCraftGroup = nasaModel;
+        trackEntry.craftPivot.add(nasaModel);
+        trackEntry.proceduralCraft.visible = false;
+      });
+    }
   }
 
   let lastEpochMs = Number.NaN;
@@ -375,7 +375,14 @@ export function buildVoyagerOverlay(
         track.historyMat.opacity = isSel ? 0.98 : 0.76;
         track.futureMat.opacity = isSel ? 0.72 : 0.42;
         track.dropMat.opacity = isSel ? 0.46 : 0.22;
-        track.beaconMat.opacity = isSel ? 1.0 : 0.82;
+        const modelWorldRadius = 1.45 * craftScale;
+        const beaconFade = THREE.MathUtils.smoothstep(
+          camDist,
+          modelWorldRadius * 6,
+          modelWorldRadius * 14
+        );
+        track.beaconMat.opacity = (isSel ? 1.0 : 0.82) * beaconFade;
+        track.beaconSprite.visible = track.beaconMat.opacity > 0.01;
       }
     },
     dispose: () => {

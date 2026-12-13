@@ -37,6 +37,8 @@ export interface CelestialSearchItem {
 const SPACECRAFT_EXTRA_KEYWORDS: Readonly<Record<string, string>> = {
   hubble: 'hst space telescope nasa leo earth observatory mirror',
   jwst: 'james webb space telescope infrared l2 lagrange gold mirror nasa',
+  roman:
+    'nancy grace roman space telescope ngrst wfirst l2 lagrange wide field coronagraph carina nebula milky way 2026 falcon heavy nasa',
   dscovr: 'deep space climate observatory triana l1 lagrange solar wind nasa',
   'parker-solar-probe': 'psp sun corona solar probe fastest spacecraft nasa',
   tess: 'transiting exoplanet survey satellite earth orbit nasa telescope',
@@ -59,7 +61,7 @@ const KIND_PRIORITY: Readonly<Record<CelestialSearchKind, number>> = {
 
 /**
  * Builds a unified searchable catalog of every major celestial destination in the Orrery:
- * NASA 3D spacecraft (Hubble, JWST, Parker, TESS, Kepler, Juno, Cassini, DSCOVR, Voyager 1 & 2),
+ * NASA 3D spacecraft (Hubble, JWST, Roman, DSCOVR, Parker, TESS, Kepler, Juno, Cassini, Voyager 1 & 2),
  * star systems, host stars, planets, moons, galaxies, and Milky Way deep-space landmarks.
  */
 export function buildCelestialSearchItems(
@@ -67,7 +69,7 @@ export function buildCelestialSearchItems(
 ): CelestialSearchItem[] {
   const items: CelestialSearchItem[] = [];
 
-  // 1. NASA 3D Spacecraft Fleet (Hubble, JWST, DSCOVR, Parker, TESS, Kepler, Juno, Cassini)
+  // 1. NASA 3D Spacecraft Fleet (Hubble, JWST, Roman, DSCOVR, Parker, TESS, Kepler, Juno, Cassini)
   for (const asset of Object.values(NASA_SPACECRAFT_ASSETS)) {
     if (asset.id === 'voyager-probe') continue;
     const hostLabel =
@@ -82,7 +84,7 @@ export function buildCelestialSearchItems(
       kind: 'spacecraft',
       name: asset.name,
       subtitle: `${hostLabel} · ${asset.orbitDescription}`,
-      badge: 'NASA 3D',
+      badge: asset.modelSourceLabel ?? (asset.procedural ? 'Simplified model' : 'NASA 3D'),
       colorHex: asset.colorHex,
       searchText: `${asset.name} ${asset.shortLabel} ${asset.orbitDescription} ${asset.hostId} ${extras}`.toLowerCase(),
       systemId: 'solar',
