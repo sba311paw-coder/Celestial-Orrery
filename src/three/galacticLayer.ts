@@ -79,6 +79,13 @@ export interface GalacticLayerFrameUpdate {
   useEhtImageQuad?: boolean;
 }
 
+export interface ActiveInPlaceShadowSpec {
+  active: boolean;
+  target: 'sgra' | 'm87' | null;
+  shadowRadiusScene: number;
+  keepOutRadiusScene: number;
+}
+
 export interface BuiltGalacticLayer {
   root: THREE.Group;
   getGalaxyNodes: () => GalaxySceneNode[];
@@ -101,6 +108,10 @@ export interface BuiltGalacticLayer {
   getArmLabelCandidatePositions: (armId: string, outList: THREE.Vector3[]) => number;
   /** Returns current effective opacity multiplier for Fermi & eROSITA bubbles (for testing/telemetry) */
   getGalacticBubbleOpacity: () => { fermi: number; erosita: number };
+  /** Returns active in-place black hole shadow world position and radii for screen-space label keep-out */
+  getActiveInPlaceShadowSpec: (outCenter: THREE.Vector3) => ActiveInPlaceShadowSpec;
+  /** Returns current core clear-zone strength and radius applied to Milky Way bulge stars (for testing) */
+  getCoreParticleClearState: () => { strength: number; radius: number; fadeSpan: number };
   getGalaxyPosition: (id: string, out: THREE.Vector3) => boolean;
   getCosmicWebPosition: (id: string, out: THREE.Vector3) => boolean;
   getVisualRadiusForTarget: (scaleMode: CosmicScaleMode, id: string | null) => number;
@@ -123,6 +134,22 @@ export function computeGalacticBubbleDistanceFade(
   if (cameraDistanceToCore <= innerDist) return 0;
   if (cameraDistanceToCore >= outerDist) return 1;
   const t = (cameraDistanceToCore - innerDist) / (outerDist - innerDist);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Smooth clear-zone fade for Milky Way bulge/star particles around the magnified
+ * Sgr A* close-up shadow: strictly 0.0 inside `clearRadius` (at centre) and
+ * smoothly ramping via cubic smoothstep to 1.0 at `clearRadius + fadeSpan`.
+ */
+export function computeCoreParticleClearFade(
+  distanceFromCore: number,
+  clearRadius = 3.2,
+  fadeSpan = 5.5
+): number {
+  if (!Number.isFinite(distanceFromCore) || distanceFromCore <= clearRadius) return 0;
+  if (fadeSpan <= 0 || distanceFromCore >= clearRadius + fadeSpan) return 1;
+  const t = (distanceFromCore - clearRadius) / fadeSpan;
   return t * t * (3 - 2 * t);
 }
 
@@ -155,6 +182,9 @@ function createSoftStarCloudShaderMaterial(basePointScale: number): THREE.Shader
       uOpacity: { value: 0 },
       uGlowIntensity: { value: 1.0 },
       uBaseScale: { value: basePointScale },
+      uCoreClearRadius: { value: 3.2 },
+      uCoreClearFadeSpan: { value: 5.5 },
+      uCoreClearStrength: { value: 0.0 },
     },
     vertexShader: `
       attribute float aSize;
@@ -164,14 +194,21 @@ function createSoftStarCloudShaderMaterial(basePointScale: number): THREE.Shader
       uniform float uPixelRatio;
       uniform float uGlowIntensity;
       uniform float uBaseScale;
+      uniform float uCoreClearRadius;
+      uniform float uCoreClearFadeSpan;
+      uniform float uCoreClearStrength;
       void main() {
         vColor = color;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         float viewDepth = max(14.0, -mvPosition.z);
         float glowBoost = mix(0.78, 1.18, clamp(uGlowIntensity / 2.2, 0.0, 1.0));
         float distAtten = uBaseScale / viewDepth;
-        vCloseAtten = mix(0.32, 1.0, smoothstep(14.0, 88.0, viewDepth));
-        gl_PointSize = clamp(aSize * glowBoost * uPixelRatio * distAtten, 1.15, 9.5 * uPixelRatio);
+        float coreDist = length(position);
+        float coreMask = smoothstep(uCoreClearRadius, uCoreClearRadius + uCoreClearFadeSpan, coreDist);
+        float clearFactor = mix(1.0, coreMask, uCoreClearStrength);
+        vCloseAtten = mix(0.32, 1.0, smoothstep(14.0, 88.0, viewDepth)) * clearFactor;
+        float ptSize = clamp(aSize * glowBoost * uPixelRatio * distAtten, 1.15, 9.5 * uPixelRatio);
+        gl_PointSize = clearFactor > 0.004 ? ptSize : 0.0;
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -181,6 +218,7 @@ function createSoftStarCloudShaderMaterial(basePointScale: number): THREE.Shader
       uniform float uOpacity;
       uniform float uGlowIntensity;
       void main() {
+        if (vCloseAtten <= 0.003) discard;
         vec2 uv = gl_PointCoord - vec2(0.5);
         float d = length(uv);
         if (d > 0.5) discard;
@@ -191,6 +229,7 @@ function createSoftStarCloudShaderMaterial(basePointScale: number): THREE.Shader
       }
     `,
     transparent: true,
+    depthTest: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     fog: false,
@@ -727,19 +766,66 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   const mwStars = buildMilkyWayParticleDisk(15000, MILKY_WAY_SCENE_RADIUS, 20261206);
   mwDiskGroup.add(mwStars.points);
 
-  // Luminous Sgr A* / Galactic Bulge soft glow sprite
-  const mwCoreSpriteMat = new THREE.SpriteMaterial({
-    map: sharedGlowTex,
-    color: 0xfef3c7,
+  // Smooth analytic warm EHT amber-to-orange glow around Sgr A* / Galactic Bulge.
+  // Computed in highp GLSL with ~1/255 interleaved-gradient-noise dither so there are
+  // zero 8-bit concentric rings, stays dimmer than the photon ring, and draws behind
+  // the opaque Sgr A* shadow (renderOrder 1 < 13) in full-shader, Smooth, and WebXR modes.
+  const mwCoreGlowGeo = new THREE.PlaneGeometry(1, 1);
+  const mwCoreGlowMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uOpacity: { value: 0 },
+      uInnerCut: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      varying vec2 vUv;
+      uniform float uOpacity;
+      uniform float uInnerCut;
+
+      float ign(vec2 p) {
+        return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+      }
+
+      void main() {
+        if (uOpacity <= 0.001) discard;
+        vec2 q = (vUv - 0.5) * 2.0;
+        float r2 = dot(q, q);
+        if (r2 >= 1.0) discard;
+        float r = sqrt(r2);
+        // Smooth C2 boundary fade + dual-Gaussian falloff (zero hard stops)
+        float edge = (1.0 - r) * (1.0 - r);
+        float falloff = (0.56 * exp(-r2 * 5.0) + 0.44 * exp(-r2 * 1.85)) * edge;
+        // Gently clear the inner shadow footprint when zoomed close so the ring & shadow pop
+        float innerMask = mix(1.0, smoothstep(0.06, 0.22, r), uInnerCut);
+        float intensity = falloff * innerMask * uOpacity;
+        if (intensity <= 0.0008) discard;
+        // Warm amber-to-orange EHT tint (never flat white)
+        vec3 innerAmber = vec3(1.0, 0.68, 0.26);
+        vec3 outerOrange = vec3(0.76, 0.26, 0.06);
+        vec3 col = mix(innerAmber, outerOrange, smoothstep(0.0, 0.85, r));
+        float dither = (ign(gl_FragCoord.xy) - 0.5) * (1.35 / 255.0);
+        vec3 outCol = max(vec3(0.0), col * intensity + vec3(dither));
+        gl_FragColor = vec4(outCol, 1.0);
+      }
+    `,
     transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
+    depthTest: true,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
     fog: false,
   });
-  const mwCoreSprite = new THREE.Sprite(mwCoreSpriteMat);
-  mwCoreSprite.scale.set(42, 32, 1);
-  mwDiskGroup.add(mwCoreSprite);
+  const mwCoreGlowMesh = new THREE.Mesh(mwCoreGlowGeo, mwCoreGlowMat);
+  mwCoreGlowMesh.name = 'milky-way-core-smooth-glow';
+  mwCoreGlowMesh.scale.set(36, 36, 1);
+  mwCoreGlowMesh.renderOrder = 1;
+  milkyWayGroup.add(mwCoreGlowMesh);
 
   // Subtle logarithmic spiral arm guide curves
   const mwArmLinesGroup = new THREE.Group();
@@ -2546,7 +2632,8 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         if (max(outCol.r, max(outCol.g, outCol.b)) <= 0.002) {
           discard;
         }
-        gl_FragColor = vec4(outCol, 1.0);
+        float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * (1.2 / 255.0);
+        gl_FragColor = vec4(max(vec3(0.0), outCol + vec3(dither)), 1.0);
       }
     `,
     transparent: true,
@@ -2626,7 +2713,8 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         if (max(outCol.r, max(outCol.g, outCol.b)) <= 0.002) {
           discard;
         }
-        gl_FragColor = vec4(outCol, 1.0);
+        float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * (1.2 / 255.0);
+        gl_FragColor = vec4(max(vec3(0.0), outCol + vec3(dither)), 1.0);
       }
     `,
     transparent: true,
@@ -2652,6 +2740,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   inPlaceBhGroup.add(inPlaceBhQuad);
 
   root.add(inPlaceBhGroup);
+
+  let activeShadowTarget: 'sgra' | 'm87' | null = null;
+  let activeShadowRadiusScene = 0;
+  let activeKeepOutRadiusScene = 0;
+  const activeShadowWorldCenter = new THREE.Vector3();
 
   const ehtQuadTextures = new Map<'sgra' | 'm87', THREE.Texture>();
   const ehtQuadRequested = new Set<'sgra' | 'm87'>();
@@ -2783,6 +2876,20 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     getGalacticBubbleOpacity: () => ({
       fermi: fermiMat.uniforms.uOpacity.value as number,
       erosita: erositaMat.uniforms.uOpacity.value as number,
+    }),
+    getActiveInPlaceShadowSpec: (outCenter: THREE.Vector3) => {
+      outCenter.copy(activeShadowWorldCenter);
+      return {
+        active: inPlaceBhGroup.visible && activeShadowTarget !== null && activeShadowRadiusScene > 0,
+        target: activeShadowTarget,
+        shadowRadiusScene: activeShadowRadiusScene,
+        keepOutRadiusScene: activeKeepOutRadiusScene,
+      };
+    },
+    getCoreParticleClearState: () => ({
+      strength: mwStars.material.uniforms.uCoreClearStrength.value as number,
+      radius: mwStars.material.uniforms.uCoreClearRadius.value as number,
+      fadeSpan: mwStars.material.uniforms.uCoreClearFadeSpan.value as number,
     }),
     getGalaxyPosition: (id: string, out: THREE.Vector3) => {
       const n = galaxyNodeById.get(id);
@@ -2916,8 +3023,26 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         }
         milkyWayGroup.getWorldPosition(_mwCenterWorldPos);
         const camDistToCore = _camWorldPos.distanceTo(_mwCenterWorldPos);
-        const coreHazeFade = THREE.MathUtils.smoothstep(camDistToCore, 28, 128);
-        mwCoreSpriteMat.opacity = 0.28 * coreHazeFade * mwAlpha;
+
+        const sgrAQuadAlpha =
+          scaleMode === 'milky-way' && mwAlpha > 0.12 && showBlackHoles
+            ? (1.0 - THREE.MathUtils.smoothstep(camDistToCore, 24, 72)) * mwAlpha
+            : 0;
+        const sgrAMarkerAtten = 1.0 - THREE.MathUtils.smoothstep(sgrAQuadAlpha, 0.05, 0.42);
+        // Smoothly clear bulge particles around the magnified Sgr A* shadow in close-up
+        mwStars.material.uniforms.uCoreClearStrength.value = THREE.MathUtils.smoothstep(
+          sgrAQuadAlpha,
+          0.02,
+          0.45
+        );
+
+        // Smooth warm amber-orange core glow quad (dimmer than photon ring, zero 8-bit bands)
+        const closeGlowT = THREE.MathUtils.smoothstep(sgrAQuadAlpha, 0.05, 0.65);
+        mwCoreGlowMesh.quaternion.copy(camera.quaternion);
+        mwCoreGlowMesh.scale.setScalar(THREE.MathUtils.lerp(36, 22, closeGlowT));
+        mwCoreGlowMat.uniforms.uOpacity.value =
+          THREE.MathUtils.lerp(0.16, 0.095, closeGlowT) * mwAlpha;
+        mwCoreGlowMat.uniforms.uInnerCut.value = closeGlowT;
 
         mwArmLinesGroup.visible = showArmLabels;
         if (showArmLabels) {
@@ -2937,20 +3062,19 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           }
         }
 
-        const sgrAQuadAlpha =
-          scaleMode === 'milky-way' && mwAlpha > 0.12 && showBlackHoles
-            ? (1.0 - THREE.MathUtils.smoothstep(camDistToCore, 22, 68)) * mwAlpha
-            : 0;
-        const sgrAMarkerAtten = Math.max(0, 1.0 - sgrAQuadAlpha * 1.25);
-
         for (let i = 0; i < mwLandmarkSprites.length; i++) {
           const item = mwLandmarkSprites[i];
           const isSel = selectedLandmarkId === item.landmark.id;
           const isHov = hoveredLandmarkId === item.landmark.id;
           if (item.landmark.id === 'mw-sgr-a') {
-            // Fade out the additive Sgr A* core haze when the opaque black hole shadow takes over
+            // Fade out the additive Sgr A* core marker when the opaque black hole shadow takes over
             item.mat.opacity =
-              (showBlackHoles ? 0.14 : 0.36) * coreHazeFade * sgrAMarkerAtten * mwAlpha;
+              (showBlackHoles ? 0.12 : 0.34) * sgrAMarkerAtten * mwAlpha;
+          } else if (item.landmark.category === 'galactic-core') {
+            // Keep nearby core markers (e.g. Sgr B2, Euclid Bulge Field) from bleeding into the Sgr A* close-up shadow
+            const coreNeighborAtten = isSel || isHov ? 1.0 : sgrAMarkerAtten;
+            item.mat.opacity =
+              (isSel ? 0.84 : isHov ? 0.78 : 0.56) * coreNeighborAtten * mwAlpha;
           } else if (item.landmark.category === 'supernova-remnant') {
             const has3dShell = mwSupernovaLoadedIds.has(item.landmark.id);
             const baseOp = has3dShell
@@ -3482,9 +3606,16 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       let bhQuadSize = 10.5;
       let bhQuadIncRad = (25 * Math.PI) / 180;
 
+      if (camera.parent) {
+        camera.getWorldPosition(_camWorldPos);
+      } else {
+        _camWorldPos.copy(camera.position);
+      }
+
       if (scaleMode === 'milky-way' && mwAlpha > 0.12 && showBlackHoles) {
-        const distSgrA = camera.position.length();
-        const proximityFade = 1.0 - THREE.MathUtils.smoothstep(distSgrA, 22, 68);
+        milkyWayGroup.getWorldPosition(_mwCenterWorldPos);
+        const distSgrA = _camWorldPos.distanceTo(_mwCenterWorldPos);
+        const proximityFade = 1.0 - THREE.MathUtils.smoothstep(distSgrA, 24, 72);
         const alpha = proximityFade * mwAlpha;
         if (alpha > 0.015) {
           bhQuadTarget = 'sgra';
@@ -3494,7 +3625,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           _tmpVec.set(0, 0, 0);
         }
       } else if (isDeepInside && enteredGalaxyId === 'gal-m87' && intAlpha > 0.12) {
-        const distM87Core = camera.position.length();
+        const distM87Core = _camWorldPos.length();
         const proximityFade = 1.0 - THREE.MathUtils.smoothstep(distM87Core, 24, 76);
         const alpha = proximityFade * intAlpha;
         if (alpha > 0.015) {
@@ -3513,7 +3644,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (localGroupGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
           }
-          const distM87 = camera.position.distanceTo(_tmpVec);
+          const distM87 = _camWorldPos.distanceTo(_tmpVec);
           const proximityFade = 1.0 - THREE.MathUtils.smoothstep(distM87, 16, 52);
           const alpha = proximityFade * lgAlpha;
           if (alpha > 0.015) {
@@ -3529,9 +3660,10 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         inPlaceBhGroup.position.copy(_tmpVec);
         inPlaceBhGroup.quaternion.copy(camera.quaternion);
         inPlaceBhGroup.scale.setScalar(bhQuadSize);
+        activeShadowWorldCenter.copy(_tmpVec);
 
-        // Shadow reaches full opaque black quickly so stars/bubbles never tint the shadow brown
-        const shadowOpacity = Math.min(1.0, bhQuadAlpha * 1.15);
+        // Shadow reaches 100% opaque black immediately on approach so stars/bulge never bleed through
+        const shadowOpacity = THREE.MathUtils.smoothstep(bhQuadAlpha, 0.02, 0.32);
 
         if (useEhtImageQuad) {
           const ehtTex = getOrLoadEhtQuadTexture(bhQuadTarget);
@@ -3544,8 +3676,14 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             inPlaceBhShadowMat.uniforms.uOpacity.value = shadowOpacity;
             inPlaceBhShadowMat.uniforms.uShadowRadius.value = 0.114;
             inPlaceBhGroup.visible = true;
+            activeShadowTarget = bhQuadTarget;
+            activeShadowRadiusScene = bhQuadSize * 0.114;
+            activeKeepOutRadiusScene = bhQuadSize * 0.21;
           } else {
             inPlaceBhGroup.visible = false;
+            activeShadowTarget = null;
+            activeShadowRadiusScene = 0;
+            activeKeepOutRadiusScene = 0;
           }
         } else {
           if (inPlaceBhQuad.material !== inPlaceBhShaderMat) {
@@ -3558,9 +3696,15 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           inPlaceBhShadowMat.uniforms.uOpacity.value = shadowOpacity;
           inPlaceBhShadowMat.uniforms.uShadowRadius.value = 0.1302;
           inPlaceBhGroup.visible = true;
+          activeShadowTarget = bhQuadTarget;
+          activeShadowRadiusScene = bhQuadSize * 0.1302;
+          activeKeepOutRadiusScene = bhQuadSize * 0.22;
         }
       } else {
         inPlaceBhGroup.visible = false;
+        activeShadowTarget = null;
+        activeShadowRadiusScene = 0;
+        activeKeepOutRadiusScene = 0;
       }
     },
     dispose: () => {

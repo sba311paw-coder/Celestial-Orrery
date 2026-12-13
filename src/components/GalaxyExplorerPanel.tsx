@@ -485,12 +485,18 @@ const BlackHoleScienceDetails: React.FC<{
           </span>
         </div>
         {blackHole.ehtImage && (
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-slate-400">EHT measured ring:</span>
-            <span className="font-mono-tabular font-semibold text-amber-200 text-right">
-              {blackHole.ehtImage.measuredRingShort}
-            </span>
-          </div>
+          <>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-slate-400">EHT measured ring:</span>
+              <span className="font-mono-tabular font-semibold text-amber-200 text-right">
+                {blackHole.ehtImage.measuredRingShort}
+              </span>
+            </div>
+            <p className="text-[9.5px] text-slate-400 leading-snug pt-0.5 border-t border-slate-800/70">
+              In-scene shadow is greatly magnified for visibility (true width is ~
+              {blackHole.id === 'bh-sgr-a' ? '52' : '44'} µas from Earth), with nearby bulge stars cleared in close-up.
+            </p>
+          </>
         )}
       </div>
 

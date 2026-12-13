@@ -50,11 +50,24 @@ export interface DeclutterPlacement {
   box: ScreenBox | null;
 }
 
+export interface ScreenKeepOutCircle {
+  /** Circle centre X in CSS pixels */
+  x: number;
+  /** Circle centre Y in CSS pixels */
+  y: number;
+  /** Circle keep-out radius in CSS pixels */
+  radius: number;
+  /** Optional owner label ID (e.g. pinned black hole label placed just outside the circle) */
+  ownerId?: string;
+}
+
 export interface DeclutterOptions {
   /** Minimum pixel clearance between any two placed label boxes (default 4) */
   paddingPx?: number;
   /** Maximum number of visible non-pinned, non-bypassCap labels (undefined = no cap) */
   maxVisible?: number;
+  /** Optional screen-space keep-out circles (e.g. black hole shadow disc) that no label may overlap */
+  keepOutCircles?: readonly ScreenKeepOutCircle[];
   /** Optional viewport width for validating shifted fallback positions */
   viewportWidth?: number;
   /** Optional viewport height for validating shifted fallback positions */
@@ -104,6 +117,23 @@ export function boxesOverlapWithPadding(
     a.bottom + paddingPx <= b.top ||
     b.bottom + paddingPx <= a.top
   );
+}
+
+/**
+ * Returns true if a screen-space label box overlaps a keep-out circle
+ * inflated by `paddingPx` pixels.
+ */
+export function boxOverlapsCircleWithPadding(
+  box: ScreenBox,
+  circle: ScreenKeepOutCircle,
+  paddingPx = 4
+): boolean {
+  const r = Math.max(0, circle.radius) + paddingPx;
+  const nearestX = Math.max(box.left, Math.min(circle.x, box.right));
+  const nearestY = Math.max(box.top, Math.min(circle.y, box.bottom));
+  const dx = circle.x - nearestX;
+  const dy = circle.y - nearestY;
+  return dx * dx + dy * dy < r * r;
 }
 
 function isBoxWithinViewport(
@@ -205,10 +235,20 @@ export function declutterScreenLabels(
       }
 
       let collides = false;
-      for (let j = 0; j < placedBoxes.length; j++) {
-        if (boxesOverlapWithPadding(box, placedBoxes[j], paddingPx)) {
-          collides = true;
-          break;
+      if (options.keepOutCircles && options.keepOutCircles.length > 0) {
+        for (let k = 0; k < options.keepOutCircles.length; k++) {
+          if (boxOverlapsCircleWithPadding(box, options.keepOutCircles[k], paddingPx)) {
+            collides = true;
+            break;
+          }
+        }
+      }
+      if (!collides) {
+        for (let j = 0; j < placedBoxes.length; j++) {
+          if (boxesOverlapWithPadding(box, placedBoxes[j], paddingPx)) {
+            collides = true;
+            break;
+          }
         }
       }
 

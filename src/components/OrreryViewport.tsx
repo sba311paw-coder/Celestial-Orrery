@@ -219,6 +219,7 @@ import {
   DeclutterLabelCandidate,
   declutterScreenLabels,
   getCachedLabelDimensions,
+  ScreenKeepOutCircle,
 } from '../utils/labelDeclutter';
 import {
   buildStellarLensFlarePass,
@@ -726,6 +727,9 @@ const _MW_ARM_PRIORITY: Record<string, number> = {
   'arm-orion-spur': 800,
 };
 const _CORE_NEIGHBOR_FALLBACK_OFFSET_Y = [32, -32, 58] as const;
+const _bhShadowCenterWorld = new THREE.Vector3();
+const _bhShadowEdgeWorld = new THREE.Vector3();
+const _bhCamRight = new THREE.Vector3();
 const _GALAXY_PRIMARY_LABEL_IDS = new Set<string>([
   'gal-milky-way',
   'gal-lmc',
@@ -10544,6 +10548,48 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
 
+        // Compute screen-space keep-out circle around the active in-place black hole shadow (Sgr A* / M87*)
+        const galaxyKeepOutCircles: ScreenKeepOutCircle[] = [];
+        let activeSgrAKeepOut: ScreenKeepOutCircle | null = null;
+        if (showGalacticLabels) {
+          const activeBhShadow = galacticLayer.getActiveInPlaceShadowSpec(_bhShadowCenterWorld);
+          if (activeBhShadow.active && activeBhShadow.keepOutRadiusScene > 0) {
+            _projVec.copy(_bhShadowCenterWorld).project(camera);
+            if (_projVec.z >= -1 && _projVec.z <= 1) {
+              const centerSx = ((_projVec.x + 1) / 2) * cw;
+              const centerSy = ((-_projVec.y + 1) / 2) * ch;
+              _bhCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+              _bhShadowEdgeWorld
+                .copy(_bhShadowCenterWorld)
+                .addScaledVector(_bhCamRight, activeBhShadow.keepOutRadiusScene);
+              _projVec.copy(_bhShadowEdgeWorld).project(camera);
+              const edgeSx = ((_projVec.x + 1) / 2) * cw;
+              const edgeSy = ((-_projVec.y + 1) / 2) * ch;
+              const keepOutRadiusPx = Math.max(24, Math.hypot(edgeSx - centerSx, edgeSy - centerSy));
+              const circle: ScreenKeepOutCircle = {
+                x: centerSx,
+                y: centerSy,
+                radius: keepOutRadiusPx,
+                ownerId: activeBhShadow.target === 'sgra' ? 'mw-bh:bh-sgr-a' : undefined,
+              };
+              galaxyKeepOutCircles.push(circle);
+              if (activeBhShadow.target === 'sgra') {
+                activeSgrAKeepOut = circle;
+              }
+            }
+          }
+        }
+
+        const buildOutsideCircleSpots = (
+          circle: ScreenKeepOutCircle,
+          halfLabelW: number
+        ): Array<{ x: number; y: number }> => [
+          { x: circle.x, y: circle.y - circle.radius - 10 },
+          { x: circle.x, y: circle.y + circle.radius + 36 },
+          { x: circle.x + circle.radius + halfLabelW + 12, y: circle.y + 12 },
+          { x: circle.x - circle.radius - halfLabelW - 12, y: circle.y + 12 },
+        ];
+
         // Milky Way Landmarks (Sgr A* is owned by the pinned bh-sgr-a label when black holes are shown)
         const selectedBhLinkedLandmarkId =
           curGalaxyLayerOptions.showBlackHoles && curSelectedBlackHoleId
@@ -10580,17 +10626,34 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             el.style.pointerEvents = 'none';
             continue;
           }
-          const sx = ((_projVec.x + 1) / 2) * cw;
-          const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 40 || sx > cw - 40 || sy < 52 || sy > ch - 72) {
-            el.style.opacity = '0';
-            el.style.pointerEvents = 'none';
-            continue;
-          }
+          let sx = ((_projVec.x + 1) / 2) * cw;
+          let sy = ((-_projVec.y + 1) / 2) * ch;
+          let landmarkFallbackPositions: Array<{ x: number; y: number }> | undefined;
           const isSel = curSelectedLandmarkId === lm.id;
           const isHov = hoveredLmId === lm.id;
           const isSol = lm.category === 'solar-system';
           const isCoreNeighbor = !isSgrALm && lm.category === 'galactic-core';
+
+          if (isSgrALm && activeSgrAKeepOut) {
+            // Place pinned Sgr A* landmark just outside the black shadow circle
+            const ringSpots = buildOutsideCircleSpots(activeSgrAKeepOut, 74);
+            const inBounds = ringSpots.filter(
+              (pt) => pt.x >= 44 && pt.x <= cw - 44 && pt.y >= 54 && pt.y <= ch - 68
+            );
+            const ordered = inBounds.length > 0 ? inBounds : ringSpots;
+            sx = ordered[0].x;
+            sy = ordered[0].y;
+            landmarkFallbackPositions = ordered.slice(1);
+          } else if (sx < 40 || sx > cw - 40 || sy < 52 || sy > ch - 72) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          } else if (activeSgrAKeepOut && isCoreNeighbor) {
+            // Core neighbors (e.g. Euclid Milky Way Bulge Field, Sgr B2) move outside the shadow circle or hide until hovered
+            const ringSpots = buildOutsideCircleSpots(activeSgrAKeepOut, 94);
+            landmarkFallbackPositions = [ringSpots[1], ringSpots[2], ringSpots[3], ringSpots[0]];
+          }
+
           const isShowcase =
             isSol ||
             lm.category === 'supernova-remnant' ||
@@ -10630,7 +10693,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             isPinned,
             isSgrALm ? '30' : isHov ? '28' : isSel ? '24' : isSol ? '16' : '10',
             isPinned,
-            isCoreNeighbor ? _CORE_NEIGHBOR_FALLBACK_OFFSET_Y : undefined
+            isCoreNeighbor && !activeSgrAKeepOut ? _CORE_NEIGHBOR_FALLBACK_OFFSET_Y : undefined,
+            landmarkFallbackPositions
           );
         }
 
@@ -10668,9 +10732,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             el.style.pointerEvents = 'none';
             continue;
           }
-          const sx = ((_projVec.x + 1) / 2) * cw;
-          const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 38 || sx > cw - 38 || sy < 50 || sy > ch - 70) {
+          let sx = ((_projVec.x + 1) / 2) * cw;
+          let sy = ((-_projVec.y + 1) / 2) * ch;
+          let bhFallbackPositions: Array<{ x: number; y: number }> | undefined;
+          if (isSgrA && activeSgrAKeepOut) {
+            // Place pinned "Sagittarius A*" label cleanly outside the black shadow circle
+            const ringSpots = buildOutsideCircleSpots(activeSgrAKeepOut, 74);
+            const inBounds = ringSpots.filter(
+              (pt) => pt.x >= 44 && pt.x <= cw - 44 && pt.y >= 54 && pt.y <= ch - 68
+            );
+            const ordered = inBounds.length > 0 ? inBounds : ringSpots;
+            sx = ordered[0].x;
+            sy = ordered[0].y;
+            bhFallbackPositions = ordered.slice(1);
+          } else if (sx < 38 || sx > cw - 38 || sy < 50 || sy > ch - 70) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -10703,7 +10778,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             'translate(-50%, -100%)',
             isPinnedBh,
             isSgrA ? '30' : isHovBh ? '28' : isSelBh ? '24' : '15',
-            isPinnedBh
+            isPinnedBh,
+            undefined,
+            bhFallbackPositions
           );
         }
 
@@ -11021,6 +11098,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const placements = declutterScreenLabels(galaxyDeclutterCandidates, {
             paddingPx: 4,
             maxVisible: galaxyCap,
+            keepOutCircles: galaxyKeepOutCircles.length > 0 ? galaxyKeepOutCircles : undefined,
             viewportWidth: cw,
             viewportHeight: ch,
           });
