@@ -78,9 +78,10 @@ import { ParallaxPanel } from './components/ParallaxPanel';
 import { PeriodHistogramOverlay } from './components/PeriodHistogramOverlay';
 import { PlanetInteriorOverlay } from './components/PlanetInteriorOverlay';
 import {
-  buildMoonInteriorProfile,
-  buildPlanetaryInteriorProfile,
   getJourneyLayersSurfaceToCore,
+  hasInteriorProfileForMoon,
+  hasInteriorProfileForPlanet,
+  resolveInteriorTarget,
 } from './data/planetaryInteriors';
 import { formatRealSizeBannerText } from './three/realSizeShowcase';
 import { ResonanceChainOverlay } from './components/ResonanceChainOverlay';
@@ -899,38 +900,13 @@ export default function App() {
     [activeSystemId, allStarSystems]
   );
 
-  const focusedPlanetForInterior = useMemo(() => {
-    if (focusedMoonId === 'moon' && focusedBodyId === 'earth') {
-      const earthBody = activeSystem.planets.find((p) => p.id === 'earth');
-      const lunaSpec = earthBody?.moons?.find((m) => m.id === 'moon');
-      if (earthBody && lunaSpec) {
-        return {
-          ...earthBody,
-          id: 'moon',
-          name: 'Moon',
-          kind: 'terrestrial' as const,
-          spectralOrClass: 'Natural Satellite (Luna)',
-          radiusKm: 1737.4,
-          massEarth: 0.0123,
-          visualRadius: lunaSpec.radiusScene,
-          swatchColor: lunaSpec.color,
-          moons: undefined,
-        };
-      }
-    }
-    if (focusedBodyId && focusedBodyId !== activeSystem.star.id && !focusedMoonId) {
-      return activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null;
-    }
-    return null;
-  }, [activeSystem, focusedBodyId, focusedMoonId]);
+  const activeInteriorTarget = useMemo(
+    () => resolveInteriorTarget(activeSystem, focusedBodyId, focusedMoonId),
+    [activeSystem, focusedBodyId, focusedMoonId]
+  );
 
-  const activeInteriorProfile = useMemo(() => {
-    if (!focusedPlanetForInterior) return null;
-    if (focusedPlanetForInterior.id === 'moon') {
-      return buildMoonInteriorProfile();
-    }
-    return buildPlanetaryInteriorProfile(focusedPlanetForInterior);
-  }, [focusedPlanetForInterior]);
+  const focusedPlanetForInterior = activeInteriorTarget?.bodyData ?? null;
+  const activeInteriorProfile = activeInteriorTarget?.profile ?? null;
 
   const activeJourneyLayer = useMemo(() => {
     if (!activeInteriorProfile || interiorJourneyStep === null) return null;
@@ -948,15 +924,20 @@ export default function App() {
     : null;
 
   const handleStartInteriorJourney = useCallback(() => {
-    if (!focusedPlanetForInterior) return;
+    if (!activeInteriorTarget) return;
     setRealSizeSpacecraftId(null);
-    // Keep showPlanetInterior false so the old outside cutaway and its camera flight never trigger;
+    setSelectedNasaSpacecraftId(null);
+    setSelectedBeltAsteroid(null);
+    setBeltAsteroidCloseUp(false);
+    setSelectedCustomBodyId(null);
+    setSelectedHygStar(null);
+    // Keep showPlanetInterior false so the outside cutaway and its camera flight never trigger;
     // the true 3D interior dive is driven solely by interiorJourneyStep !== null.
     setDisplaySettings((prev) =>
       prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
     );
     setInteriorJourneyStep(0);
-  }, [focusedPlanetForInterior]);
+  }, [activeInteriorTarget]);
 
   const handleExitInteriorJourney = useCallback(() => {
     setInteriorJourneyStep(null);
@@ -1016,12 +997,12 @@ export default function App() {
           const moonSpec = parentBody.moons.find((m) => m.id === focusedMoonId);
           if (moonSpec) {
             return formatMoonInfoCard(moonSpec, parentBody, {
-              canGoInside: moonSpec.id === 'moon',
+              canGoInside: hasInteriorProfileForMoon(moonSpec.id),
             });
           }
         }
         return formatPlanetInfoCard(parentBody, {
-          canGoInside: parentBody.id !== activeSystem.star.id,
+          canGoInside: hasInteriorProfileForPlanet(parentBody),
         });
       }
     }
@@ -1742,9 +1723,28 @@ export default function App() {
           }
         }
       }
+      if (key === 'showPlanetInterior') {
+        if (nextVal && activeInteriorTarget?.isMoon) {
+          handleStartInteriorJourney();
+          return;
+        }
+        if (!nextVal && interiorJourneyStep !== null) {
+          handleExitInteriorJourney();
+          return;
+        }
+      }
       setDisplaySettings((prev) => ({ ...prev, [key]: nextVal }));
     },
-    [activeSystem, displaySettings, focusedBodyId, starClusterNodes]
+    [
+      activeInteriorTarget,
+      activeSystem,
+      displaySettings,
+      focusedBodyId,
+      handleExitInteriorJourney,
+      handleStartInteriorJourney,
+      interiorJourneyStep,
+      starClusterNodes,
+    ]
   );
 
   const handleUpdateDisplaySettings = useCallback((patch: Partial<OrreryDisplaySettings>) => {
@@ -2119,7 +2119,6 @@ export default function App() {
       }
 
       if (item.kind === 'moon' && item.systemId && item.bodyId && item.moonId) {
-        setSelectedNasaSpacecraftId(null);
         if (item.systemId !== activeSystemId) {
           handleSelectSystem(item.systemId, { instant: true });
         } else {
@@ -2129,9 +2128,7 @@ export default function App() {
               : prev
           );
         }
-        setFocusedBodyId(item.bodyId);
-        setFocusedMoonId(item.moonId);
-        setFocusSignal((n) => n + 1);
+        handleSelectMoon(item.bodyId, item.moonId);
         return;
       }
 
@@ -2851,8 +2848,22 @@ export default function App() {
           ? activeSystem.star
           : activeSystem.planets.find((p) => p.id === focusedBodyId) ?? null;
       if (body) {
+        if (focusedMoonId && body.moons) {
+          const moon = body.moons.find((m) => m.id === focusedMoonId);
+          if (moon) {
+            return {
+              ...baseState,
+              moonId: moon.id,
+              key: `moon:${activeSystem.id}:${body.id}:${moon.id}`,
+              kind: 'body',
+              label: moon.name,
+              contextLabel: `${body.name} · ${activeSystem.shortLabel}`,
+            };
+          }
+        }
         return {
           ...baseState,
+          moonId: null,
           key: `body:${activeSystem.id}:${body.id}`,
           kind: 'body',
           label: body.name,
@@ -2863,6 +2874,7 @@ export default function App() {
 
     return {
       ...baseState,
+      moonId: null,
       key: `system:${activeSystem.id}`,
       kind: 'system',
       label: activeSystem.shortLabel,
@@ -2874,6 +2886,7 @@ export default function App() {
     displaySettings.showVoyagerTrajectories,
     displaySettings.starClusterView,
     focusedBodyId,
+    focusedMoonId,
     galaxyScaleMode,
     selectedBlackHoleId,
     selectedCosmicWebId,
@@ -2901,12 +2914,13 @@ export default function App() {
       setCelestialVoyageActive(false);
       setInterstellarTravelRequest(null);
       setFastTravelTransit(null);
-      setFocusedMoonId(null);
+      setFocusedMoonId(entry.moonId ?? null);
       setFocusedParallaxStarId(null);
 
       if (entry.galaxyView) {
         const sameScale = displaySettings.galaxyView && galaxyScaleMode === entry.galaxyScaleMode;
         setFocusedBodyId(null);
+        setFocusedMoonId(null);
         setGalaxyScaleMode(entry.galaxyScaleMode);
         setSelectedGalaxyId(entry.selectedGalaxyId);
         setSelectedLandmarkId(entry.selectedLandmarkId);
@@ -2944,6 +2958,7 @@ export default function App() {
 
       setSelectedVoyagerId(entry.selectedVoyagerId);
       setFocusedBodyId(entry.bodyId);
+      setFocusedMoonId(entry.moonId ?? null);
       setDisplaySettings((prev) => ({
         ...prev,
         galaxyView: false,
@@ -3026,6 +3041,11 @@ export default function App() {
     setFocusedBodyId(bodyId);
     setFocusedMoonId(moonId);
     setFocusedParallaxStarId(null);
+    setSelectedNasaSpacecraftId(null);
+    setRealSizeSpacecraftId(null);
+    setSelectedCustomBodyId(null);
+    setSelectedHygStar(null);
+    setSelectedVoyagerId(null);
     setSelectedBeltAsteroid(null);
     setBeltAsteroidCloseUp(false);
     setFocusSignal((n) => n + 1);
@@ -3646,6 +3666,19 @@ export default function App() {
           } else {
             handleSelectBody(action.bodyId);
           }
+          return;
+        case 'focus-moon':
+          setCelestialVoyageActive(false);
+          setDisplaySettings((prev) => ({
+            ...prev,
+            galaxyView: false,
+            starClusterView: false,
+            parallaxView: false,
+          }));
+          if (activeSystemId !== action.systemId) {
+            handleSelectSystem(action.systemId, { instant: true });
+          }
+          handleSelectMoon(action.bodyId, action.moonId);
           return;
         case 'open-galaxy-view':
           setCelestialVoyageActive(false);
@@ -5800,87 +5833,6 @@ export default function App() {
           );
         })()}
 
-      {/* Interior Dive Top-Center Live Depth Gauge HUD (always visible for Planets & the Moon) */}
-      {interiorJourneyStep !== null &&
-        activeInteriorProfile &&
-        activeJourneyLayer &&
-        !realSizeSpacecraftId &&
-        !zenMode && (() => {
-          const allLayers = getJourneyLayersSurfaceToCore(activeInteriorProfile);
-          const totalSteps = allLayers.length;
-          const bodyLabel =
-            activeInteriorProfile.planetId === 'moon'
-              ? 'Moon'
-              : activeInteriorProfile.planetName;
-          return (
-            <div
-              role="region"
-              aria-label={`Inside ${bodyLabel} depth gauge`}
-              className="pointer-events-auto fixed top-[132px] min-[1420px]:top-[94px] left-1/2 -translate-x-1/2 z-30 w-[min(440px,calc(100vw-1.5rem))] rounded-xl border border-amber-400/55 bg-[#080d1a]/95 px-3.5 py-2.5 text-slate-100 shadow-2xl space-y-1.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                    Inside {bodyLabel} · Layer {interiorJourneyStep + 1} / {totalSteps}
-                  </div>
-                  <div className="text-xs sm:text-sm font-semibold text-white truncate">
-                    {activeJourneyLayer.name}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleExitInteriorJourney}
-                  className="px-2.5 py-1 rounded-md border border-rose-400/60 bg-rose-500/20 hover:bg-rose-500/30 text-[11px] font-semibold text-rose-100 transition-colors cursor-pointer shrink-0"
-                >
-                  Exit inside
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] font-mono-tabular text-slate-300">
-                <span>
-                  Depth:{' '}
-                  <span className="text-amber-200">
-                    {activeJourneyLayer.outerDepthKm.toLocaleString()}–
-                    {activeJourneyLayer.innerDepthKm.toLocaleString()} km
-                  </span>
-                </span>
-                <span>
-                  Temp: <span className="text-amber-300">{activeJourneyLayer.tempRangeK}</span>
-                </span>
-                <span>
-                  Pressure:{' '}
-                  <span className="text-cyan-300">{activeJourneyLayer.pressureRangeGPa}</span>
-                </span>
-              </div>
-              <div className="flex items-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  disabled={interiorJourneyStep <= 0}
-                  onClick={() =>
-                    setInteriorJourneyStep((prev) =>
-                      prev !== null ? Math.max(0, prev - 1) : null
-                    )
-                  }
-                  className="flex-1 px-2 py-1 rounded border border-slate-700/90 bg-[#060a14] text-[11px] font-medium text-slate-200 hover:border-amber-400/60 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  Shallower
-                </button>
-                <button
-                  type="button"
-                  disabled={interiorJourneyStep >= totalSteps - 1}
-                  onClick={() =>
-                    setInteriorJourneyStep((prev) =>
-                      prev !== null ? Math.min(totalSteps - 1, prev + 1) : null
-                    )
-                  }
-                  className="flex-1 px-2 py-1 rounded border border-amber-400/55 bg-amber-500/20 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  {interiorJourneyStep >= totalSteps - 1 ? 'At Core' : 'Deeper'}
-                </button>
-              </div>
-            </div>
-          );
-        })()}
-
       {/* Orbital Telemetry Card (Top-Left, Collapsible — hidden during Real size showcase) */}
       {!realSizeSpacecraftId && (
       <div
@@ -6061,17 +6013,21 @@ export default function App() {
       {/* Top-Right Telemetry Stack: Planetary Interior Cutaway, Bio-Signatures, Perturbations, L1–L5 Sparklines, Resonance Chains, Period Histogram, Star Cluster View, Discovery Mode, Parallax Measurement & Moon Phases */}
       {(() => {
         const focusedPlanetData = focusedPlanetForInterior;
+        const inInteriorDive = interiorJourneyStep !== null && !realSizeSpacecraftId;
         const showPlanetInterior =
           !celestialVoyageActive &&
+          !realSizeSpacecraftId &&
           Boolean(focusedPlanetData) &&
           (displaySettings.showPlanetInterior || interiorJourneyStep !== null);
         const showVoyagerPanel =
+          !inInteriorDive &&
           !celestialVoyageActive &&
           displaySettings.showVoyagerTrajectories &&
           !displaySettings.galaxyView &&
           !displaySettings.starClusterView;
-        const showGalaxyPanel = !celestialVoyageActive && displaySettings.galaxyView;
+        const showGalaxyPanel = !inInteriorDive && !celestialVoyageActive && displaySettings.galaxyView;
         const showBeltAsteroidCard =
+          !inInteriorDive &&
           !celestialVoyageActive &&
           !displaySettings.galaxyView &&
           !displaySettings.starClusterView &&
@@ -6083,12 +6039,14 @@ export default function App() {
             ? NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId]
             : null;
         const showNasaCraftCard =
+          !inInteriorDive &&
           !celestialVoyageActive &&
           !displaySettings.galaxyView &&
           !displaySettings.starClusterView &&
           activeSystem.id === 'solar' &&
           Boolean(activeNasaCraftAsset);
         const showLiveEclipseCard =
+          !inInteriorDive &&
           liveEclipsePanelOpen &&
           !celestialVoyageActive &&
           !displaySettings.galaxyView &&
@@ -6100,7 +6058,7 @@ export default function App() {
               zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'
             }`}
           >
-            <OverlayPresence show={celestialVoyageActive} direction="right" collapseOnExit>
+            <OverlayPresence show={celestialVoyageActive && !inInteriorDive} direction="right" collapseOnExit>
               <CelestialVoyageOverlay
                 currentStopIndex={voyageStopIndex}
                 isAutoPlaying={voyageAutoPlaying}
@@ -6123,7 +6081,7 @@ export default function App() {
                   highlightedLayerId={effectiveHighlightedInteriorLayerId}
                   onHighlightLayer={setHighlightedInteriorLayerId}
                   onToggleInterior={() => {
-                    if (displaySettings.showPlanetInterior) {
+                    if (displaySettings.showPlanetInterior || interiorJourneyStep !== null) {
                       handleExitInteriorJourney();
                     } else {
                       handleToggleDisplaySetting('showPlanetInterior');
@@ -6142,7 +6100,7 @@ export default function App() {
               ) : null}
             </OverlayPresence>
             <OverlayPresence
-              show={displaySettings.showBiosignatures}
+              show={!inInteriorDive && displaySettings.showBiosignatures}
               direction="right"
               collapseOnExit
             >
@@ -6156,7 +6114,7 @@ export default function App() {
               />
             </OverlayPresence>
             <OverlayPresence
-              show={displaySettings.showPerturbationAnalysis}
+              show={!inInteriorDive && displaySettings.showPerturbationAnalysis}
               direction="right"
               collapseOnExit
             >
@@ -6170,7 +6128,7 @@ export default function App() {
               />
             </OverlayPresence>
             <OverlayPresence
-              show={displaySettings.showLagrangeSparklines}
+              show={!inInteriorDive && displaySettings.showLagrangeSparklines}
               direction="right"
               collapseOnExit
             >
@@ -6195,7 +6153,7 @@ export default function App() {
               />
             </OverlayPresence>
             <OverlayPresence
-              show={displaySettings.showResonanceChains}
+              show={!inInteriorDive && displaySettings.showResonanceChains}
               direction="right"
               collapseOnExit
             >
@@ -6214,7 +6172,7 @@ export default function App() {
               />
             </OverlayPresence>
             <OverlayPresence
-              show={displaySettings.showPeriodHistogram}
+              show={!inInteriorDive && displaySettings.showPeriodHistogram}
               direction="right"
               collapseOnExit
             >
@@ -6228,7 +6186,7 @@ export default function App() {
               />
             </OverlayPresence>
             <OverlayPresence
-              show={displaySettings.starClusterView}
+              show={!inInteriorDive && displaySettings.starClusterView}
               direction="right"
               collapseOnExit
             >
@@ -6364,7 +6322,7 @@ export default function App() {
                 onClose={handleReturnToSolarSystem}
               />
             </OverlayPresence>
-            <OverlayPresence show={discoveryMode} direction="right" collapseOnExit>
+            <OverlayPresence show={!inInteriorDive && discoveryMode} direction="right" collapseOnExit>
               <DiscoveryPanel
                 catalog={discoveryCatalog}
                 filters={discoveryFilters}
@@ -6380,7 +6338,7 @@ export default function App() {
                 onClose={() => setDiscoveryMode(false)}
               />
             </OverlayPresence>
-            <OverlayPresence show={displaySettings.parallaxView} direction="right" collapseOnExit>
+            <OverlayPresence show={!inInteriorDive && displaySettings.parallaxView} direction="right" collapseOnExit>
               <ParallaxPanel
                 telemetry={parallaxTelemetry}
                 focusedParallaxStarId={focusedParallaxStarId}

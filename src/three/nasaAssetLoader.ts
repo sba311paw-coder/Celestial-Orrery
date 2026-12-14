@@ -60,24 +60,29 @@ function normalizeUrlInput(input: AssetUrlInput): { primaryUrl: string; fallback
 
 function loadSingleGlb(url: string): Promise<THREE.Group | null> {
   return new Promise<THREE.Group | null>((resolve) => {
-    gltfLoader.load(
-      url,
-      (gltf) => {
-        const root = gltf.scene || gltf.scenes?.[0];
-        if (!root) {
-          console.warn(`[NASA 3D] Empty glTF scene from ${url}`);
+    try {
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          const root = gltf.scene || gltf.scenes?.[0];
+          if (!root) {
+            console.warn(`[NASA 3D] Empty glTF scene from ${url}`);
+            resolve(null);
+            return;
+          }
+          root.updateMatrixWorld(true);
+          resolve(root);
+        },
+        undefined,
+        (err) => {
+          console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
           resolve(null);
-          return;
         }
-        root.updateMatrixWorld(true);
-        resolve(root);
-      },
-      undefined,
-      (err) => {
-        console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
-        resolve(null);
-      }
-    );
+      );
+    } catch (err) {
+      console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
+      resolve(null);
+    }
   });
 }
 
@@ -256,39 +261,44 @@ export async function loadNormalizedGlbModel(
 
 function loadSingleStl(url: string): Promise<THREE.BufferGeometry | null> {
   return new Promise<THREE.BufferGeometry | null>((resolve) => {
-    stlLoader.load(
-      url,
-      (rawGeo) => {
-        if (!rawGeo || !rawGeo.attributes.position || rawGeo.attributes.position.count === 0) {
-          console.warn(`[NASA 3D] Empty STL geometry from ${url}`);
-          rawGeo?.dispose();
-          resolve(null);
-          return;
-        }
-        rawGeo.computeBoundingBox();
-        const box = rawGeo.boundingBox;
-        if (box) {
-          const center = new THREE.Vector3();
-          const size = new THREE.Vector3();
-          box.getCenter(center);
-          box.getSize(size);
-          rawGeo.translate(-center.x, -center.y, -center.z);
-          const maxDim = Math.max(size.x, size.y, size.z);
-          if (maxDim > 1e-6) {
-            const inv = 2 / maxDim;
-            rawGeo.scale(inv, inv, inv);
+    try {
+      stlLoader.load(
+        url,
+        (rawGeo) => {
+          if (!rawGeo || !rawGeo.attributes.position || rawGeo.attributes.position.count === 0) {
+            console.warn(`[NASA 3D] Empty STL geometry from ${url}`);
+            rawGeo?.dispose();
+            resolve(null);
+            return;
           }
+          rawGeo.computeBoundingBox();
+          const box = rawGeo.boundingBox;
+          if (box) {
+            const center = new THREE.Vector3();
+            const size = new THREE.Vector3();
+            box.getCenter(center);
+            box.getSize(size);
+            rawGeo.translate(-center.x, -center.y, -center.z);
+            const maxDim = Math.max(size.x, size.y, size.z);
+            if (maxDim > 1e-6) {
+              const inv = 2 / maxDim;
+              rawGeo.scale(inv, inv, inv);
+            }
+          }
+          rawGeo.computeVertexNormals();
+          rawGeo.computeBoundingSphere();
+          resolve(rawGeo);
+        },
+        undefined,
+        (err) => {
+          console.warn(`[NASA 3D] Failed to load STL (${url}): ${formatErrorReason(err)}`);
+          resolve(null);
         }
-        rawGeo.computeVertexNormals();
-        rawGeo.computeBoundingSphere();
-        resolve(rawGeo);
-      },
-      undefined,
-      (err) => {
-        console.warn(`[NASA 3D] Failed to load STL (${url}): ${formatErrorReason(err)}`);
-        resolve(null);
-      }
-    );
+      );
+    } catch (err) {
+      console.warn(`[NASA 3D] Failed to load STL (${url}): ${formatErrorReason(err)}`);
+      resolve(null);
+    }
   });
 }
 
@@ -325,6 +335,83 @@ export async function loadNormalizedStlGeometry(
     stlGeometryCache.set(cacheKey, cached);
   }
 
+  const template = await cached;
+  return template ? template.clone() : null;
+}
+
+const asteroidShapeGeoCache = new Map<string, Promise<THREE.BufferGeometry | null>>();
+
+async function loadSingleGlbShapeGeometry(url: string): Promise<THREE.BufferGeometry | null> {
+  const root = await loadSingleGlb(url);
+  if (!root) return null;
+
+  let extracted: THREE.BufferGeometry | null = null;
+  root.traverse((obj) => {
+    if (extracted || !(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    const g = obj.geometry.clone();
+    obj.updateMatrixWorld(true);
+    g.applyMatrix4(obj.matrixWorld);
+    extracted = g;
+  });
+
+  // Dispose temporary parsed GLB scene resources now that we cloned the normalized geometry
+  disposeClonedModelTree(root, true);
+
+  if (!extracted) return null;
+  const geo = extracted as THREE.BufferGeometry;
+  if (!geo.attributes.position || geo.attributes.position.count === 0) {
+    geo.dispose();
+    return null;
+  }
+
+  geo.computeBoundingBox();
+  const box = geo.boundingBox;
+  if (box) {
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    geo.translate(-center.x, -center.y, -center.z);
+    const maxDim = Math.max(size.x, size.y, size.z);
+    if (maxDim > 1e-6) {
+      const inv = 2 / maxDim;
+      geo.scale(inv, inv, inv);
+    }
+  }
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Loads a NASA asteroid shape model from either a simplified `.glb` (Eros, Itokawa, Vesta)
+ * or a self-hosted `.stl` (Bennu, Kleopatra, Toutatis), with automatic primary -> fallback
+ * resolution. Centers the mesh and scales its max half-extent uniformly to 1.0, preserving
+ * authentic 3-axis proportions, and returns a clone from cache.
+ */
+export async function loadNormalizedAsteroidShapeGeometry(
+  urlOrUrls: AssetUrlInput
+): Promise<THREE.BufferGeometry | null> {
+  const { primaryUrl, fallbackUrl } = normalizeUrlInput(urlOrUrls);
+  const cacheKey = fallbackUrl ? `${primaryUrl}|${fallbackUrl}` : primaryUrl;
+  let cached = asteroidShapeGeoCache.get(cacheKey);
+  if (!cached) {
+    cached = (async () => {
+      const loadByExt = (url: string) =>
+        /\.glb(?:$|\?)/i.test(url)
+          ? loadSingleGlbShapeGeometry(url)
+          : loadSingleStl(url);
+      const primary = await loadByExt(primaryUrl);
+      if (primary) return primary;
+      if (fallbackUrl && fallbackUrl !== primaryUrl) {
+        return loadByExt(fallbackUrl);
+      }
+      return null;
+    })();
+    asteroidShapeGeoCache.set(cacheKey, cached);
+  }
   const template = await cached;
   return template ? template.clone() : null;
 }

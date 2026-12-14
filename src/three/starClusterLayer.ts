@@ -9,6 +9,7 @@ import {
   StarClusterNode,
 } from '../data/starClusterCatalog';
 import { computeSpectralStarGlowPalette } from '../data/starGlow';
+import { createSelectionBracketMarker } from './selectionBracketMarker';
 
 export interface StarClusterFrameUpdate {
   elapsed: number;
@@ -20,6 +21,7 @@ export interface StarClusterFrameUpdate {
   showDistanceRings: boolean;
   opacity: number;
   starGlowIntensity?: number;
+  isXrActive?: boolean;
 }
 
 export interface BuiltStarClusterLayer {
@@ -446,46 +448,24 @@ export function buildStarClusterLayer(initialOriginSystemId: string): BuiltStarC
   sightLine.renderOrder = -1;
   root.add(sightLine);
 
-  // Target reticle around selected neighboring star (dual crisp wireframe rings + corner ticks)
+  // Shared corner-bracket selection marker around selected neighboring star
   const reticleGroup = new THREE.Group();
   reticleGroup.name = 'star-cluster-target-reticle';
   reticleGroup.visible = false;
 
-  const outerReticleGeo = new THREE.RingGeometry(5.6, 6.2, 48);
-  const outerReticleMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.78,
-    depthWrite: false,
-    fog: false,
+  const selectionBrackets = createSelectionBracketMarker({
+    baseRadius: 7.4,
+    name: 'star-cluster-selection-brackets',
+    renderOrder: 6,
   });
-  const outerReticle = new THREE.Mesh(outerReticleGeo, outerReticleMat);
-  reticleGroup.add(outerReticle);
-
-  const diamondVerts = new Float32Array([
-    0, 8.6, 0, 8.6, 0, 0,
-    8.6, 0, 0, 0, -8.6, 0,
-    0, -8.6, 0, -8.6, 0, 0,
-    -8.6, 0, 0, 0, 8.6, 0,
-  ]);
-  const diamondGeo = new THREE.BufferGeometry();
-  diamondGeo.setAttribute('position', new THREE.BufferAttribute(diamondVerts, 3));
-  const diamondMat = new THREE.LineBasicMaterial({
-    color: 0x7dd3fc,
-    transparent: true,
-    opacity: 0.65,
-    depthWrite: false,
-    fog: false,
-  });
-  const diamondReticle = new THREE.LineSegments(diamondGeo, diamondMat);
-  reticleGroup.add(diamondReticle);
-  reticleGroup.renderOrder = 0;
+  reticleGroup.add(selectionBrackets.mesh);
+  reticleGroup.renderOrder = 6;
   root.add(reticleGroup);
 
   let cachedLinks: Array<{ aIdx: number; bIdx: number; sepNorm: number }> = [];
   let lastFilterSignature = '';
   let lastSelectedId: string | null = null;
+  let selectedAtElapsedSec = 0;
 
   function rebuildOriginLayout(systemId: string) {
     currentOriginSystemId = systemId;
@@ -668,6 +648,7 @@ export function buildStarClusterLayer(initialOriginSystemId: string): BuiltStarC
       showDistanceRings,
       opacity,
       starGlowIntensity = 1.0,
+      isXrActive = false,
     }) => {
       const clampedOpacity = THREE.MathUtils.clamp(opacity, 0, 1);
       root.visible = clampedOpacity > 0.005;
@@ -677,6 +658,9 @@ export function buildStarClusterLayer(initialOriginSystemId: string): BuiltStarC
         visibleStarIds === null
           ? 'ALL'
           : `${visibleStarIds.size}:${Array.from(visibleStarIds).join(',')}`;
+      if (selectedStarId !== lastSelectedId) {
+        selectedAtElapsedSec = elapsed;
+      }
       if (filterSig !== lastFilterSignature || selectedStarId !== lastSelectedId) {
         lastFilterSignature = filterSig;
         lastSelectedId = selectedStarId;
@@ -722,12 +706,14 @@ export function buildStarClusterLayer(initialOriginSystemId: string): BuiltStarC
 
         _targetPosScratch.set(targetNode.sceneX, targetNode.sceneY, targetNode.sceneZ);
         reticleGroup.position.copy(_targetPosScratch);
-        reticleGroup.quaternion.copy(camera.quaternion);
-        diamondReticle.rotation.z = elapsed * 0.45;
-        const pulseScale = 1.0 + 0.08 * Math.sin(elapsed * 3.0);
-        outerReticle.scale.setScalar(pulseScale);
-        outerReticleMat.opacity = 0.78 * clampedOpacity;
-        diamondMat.opacity = 0.65 * clampedOpacity;
+        selectionBrackets.updateFrame({
+          camera,
+          radiusScene: 7.4,
+          elapsedSinceSelectSec: Math.max(0, elapsed - selectedAtElapsedSec),
+          isHovered: false,
+          isXr: Boolean(isXrActive),
+          layerOpacity: clampedOpacity,
+        });
       } else {
         sightLine.visible = false;
         reticleGroup.visible = false;
@@ -740,7 +726,9 @@ export function buildStarClusterLayer(initialOriginSystemId: string): BuiltStarC
           obj instanceof THREE.Line ||
           obj instanceof THREE.Points
         ) {
-          obj.geometry.dispose();
+          if (!obj.userData?.usesSharedGeometry) {
+            obj.geometry.dispose();
+          }
           const mat = obj.material;
           if (Array.isArray(mat)) {
             mat.forEach((m) => m.dispose());

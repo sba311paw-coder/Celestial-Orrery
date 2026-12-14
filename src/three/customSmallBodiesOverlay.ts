@@ -27,8 +27,12 @@ import {
   syncOrbitalTrailAppearance,
   syncOrbitalTrailDepthUniforms,
 } from './celestialModels';
-import { matchNasaAsteroidShape, resolveNasaAssetUrls } from '../data/nasa3dResources';
-import { loadNormalizedStlGeometry } from './nasaAssetLoader';
+import { matchNasaAsteroidShape, resolveAsteroidShapeUrls } from '../data/nasa3dResources';
+import { loadNormalizedAsteroidShapeGeometry } from './nasaAssetLoader';
+import {
+  createSelectionBracketMarker,
+  updateCornerBracketMesh,
+} from './selectionBracketMarker';
 
 export interface CustomSmallBodiesUpdateParams {
   system: StarSystemData;
@@ -38,6 +42,9 @@ export interface CustomSmallBodiesUpdateParams {
   dt: number;
   elapsedSec: number;
   selectedBodyId: string | null;
+  hoveredBodyId?: string | null;
+  camera?: THREE.Camera;
+  isXrActive?: boolean;
   showOrbits: boolean;
   fadeOrbit: boolean;
   trailFadeStrength: number;
@@ -438,7 +445,7 @@ function buildGeometrySignature(
 function disposeObjectTree(obj: THREE.Object3D): void {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (mesh.geometry) {
+    if (mesh.geometry && !child.userData?.usesSharedGeometry) {
       mesh.geometry.dispose();
     }
     const mat = mesh.material;
@@ -458,6 +465,8 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
   const nodes = new Map<string, BuiltCustomBodyNode>();
   const snapshots: Record<string, CustomBodyLiveState> = {};
   let overlayDisposed = false;
+  let lastSelectedCustomId: string | null = null;
+  let selectedCustomAtElapsedSec = 0;
 
   // Reusable draft preview orbit (dashed ghost line + periapsis pip)
   const draftPositions = new Float32Array((ORBIT_SEGMENTS + 1) * 3);
@@ -582,32 +591,34 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       const mainMesh = new THREE.Mesh(mainGeo, mainMat);
       nucleusPivot.add(mainMesh);
 
-      // If this asteroid matches a verified NASA 3D STL scan (Bennu, Kleopatra, Toutatis self-hosted;
-      // Eros, Itokawa, Vesta via proxy), upgrade to the real NASA 3D shape mesh.
+      // If this asteroid matches a verified NASA 3D shape model (Bennu, Kleopatra, Toutatis .stl;
+      // Eros, Itokawa, Vesta simplified .glb), upgrade to the real NASA 3D shape mesh.
       const nasaShape = matchNasaAsteroidShape(body.name);
       if (nasaShape) {
         const bodyId = body.id;
-        const stlUrls = resolveNasaAssetUrls(nasaShape.repoPath);
-        void loadNormalizedStlGeometry(stlUrls).then((stlGeo) => {
-          if (!stlGeo || overlayDisposed || !nodes.has(bodyId)) {
-            stlGeo?.dispose();
+        const shapeUrls = resolveAsteroidShapeUrls(nasaShape);
+        void loadNormalizedAsteroidShapeGeometry(shapeUrls).then((shapeGeo) => {
+          if (!shapeGeo || overlayDisposed || !nodes.has(bodyId)) {
+            shapeGeo?.dispose();
             return;
           }
-          const stlShading = resolveAsteroidAlbedoColor({
+          const shapeShading = resolveAsteroidAlbedoColor({
             albedo: body.albedo,
             spectralType: body.spectralType ?? (nasaShape.id === 'kleopatra' ? 'M' : undefined),
             name: body.name,
           });
-          const stlMat = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(stlShading.colorHex),
-            roughness: stlShading.roughness,
-            metalness: stlShading.metalness,
+          const shapeMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color(shapeShading.colorHex),
+            roughness: shapeShading.roughness,
+            metalness: shapeShading.metalness,
             flatShading: false,
           });
-          const stlMesh = new THREE.Mesh(stlGeo, stlMat);
-          stlMesh.scale.setScalar(0.62 * visualScale);
+          const shapeMesh = new THREE.Mesh(shapeGeo, shapeMat);
+          shapeMesh.castShadow = true;
+          shapeMesh.receiveShadow = true;
+          shapeMesh.scale.setScalar(0.62 * visualScale);
           mainMesh.visible = false;
-          nucleusPivot.add(stlMesh);
+          nucleusPivot.add(shapeMesh);
         });
       }
     } else {
@@ -627,17 +638,14 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       nucleusPivot.add(nucMesh);
     }
 
-    // Subtle selection reticle ring
-    const ringGeo = new THREE.RingGeometry(0.88 * visualScale, 1.06 * visualScale, 36);
-    ringGeo.rotateX(-Math.PI / 2);
-    const focusRingMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(body.colorHex),
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
+    // Shared corner-bracket selection marker
+    const focusBracket = createSelectionBracketMarker({
+      baseRadius: 1.05 * visualScale,
+      name: `custom-body-selection-brackets-${body.id}`,
+      renderOrder: 18,
     });
-    const focusRing = new THREE.Mesh(ringGeo, focusRingMat);
+    const focusRing = focusBracket.mesh;
+    const focusRingMat = focusBracket.material;
     focusRing.visible = false;
     bodyGroup.add(focusRing);
 
@@ -755,7 +763,6 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
 
     node.orbitMat.color.set(body.colorHex);
     node.dropMat.color.set(body.colorHex);
-    node.focusRingMat.color.set(body.colorHex);
     (node.periapsisPip.material as THREE.MeshBasicMaterial).color.set(body.colorHex);
     (node.apoapsisPip.material as THREE.MeshBasicMaterial).color.set(body.colorHex);
 
@@ -798,6 +805,9 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       dt,
       elapsedSec,
       selectedBodyId,
+      hoveredBodyId = null,
+      camera,
+      isXrActive = false,
       showOrbits,
       fadeOrbit,
       trailFadeStrength,
@@ -808,6 +818,10 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       lowDetailMode = false,
     } = params;
     const detailLevel = lowDetailMode ? 2 : 4;
+    if (selectedBodyId !== lastSelectedCustomId) {
+      lastSelectedCustomId = selectedBodyId;
+      selectedCustomAtElapsedSec = elapsedSec;
+    }
 
     // 1. Update live dashed draft preview orbit when editing in the panel
     if (draftPreview && draftPreview.semiMajorAxisAU > 0) {
@@ -874,9 +888,15 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       node.nucleusPivot.rotation.x += dt * node.spinSpeedRadPerSec * 0.42;
 
       const isSelected = selectedBodyId === body.id;
+      const isHovered = hoveredBodyId === body.id;
       node.focusRing.visible = isSelected;
-      if (isSelected) {
-        node.focusRing.rotation.z = elapsedSec * 0.85;
+      if (isSelected && camera) {
+        updateCornerBracketMesh(node.focusRing, {
+          camera,
+          elapsedSinceSelectSec: Math.max(0, elapsedSec - selectedCustomAtElapsedSec),
+          isHovered,
+          isXr: isXrActive,
+        });
       }
 
       // Orbit curve & apsides visibility

@@ -183,6 +183,8 @@ export interface GalaxyLayerOptions {
   showArmLabels: boolean;
   showBlackHoles: boolean;
   showGalacticStructures: boolean;
+  /** False-colour gamma-ray (Fermi) & X-ray (eROSITA) bubble fill view (off by default) */
+  showGammaXrayBubbles: boolean;
   showCosmicFlows: boolean;
   showCosmicVoids: boolean;
   rotateGalaxies: boolean;
@@ -197,6 +199,7 @@ export const DEFAULT_GALAXY_LAYER_OPTIONS: GalaxyLayerOptions = {
   showArmLabels: true,
   showBlackHoles: true,
   showGalacticStructures: true,
+  showGammaXrayBubbles: false,
   showCosmicFlows: true,
   showCosmicVoids: true,
   rotateGalaxies: true,

@@ -25,6 +25,8 @@ export interface CelestialSearchItem {
   badge: string;
   colorHex: string;
   searchText: string;
+  /** Optional lowercase search aliases (e.g. "moon", "the moon", "earth's moon" for Luna) */
+  aliases?: string[];
   /** Target routing payloads */
   systemId?: string;
   bodyId?: string;
@@ -161,14 +163,21 @@ export function buildCelestialSearchItems(
 
       if (planet.moons && planet.moons.length > 0) {
         for (const moon of planet.moons) {
+          const isEarthsMoon = moon.id === 'moon';
+          const displayName = isEarthsMoon ? 'Luna (the Moon)' : moon.name;
+          const aliases = isEarthsMoon
+            ? ['moon', 'the moon', "earth's moon", 'earths moon', 'luna']
+            : [moon.name.toLowerCase()];
+          const aliasText = aliases.join(' ');
           items.push({
             id: `moon:${sys.id}:${planet.id}:${moon.id}`,
             kind: 'moon',
-            name: moon.name,
+            name: displayName,
             subtitle: `Moon of ${planet.name} · ${sys.shortLabel}`,
             badge: 'Moon',
             colorHex: moon.color,
-            searchText: `${moon.name} ${planet.name} moon satellite ${sys.shortLabel}`.toLowerCase(),
+            searchText: `${displayName} ${aliasText} ${planet.name} moon satellite ${sys.shortLabel}`.toLowerCase(),
+            aliases,
             systemId: sys.id,
             bodyId: planet.id,
             moonId: moon.id,
@@ -214,13 +223,22 @@ export function buildCelestialSearchItems(
  * Scores and filters celestial search items so exact/prefix matches (like "Hubble", "Mars",
  * "TRAPPIST", "Andromeda") always float cleanly to the top.
  */
+function normalizeSearchQuery(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/\s+/g, ' ');
+}
+
 export function filterCelestialSearchItems(
   items: ReadonlyArray<CelestialSearchItem>,
   rawQuery: string,
   limit = 14
 ): CelestialSearchItem[] {
-  const q = rawQuery.trim().toLowerCase();
+  const q = normalizeSearchQuery(rawQuery);
   if (!q) return [];
+  const qNoApos = q.replace(/'/g, '');
 
   const tokens = q.split(/\s+/).filter(Boolean);
   const scored: Array<{ item: CelestialSearchItem; score: number }> = [];
@@ -229,22 +247,36 @@ export function filterCelestialSearchItems(
     const item = items[i];
     const nameLower = item.name.toLowerCase();
     const haystack = item.searchText;
+    const haystackNoApos = haystack.replace(/[’']/g, '');
 
     let allMatch = true;
     for (let t = 0; t < tokens.length; t++) {
-      if (!haystack.includes(tokens[t])) {
+      const tok = tokens[t];
+      const tokNoApos = tok.replace(/'/g, '');
+      if (!haystack.includes(tok) && !haystackNoApos.includes(tokNoApos)) {
         allMatch = false;
         break;
       }
     }
     if (!allMatch) continue;
 
+    const aliases = item.aliases ?? [];
+    const exactAlias = aliases.some(
+      (a) => a === q || a.replace(/'/g, '') === qNoApos
+    );
+    const prefixAlias = !exactAlias && aliases.some(
+      (a) => a.startsWith(q) || a.replace(/'/g, '').startsWith(qNoApos)
+    );
+    const containsAlias = !exactAlias && !prefixAlias && aliases.some(
+      (a) => a.includes(q) || a.replace(/'/g, '').includes(qNoApos)
+    );
+
     let score = 0;
-    if (nameLower === q) {
+    if (nameLower === q || exactAlias) {
       score += 1000;
-    } else if (nameLower.startsWith(q)) {
+    } else if (nameLower.startsWith(q) || prefixAlias) {
       score += 720;
-    } else if (nameLower.includes(q)) {
+    } else if (nameLower.includes(q) || containsAlias) {
       score += 520;
     } else if (tokens.every((tok) => nameLower.includes(tok))) {
       score += 420;

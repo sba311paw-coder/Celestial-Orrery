@@ -153,6 +153,16 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
           </button>
         </div>
 
+        <div className="px-5 py-2.5 border-b border-slate-800/80 bg-[#070b14] flex items-center gap-2.5 text-xs text-slate-200 shrink-0">
+          <span
+            aria-hidden="true"
+            className="inline-flex items-center justify-center w-5 h-5 font-mono text-[11px] font-bold text-[#bef264] shrink-0"
+          >
+            [ ]
+          </span>
+          <span>Corner brackets show what you selected.</span>
+        </div>
+
         <div className="flex-1 overflow-y-auto orrery-scroll p-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} className="space-y-2.5">

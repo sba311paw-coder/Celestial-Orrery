@@ -106,6 +106,8 @@ export function computeInteriorDiveLookTarget(
 interface BuiltLayerShell {
   layer: PlanetaryInteriorLayer;
   index: number;
+  baseOuterR: number;
+  layerColor: THREE.Color;
   outerWallMesh: THREE.Mesh;
   outerWallMat: THREE.ShaderMaterial | THREE.MeshBasicMaterial;
   innerGlowMesh: THREE.Mesh;
@@ -167,23 +169,23 @@ function createInteriorShellMaterial(
         float bands = 0.5 + 0.5 * sin(lat * 18.0 + sin(lon * 3.0 + uTime * 0.16) * 0.7);
         float fineRipple = 0.5 + 0.5 * sin(lat * 42.0 - lon * 5.0 + uTime * 0.22);
         float mixAmt = mix(fineRipple, bands, 0.65);
-        vec3 baseMix = mix(uSecondaryColor, uColor, 0.35 + 0.65 * mixAmt);
+        vec3 baseMix = mix(uSecondaryColor, uColor, 0.42 + 0.58 * mixAmt);
 
-        float shade = mix(0.84, 1.16, mixAmt);
-        float eqGlow = 1.0 - abs(lat) * 0.20;
-        vec3 col = baseMix * mix(0.90, shade, 0.35 + uBanding * 0.45) * eqGlow;
+        float shade = mix(0.86, 1.16, mixAmt);
+        float eqGlow = 1.0 - abs(lat) * 0.18;
+        vec3 col = baseMix * mix(0.92, shade, 0.32 + uBanding * 0.42) * eqGlow;
 
         // Soft rim contrast on deeper inner spheres looking inward
         if (uIsFront > 0.5) {
           float ndotv = clamp(abs(vViewNormal.z), 0.0, 1.0);
-          float rim = pow(1.0 - ndotv, 2.2);
-          col = mix(col * 0.85, col * 1.25 + vec3(0.08, 0.05, 0.02), rim * 0.65 + ndotv * 0.25);
+          float rim = pow(1.0 - ndotv, 2.0);
+          col = mix(col * 0.82, col * 1.28 + vec3(0.10, 0.08, 0.05), rim * 0.7 + ndotv * 0.25);
         }
 
         // Core incandescent warmth
         if (uCoreGlow > 0.5) {
           float pulse = 0.96 + 0.04 * sin(uTime * 1.4);
-          col = mix(col, vec3(1.0, 0.96, 0.88), 0.28 * pulse);
+          col = mix(col, vec3(1.0, 0.96, 0.88), 0.26 * pulse);
         }
 
         gl_FragColor = vec4(col, 1.0);
@@ -218,6 +220,23 @@ function createCoreHazeTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
+/**
+ * Computes the visual radius of the next deeper boundary sphere ahead of the camera.
+ * Keeps the deeper layer cleanly framed at center (angular half-size <= ~17.5 deg) so it
+ * NEVER fills the viewport or hides the active layer's enclosing 360-degree vault color.
+ */
+export function computeNextDeeperSphereRadius(
+  planetRadiusScene: number,
+  activeLayer: PlanetaryInteriorLayer,
+  nextDeeperLayer: PlanetaryInteriorLayer
+): number {
+  const inner = Math.max(0, Math.min(1, activeLayer.innerFrac));
+  const outer = Math.max(inner + 1e-4, Math.min(1, activeLayer.outerFrac));
+  const camDist = planetRadiusScene * (inner + (outer - inner) * 0.58);
+  const nextOuterR = Math.max(0.01, planetRadiusScene * nextDeeperLayer.outerFrac);
+  return Math.max(0.006, Math.min(nextOuterR * 0.92, camDist * 0.3));
+}
+
 export function buildPlanetInteriorDive(
   profile: PlanetaryInteriorProfile,
   planetRadiusScene: number,
@@ -246,6 +265,7 @@ export function buildPlanetInteriorDive(
   const shells: BuiltLayerShell[] = layersTopDown.map((layer, index) => {
     const isInnermost = index === layersTopDown.length - 1;
     const outerR = Math.max(0.015, planetRadiusScene * layer.outerFrac);
+    const layerColor = new THREE.Color(layer.colorHex);
 
     // Enclosing vault seen from inside this layer (opaque BackSide so nothing external leaks)
     const outerWallMat = createInteriorShellMaterial(
@@ -273,13 +293,15 @@ export function buildPlanetInteriorDive(
     );
     const innerGlowMesh = new THREE.Mesh(sharedUnitSphere, innerGlowMat);
     innerGlowMesh.name = `interior-core-boundary-${layer.id}`;
-    innerGlowMesh.scale.setScalar(outerR * 0.996);
+    innerGlowMesh.scale.setScalar(outerR * 0.3);
     innerGlowMesh.renderOrder = 28 + index;
     root.add(innerGlowMesh);
 
     return {
       layer,
       index,
+      baseOuterR: outerR,
+      layerColor,
       outerWallMesh,
       outerWallMat,
       innerGlowMesh,
@@ -301,7 +323,7 @@ export function buildPlanetInteriorDive(
         map: hazeTexture,
         color: coreColor,
         transparent: true,
-        opacity: 0.36,
+        opacity: 0.32,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         depthTest: true,
@@ -309,12 +331,7 @@ export function buildPlanetInteriorDive(
       hazeSprite = new THREE.Sprite(hazeMat);
       hazeSprite.name = 'interior-core-haze';
       hazeSprite.renderOrder = 36;
-      const innermostOuter =
-        layersTopDown[layersTopDown.length - 1]?.outerFrac ?? 0.22;
-      const hazeDiameter = Math.max(
-        planetRadiusScene * 0.32,
-        planetRadiusScene * innermostOuter * 2.8
-      );
+      const hazeDiameter = Math.max(0.05, planetRadiusScene * 0.6);
       hazeSprite.scale.set(hazeDiameter, hazeDiameter, 1);
       root.add(hazeSprite);
     }
@@ -329,26 +346,52 @@ export function buildPlanetInteriorDive(
     update: ({ planetCenter, activeLayerIndex, elapsedSec, smoothMode: liveSmooth }) => {
       root.position.copy(planetCenter);
       const clampedIdx = Math.max(0, Math.min(shells.length - 1, activeLayerIndex));
+      const activeShell = shells[clampedIdx];
+      const activeLayer = activeShell?.layer;
 
-      // Gently tint background to match current shell color so even tiny seams feel cohesive
-      const activeLayer = shells[clampedIdx]?.layer;
-      if (activeLayer) {
-        bgColor.set(activeLayer.colorHex).multiplyScalar(0.18);
+      // Compute viewer distance for this active layer (matches computeInteriorDiveCameraPosition)
+      const innerFrac = activeLayer ? Math.max(0, Math.min(1, activeLayer.innerFrac)) : 0;
+      const outerFrac = activeLayer
+        ? Math.max(innerFrac + 1e-4, Math.min(1, activeLayer.outerFrac))
+        : 1;
+      const camDist = planetRadiusScene * (innerFrac + (outerFrac - innerFrac) * 0.58);
+
+      // Tint scene background directly from pre-allocated layer color (zero per-frame alloc)
+      if (activeShell) {
+        bgColor.copy(activeShell.layerColor).multiplyScalar(0.24);
       }
+
+      let framedInnerRadius = camDist * 0.28;
 
       for (let i = 0; i < shells.length; i += 1) {
         const s = shells[i];
         const isCurrent = i === clampedIdx;
         const isNextDeeper = i === clampedIdx + 1;
 
-        // Current shell forms the 360-degree enclosing BackSide vault around the viewer
+        // Current shell forms the 360-degree enclosing BackSide vault around the viewer.
+        // Keep its radius comfortably outside camDist so even ultra-thin crusts (e.g. Earth's
+        // 0.55% crust or Europa's 1.5% ice shell) surround the camera cleanly without near-clip.
         s.outerWallMesh.visible = isCurrent;
+        if (isCurrent) {
+          const vaultRadius = Math.max(s.baseOuterR, camDist * 1.35);
+          s.outerWallMesh.scale.setScalar(vaultRadius);
+        }
         if (s.outerWallMat instanceof THREE.ShaderMaterial) {
           s.outerWallMat.uniforms.uTime.value = elapsedSec;
         }
 
-        // Next deeper layer forms the solid glowing sphere right ahead toward the center
+        // Next deeper layer forms a clearly framed sphere ahead toward the center.
+        // Capping its radius to <= 0.30 * camDist guarantees it never covers the viewport
+        // and the active layer's own vault color remains unmistakably dominant around the user.
         s.innerGlowMesh.visible = isNextDeeper;
+        if (isNextDeeper && activeLayer) {
+          framedInnerRadius = computeNextDeeperSphereRadius(
+            planetRadiusScene,
+            activeLayer,
+            s.layer
+          );
+          s.innerGlowMesh.scale.setScalar(framedInnerRadius);
+        }
         if (s.innerGlowMat instanceof THREE.ShaderMaterial) {
           s.innerGlowMat.uniforms.uTime.value = elapsedSec;
         }
@@ -356,9 +399,17 @@ export function buildPlanetInteriorDive(
 
       if (hazeSprite && hazeMat) {
         hazeSprite.visible = !liveSmooth;
-        if (activeLayer) {
-          hazeMat.color.set(activeLayer.colorHex);
-          hazeMat.opacity = clampedIdx === shells.length - 1 ? 0.5 : 0.3;
+        const nextShell = shells[clampedIdx + 1];
+        if (nextShell) {
+          hazeMat.color.copy(nextShell.layerColor);
+          hazeMat.opacity = 0.3;
+          const d = Math.max(0.02, framedInnerRadius * 2.55);
+          hazeSprite.scale.set(d, d, 1);
+        } else if (activeShell) {
+          hazeMat.color.copy(activeShell.layerColor);
+          hazeMat.opacity = 0.44;
+          const d = Math.max(0.02, camDist * 0.72);
+          hazeSprite.scale.set(d, d, 1);
         }
       }
     },

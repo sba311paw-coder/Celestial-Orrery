@@ -1243,6 +1243,27 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={layerOptions.showGammaXrayBubbles}
+                    onClick={() => {
+                      const next = !layerOptions.showGammaXrayBubbles;
+                      onChangeLayerOptions({
+                        showGammaXrayBubbles: next,
+                        ...(next && !layerOptions.showGalacticStructures
+                          ? { showGalacticStructures: true }
+                          : {}),
+                      });
+                    }}
+                    title="Gamma/X-ray view (false colour): reveals Fermi gamma-ray & eROSITA X-ray bubble colours"
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                      layerOptions.showGammaXrayBubbles
+                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Gamma/X-ray view (false colour)
+                  </button>
+                  <button
+                    type="button"
                     aria-pressed={layerOptions.showBlackHoles}
                     onClick={() =>
                       onChangeLayerOptions({ showBlackHoles: !layerOptions.showBlackHoles })

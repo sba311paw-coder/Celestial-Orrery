@@ -126,6 +126,10 @@ export interface NasaAsteroidShapeAsset {
   localPath?: string;
   approxSizeMB: number;
   sourceLabel: string;
+  /** Short plain-language source shown on cards, e.g. "OSIRIS-REx" */
+  shortSourceLabel: string;
+  /** Published real 3-axis dimensions shown on cards */
+  realSizeLabel: string;
   /** Substrings used to match clicked belt asteroids or custom small bodies */
   matchTokens: readonly string[];
 }
@@ -777,6 +781,8 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     localPath: '/nasa/shapes/bennu.stl',
     approxSizeMB: 2.34,
     sourceLabel: 'NASA OSIRIS-REx OLA Laser Altimetry Shape Model',
+    shortSourceLabel: 'OSIRIS-REx',
+    realSizeLabel: '565 × 535 × 508 m',
     matchTokens: ['bennu', '101955'],
   },
   kleopatra: {
@@ -786,7 +792,9 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     repoPath: '3D Printing/Asteroid 216 Kleopatra/Asteroid 216 Kleopatra.stl',
     localPath: '/nasa/shapes/kleopatra.stl',
     approxSizeMB: 0.2,
-    sourceLabel: 'Arecibo Delay-Doppler Radar Dog-Bone Shape Model',
+    sourceLabel: 'Arecibo Delay-Doppler Radar & VLT/SPHERE Dog-Bone Shape Model',
+    shortSourceLabel: 'radar and VLT/SPHERE',
+    realSizeLabel: '~270 km long (dog-bone)',
     matchTokens: ['kleopatra', '216'],
   },
   toutatis: {
@@ -796,7 +804,9 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     repoPath: '3D Printing/Asteroid 4179 Toutatis/Asteroid 4179 Toutatis.stl',
     localPath: '/nasa/shapes/toutatis.stl',
     approxSizeMB: 0.61,
-    sourceLabel: 'NASA Goldstone/Arecibo Radar Shape Model',
+    sourceLabel: 'NASA Goldstone Radar & Chang’e 2 Flyby Shape Model',
+    shortSourceLabel: 'Goldstone radar, Chang’e 2 flyby',
+    realSizeLabel: '4.75 × 2.4 × 1.95 km',
     matchTokens: ['toutatis', '4179'],
   },
   eros: {
@@ -804,8 +814,11 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     name: '433 Eros',
     designation: '(433) Eros',
     repoPath: '3D Printing/Asteroid 433 Eros/Asteroid 433 Eros.stl',
-    approxSizeMB: 9.58,
+    localPath: '/nasa/shapes/eros.glb',
+    approxSizeMB: 0.69,
     sourceLabel: 'NASA NEAR Shoemaker Laser Rangefinder Shape Model',
+    shortSourceLabel: 'NEAR Shoemaker',
+    realSizeLabel: '34.4 × 11.2 × 11.2 km',
     matchTokens: ['eros', '433'],
   },
   itokawa: {
@@ -813,23 +826,56 @@ export const NASA_ASTEROID_SHAPE_MODELS: Readonly<
     name: '25143 Itokawa',
     designation: '(25143) Itokawa',
     repoPath: '3D Printing/Asteroid 25143 Itokawa/Asteroid 25143 Itokawa.stl',
-    approxSizeMB: 9.55,
+    localPath: '/nasa/shapes/itokawa.glb',
+    approxSizeMB: 0.69,
     sourceLabel: 'JAXA Hayabusa / NASA PDS Rubble-Pile Shape Model',
+    shortSourceLabel: 'Hayabusa',
+    realSizeLabel: '535 × 294 × 209 m',
     matchTokens: ['itokawa', '25143'],
   },
   vesta: {
     id: 'vesta',
-    name: '4 Vesta (Rheasilvia Basin)',
+    name: '4 Vesta',
     designation: '(4) Vesta',
     repoPath: '3D Printing/Vesta - Rheasilvia/Vesta - Rheasilvia.stl',
-    approxSizeMB: 19.07,
-    sourceLabel: 'NASA Dawn Framing Camera Stereo Topography',
+    localPath: '/nasa/shapes/vesta.glb',
+    approxSizeMB: 0.76,
+    sourceLabel: 'NASA Dawn Framing Camera Global Shape Model',
+    shortSourceLabel: 'Dawn',
+    realSizeLabel: '573 × 557 × 446 km',
     matchTokens: ['vesta'],
   },
 };
 
 /**
- * Matches any asteroid name or IAU designation against NASA's verified 3D STL shape models.
+ * Resolves the local-first URL for an asteroid shape model (supporting both
+ * self-hosted `.stl` and simplified `.glb` files under `/nasa/shapes/`),
+ * with proxy fallback to NASA-3D-Resources if a local copy is absent.
+ */
+export function resolveAsteroidShapeUrls(
+  shape: NasaAsteroidShapeAsset
+): ResolvedNasaAssetUrls {
+  const proxyUrl = buildNasaAssetProxyUrl(shape.repoPath);
+  if (shape.localPath) {
+    return { primaryUrl: shape.localPath, fallbackUrl: proxyUrl };
+  }
+  return resolveNasaAssetUrls(shape.repoPath);
+}
+
+/**
+ * Formats the plain-language shape source label for asteroid cards:
+ * - "Shape: NASA shape model (<source>)" for scanned asteroids
+ * - "Shape: illustrative" for procedural asteroids without a real shape model
+ */
+export function formatAsteroidShapeLine(
+  shape: NasaAsteroidShapeAsset | null | undefined
+): string {
+  if (!shape) return 'Shape: illustrative';
+  return `Shape: NASA shape model (${shape.shortSourceLabel})`;
+}
+
+/**
+ * Matches any asteroid name or IAU designation against NASA's verified 3D shape models.
  */
 export function matchNasaAsteroidShape(
   nameOrDesignation: string | null | undefined

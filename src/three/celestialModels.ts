@@ -42,6 +42,7 @@ import {
   buildLocalVectorParticleStream,
   createSmoothVectorGlowMaterial,
 } from './vectorFlowShaders';
+import { createSelectionBracketMarker } from './selectionBracketMarker';
 
 export interface OrbitalTrail {
   line: THREE.Line;
@@ -670,17 +671,12 @@ export function buildStarGroup(
   }
   root.add(prominenceGroup);
 
-  // Focus selection ring
-  const focusRingGeo = new THREE.RingGeometry(R * 1.32, R * 1.39, 64);
-  focusRingGeo.rotateX(-Math.PI / 2);
-  const focusRingMat = new THREE.MeshBasicMaterial({
-    color: 0x22d3ee,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-  });
-  const focusRing = new THREE.Mesh(focusRingGeo, focusRingMat);
+  // Shared corner-bracket selection marker
+  const focusRing = createSelectionBracketMarker({
+    baseRadius: R * 1.48,
+    name: `star-selection-brackets-${starData.id}`,
+    renderOrder: 18,
+  }).mesh;
   focusRing.visible = false;
   root.add(focusRing);
 
@@ -1279,22 +1275,11 @@ export function buildPlanetGroup(
       mMesh.position.x = mSpec.orbitRadiusScene;
       mPivot.add(mMesh);
 
-      const mFocusGeo = new THREE.RingGeometry(
-        mSpec.radiusScene * 1.55,
-        mSpec.radiusScene * 1.78,
-        32
-      );
-      mFocusGeo.rotateX(-Math.PI / 2);
-      const mFocusRing = new THREE.Mesh(
-        mFocusGeo,
-        new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.9,
-          depthWrite: false,
-        })
-      );
+      const mFocusRing = createSelectionBracketMarker({
+        baseRadius: Math.max(mSpec.radiusScene * 1.85, 0.24),
+        name: `moon-selection-brackets-${mSpec.id}`,
+        renderOrder: 18,
+      }).mesh;
       mFocusRing.position.x = mSpec.orbitRadiusScene;
       mFocusRing.visible = false;
       mPivot.add(mFocusRing);
@@ -1352,19 +1337,15 @@ export function buildPlanetGroup(
     });
   }
 
-  // 7. Focus Reticle Ring (un-tilted horizontal ring in planet root)
-  const focusGeo = new THREE.RingGeometry(R * 1.48, R * 1.58, 64);
-  focusGeo.rotateX(-Math.PI / 2);
-  const focusRing = new THREE.Mesh(
-    focusGeo,
-    new THREE.MeshBasicMaterial({
-      color: body.inHabitableZone ? 0x34d399 : 0x22d3ee,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-    })
-  );
+  // 7. Shared corner-bracket selection marker (sits outside planet & ring system)
+  const focusBracketRadius = body.rings
+    ? Math.max(R * 1.62, R * body.rings.outerScale * 1.08)
+    : R * 1.58;
+  const focusRing = createSelectionBracketMarker({
+    baseRadius: focusBracketRadius,
+    name: `planet-selection-brackets-${body.id}`,
+    renderOrder: 18,
+  }).mesh;
   focusRing.visible = false;
   root.add(focusRing);
 

@@ -27,6 +27,7 @@ export interface NavigationHistoryEntry {
   /** Target state to restore when clicked */
   systemId: string;
   bodyId: string | null;
+  moonId?: string | null;
   galaxyView: boolean;
   galaxyScaleMode: CosmicScaleMode;
   selectedGalaxyId: string | null;
@@ -71,7 +72,11 @@ export function pushNavigationHistory(
     return state;
   }
 
-  const base = state.entries.slice(0, state.cursor + 1);
+  // Truncate forward entries and remove any earlier occurrence of this exact destination
+  // so breadcrumbs never display repeated entries like "Sol System > Earth > Sol System > Earth".
+  const base = state.entries
+    .slice(0, state.cursor + 1)
+    .filter((existing) => existing.key !== entry.key);
   const appended = [...base, entry];
   const overflow = Math.max(0, appended.length - maxEntries);
   const trimmed = overflow > 0 ? appended.slice(overflow) : appended;

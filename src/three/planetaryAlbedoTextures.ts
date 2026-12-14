@@ -5,6 +5,8 @@ import {
   PlanetaryAlbedoDescriptor,
 } from '../data/planetaryAlbedoMaps';
 import {
+  isOptionalSscPlanetMapBody,
+  resolveOptionalSscPlanetMapUrl,
   resolveSscTextureUrl,
   SSC_TEXTURES,
   SscTextureKey,
@@ -775,12 +777,21 @@ export class PlanetaryAlbedoTextureManager {
   private loadingIds = new Set<string>();
   private sscAuxTextures = new Map<SscTextureKey, THREE.Texture>();
   private sscAuxRequested = new Set<SscTextureKey>();
+  private sscPlanetUpgradeAttempted = new Set<string>();
+  private sscPlanetUpgradedIds = new Set<string>();
   private disposed = false;
   private maxAnisotropy: number;
+  private deviceAnisotropyCap8: number;
   private version = 0;
 
   constructor(maxAnisotropy: number) {
     this.maxAnisotropy = computeSafePlanetAnisotropy(maxAnisotropy);
+    const safeMax = Number.isFinite(maxAnisotropy) ? maxAnisotropy : 1;
+    this.deviceAnisotropyCap8 = Math.max(1, Math.min(Math.floor(safeMax), 8));
+  }
+
+  public getDeviceAnisotropyCap8(): number {
+    return this.deviceAnisotropyCap8;
   }
 
   public getVersion(): number {
@@ -991,10 +1002,130 @@ export class PlanetaryAlbedoTextureManager {
     return null;
   }
 
+  /**
+   * Attempts a local-only on-demand upgrade to the optional 2K Solar System Scope
+   * planet texture for Jupiter, Saturn, Neptune, or Mars when the user focuses
+   * or flies close to that planet.
+   *
+   * - Never touches Earth, Venus, or the Moon (Luna).
+   * - Probes each local file at most once; if missing, keeps the NASA map silently.
+   * - Sets anisotropic filtering up to the device maximum (capped at 8).
+   */
+  public requestHighResSscPlanetMap(
+    bodyId: string,
+    onReady?: () => void
+  ): boolean {
+    if (this.disposed || !isOptionalSscPlanetMapBody(bodyId)) return false;
+    if (this.sscPlanetUpgradedIds.has(bodyId) || this.sscPlanetUpgradeAttempted.has(bodyId)) {
+      return false;
+    }
+
+    const resolved = resolveOptionalSscPlanetMapUrl(bodyId);
+    if (!resolved) return false;
+    this.sscPlanetUpgradeAttempted.add(bodyId);
+
+    if (typeof Image === 'undefined') {
+      return false;
+    }
+
+    const descriptor = getPlanetaryAlbedoDescriptor(bodyId);
+    if (!descriptor) return false;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+
+    img.onload = () => {
+      if (this.disposed) return;
+      const processed = processEquirectangularPhotoToMaps(
+        img,
+        bodyId,
+        this.deviceAnisotropyCap8
+      );
+      if (!processed) return;
+
+      const cap = this.activeWidthCap;
+      let finalMap: THREE.Texture = processed.map;
+      let finalBump: THREE.Texture = processed.bumpMap;
+      let finalRough: THREE.Texture = processed.roughnessMap;
+
+      if (cap !== null) {
+        const cappedMap = downscaleTextureToCap(
+          processed.map,
+          cap,
+          this.deviceAnisotropyCap8,
+          true
+        );
+        if (cappedMap) {
+          const prevBackup = this.fullResBackups.get(bodyId);
+          if (prevBackup) {
+            prevBackup.map.dispose();
+            prevBackup.bumpMap.dispose();
+            prevBackup.roughnessMap.dispose();
+          }
+          this.fullResBackups.set(bodyId, {
+            map: processed.map,
+            bumpMap: processed.bumpMap,
+            roughnessMap: processed.roughnessMap,
+          });
+          finalMap = cappedMap;
+          finalBump =
+            downscaleTextureToCap(processed.bumpMap, cap, this.deviceAnisotropyCap8, false) ??
+            processed.bumpMap;
+          finalRough =
+            downscaleTextureToCap(processed.roughnessMap, cap, this.deviceAnisotropyCap8, false) ??
+            processed.roughnessMap;
+        }
+      }
+
+      const prev = this.bundles.get(bodyId);
+      if (prev) {
+        const backup = this.fullResBackups.get(bodyId);
+        if (!backup || prev.map !== backup.map) prev.map.dispose();
+        if (!backup || prev.bumpMap !== backup.bumpMap) prev.bumpMap.dispose();
+        if (!backup || prev.roughnessMap !== backup.roughnessMap) prev.roughnessMap.dispose();
+        prev.map = finalMap;
+        prev.bumpMap = finalBump;
+        prev.roughnessMap = finalRough;
+        prev.isPhotographicLoaded = true;
+      } else {
+        this.bundles.set(bodyId, {
+          bodyId,
+          descriptor,
+          map: finalMap,
+          bumpMap: finalBump,
+          roughnessMap: finalRough,
+          isPhotographicLoaded: true,
+        });
+      }
+
+      this.sscPlanetUpgradedIds.add(bodyId);
+      this.version += 1;
+      onReady?.();
+    };
+
+    img.onerror = () => {
+      // Optional local 2K file not present: keep the NASA map cleanly with zero retries.
+    };
+
+    img.src = resolved.primaryUrl;
+    return true;
+  }
+
+  public hasSscPlanetUpgradeLoaded(bodyId: string): boolean {
+    return this.sscPlanetUpgradedIds.has(bodyId);
+  }
+
+  public hasAttemptedSscPlanetUpgrade(bodyId: string): boolean {
+    return this.sscPlanetUpgradeAttempted.has(bodyId);
+  }
+
   public dispose(): void {
     this.disposed = true;
     this.loadingIds.clear();
     this.sscAuxRequested.clear();
+    this.sscPlanetUpgradeAttempted.clear();
+    this.sscPlanetUpgradedIds.clear();
     for (const tex of this.sscAuxTextures.values()) {
       tex.dispose();
     }

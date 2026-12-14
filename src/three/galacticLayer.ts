@@ -41,6 +41,7 @@ import {
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 import { isLowMemoryOrMobileDevice } from './realSkySphere';
+import { createSelectionBracketMarker } from './selectionBracketMarker';
 
 export interface GalacticLayerFrameUpdate {
   elapsed: number;
@@ -69,6 +70,8 @@ export interface GalacticLayerFrameUpdate {
   showArmLabels: boolean;
   showBlackHoles?: boolean;
   showGalacticStructures?: boolean;
+  /** False-colour gamma-ray (Fermi) & X-ray (eROSITA) bubble fill view (off by default) */
+  showGammaXrayBubbles?: boolean;
   showCosmicFlows?: boolean;
   showCosmicVoids?: boolean;
   rotateGalaxies?: boolean;
@@ -77,6 +80,8 @@ export interface GalacticLayerFrameUpdate {
   starGlowIntensity?: number;
   /** When true (Smooth mode or XR on phones), show the self-hosted EHT photo on the in-place quad instead of running the GR shader */
   useEhtImageQuad?: boolean;
+  /** True during active WebXR sessions so corner-bracket markers render >= 4 mm thick at 1 m */
+  isXrActive?: boolean;
 }
 
 export interface ActiveInPlaceShadowSpec {
@@ -106,8 +111,23 @@ export interface BuiltGalacticLayer {
   getArmLabelPosition: (armId: string, out: THREE.Vector3) => boolean;
   /** Populates up to 5 well-spaced world-space candidate points along a Milky Way spiral arm */
   getArmLabelCandidatePositions: (armId: string, outList: THREE.Vector3[]) => number;
-  /** Returns current effective opacity multiplier for Fermi & eROSITA bubbles (for testing/telemetry) */
+  /** Returns current distance-fade opacity multiplier for Fermi & eROSITA bubbles (for testing/telemetry) */
   getGalacticBubbleOpacity: () => { fermi: number; erosita: number };
+  /** Returns effective rendered opacity & interior fill for Fermi/eROSITA bubbles (optical outline vs Gamma/X-ray false colour) */
+  getGalacticBubbleRenderState: () => {
+    fermiEffectiveOpacity: number;
+    erositaEffectiveOpacity: number;
+    fermiInteriorFill: number;
+    erositaInteriorFill: number;
+    gammaXrayView: boolean;
+  };
+  /** Returns current Sgr A* shadow, marker, and core inner-cut opacity values (for testing) */
+  getSgrAShadowState: () => {
+    shadowOpacity: number;
+    markerOpacity: number;
+    innerCut: number;
+    inPlaceVisible: boolean;
+  };
   /** Returns active in-place black hole shadow world position and radii for screen-space label keep-out */
   getActiveInPlaceShadowSpec: (outCenter: THREE.Vector3) => ActiveInPlaceShadowSpec;
   /** Returns current core clear-zone strength and radius applied to Milky Way bulge stars (for testing) */
@@ -151,6 +171,29 @@ export function computeCoreParticleClearFade(
   if (fadeSpan <= 0 || distanceFromCore >= clearRadius + fadeSpan) return 1;
   const t = (distanceFromCore - clearRadius) / fadeSpan;
   return t * t * (3 - 2 * t);
+}
+
+/**
+ * Smoothstep close-approach fade for Sgr A* at the Milky Way centre:
+ * strictly 0.0 at whole-galaxy overview distances (>= 72 scene units) so the centre
+ * reads as a soft golden-orange bulge glow with no dark dot, and 1.0 in close-up (<= 24).
+ */
+export function computeSgrACloseApproachFade(cameraDistanceToCore: number): number {
+  if (!Number.isFinite(cameraDistanceToCore)) return 0;
+  return 1.0 - THREE.MathUtils.smoothstep(cameraDistanceToCore, 24, 72);
+}
+
+/**
+ * Computes Sgr A*'s opaque black shadow disc opacity from camera distance to the galactic
+ * centre: strictly 0 at overview distance and 1.0 in close-up.
+ */
+export function computeSgrAShadowOpacity(
+  cameraDistanceToCore: number,
+  mwAlpha = 1.0
+): number {
+  const quadAlpha = computeSgrACloseApproachFade(cameraDistanceToCore) * THREE.MathUtils.clamp(mwAlpha, 0, 1);
+  if (quadAlpha <= 0.015) return 0;
+  return THREE.MathUtils.smoothstep(quadAlpha, 0.02, 0.32);
 }
 
 function createSeededRng(seed: number): () => number {
@@ -643,23 +686,59 @@ function buildNeighborGalaxyObject(
   };
 }
 
-function createRadialGlowTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
-    grad.addColorStop(0.22, 'rgba(255, 245, 220, 0.72)');
-    grad.addColorStop(0.55, 'rgba(180, 210, 255, 0.22)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+export const SMOOTH_GLOW_TEXTURE_SIZE = 512;
+
+/**
+ * Shared 512×512 smooth radial glow texture computed analytically with a C2 dual-Gaussian
+ * falloff and ~1/255 interleaved-gradient-noise dither (zero hard gradient stops and zero
+ * 8-bit concentric banding even when magnified in close-ups).
+ */
+export function createSmoothRadialGlowTexture(): THREE.DataTexture {
+  const size = SMOOTH_GLOW_TEXTURE_SIZE;
+  const data = new Uint8Array(size * size * 4);
+  const invHalf = 2 / (size - 1);
+
+  for (let y = 0; y < size; y++) {
+    const ny = y * invHalf - 1;
+    for (let x = 0; x < size; x++) {
+      const nx = x * invHalf - 1;
+      const r2 = nx * nx + ny * ny;
+      const idx = (y * size + x) * 4;
+      if (r2 >= 1) {
+        data[idx] = 0;
+        data[idx + 1] = 0;
+        data[idx + 2] = 0;
+        data[idx + 3] = 0;
+        continue;
+      }
+      const r = Math.sqrt(r2);
+      const edge = (1 - r) * (1 - r);
+      const falloff = (0.58 * Math.exp(-r2 * 5.2) + 0.42 * Math.exp(-r2 * 1.9)) * edge;
+      // Interleaved gradient noise dither (~1/255) to eliminate 8-bit concentric rings
+      const ign = ((52.9829189 * (((x * 0.06711056 + y * 0.00583715) % 1 + 1) % 1)) % 1 + 1) % 1;
+      const dither = (ign - 0.5) / 255;
+
+      // Subtle warm-white core transitioning smoothly to pure neutral white tail (tinted by SpriteMaterial.color)
+      const alphaLin = Math.max(0, Math.min(1, falloff + dither));
+      const aByte = Math.round(alphaLin * 255);
+      const rVal = Math.round(Math.max(0, Math.min(1, 1.0 + dither)) * 255);
+      const gVal = Math.round(Math.max(0, Math.min(1, (0.96 + 0.04 * (1 - r)) + dither)) * 255);
+      const bVal = Math.round(Math.max(0, Math.min(1, (0.9 + 0.1 * (1 - r)) + dither)) * 255);
+
+      data[idx] = rVal;
+      data[idx + 1] = gVal;
+      data[idx + 2] = bVal;
+      data[idx + 3] = aByte;
+    }
   }
-  const tex = new THREE.CanvasTexture(canvas);
+
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -723,7 +802,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   root.name = 'galactic-and-local-group-layer';
   root.visible = false;
 
-  const sharedGlowTex = createRadialGlowTexture();
+  const sharedGlowTex = createSmoothRadialGlowTexture();
   const bhAmberTex = createBlackHoleShadowTexture('#f59e0b');
   const bhCyanTex = createBlackHoleShadowTexture('#38bdf8');
   const bhVioletTex = createBlackHoleShadowTexture('#c084fc');
@@ -1059,21 +1138,23 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     });
     const sprite = new THREE.Sprite(spriteMat);
     sprite.position.copy(pos);
+    // Keep non-Sgr-A* black hole markers compact so they clearly read as map icons,
+    // not galaxy-sized objects; Sgr A* itself fades in only on close approach.
     const scale =
       bh.category === 'supermassive'
-        ? 9.2
+        ? 5.6
         : bh.category === 'intermediate-mass'
-          ? 6.4
+          ? 3.4
           : bh.category === 'xray-binary'
-            ? 5.8
-            : 5.2;
+            ? 3.0
+            : 2.7;
     sprite.scale.set(scale, scale, 1);
     sprite.renderOrder = 12;
     mwBlackHoleGroup.add(sprite);
 
     let ringMat: THREE.MeshBasicMaterial | undefined;
-    if (bh.category === 'supermassive' || bh.category === 'xray-binary') {
-      const ringGeo = new THREE.RingGeometry(scale * 0.34, scale * 0.44, 36);
+    if (bh.category === 'xray-binary') {
+      const ringGeo = new THREE.RingGeometry(scale * 0.28, scale * 0.36, 32);
       ringMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color(bh.colorHex),
         side: THREE.DoubleSide,
@@ -1113,10 +1194,12 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   const mwStructurePointMats: THREE.ShaderMaterial[] = [];
 
   // (a) Twin Fermi Gamma-Ray Bubbles (±25 kly) & outer eROSITA X-Ray Bubbles (±42 kly)
-  // FrontSide-only faint Fresnel outlines (no back faces washing across the screen)
+  // Invisible in visible light: by default drawn as very faint FrontSide outlines only
+  // (zero interior colour fill) at every zoom; "Gamma/X-ray view (false colour)" boosts
+  // opacity & subtle interior colour fill on demand.
   const bubbleSphereGeo = new THREE.SphereGeometry(1, 32, 24);
-  const fermiMat = createFresnelBubbleMaterial('#f472b6', 0.2, 3.8, true, THREE.FrontSide, 0.015);
-  const erositaMat = createFresnelBubbleMaterial('#fb923c', 0.13, 4.2, true, THREE.FrontSide, 0.01);
+  const fermiMat = createFresnelBubbleMaterial('#f472b6', 0.055, 6.2, true, THREE.FrontSide, 0.0);
+  const erositaMat = createFresnelBubbleMaterial('#fb923c', 0.042, 6.6, true, THREE.FrontSide, 0.0);
   mwBubbleMaterials.push(fermiMat, erositaMat);
   const fermiErositaLobes: THREE.Mesh[] = [];
 
@@ -1856,56 +1939,24 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   cosmicWebGroup.add(cwFlowGroup);
 
   // =========================================================================
-  // 3. SHARED CAMERA-FACING SELECTION RETICLE
+  // 3. SHARED CAMERA-FACING CORNER-BRACKET SELECTION & HOVER MARKERS
   // =========================================================================
-  const reticleGroup = new THREE.Group();
-  reticleGroup.visible = false;
-  const reticleRingGeo = new THREE.RingGeometry(0.978, 1.0, 96);
-  const reticleRingMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.56,
-    depthWrite: false,
-    fog: false,
+  const selectionBrackets = createSelectionBracketMarker({
+    name: 'galactic-selection-brackets',
+    renderOrder: 24,
   });
-  const reticleRing = new THREE.Mesh(reticleRingGeo, reticleRingMat);
-  reticleGroup.add(reticleRing);
+  root.add(selectionBrackets.mesh);
 
-  const crossVerts = new Float32Array([
-    -1.22, 0, 0, -1.04, 0, 0,
-    1.04, 0, 0, 1.22, 0, 0,
-    0, -1.22, 0, 0, -1.04, 0,
-    0, 1.04, 0, 0, 1.22, 0,
-  ]);
-  const crossGeo = new THREE.BufferGeometry();
-  crossGeo.setAttribute('position', new THREE.BufferAttribute(crossVerts, 3));
-  const crossMat = new THREE.LineBasicMaterial({
-    color: 0x7dd3fc,
-    transparent: true,
-    opacity: 0.52,
-    depthWrite: false,
-    fog: false,
+  const hoverBrackets = createSelectionBracketMarker({
+    name: 'galactic-hover-brackets',
+    renderOrder: 23,
   });
-  const reticleCross = new THREE.LineSegments(crossGeo, crossMat);
-  reticleGroup.add(reticleCross);
-  root.add(reticleGroup);
+  root.add(hoverBrackets.mesh);
 
-  // Secondary camera-facing hover reticle so clickable galaxies feel responsive on pointer hover
-  const hoverReticleGroup = new THREE.Group();
-  hoverReticleGroup.visible = false;
-  const hoverRingGeo = new THREE.RingGeometry(0.98, 1.0, 72);
-  const hoverRingMat = new THREE.MeshBasicMaterial({
-    color: 0xa78bfa,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.48,
-    depthWrite: false,
-    fog: false,
-  });
-  const hoverRingMesh = new THREE.Mesh(hoverRingGeo, hoverRingMat);
-  hoverReticleGroup.add(hoverRingMesh);
-  root.add(hoverReticleGroup);
+  let activeSelectionKey = '';
+  let activeSelectionStartSec = 0;
+  let lastGammaXrayBubbles = false;
+  let lastSgrAMarkerOpacity = 0;
 
   // =========================================================================
   // 3B. DYNAMIC DEEP-INSIDE GALAXY INTERIOR SUB-SCENE (ANY CLICKED GALAXY)
@@ -2877,6 +2928,23 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       fermi: fermiMat.uniforms.uOpacity.value as number,
       erosita: erositaMat.uniforms.uOpacity.value as number,
     }),
+    getGalacticBubbleRenderState: () => ({
+      fermiEffectiveOpacity:
+        (fermiMat.uniforms.uBaseOpacity.value as number) *
+        (fermiMat.uniforms.uOpacity.value as number),
+      erositaEffectiveOpacity:
+        (erositaMat.uniforms.uBaseOpacity.value as number) *
+        (erositaMat.uniforms.uOpacity.value as number),
+      fermiInteriorFill: fermiMat.uniforms.uInteriorFill.value as number,
+      erositaInteriorFill: erositaMat.uniforms.uInteriorFill.value as number,
+      gammaXrayView: lastGammaXrayBubbles,
+    }),
+    getSgrAShadowState: () => ({
+      shadowOpacity: inPlaceBhGroup.visible ? (inPlaceBhShadowMat.uniforms.uOpacity.value as number) : 0,
+      markerOpacity: lastSgrAMarkerOpacity,
+      innerCut: mwCoreGlowMat.uniforms.uInnerCut.value as number,
+      inPlaceVisible: inPlaceBhGroup.visible && activeShadowTarget === 'sgra',
+    }),
     getActiveInPlaceShadowSpec: (outCenter: THREE.Vector3) => {
       outCenter.copy(activeShadowWorldCenter);
       return {
@@ -2960,6 +3028,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       showArmLabels,
       showBlackHoles = true,
       showGalacticStructures = true,
+      showGammaXrayBubbles = false,
       showCosmicFlows = true,
       showCosmicVoids = true,
       rotateGalaxies = true,
@@ -2967,6 +3036,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       turntableOrbit = false,
       starGlowIntensity = 1.0,
       useEhtImageQuad = false,
+      isXrActive = false,
     }) => {
       const clampedOpacity = THREE.MathUtils.clamp(opacity, 0, 1);
       root.visible = clampedOpacity > 0.005;
@@ -3026,9 +3096,14 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
 
         const sgrAQuadAlpha =
           scaleMode === 'milky-way' && mwAlpha > 0.12 && showBlackHoles
-            ? (1.0 - THREE.MathUtils.smoothstep(camDistToCore, 24, 72)) * mwAlpha
+            ? computeSgrACloseApproachFade(camDistToCore) * mwAlpha
             : 0;
         const sgrAMarkerAtten = 1.0 - THREE.MathUtils.smoothstep(sgrAQuadAlpha, 0.05, 0.42);
+        // Sgr A*'s black-hole icon fades in ONLY on close approach (never a dark dot from far away)
+        const sgrAMarkerApproachFade = 1.0 - THREE.MathUtils.smoothstep(camDistToCore, 54, 92);
+        // Fade all three central galactic-core landmark sprites out completely when approaching Sgr A*
+        // so stacked additive sprites never form white bands over the black hole close-up
+        const coreLandmarkCloseFade = THREE.MathUtils.smoothstep(camDistToCore, 44, 105);
         // Smoothly clear bulge particles around the magnified Sgr A* shadow in close-up
         mwStars.material.uniforms.uCoreClearStrength.value = THREE.MathUtils.smoothstep(
           sgrAQuadAlpha,
@@ -3036,12 +3111,14 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           0.45
         );
 
-        // Smooth warm amber-orange core glow quad (dimmer than photon ring, zero 8-bit bands)
+        // Smooth warm yellow-orange core bulge glow quad:
+        // soft and bright with NO dark inner hole at overview distance; gently cuts inner
+        // shadow footprint only on close approach to Sgr A*.
         const closeGlowT = THREE.MathUtils.smoothstep(sgrAQuadAlpha, 0.05, 0.65);
         mwCoreGlowMesh.quaternion.copy(camera.quaternion);
-        mwCoreGlowMesh.scale.setScalar(THREE.MathUtils.lerp(36, 22, closeGlowT));
+        mwCoreGlowMesh.scale.setScalar(THREE.MathUtils.lerp(40, 22, closeGlowT));
         mwCoreGlowMat.uniforms.uOpacity.value =
-          THREE.MathUtils.lerp(0.16, 0.095, closeGlowT) * mwAlpha;
+          THREE.MathUtils.lerp(0.26, 0.095, closeGlowT) * mwAlpha;
         mwCoreGlowMat.uniforms.uInnerCut.value = closeGlowT;
 
         mwArmLinesGroup.visible = showArmLabels;
@@ -3066,15 +3143,19 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           const item = mwLandmarkSprites[i];
           const isSel = selectedLandmarkId === item.landmark.id;
           const isHov = hoveredLandmarkId === item.landmark.id;
-          if (item.landmark.id === 'mw-sgr-a') {
-            // Fade out the additive Sgr A* core marker when the opaque black hole shadow takes over
-            item.mat.opacity =
-              (showBlackHoles ? 0.12 : 0.34) * sgrAMarkerAtten * mwAlpha;
-          } else if (item.landmark.category === 'galactic-core') {
-            // Keep nearby core markers (e.g. Sgr B2, Euclid Bulge Field) from bleeding into the Sgr A* close-up shadow
-            const coreNeighborAtten = isSel || isHov ? 1.0 : sgrAMarkerAtten;
-            item.mat.opacity =
-              (isSel ? 0.84 : isHov ? 0.78 : 0.56) * coreNeighborAtten * mwAlpha;
+          if (item.landmark.category === 'galactic-core') {
+            // Keep the three stacked core landmark glows (mw-sgr-a, mw-euclid-bulge, mw-sgr-b2)
+            // subtle from afar and completely faded out on close approach to Sgr A* so they
+            // never add up to clipped white or band around the black hole.
+            const baseCoreOp =
+              item.landmark.id === 'mw-sgr-a'
+                ? 0.16
+                : isSel
+                  ? 0.34
+                  : isHov
+                    ? 0.3
+                    : 0.2;
+            item.mat.opacity = baseCoreOp * coreLandmarkCloseFade * sgrAMarkerAtten * mwAlpha;
           } else if (item.landmark.category === 'supernova-remnant') {
             const has3dShell = mwSupernovaLoadedIds.has(item.landmark.id);
             const baseOp = has3dShell
@@ -3116,27 +3197,62 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         }
 
         mwBlackHoleGroup.visible = showBlackHoles;
+        lastSgrAMarkerOpacity = 0;
         if (showBlackHoles) {
           for (let i = 0; i < mwBlackHoleVisuals.length; i++) {
             const item = mwBlackHoleVisuals[i];
             const isSel = selectedBlackHoleId === item.bh.id;
             const isHov = hoveredBlackHoleId === item.bh.id;
-            const atten = item.bh.id === 'bh-sgr-a' ? sgrAMarkerAtten : 1.0;
-            item.mat.opacity = (isSel ? 1.0 : isHov ? 0.96 : 0.88) * atten * mwAlpha;
+            if (item.bh.id === 'bh-sgr-a') {
+              // Strictly 0 at overview distance so no black dot appears in the galaxy bulge;
+              // fades in only on close approach and hands off smoothly to inPlaceBhGroup.
+              const sgrOp =
+                (isSel ? 1.0 : isHov ? 0.96 : 0.88) *
+                sgrAMarkerApproachFade *
+                sgrAMarkerAtten *
+                mwAlpha;
+              item.mat.opacity = sgrOp;
+              item.sprite.visible = sgrOp > 0.004;
+              lastSgrAMarkerOpacity = sgrOp;
+            } else {
+              item.mat.opacity = (isSel ? 0.94 : isHov ? 0.9 : 0.78) * mwAlpha;
+              item.sprite.visible = item.mat.opacity > 0.004;
+            }
             if (item.ringMat) {
-              item.ringMat.opacity = (isSel ? 0.92 : isHov ? 0.8 : 0.56) * atten * mwAlpha;
+              item.ringMat.opacity = (isSel ? 0.72 : isHov ? 0.62 : 0.42) * mwAlpha;
             }
           }
         }
 
         // Milky Way 3D Anatomical Structures (Fermi/eROSITA Bubbles, Local Bubble, Radcliffe Wave, Sgr Stream)
+        lastGammaXrayBubbles = Boolean(showGammaXrayBubbles);
         mwStructuresGroup.visible = showGalacticStructures;
         if (showGalacticStructures) {
           const bubbleDistFade = computeGalacticBubbleDistanceFade(camDistToCore);
-          const fermiErositaOpacity = mwAlpha * bubbleDistFade;
-          fermiMat.uniforms.uOpacity.value = fermiErositaOpacity;
-          erositaMat.uniforms.uOpacity.value = fermiErositaOpacity;
-          const showBubbleLobes = fermiErositaOpacity > 0.004;
+          if (showGammaXrayBubbles) {
+            // False-colour Gamma/X-ray view ON: reveal the Fermi pink & eROSITA orange lobes
+            fermiMat.uniforms.uBaseOpacity.value = 0.34;
+            fermiMat.uniforms.uRimPower.value = 3.0;
+            fermiMat.uniforms.uInteriorFill.value = 0.14;
+            erositaMat.uniforms.uBaseOpacity.value = 0.24;
+            erositaMat.uniforms.uRimPower.value = 3.4;
+            erositaMat.uniforms.uInteriorFill.value = 0.1;
+            const falseColorOpacity = mwAlpha * Math.max(0.55, bubbleDistFade);
+            fermiMat.uniforms.uOpacity.value = falseColorOpacity;
+            erositaMat.uniforms.uOpacity.value = falseColorOpacity;
+          } else {
+            // Default optical view: very faint outlines only (zero solid colour wash) at every zoom
+            fermiMat.uniforms.uBaseOpacity.value = 0.055;
+            fermiMat.uniforms.uRimPower.value = 6.2;
+            fermiMat.uniforms.uInteriorFill.value = 0.0;
+            erositaMat.uniforms.uBaseOpacity.value = 0.042;
+            erositaMat.uniforms.uRimPower.value = 6.6;
+            erositaMat.uniforms.uInteriorFill.value = 0.0;
+            const outlineOpacity = mwAlpha * bubbleDistFade;
+            fermiMat.uniforms.uOpacity.value = outlineOpacity;
+            erositaMat.uniforms.uOpacity.value = outlineOpacity;
+          }
+          const showBubbleLobes = (fermiMat.uniforms.uOpacity.value as number) > 0.004;
           for (let i = 0; i < fermiErositaLobes.length; i++) {
             fermiErositaLobes[i].visible = showBubbleLobes;
           }
@@ -3394,9 +3510,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         }
       }
 
-      // Update Camera-Facing Selection Reticle
+      // Update Shared Camera-Facing Corner-Bracket Selection Marker
       let showReticle = false;
       let reticleRadius = 6;
+      let selectionKey = '';
+      let isSelectedTargetHovered = false;
       if (isDeepInside && selectedInteriorObjectId && intAlpha > 0.2) {
         const p = interiorObjectPositions.get(selectedInteriorObjectId);
         if (p) {
@@ -3404,9 +3522,14 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (interiorSpinGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, interiorSpinGroup.rotation.y);
           }
-          reticleGroup.position.copy(_tmpVec);
           const obj = interiorObjects.find((o) => o.id === selectedInteriorObjectId);
-          reticleRadius = Math.max(4.4, (obj?.visualRadius ?? 4.8) * 1.15);
+          // Frame black hole objects outside their photon ring & glow
+          const isBhObj = obj?.category === 'smbh';
+          reticleRadius = isBhObj
+            ? Math.max(8.2, (obj?.visualRadius ?? 5.5) * 1.45)
+            : Math.max(4.4, (obj?.visualRadius ?? 4.8) * 1.15);
+          selectionKey = `int:${selectedInteriorObjectId}`;
+          isSelectedTargetHovered = hoveredInteriorObjectId === selectedInteriorObjectId;
           showReticle = true;
         }
       } else if (scaleMode === 'milky-way' && selectedBlackHoleId && mwAlpha > 0.2) {
@@ -3420,8 +3543,10 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             const rz = -_tmpVec.x * s + _tmpVec.z * c;
             _tmpVec.set(rx, _tmpVec.y, rz);
           }
-          reticleGroup.position.copy(_tmpVec);
-          reticleRadius = selectedBlackHoleId === 'bh-sgr-a' ? 6.2 : 4.2;
+          // Sit cleanly outside Sgr A*'s photon ring and warm glow (quad radius ~5.25 -> brackets at 7.4)
+          reticleRadius = selectedBlackHoleId === 'bh-sgr-a' ? 7.4 : 3.2;
+          selectionKey = `bh:${selectedBlackHoleId}`;
+          isSelectedTargetHovered = hoveredBlackHoleId === selectedBlackHoleId;
           showReticle = true;
         }
       } else if (scaleMode === 'milky-way' && selectedStructureId && mwAlpha > 0.2) {
@@ -3431,8 +3556,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (mwDiskGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, mwDiskGroup.rotation.y);
           }
-          reticleGroup.position.copy(_tmpVec);
           reticleRadius = selectedStructureId === 'struct-fermi-erosita' ? 16 : 7.5;
+          selectionKey = `struct:${selectedStructureId}`;
+          isSelectedTargetHovered = hoveredStructureId === selectedStructureId;
           showReticle = true;
         }
       } else if (scaleMode === 'milky-way' && selectedLandmarkId && mwAlpha > 0.2) {
@@ -3446,8 +3572,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             const rz = -_tmpVec.x * s + _tmpVec.z * c;
             _tmpVec.set(rx, _tmpVec.y, rz);
           }
-          reticleGroup.position.copy(_tmpVec);
-          reticleRadius = selectedLandmarkId === 'mw-sgr-a' ? 6.4 : 4.8;
+          reticleRadius = selectedLandmarkId === 'mw-sgr-a' ? 7.4 : 4.8;
+          selectionKey = `lm:${selectedLandmarkId}`;
+          isSelectedTargetHovered = hoveredLandmarkId === selectedLandmarkId;
           showReticle = true;
         }
       } else if (scaleMode === 'local-group' && !isDeepInside && selectedGalaxyId && lgAlpha > 0.2) {
@@ -3457,8 +3584,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (localGroupGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
           }
-          reticleGroup.position.copy(_tmpVec);
           reticleRadius = Math.max(7.2, node.visualRadius * 1.12);
+          selectionKey = `gal:${selectedGalaxyId}`;
+          isSelectedTargetHovered = hoveredGalaxyId === selectedGalaxyId;
           showReticle = true;
         }
       } else if (scaleMode === 'cosmic-web' && selectedCosmicWebId && cwAlpha > 0.2) {
@@ -3468,21 +3596,33 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (cosmicWebGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, cosmicWebGroup.rotation.y);
           }
-          reticleGroup.position.copy(_tmpVec);
           reticleRadius = Math.max(12.0, node.visualRadius * 1.08);
+          selectionKey = `cw:${selectedCosmicWebId}`;
+          isSelectedTargetHovered = hoveredCosmicWebId === selectedCosmicWebId;
           showReticle = true;
         }
       }
 
-      reticleGroup.visible = showReticle;
-      if (showReticle) {
-        reticleGroup.quaternion.copy(camera.quaternion);
-        reticleGroup.scale.setScalar(reticleRadius);
-        reticleRingMat.opacity = 0.56 * clampedOpacity;
-        crossMat.opacity = 0.5 * clampedOpacity;
+      if (selectionKey !== activeSelectionKey) {
+        activeSelectionKey = selectionKey;
+        activeSelectionStartSec = elapsed;
       }
 
-      // Update Camera-Facing Hover Reticle (distinct from selected target)
+      selectionBrackets.mesh.visible = showReticle;
+      if (showReticle) {
+        selectionBrackets.updateFrame({
+          camera,
+          radiusScene: reticleRadius,
+          elapsedSinceSelectSec: Math.max(0, elapsed - activeSelectionStartSec),
+          isHovered: isSelectedTargetHovered,
+          hoverOnly: false,
+          layerOpacity: clampedOpacity,
+          isXr: isXrActive,
+          worldPosition: _tmpVec,
+        });
+      }
+
+      // Update Shared Camera-Facing Hover Corner Brackets (unselected hovered target)
       let showHoverReticle = false;
       let hoverRadius = 6;
       if (
@@ -3497,7 +3637,6 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (interiorSpinGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, interiorSpinGroup.rotation.y);
           }
-          hoverReticleGroup.position.copy(_tmpVec);
           const obj = interiorObjects.find((o) => o.id === hoveredInteriorObjectId);
           hoverRadius = Math.max(5.0, (obj?.visualRadius ?? 5.0) * 1.25);
           showHoverReticle = true;
@@ -3518,8 +3657,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             const rz = -_tmpVec.x * s + _tmpVec.z * c;
             _tmpVec.set(rx, _tmpVec.y, rz);
           }
-          hoverReticleGroup.position.copy(_tmpVec);
-          hoverRadius = hoveredBlackHoleId === 'bh-sgr-a' ? 10.2 : 6.2;
+          hoverRadius = hoveredBlackHoleId === 'bh-sgr-a' ? 8.0 : 3.8;
           showHoverReticle = true;
         }
       } else if (
@@ -3534,7 +3672,6 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (mwDiskGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, mwDiskGroup.rotation.y);
           }
-          hoverReticleGroup.position.copy(_tmpVec);
           hoverRadius = hoveredStructureId === 'struct-fermi-erosita' ? 18 : 8.5;
           showHoverReticle = true;
         }
@@ -3554,8 +3691,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
             const rz = -_tmpVec.x * s + _tmpVec.z * c;
             _tmpVec.set(rx, _tmpVec.y, rz);
           }
-          hoverReticleGroup.position.copy(_tmpVec);
-          hoverRadius = hoveredLandmarkId === 'mw-sgr-a' ? 10.2 : 6.8;
+          hoverRadius = hoveredLandmarkId === 'mw-sgr-a' ? 8.0 : 6.0;
           showHoverReticle = true;
         }
       } else if (
@@ -3571,7 +3707,6 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (localGroupGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
           }
-          hoverReticleGroup.position.copy(_tmpVec);
           hoverRadius = Math.max(8.2, node.visualRadius * 1.22);
           showHoverReticle = true;
         }
@@ -3587,17 +3722,23 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           if (cosmicWebGroup.rotation.y !== 0) {
             _tmpVec.applyAxisAngle(_yAxis, cosmicWebGroup.rotation.y);
           }
-          hoverReticleGroup.position.copy(_tmpVec);
           hoverRadius = Math.max(13.0, node.visualRadius * 1.14);
           showHoverReticle = true;
         }
       }
 
-      hoverReticleGroup.visible = showHoverReticle;
+      hoverBrackets.mesh.visible = showHoverReticle;
       if (showHoverReticle) {
-        hoverReticleGroup.quaternion.copy(camera.quaternion);
-        hoverReticleGroup.scale.setScalar(hoverRadius);
-        hoverRingMat.opacity = 0.68 * clampedOpacity;
+        hoverBrackets.updateFrame({
+          camera,
+          radiusScene: hoverRadius,
+          elapsedSinceSelectSec: 0,
+          isHovered: true,
+          hoverOnly: true,
+          layerOpacity: clampedOpacity,
+          isXr: isXrActive,
+          worldPosition: _tmpVec,
+        });
       }
 
       // In-place black hole quad: fade in ONE camera-facing quad when approaching Sgr A* or M87*
@@ -3733,7 +3874,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           obj instanceof THREE.Line ||
           obj instanceof THREE.Points
         ) {
-          obj.geometry.dispose();
+          if (!obj.userData?.usesSharedGeometry) {
+            obj.geometry.dispose();
+          }
           const mat = obj.material;
           if (Array.isArray(mat)) {
             mat.forEach((m) => m.dispose());

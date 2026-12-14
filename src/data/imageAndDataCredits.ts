@@ -74,6 +74,16 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     url: 'https://www.solarsystemscope.com/textures',
   },
   {
+    id: 'solar-system-scope-2k-planets',
+    title: 'Solar System Scope On-Demand 2K Planet Maps (Jupiter, Saturn, Neptune, Mars)',
+    category: 'Real Photo / Mosaic',
+    credit: 'Textures: Solar System Scope, CC BY 4.0',
+    license: 'CC BY 4.0',
+    description:
+      'Optional on-demand 2K Solar System Scope textures (2k_jupiter.jpg, 2k_saturn.jpg, 2k_neptune.jpg, 2k_mars.jpg) loaded from /textures/ssc/ only when each planet is focused or approached closely, falling back seamlessly to self-hosted NASA mosaics if not present.',
+    url: 'https://www.solarsystemscope.com/textures',
+  },
+  {
     id: 'nasa-roman-space-telescope-facts',
     title: 'Nancy Grace Roman Space Telescope Mission Facts & First Images',
     category: 'Scientific Data',

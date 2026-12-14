@@ -430,11 +430,7 @@ import {
   computeInteriorDiveCameraPosition,
   computeInteriorDiveLookTarget,
 } from '../three/planetInteriorDive';
-import {
-  buildMoonInteriorProfile,
-  buildPlanetaryInteriorProfile,
-  getJourneyLayersSurfaceToCore,
-} from '../data/planetaryInteriors';
+import { resolveInteriorTarget } from '../data/planetaryInteriors';
 import {
   computeSpacecraftScreenDiameterPx,
   pickSpacecraftAtScreenPoint,
@@ -522,9 +518,14 @@ import {
   NASA_ORBITING_FLEET_IDS,
   NASA_SPACECRAFT_ASSETS,
   NasaSpacecraftId,
-  resolveNasaAssetUrls,
+  resolveAsteroidShapeUrls,
 } from '../data/nasa3dResources';
-import { loadNormalizedStlGeometry } from '../three/nasaAssetLoader';
+import { loadNormalizedAsteroidShapeGeometry } from '../three/nasaAssetLoader';
+import {
+  createSelectionBracketMarker,
+  updateCornerBracketMesh,
+} from '../three/selectionBracketMarker';
+import { isOptionalSscPlanetMapBody } from '../data/solarSystemScopeTextures';
 
 export type { CameraViewMode };
 
@@ -2050,6 +2051,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastInteriorDiveBodyId: string | null = null;
     let hiddenInteriorMoonMesh: THREE.Object3D | null = null;
     let diveStepTransitionActive = false;
+    let xrDiveDeeperHeld = false;
+    let xrDiveShallowerHeld = false;
     let hasSavedPreDiveCam = false;
     const savedDiveCamPos = new THREE.Vector3();
     const savedDiveCamQuat = new THREE.Quaternion();
@@ -2773,20 +2776,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const _interiorObjDeltaPos = new THREE.Vector3();
     const prevInteriorObjPos = new THREE.Vector3();
     let prevTrackedInteriorObjId: string | null = null;
-    const beltSelectionRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.24, 0.33, 36),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.92,
-        side: THREE.DoubleSide,
-        depthTest: false,
-        depthWrite: false,
-      })
-    );
+    const beltSelectionBrackets = createSelectionBracketMarker({
+      baseRadius: 0.34,
+      name: 'belt-selection-brackets',
+      renderOrder: 22,
+      depthTest: false,
+    });
+    const beltSelectionRing = beltSelectionBrackets.mesh;
     beltSelectionRing.visible = false;
-    beltSelectionRing.renderOrder = 22;
     scene.add(beltSelectionRing);
+    let lastSolarSelectionKey = '';
+    let solarSelectionAtSec = 0;
+    let lastBeltSelectedId: number | null = null;
+    let lastBeltSelectedAtSec = 0;
 
     // True-shape NASA 3D Resources (.stl) close-up mesh for selected famous Solar Belt asteroids
     const beltNasaShapePivot = new THREE.Group();
@@ -2835,7 +2837,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           child instanceof THREE.Line ||
           child instanceof THREE.Points
         ) {
-          child.geometry.dispose();
+          if (!child.userData?.usesSharedGeometry) {
+            child.geometry.dispose();
+          }
           if (Array.isArray(child.material)) {
             child.material.forEach((m) => m.dispose());
           } else {
@@ -5154,7 +5158,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         builtStar.photosphere.rotation.y = starSpinRad;
         builtStar.prominenceGroup.rotation.y = starSpinRad;
         builtStar.prominenceMaterial.opacity = glowParams.prominenceOpacity;
+        const curSolarSelectionKey = curMoonFocus
+          ? `${curFocus ?? ''}:${curMoonFocus}`
+          : (curFocus ?? '');
+        if (curSolarSelectionKey !== lastSolarSelectionKey) {
+          lastSolarSelectionKey = curSolarSelectionKey;
+          solarSelectionAtSec = elapsed;
+        }
+        const solarSelectionElapsedSec = Math.max(0, elapsed - solarSelectionAtSec);
+        const solarBracketCamera: THREE.Camera = isXrPresenting ? renderer.xr.getCamera() : camera;
         builtStar.focusRing.visible = curFocus === builtStar.data.id;
+        if (builtStar.focusRing.visible) {
+          const isStarHovered =
+            hoverCursorStateRef.current?.bodyId === builtStar.data.id &&
+            !hoverCursorStateRef.current?.moonId;
+          updateCornerBracketMesh(builtStar.focusRing, {
+            camera: solarBracketCamera,
+            elapsedSinceSelectSec: solarSelectionElapsedSec,
+            isHovered: isStarHovered,
+            isXr: isXrPresenting,
+          });
+        }
 
         const coronaMat = builtStar.coronaSprite.material as THREE.SpriteMaterial;
         coronaMat.opacity = glowParams.innerCoronaOpacity;
@@ -5256,6 +5280,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           dt,
           elapsedSec: elapsed,
           selectedBodyId: curSelectedCustomBodyId ?? null,
+          camera: isXrPresenting ? renderer.xr.getCamera() : camera,
+          isXrActive: isXrPresenting,
           showOrbits: orbitsVis,
           fadeOrbit: curFadeOrbit,
           trailFadeStrength: curTrailFadeStrength,
@@ -5663,7 +5689,31 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
 
         const isFocused = curFocus === bp.data.id;
+        // On-demand 2K Solar System Scope upgrade (Jupiter, Saturn, Neptune, Mars only)
+        // triggered strictly when focused or approached closely; NASA map stays default & fallback.
+        if (
+          effPlanetSrc !== 'procedural' &&
+          isOptionalSscPlanetMapBody(bp.data.id) &&
+          (isFocused || _camWorldPos.distanceTo(bp.root.position) <= bp.data.visualRadius * 14)
+        ) {
+          albedoManager.requestHighResSscPlanetMap(bp.data.id);
+        }
+
+        const planetBracketCam: THREE.Camera = isXrPresenting ? renderer.xr.getCamera() : camera;
+        const planetSelElapsedSec = Math.max(0, elapsed - solarSelectionAtSec);
         bp.focusRing.visible = (isFocused && !curMoonFocus) || isBeingDragged;
+        if (bp.focusRing.visible) {
+          const isPlanetHovered =
+            isBeingDragged ||
+            (hoverCursorStateRef.current?.bodyId === bp.data.id &&
+              !hoverCursorStateRef.current?.moonId);
+          updateCornerBracketMesh(bp.focusRing, {
+            camera: planetBracketCam,
+            elapsedSinceSelectSec: planetSelElapsedSec,
+            isHovered: isPlanetHovered,
+            isXr: isXrPresenting,
+          });
+        }
         if (isFocused) {
           focusedPlanet = bp;
         }
@@ -5671,6 +5721,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           for (let m = 0; m < bp.moons.length; m++) {
             const bm = bp.moons[m];
             bm.focusRing.visible = isFocused && curMoonFocus === bm.spec.id;
+            if (bm.focusRing.visible) {
+              const isMoonHovered =
+                hoverCursorStateRef.current?.bodyId === bp.data.id &&
+                hoverCursorStateRef.current?.moonId === bm.spec.id;
+              updateCornerBracketMesh(bm.focusRing, {
+                camera: planetBracketCam,
+                elapsedSinceSelectSec: planetSelElapsedSec,
+                isHovered: isMoonHovered,
+                isXr: isXrPresenting,
+              });
+            }
           }
         }
 
@@ -6187,27 +6248,57 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           // In immersive VR, headset 6DoF controls the local camera while xrRig moves smoothly
           // via controller thumbsticks or rides along with the focused planet's orbital motion.
           arReticle.root.visible = false;
-          const userFlew = applyXrThumbstickLocomotion(
-            renderer.xr.getSession(),
-            xrRig,
-            xrCam,
-            dt,
-            xrMaxFlightRadius
-          );
-          if (userFlew) {
-            xrManualOffset = true;
-          } else if (
-            focusedPlanet &&
-            !xrManualOffset &&
-            !curGalaxyView &&
-            !activeRealSizeShowcase &&
-            !activeInteriorDive
-          ) {
-            const prevP = prevPlanetPos.get(focusedPlanet.data.id);
-            if (prevP) {
-              xrRig.position.x += focusedPlanet.root.position.x - prevP.x;
-              xrRig.position.y += focusedPlanet.root.position.y - prevP.y;
-              xrRig.position.z += focusedPlanet.root.position.z - prevP.z;
+          if (activeInteriorDive) {
+            // Inside a world in WebXR: no forced camera locomotion; allow controller face buttons
+            // (A/X = Deeper, B/Y = Shallower) or snap thumbstick to step between layers with comfort fade.
+            let deeperNow = false;
+            let shallowerNow = false;
+            const xrSess = renderer.xr.getSession();
+            if (xrSess) {
+              for (const src of xrSess.inputSources) {
+                const gp = src.gamepad;
+                if (!gp) continue;
+                const b4 = gp.buttons[4]?.pressed ?? false;
+                const b5 = gp.buttons[5]?.pressed ?? false;
+                if (b4) deeperNow = true;
+                if (b5) shallowerNow = true;
+                const axisX = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] ?? 0;
+                const axisY = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] ?? 0;
+                if (axisX > 0.72 || axisY > 0.72) deeperNow = true;
+                if (axisX < -0.72 || axisY < -0.72) shallowerNow = true;
+              }
+            }
+            if (deeperNow && !xrDiveDeeperHeld) {
+              propsRef.current.onXrInfoPanelAction?.({ type: 'next-layer' });
+            } else if (shallowerNow && !xrDiveShallowerHeld) {
+              propsRef.current.onXrInfoPanelAction?.({ type: 'prev-layer' });
+            }
+            xrDiveDeeperHeld = deeperNow;
+            xrDiveShallowerHeld = shallowerNow;
+          } else {
+            xrDiveDeeperHeld = false;
+            xrDiveShallowerHeld = false;
+            const userFlew = applyXrThumbstickLocomotion(
+              renderer.xr.getSession(),
+              xrRig,
+              xrCam,
+              dt,
+              xrMaxFlightRadius
+            );
+            if (userFlew) {
+              xrManualOffset = true;
+            } else if (
+              focusedPlanet &&
+              !xrManualOffset &&
+              !curGalaxyView &&
+              !activeRealSizeShowcase
+            ) {
+              const prevP = prevPlanetPos.get(focusedPlanet.data.id);
+              if (prevP) {
+                xrRig.position.x += focusedPlanet.root.position.x - prevP.x;
+                xrRig.position.y += focusedPlanet.root.position.y - prevP.y;
+                xrRig.position.z += focusedPlanet.root.position.z - prevP.z;
+              }
             }
           }
         }
@@ -6877,20 +6968,29 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             const bRad = builtBelt.radii[bIdx];
             _beltAsteroidPos.set(Math.cos(bAng) * bRad, builtBelt.heights[bIdx], Math.sin(bAng) * bRad);
 
-            // Glowing camera-facing selection reticle around the selected asteroid rock
+            // Shared camera-facing corner-bracket selection marker around the selected asteroid
+            if (lastBeltSelectedId !== bIdx) {
+              lastBeltSelectedId = bIdx;
+              lastBeltSelectedAtSec = elapsed;
+            }
             beltSelectionRing.visible = true;
             beltSelectionRing.position.copy(_beltAsteroidPos);
-            beltSelectionRing.quaternion.copy(camera.quaternion);
             const rockScale = Math.max(
               builtBelt.scales[bIdx * 3],
               builtBelt.scales[bIdx * 3 + 1],
               builtBelt.scales[bIdx * 3 + 2]
             );
             const camToRock = camera.position.distanceTo(_beltAsteroidPos);
-            const ringScale = Math.max(rockScale * 2.1, camToRock * 0.042) * (1 + Math.sin(elapsed * 4.2) * 0.08);
-            beltSelectionRing.scale.setScalar(ringScale);
+            const bracketRadius = Math.max(rockScale * 2.5, camToRock * 0.044);
+            beltSelectionBrackets.updateFrame({
+              camera: isXrPresenting ? renderer.xr.getCamera() : camera,
+              radiusScene: bracketRadius,
+              elapsedSinceSelectSec: Math.max(0, elapsed - lastBeltSelectedAtSec),
+              isHovered: lastBeltHoverId === bIdx,
+              isXr: isXrPresenting,
+            });
 
-            // Overlay authentic NASA 3D Resources (.stl) true-shape mesh for famous scanned Solar Belt asteroids
+            // Overlay authentic NASA 3D Resources (.glb / .stl) true-shape mesh for famous scanned Solar Belt asteroids
             if (curSys.id === 'solar') {
               const beltCfg = curSys.hasAsteroidBelt;
               const beltProfile = getBeltAsteroidProfile({
@@ -6914,8 +7014,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     (beltNasaShapeMesh.material as THREE.Material).dispose();
                     beltNasaShapeMesh = null;
                   }
-                  const stlUrls = resolveNasaAssetUrls(nasaShape.repoPath);
-                  void loadNormalizedStlGeometry(stlUrls).then((geo) => {
+                  const shapeUrls = resolveAsteroidShapeUrls(nasaShape);
+                  void loadNormalizedAsteroidShapeGeometry(shapeUrls).then((geo) => {
                     if (!geo || isViewportDisposed || reqToken !== beltNasaShapeRequestToken) {
                       geo?.dispose();
                       return;
@@ -6928,6 +7028,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       flatShading: false,
                     });
                     const mesh = new THREE.Mesh(geo, mat);
+                    mesh.castShadow = !isSoftwareGl;
+                    mesh.receiveShadow = !isSoftwareGl;
                     mesh.renderOrder = 6;
                     beltNasaShapeMesh = mesh;
                     beltNasaShapePivot.add(mesh);
@@ -6990,6 +7092,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             beltSelectionRing.visible = false;
             beltNasaShapePivot.visible = false;
             prevTrackedBeltAsteroidId = null;
+            lastBeltSelectedId = null;
           }
 
           const isIsolatedShowcaseOrDive =
@@ -7075,29 +7178,36 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           } else {
             cancelCameraFlight(cameraFlightRef.current);
             trajectoryParticles.hide();
-            controls.update();
+            if (propsRef.current.interiorJourneyStep === null) {
+              controls.update();
+            }
           }
         }
       }
 
-      // True 3D "Go inside" dive for planets AND the Moon:
-      // Clicking a planet/Moon shows the normal intact globe. Only when the user starts
+      // True 3D "Journey inside" dive — ONE shared code path for every planet AND profiled moon:
+      // Clicking any world shows its normal intact globe. Only when the user starts
       // "Journey inside" (`interiorJourneyStep !== null`) do we lazy-build nested layer
       // spheres inside an isolated THREE.Scene and move the camera / XR rig strictly inside
-      // `[innerFrac * R, outerFrac * R]` centred on the body.
+      // `[innerFrac * R, outerFrac * R]` centred on that planet or moon.
       const curRealSizeCraftId = propsRef.current.realSizeSpacecraftId ?? null;
       const curInteriorJourneyStep = propsRef.current.interiorJourneyStep ?? null;
-      const isMoonDive =
-        curInteriorJourneyStep !== null &&
-        curMoonFocus === 'moon' &&
-        Boolean(focusedMoon) &&
-        Boolean(focusedPlanet);
-      const isPlanetDive =
-        curInteriorJourneyStep !== null &&
-        !isMoonDive &&
-        Boolean(focusedPlanet) &&
-        !focusedMoon;
-      const isInteriorDiveActive = (isMoonDive || isPlanetDive) && !curRealSizeCraftId;
+      const resolvedInterior =
+        curInteriorJourneyStep !== null && !curRealSizeCraftId
+          ? resolveInteriorTarget(curSys, curFocus, curMoonFocus)
+          : null;
+      const diveBuiltPlanet = resolvedInterior
+        ? builtPlanets.find((bp) => bp.data.id === resolvedInterior.parentBodyId) ?? null
+        : null;
+      const diveBuiltMoon =
+        resolvedInterior?.isMoon && resolvedInterior.moonId && diveBuiltPlanet
+          ? diveBuiltPlanet.moons.find((m) => m.spec.id === resolvedInterior.moonId) ?? null
+          : null;
+      const isInteriorDiveActive = Boolean(
+        resolvedInterior &&
+          diveBuiltPlanet &&
+          (!resolvedInterior.isMoon || diveBuiltMoon)
+      );
 
       // Keep cutaway closed when normal globe is shown or when full inside-dive is active
       const activeInteriorPlanetId =
@@ -7112,7 +7222,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
         const wantsCutaway = activeInteriorPlanetId === bp.data.id;
-        const isBeingDived = isPlanetDive && focusedPlanet?.data.id === bp.data.id;
+        const isBeingDived =
+          isInteriorDiveActive &&
+          !resolvedInterior?.isMoon &&
+          diveBuiltPlanet?.data.id === bp.data.id;
         let interior = planetInteriors.get(bp.data.id);
 
         if (wantsCutaway && !interior) {
@@ -7171,19 +7284,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      if (isInteriorDiveActive && curInteriorJourneyStep !== null) {
-        const diveBodyId = isMoonDive ? 'moon' : focusedPlanet!.data.id;
-        const diveRadius = isMoonDive && focusedMoon
-          ? focusedMoon.spec.radiusScene
-          : focusedPlanet!.data.visualRadius;
+      if (isInteriorDiveActive && resolvedInterior && diveBuiltPlanet && curInteriorJourneyStep !== null) {
+        const diveBodyId = resolvedInterior.targetId;
+        const diveRadius =
+          resolvedInterior.isMoon && diveBuiltMoon
+            ? diveBuiltMoon.spec.radiusScene
+            : diveBuiltPlanet.data.visualRadius;
 
-        if (isMoonDive && focusedMoon) {
-          focusedPlanet!.root.updateMatrixWorld(true);
-          focusedMoon.mesh.getWorldPosition(_diveCenter);
-          focusedMoon.mesh.visible = false;
-          hiddenInteriorMoonMesh = focusedMoon.mesh;
+        if (resolvedInterior.isMoon && diveBuiltMoon) {
+          diveBuiltPlanet.root.updateMatrixWorld(true);
+          diveBuiltMoon.mesh.getWorldPosition(_diveCenter);
+          if (hiddenInteriorMoonMesh && hiddenInteriorMoonMesh !== diveBuiltMoon.mesh) {
+            hiddenInteriorMoonMesh.visible = true;
+          }
+          diveBuiltMoon.mesh.visible = false;
+          hiddenInteriorMoonMesh = diveBuiltMoon.mesh;
         } else {
-          _diveCenter.copy(focusedPlanet!.root.position);
+          _diveCenter.copy(diveBuiltPlanet.root.position);
           if (hiddenInteriorMoonMesh) {
             hiddenInteriorMoonMesh.visible = true;
             hiddenInteriorMoonMesh = null;
@@ -7219,10 +7336,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
             activeInteriorDive.dispose();
           }
-          const diveProfile = isMoonDive
-            ? buildMoonInteriorProfile()
-            : buildPlanetaryInteriorProfile(focusedPlanet!.data);
-          activeInteriorDive = buildPlanetInteriorDive(diveProfile, diveRadius, isXrSmoothMode);
+          activeInteriorDive = buildPlanetInteriorDive(
+            resolvedInterior.profile,
+            diveRadius,
+            isXrSmoothMode
+          );
           activeInteriorDiveSmooth = isXrSmoothMode;
           hasPrevDiveCenter = false;
           cancelCameraFlight(cameraFlightRef.current);
@@ -7296,8 +7414,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 camera.far = clipPlanes.far;
                 camera.updateProjectionMatrix();
               }
+              // Allow thin outer crusts (e.g. Earth 0.9977 R) without OrbitControls pulling
+              // the camera inward onto the deeper layer boundary.
               controls.minDistance = Math.max(0.002, diveRadius * 0.015);
-              controls.maxDistance = diveRadius * 0.992;
+              controls.maxDistance = diveRadius * 1.12;
               controls.maxPolarAngle = Math.PI * 0.98;
 
               if (hasPrevDiveCenter) {
@@ -7363,6 +7483,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   controls.update();
                   diveStepTransitionActive = false;
                 }
+              } else {
+                controls.update();
               }
             }
             _prevDiveCenter.copy(_diveCenter);
@@ -8830,6 +8952,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           showArmLabels: curGalaxyLayerOptions.showArmLabels,
           showBlackHoles: curGalaxyLayerOptions.showBlackHoles,
           showGalacticStructures: curGalaxyLayerOptions.showGalacticStructures,
+          showGammaXrayBubbles: curGalaxyLayerOptions.showGammaXrayBubbles,
           showCosmicFlows: curGalaxyLayerOptions.showCosmicFlows,
           showCosmicVoids: curGalaxyLayerOptions.showCosmicVoids,
           rotateGalaxies: curGalaxyLayerOptions.rotateGalaxies,
@@ -8837,6 +8960,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           turntableOrbit: curGalaxyLayerOptions.turntableOrbit,
           starGlowIntensity: glowParams.clusterGlowGain,
           useEhtImageQuad: isXrPhoneOrSmooth,
+          isXrActive: isXrPresenting,
         });
       }
       if (curGalaxyView && elapsed - lastGalaxyDistReportTime >= 0.1) {
@@ -8897,6 +9021,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           showDistanceRings: curClusterOptions.showDistanceRings,
           opacity: smoothedClusterOpacity,
           starGlowIntensity: glowParams.clusterGlowGain,
+          isXrActive: isXrPresenting,
         });
       }
 
@@ -15046,23 +15171,26 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         </div>
       </div>
 
-      {/* Top-Center Analytical Indicator Stack: Orbital Phasing, Ideal Circular Orbit, Sun–Earth L1–L5, Tidal Forces, Collision Proximity, Resonance Map, Light-Travel Delay, Stability Heatmap & Active Resonances */}
-      {(orbitPhaseHud.draggingBodyId !== null ||
-        orbitPhaseHud.shiftedBodies.length > 0 ||
-        showCircularOrbits ||
-        showSunEarthLagrange ||
-        showLagrangePath ||
-        showHaloOrbits ||
-        showTidalForces ||
-        lightTravelDelay ||
-        showCollisionProximity ||
-        showResonanceMap ||
-        showConstellations ||
-        showCelestialSphere ||
-        showAllVelocityVectors ||
-        (vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview) ||
-        (showHillSphere && showStabilityHeatmap) ||
-        (showResonances && activeResonances.length > 0)) && (
+      {/* Top-Center Analytical Indicator Stack: hidden during Interior dive & Real size showcase */}
+      {interiorJourneyStep === null &&
+        !realSizeSpacecraftId &&
+        (orbitPhaseHud.draggingBodyId !== null ||
+          orbitPhaseHud.shiftedBodies.length > 0 ||
+          showCircularOrbits ||
+          showSunEarthLagrange ||
+          showLagrangePath ||
+          showHaloOrbits ||
+          showTidalForces ||
+          showGravityAssist ||
+          lightTravelDelay ||
+          showCollisionProximity ||
+          showResonanceMap ||
+          showConstellations ||
+          showCelestialSphere ||
+          showAllVelocityVectors ||
+          (vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview) ||
+          (showHillSphere && showStabilityHeatmap) ||
+          (showResonances && activeResonances.length > 0)) && (
         <div className="pointer-events-none fixed top-[58px] left-1/2 -translate-x-1/2 z-20 max-w-[92vw]">
           <div
             aria-hidden={zenMode}

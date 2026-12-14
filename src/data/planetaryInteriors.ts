@@ -1,4 +1,4 @@
-import { CelestialBodyData } from './systems';
+import { CelestialBodyData, MoonSpec, StarSystemData } from './systems';
 
 export type InteriorArchetype =
   | 'terrestrial-earth'
@@ -113,6 +113,18 @@ interface InteriorSpecResult {
   templates: RawLayerTemplate[];
 }
 
+export const PROFILED_SOLAR_MOON_IDS = new Set<string>([
+  'moon',
+  'io',
+  'europa',
+  'ganymede',
+  'callisto',
+  'enceladus',
+  'titan',
+  'titania',
+  'triton',
+]);
+
 export const NAMED_SOLAR_SYSTEM_INTERIOR_IDS = new Set<string>([
   'mercury',
   'venus',
@@ -120,9 +132,17 @@ export const NAMED_SOLAR_SYSTEM_INTERIOR_IDS = new Set<string>([
   'moon',
   'mars',
   'jupiter',
+  'io',
+  'europa',
+  'ganymede',
+  'callisto',
   'saturn',
+  'enceladus',
+  'titan',
   'uranus',
+  'titania',
   'neptune',
+  'triton',
 ]);
 
 export function resolveInteriorArchetype(planet: CelestialBodyData): InteriorArchetype {
@@ -135,7 +155,16 @@ export function resolveInteriorArchetype(planet: CelestialBodyData): InteriorArc
     case 'earth':
       return 'terrestrial-earth';
     case 'moon':
+    case 'io':
       return 'lunar-silicate';
+    case 'europa':
+    case 'ganymede':
+    case 'callisto':
+    case 'enceladus':
+    case 'titan':
+    case 'titania':
+    case 'triton':
+      return 'cryo-ocean-world';
     case 'mars':
       return 'arid-terrestrial';
     case 'jupiter':
@@ -1073,6 +1102,711 @@ function getSolarSystemInteriorSpec(planet: CelestialBodyData): InteriorSpecResu
     };
   }
 
+  if (planet.id === 'io') {
+    return {
+      label: 'Tidally Heated Volcanic Silicate Moon (Galileo / Juno)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 2000,
+      corePressureGPa: 9,
+      coreTempDisplay: '~1,800–2,200 K',
+      corePressureDisplay: '~8–10 GPa',
+      howWeKnow:
+        'Galileo gravity and magnetometer flybys plus 2023–2024 Juno close passes constrained Io’s moment of inertia, metallic core size, and localized magma chambers beneath its crust.',
+      magneticDynamo: 'No intrinsic dynamo; interacts strongly with Jupiter’s magnetosphere',
+      primarySource: 'Galileo Gravity & Juno Close-Flyby Interior Models (Park et al. 2024)',
+      templates: [
+        {
+          id: 'core',
+          name: 'Iron–Iron Sulfide Core',
+          state: 'Molten',
+          stateDisplay: 'Liquid Fe–FeS (solid inner core uncertain)',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.52,
+          tempRangeK: '~1,800–2,200 K',
+          pressureRangeGPa: '~5–9 GPa',
+          densityRangeGCm3: '5.1–8.0 g/cm³',
+          composition: 'Metallic Fe–Ni alloy with light sulfur (Fe–FeS) inferred from moment of inertia',
+          source: 'Galileo Gravity & Anderson et al.',
+          confidence: 'inferred',
+          colorHex: '#f59e0b',
+          secondaryColorHex: '#fbbf24',
+          emissiveHex: '#d97706',
+          emissiveIntensity: 0.9,
+          roughness: 0.36,
+          metalness: 0.55,
+        },
+        {
+          id: 'silicate-mantle',
+          name: 'Tidally Heated Silicate Mantle',
+          state: 'Viscous Mantle',
+          stateDisplay: 'Solid silicate with localized melt pockets',
+          approximateBounds: true,
+          innerFrac: 0.52,
+          outerFrac: 0.95,
+          tempRangeK: '~1,300–1,800 K',
+          pressureRangeGPa: '~0.2–5 GPa',
+          densityRangeGCm3: '3.2–3.5 g/cm³',
+          composition: 'Mostly solid ultramafic silicates warmed by Jupiter tidal flexing, with partial-melt conduits feeding volcanoes (no global shallow magma ocean per Juno 2024)',
+          source: 'Juno Tidal Love Number k2 (Park et al. 2024)',
+          confidence: 'inferred',
+          colorHex: '#c2410c',
+          secondaryColorHex: '#ea580c',
+          emissiveHex: '#9a3412',
+          emissiveIntensity: 0.48,
+          roughness: 0.72,
+          metalness: 0.06,
+        },
+        {
+          id: 'volcanic-crust',
+          name: 'Basalt & Sulfur-Frost Crust',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.95,
+          outerFrac: 1.0,
+          tempRangeK: '110–1,300 K (lava vents > 1,600 K)',
+          pressureRangeGPa: '0–0.2 GPa',
+          densityRangeGCm3: '2.8–3.0 g/cm³',
+          composition: 'Thick mafic silicate lithosphere (~30–50 km) coated with sulfur and SO₂ frost from 400+ active volcanoes',
+          source: 'Galileo / Juno / New Horizons Infrared & Gravity',
+          confidence: 'measured',
+          colorHex: '#ca8a04',
+          secondaryColorHex: '#a16207',
+          emissiveHex: '#713f12',
+          emissiveIntensity: 0.14,
+          roughness: 0.88,
+          metalness: 0.04,
+        },
+      ],
+    };
+  }
+
+  if (planet.id === 'europa') {
+    return {
+      label: 'Subsurface-Ocean Icy Moon (Galileo Magnetometer & Gravity)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 1700,
+      corePressureGPa: 5,
+      coreTempDisplay: '~1,500–2,000 K',
+      corePressureDisplay: '~4–6 GPa',
+      howWeKnow:
+        'Galileo magnetometer measurements detected an induced magnetic field requiring a global salty ocean under the ice; gravity passes measured the dense rock-metal interior.',
+      magneticDynamo: 'Induced field in global salty ocean (no core dynamo)',
+      primarySource: 'Galileo Magnetometer & Gravity Science (Kivelson et al.; Anderson et al.)',
+      templates: [
+        {
+          id: 'iron-core',
+          name: 'Metallic Iron–Nickel Core',
+          state: 'Solid',
+          stateDisplay: 'Solid or partly molten Fe–FeS',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.4,
+          tempRangeK: '~1,500–2,000 K',
+          pressureRangeGPa: '~3.5–5.5 GPa',
+          densityRangeGCm3: '5.5–8.0 g/cm³',
+          composition: 'Dense iron–nickel–sulfide core constrained by Galileo gravity moment of inertia',
+          source: 'Galileo Gravity Science',
+          confidence: 'inferred',
+          colorHex: '#d97706',
+          secondaryColorHex: '#f59e0b',
+          emissiveHex: '#92400e',
+          emissiveIntensity: 0.45,
+          roughness: 0.48,
+          metalness: 0.58,
+        },
+        {
+          id: 'rocky-mantle',
+          name: 'Silicate Rock Mantle',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.4,
+          outerFrac: 0.92,
+          tempRangeK: '~400–1,500 K',
+          pressureRangeGPa: '~0.15–3.5 GPa',
+          densityRangeGCm3: '3.2–3.5 g/cm³',
+          composition: 'Rocky silicate seafloor in direct contact with the overlying ocean, potentially hosting hydrothermal vents',
+          source: 'Galileo Gravity & Thermal Models',
+          confidence: 'inferred',
+          colorHex: '#78716c',
+          secondaryColorHex: '#57534e',
+          emissiveHex: '#292524',
+          emissiveIntensity: 0.1,
+          roughness: 0.86,
+          metalness: 0.08,
+        },
+        {
+          id: 'subsurface-ocean',
+          name: 'Global Salty Liquid Ocean',
+          state: 'Liquid Ocean',
+          approximateBounds: true,
+          innerFrac: 0.92,
+          outerFrac: 0.985,
+          tempRangeK: '~260–275 K',
+          pressureRangeGPa: '~0.02–0.15 GPa',
+          densityRangeGCm3: '1.0–1.15 g/cm³',
+          composition: 'Global liquid water ocean (~60–150 km deep) with dissolved salts confirmed by Galileo magnetic induction',
+          source: 'Galileo Magnetometer (Kivelson et al. 2000)',
+          confidence: 'inferred',
+          colorHex: '#0284c7',
+          secondaryColorHex: '#0369a1',
+          emissiveHex: '#075985',
+          emissiveIntensity: 0.25,
+          roughness: 0.24,
+          metalness: 0.05,
+        },
+        {
+          id: 'ice-shell',
+          name: 'Fractured Water-Ice Shell',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.985,
+          outerFrac: 1.0,
+          tempRangeK: '90–260 K',
+          pressureRangeGPa: '0–0.02 GPa',
+          densityRangeGCm3: '0.92–0.94 g/cm³',
+          composition: 'Brittle tectonic water-ice crust (~15–25 km thick) streaked with reddish hydrated salts and sulfuric acid',
+          source: 'Galileo & Juno Imaging / Europa Clipper Reference Model',
+          confidence: 'measured',
+          colorHex: '#bae6fd',
+          secondaryColorHex: '#93c5fd',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.72,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
+  if (planet.id === 'ganymede') {
+    return {
+      label: 'Magnetized Ocean Moon (Galileo & Juno)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 2200,
+      corePressureGPa: 9,
+      coreTempDisplay: '~1,900–2,500 K',
+      corePressureDisplay: '~8–10 GPa',
+      howWeKnow:
+        'Galileo discovered Ganymede’s own intrinsic magnetic field (requiring a convecting metallic core), while Hubble aurora rocking and gravity passes point to a deep salty ocean.',
+      magneticDynamo: 'Active intrinsic dipole dynamo (only moon known to generate its own field)',
+      primarySource: 'Galileo Magnetometer/Gravity & Hubble Auroral Oval Observations',
+      templates: [
+        {
+          id: 'metallic-core',
+          name: 'Convecting Iron–Sulfide Core',
+          state: 'Molten',
+          stateDisplay: 'Liquid Fe–FeS outer core (possible solid inner core)',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.3,
+          tempRangeK: '~1,900–2,500 K',
+          pressureRangeGPa: '~6–9 GPa',
+          densityRangeGCm3: '5.5–8.0 g/cm³',
+          composition: 'Convecting metallic iron–iron sulfide core generating Ganymede’s intrinsic magnetosphere',
+          source: 'Galileo Magnetometer & Gravity',
+          confidence: 'inferred',
+          colorHex: '#f59e0b',
+          secondaryColorHex: '#fbbf24',
+          emissiveHex: '#d97706',
+          emissiveIntensity: 0.82,
+          roughness: 0.36,
+          metalness: 0.62,
+        },
+        {
+          id: 'silicate-mantle',
+          name: 'Silicate Rock Mantle',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.3,
+          outerFrac: 0.68,
+          tempRangeK: '~400–1,900 K',
+          pressureRangeGPa: '~1.2–6 GPa',
+          densityRangeGCm3: '3.2–3.6 g/cm³',
+          composition: 'Differentiated rocky silicate mantle surrounding the metallic core',
+          source: 'Galileo Gravity Moment of Inertia',
+          confidence: 'inferred',
+          colorHex: '#78716c',
+          secondaryColorHex: '#57534e',
+          emissiveHex: '#292524',
+          emissiveIntensity: 0.1,
+          roughness: 0.85,
+          metalness: 0.06,
+        },
+        {
+          id: 'high-pressure-ice',
+          name: 'High-Pressure Ice Mantle (Ice V/VI)',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.68,
+          outerFrac: 0.88,
+          tempRangeK: '~260–350 K',
+          pressureRangeGPa: '~0.4–1.2 GPa',
+          densityRangeGCm3: '1.25–1.38 g/cm³',
+          composition: 'Dense high-pressure crystalline water-ice polymorphs beneath the liquid ocean',
+          source: 'Vance et al. (2014) Interior Models',
+          confidence: 'model',
+          colorHex: '#1e3a8a',
+          secondaryColorHex: '#1d4ed8',
+          emissiveHex: '#172554',
+          emissiveIntensity: 0.14,
+          roughness: 0.56,
+          metalness: 0.05,
+        },
+        {
+          id: 'subsurface-ocean',
+          name: 'Deep Salty Liquid Ocean',
+          state: 'Liquid Ocean',
+          approximateBounds: true,
+          innerFrac: 0.88,
+          outerFrac: 0.94,
+          tempRangeK: '~255–270 K',
+          pressureRangeGPa: '~0.15–0.4 GPa',
+          densityRangeGCm3: '1.05–1.15 g/cm³',
+          composition: 'Global subsurface saltwater ocean inferred from Hubble auroral oscillation measurements',
+          source: 'Hubble Space Telescope (Saur et al. 2015)',
+          confidence: 'inferred',
+          colorHex: '#0284c7',
+          secondaryColorHex: '#0ea5e9',
+          emissiveHex: '#0369a1',
+          emissiveIntensity: 0.24,
+          roughness: 0.24,
+          metalness: 0.04,
+        },
+        {
+          id: 'ice-crust',
+          name: 'Grooved & Cratered Ice Crust',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.94,
+          outerFrac: 1.0,
+          tempRangeK: '70–255 K',
+          pressureRangeGPa: '0–0.15 GPa',
+          densityRangeGCm3: '0.92–0.98 g/cm³',
+          composition: 'Thick water-ice lithosphere (~150 km) with bright grooved terrain and dark ancient cratered plains',
+          source: 'Galileo & Juno Imaging',
+          confidence: 'measured',
+          colorHex: '#94a3b8',
+          secondaryColorHex: '#cbd5e1',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.82,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
+  if (planet.id === 'callisto') {
+    return {
+      label: 'Partially Differentiated Ice–Rock Moon (Galileo)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 500,
+      corePressureGPa: 4,
+      coreTempDisplay: '~350–650 K',
+      corePressureDisplay: '~3.5–4.5 GPa',
+      howWeKnow:
+        'Galileo gravity data gave a high moment of inertia (~0.355), showing rock and ice never fully separated, while magnetic induction suggests a possible salty subsurface ocean.',
+      magneticDynamo: 'Weak induced magnetic response (possible subsurface ocean or ionosphere)',
+      primarySource: 'Galileo Gravity & Magnetometer Data (Anderson et al.; Zimmer et al.)',
+      templates: [
+        {
+          id: 'rock-ice-core',
+          name: 'Dense Rock–Ice Deep Interior',
+          state: 'Solid',
+          stateDisplay: 'Partially differentiated silicate & high-pressure ice',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.72,
+          tempRangeK: '~300–650 K',
+          pressureRangeGPa: '~0.6–4.0 GPa',
+          densityRangeGCm3: '2.0–2.4 g/cm³',
+          composition: 'Compressed mixture of silicate rock, iron oxides, and dense ice polymorphs with rock fraction increasing toward centre',
+          source: 'Galileo Gravity Science (I/MR² ≈ 0.355)',
+          confidence: 'inferred',
+          colorHex: '#57534e',
+          secondaryColorHex: '#78716c',
+          emissiveHex: '#1c1917',
+          emissiveIntensity: 0.08,
+          roughness: 0.88,
+          metalness: 0.08,
+        },
+        {
+          id: 'candidate-ocean',
+          name: 'Candidate Subsurface Salty Ocean',
+          state: 'Liquid Ocean',
+          stateDisplay: 'Possible liquid ocean (~10–100 km)',
+          approximateBounds: true,
+          innerFrac: 0.72,
+          outerFrac: 0.9,
+          tempRangeK: '~250–270 K',
+          pressureRangeGPa: '~0.2–0.6 GPa',
+          densityRangeGCm3: '1.05–1.2 g/cm³',
+          composition: 'Conductive brine layer (with ammonia antifreeze) suggested by Galileo magnetic induction, bounded by high-pressure ice',
+          source: 'Galileo Magnetometer (Zimmer et al. 2000)',
+          confidence: 'model',
+          colorHex: '#0e7490',
+          secondaryColorHex: '#155e75',
+          emissiveHex: '#083344',
+          emissiveIntensity: 0.2,
+          roughness: 0.3,
+          metalness: 0.04,
+        },
+        {
+          id: 'ice-rock-crust',
+          name: 'Ancient Cratered Ice–Rock Crust',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.9,
+          outerFrac: 1.0,
+          tempRangeK: '80–250 K',
+          pressureRangeGPa: '0–0.2 GPa',
+          densityRangeGCm3: '1.1–1.4 g/cm³',
+          composition: 'Stiff, ancient icy lithosphere (~200–250 km) dusted with dark carbon-rich and silicate impact regolith',
+          source: 'Galileo & Voyager Imaging',
+          confidence: 'measured',
+          colorHex: '#64748b',
+          secondaryColorHex: '#475569',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.9,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
+  if (planet.id === 'enceladus') {
+    return {
+      label: 'Hydrothermal Ocean Moon (Cassini Gravity, Libration & Plumes)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 365,
+      corePressureGPa: 0.05,
+      coreTempDisplay: '~350–400 K (hydrothermal pores)',
+      corePressureDisplay: '~0.04–0.06 GPa',
+      howWeKnow:
+        'Cassini measured Enceladus’s physical libration (proving the ice shell floats on a global ocean), mapped gravity, and flew directly through south-polar geyser plumes detecting salts, H₂, and silica nanoparticles.',
+      magneticDynamo: 'None (plume plasma perturbs Saturn’s magnetosphere)',
+      primarySource: 'Cassini Gravity, Libration & INMS/CDA Plume Data (Thomas et al. 2016; Hsu et al. 2015)',
+      templates: [
+        {
+          id: 'porous-core',
+          name: 'Porous Hydrated Silicate Core',
+          state: 'Solid',
+          stateDisplay: 'Porous water-percolated rock (~190 km radius)',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.75,
+          tempRangeK: '~280–400 K',
+          pressureRangeGPa: '~0.01–0.05 GPa',
+          densityRangeGCm3: '2.3–2.5 g/cm³',
+          composition: 'Low-density porous chondritic silicates flexed by Saturn tides; circulating ocean water drives seafloor hydrothermal chemistry',
+          source: 'Cassini Gravity & CDA Silica Nanoparticles (Hsu et al. 2015)',
+          confidence: 'inferred',
+          colorHex: '#78716c',
+          secondaryColorHex: '#a8a29e',
+          emissiveHex: '#44403c',
+          emissiveIntensity: 0.16,
+          roughness: 0.88,
+          metalness: 0.05,
+        },
+        {
+          id: 'global-ocean',
+          name: 'Global Subsurface Liquid Ocean',
+          state: 'Liquid Ocean',
+          approximateBounds: true,
+          innerFrac: 0.75,
+          outerFrac: 0.91,
+          tempRangeK: '~270–275 K',
+          pressureRangeGPa: '~0.002–0.01 GPa',
+          densityRangeGCm3: '1.01–1.03 g/cm³',
+          composition: 'Global alkaline saltwater ocean (~35–45 km deep) containing sodium salts, carbonates, organics, and molecular hydrogen',
+          source: 'Cassini Libration (Thomas et al. 2016) & INMS Plume Sampling',
+          confidence: 'measured',
+          colorHex: '#0284c7',
+          secondaryColorHex: '#38bdf8',
+          emissiveHex: '#0369a1',
+          emissiveIntensity: 0.3,
+          roughness: 0.2,
+          metalness: 0.04,
+        },
+        {
+          id: 'ice-shell',
+          name: 'Floating Water-Ice Shell',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.91,
+          outerFrac: 1.0,
+          tempRangeK: '75–270 K',
+          pressureRangeGPa: '0–0.002 GPa',
+          densityRangeGCm3: '0.92 g/cm³',
+          composition: 'Bright reflective water-ice shell averaging ~20–25 km thick, thinning to ~5 km over the active south-polar Tiger Stripes',
+          source: 'Cassini Gravity & Topography',
+          confidence: 'measured',
+          colorHex: '#e0f2fe',
+          secondaryColorHex: '#bae6fd',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.68,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
+  if (planet.id === 'titan') {
+    return {
+      label: 'Organic-Haze Ocean Moon (Cassini–Huygens)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 900,
+      corePressureGPa: 4,
+      coreTempDisplay: '~600–1,200 K',
+      corePressureDisplay: '~3.5–4.5 GPa',
+      howWeKnow:
+        'Cassini tidal gravity measurements (Love number k2 ≈ 0.6) showed Titan flexes strongly over its orbit, requiring a global liquid ocean under its rigid ice shell; Huygens profiled the dense atmosphere.',
+      magneticDynamo: 'None detected (sits inside Saturn’s magnetosphere)',
+      primarySource: 'Cassini Radio Science & Huygens Probe (Iess et al. 2012)',
+      templates: [
+        {
+          id: 'hydrated-core',
+          name: 'Hydrated Silicate Core',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.78,
+          tempRangeK: '~400–1,000 K',
+          pressureRangeGPa: '~0.8–4.0 GPa',
+          densityRangeGCm3: '2.5–2.8 g/cm³',
+          composition: 'Large hydrous silicate rock core (~2,000 km radius) retaining water bound in clay-like minerals',
+          source: 'Cassini Gravity (Iess et al. 2010)',
+          confidence: 'inferred',
+          colorHex: '#78716c',
+          secondaryColorHex: '#57534e',
+          emissiveHex: '#292524',
+          emissiveIntensity: 0.1,
+          roughness: 0.88,
+          metalness: 0.06,
+        },
+        {
+          id: 'high-pressure-ice',
+          name: 'High-Pressure Ice VI Mantle',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.78,
+          outerFrac: 0.87,
+          tempRangeK: '~260–320 K',
+          pressureRangeGPa: '~0.4–0.8 GPa',
+          densityRangeGCm3: '1.30–1.35 g/cm³',
+          composition: 'Dense high-pressure water-ice mantle separating the rocky core from the liquid ocean',
+          source: 'Cassini Interior Structure Models',
+          confidence: 'model',
+          colorHex: '#1e40af',
+          secondaryColorHex: '#1e3a8a',
+          emissiveHex: '#172554',
+          emissiveIntensity: 0.14,
+          roughness: 0.54,
+          metalness: 0.05,
+        },
+        {
+          id: 'subsurface-ocean',
+          name: 'Global Water–Ammonia Ocean',
+          state: 'Liquid Ocean',
+          approximateBounds: true,
+          innerFrac: 0.87,
+          outerFrac: 0.96,
+          tempRangeK: '~255–270 K',
+          pressureRangeGPa: '~0.1–0.4 GPa',
+          densityRangeGCm3: '1.05–1.2 g/cm³',
+          composition: 'Global salty liquid water ocean (possibly enriched with ammonia) confirmed by Cassini tidal flexing',
+          source: 'Cassini Tidal Gravity (Iess et al. 2012)',
+          confidence: 'inferred',
+          colorHex: '#0369a1',
+          secondaryColorHex: '#0284c7',
+          emissiveHex: '#0c4a6e',
+          emissiveIntensity: 0.24,
+          roughness: 0.24,
+          metalness: 0.04,
+        },
+        {
+          id: 'ice-crust-haze',
+          name: 'Water-Ice Crust & Organic Haze',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.96,
+          outerFrac: 1.0,
+          tempRangeK: '94–255 K',
+          pressureRangeGPa: '0–0.1 GPa',
+          densityRangeGCm3: '0.92–0.96 g/cm³',
+          composition: 'Rigid water-ice & methane-clathrate crust (~80–100 km) beneath methane seas and a thick 1.45-bar N₂/CH₄ orange-haze atmosphere',
+          source: 'Cassini Radar & Huygens Surface Probe',
+          confidence: 'measured',
+          colorHex: '#d97706',
+          secondaryColorHex: '#b45309',
+          emissiveHex: '#78350f',
+          emissiveIntensity: 0.1,
+          roughness: 0.8,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
+  if (planet.id === 'titania') {
+    return {
+      label: 'Mid-Size Uranian Ice–Rock Moon (Voyager 2 & Thermal Models)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 300,
+      corePressureGPa: 0.5,
+      coreTempDisplay: '~250–380 K',
+      corePressureDisplay: '~0.4–0.6 GPa',
+      howWeKnow:
+        'Voyager 2 measured Titania’s bulk density (1.71 g/cm³ — roughly half rock, half ice) and photographed giant tectonic fault canyons; thermal models predict a differentiated core with a possible thin residual ocean.',
+      magneticDynamo: 'None detected by Voyager 2',
+      primarySource: 'Voyager 2 Radio Science & Castillo-Rogez et al. (2023) Ocean Models',
+      templates: [
+        {
+          id: 'rocky-core',
+          name: 'Silicate Rock Core',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.66,
+          tempRangeK: '~240–380 K',
+          pressureRangeGPa: '~0.15–0.5 GPa',
+          densityRangeGCm3: '2.5–3.0 g/cm³',
+          composition: 'Hydrated rocky silicate core (~520 km radius) heated slightly by long-lived radioisotopes',
+          source: 'Voyager 2 Density & Thermal Models',
+          confidence: 'model',
+          colorHex: '#78716c',
+          secondaryColorHex: '#57534e',
+          emissiveHex: '#292524',
+          emissiveIntensity: 0.08,
+          roughness: 0.88,
+          metalness: 0.05,
+        },
+        {
+          id: 'residual-ocean-ice',
+          name: 'Water-Ice Mantle & Possible Thin Ocean',
+          state: 'Solid',
+          stateDisplay: 'Ice mantle with possible thin ammonia-brine layer',
+          approximateBounds: true,
+          innerFrac: 0.66,
+          outerFrac: 0.92,
+          tempRangeK: '~160–240 K',
+          pressureRangeGPa: '~0.03–0.15 GPa',
+          densityRangeGCm3: '0.94–1.05 g/cm³',
+          composition: 'Crystalline water-ice mantle; NASA 2023 thermal models suggest a thin (<50 km) ammonia-rich liquid layer could survive above the core',
+          source: 'Castillo-Rogez et al. (2023)',
+          confidence: 'model',
+          colorHex: '#0284c7',
+          secondaryColorHex: '#0369a1',
+          emissiveHex: '#0c4a6e',
+          emissiveIntensity: 0.16,
+          roughness: 0.5,
+          metalness: 0.03,
+        },
+        {
+          id: 'faulted-ice-crust',
+          name: 'Faulted Water-Ice & CO₂ Crust',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.92,
+          outerFrac: 1.0,
+          tempRangeK: '70–160 K',
+          pressureRangeGPa: '0–0.03 GPa',
+          densityRangeGCm3: '0.92–0.96 g/cm³',
+          composition: 'Cold water-ice crust scarred by 1,500-km Messina Chasmata canyons formed as the interior froze and expanded',
+          source: 'Voyager 2 Imaging & Spectroscopy',
+          confidence: 'measured',
+          colorHex: '#94a3b8',
+          secondaryColorHex: '#cbd5e1',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.85,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
+  if (planet.id === 'triton') {
+    return {
+      label: 'Captured Kuiper Belt Cryovolcanic Moon (Voyager 2)',
+      usesNamedSolarSystemProfile: true,
+      coreTempK: 900,
+      corePressureGPa: 2,
+      coreTempDisplay: '~600–1,100 K',
+      corePressureDisplay: '~1.6–2.2 GPa',
+      howWeKnow:
+        'Voyager 2 measured Triton’s high bulk density (2.06 g/cm³ — two-thirds rock/metal) and young cryovolcanic surface with active nitrogen geysers; tidal capture heating strongly differentiated its interior.',
+      magneticDynamo: 'None detected by Voyager 2',
+      primarySource: 'Voyager 2 Radio Science & Nimmo / Spencer Interior Models',
+      templates: [
+        {
+          id: 'rock-metal-core',
+          name: 'Dense Silicate–Metal Core',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.0,
+          outerFrac: 0.68,
+          tempRangeK: '~450–1,100 K',
+          pressureRangeGPa: '~0.5–2.0 GPa',
+          densityRangeGCm3: '3.2–3.8 g/cm³',
+          composition: 'Large rocky silicate core (likely with a small iron-sulfide center) accounting for ~2/3 of Triton’s mass',
+          source: 'Voyager 2 Bulk Density (2.06 g/cm³)',
+          confidence: 'inferred',
+          colorHex: '#78716c',
+          secondaryColorHex: '#57534e',
+          emissiveHex: '#292524',
+          emissiveIntensity: 0.1,
+          roughness: 0.86,
+          metalness: 0.1,
+        },
+        {
+          id: 'ice-ocean-mantle',
+          name: 'Water-Ice Mantle & Candidate Ocean',
+          state: 'Liquid Ocean',
+          stateDisplay: 'Water-ice with possible ammonia-water ocean',
+          approximateBounds: true,
+          innerFrac: 0.68,
+          outerFrac: 0.92,
+          tempRangeK: '~180–260 K',
+          pressureRangeGPa: '~0.08–0.5 GPa',
+          densityRangeGCm3: '0.96–1.1 g/cm³',
+          composition: 'Warm convecting water-ice mantle; residual heat from Triton’s retrograde capture plus ammonia antifreeze may maintain a subsurface ocean',
+          source: 'Gaeman, Hier-Majumder & Roberts (2012)',
+          confidence: 'model',
+          colorHex: '#0ea5e9',
+          secondaryColorHex: '#0284c7',
+          emissiveHex: '#075985',
+          emissiveIntensity: 0.2,
+          roughness: 0.34,
+          metalness: 0.04,
+        },
+        {
+          id: 'nitrogen-ice-crust',
+          name: 'Nitrogen & Water-Ice Crust',
+          state: 'Solid',
+          approximateBounds: true,
+          innerFrac: 0.92,
+          outerFrac: 1.0,
+          tempRangeK: '38–180 K',
+          pressureRangeGPa: '0–0.08 GPa',
+          densityRangeGCm3: '0.92–1.02 g/cm³',
+          composition: 'Water-ice bedrock overlain by cantaloupe terrain and seasonal frozen N₂, CH₄, and CO₂ veneers erupting dark nitrogen plumes',
+          source: 'Voyager 2 Imaging & IRIS Spectroscopy',
+          confidence: 'measured',
+          colorHex: '#cbd5e1',
+          secondaryColorHex: '#94a3b8',
+          emissiveHex: '#000000',
+          emissiveIntensity: 0,
+          roughness: 0.78,
+          metalness: 0.02,
+        },
+      ],
+    };
+  }
+
   return null;
 }
 
@@ -1734,7 +2468,7 @@ export function buildPlanetaryInteriorProfile(
 ): PlanetaryInteriorProfile {
   const archetype = resolveInteriorArchetype(planet);
   const spec = getArchetypeSpec(planet, archetype);
-  const radiusKm = Math.max(500, planet.radiusKm);
+  const radiusKm = Math.max(50, planet.radiusKm);
 
   const layers: PlanetaryInteriorLayer[] = spec.templates.map((tpl) => ({
     ...tpl,
@@ -1765,15 +2499,260 @@ export function buildPlanetaryInteriorProfile(
   };
 }
 
+interface MoonPhysicalMetadata {
+  designation: string;
+  radiusKm: number;
+  massEarth: number;
+  meanTempK: number;
+  gravityG: number;
+  spectralOrClass: string;
+  discoveryInfo: string;
+  summary: string;
+  axialTiltDeg: number;
+}
+
+const PROFILED_MOON_METADATA: Record<string, MoonPhysicalMetadata> = {
+  moon: {
+    designation: 'Earth I',
+    radiusKm: 1737.4,
+    massEarth: 0.0123,
+    meanTempK: 220,
+    gravityG: 0.1654,
+    spectralOrClass: 'Differentiated Silicate Satellite',
+    discoveryInfo: 'Apollo Passive Seismic Experiment & NASA GRAIL',
+    summary: 'Differentiated silicate moon probed by Apollo seismometers and GRAIL.',
+    axialTiltDeg: 6.68,
+  },
+  io: {
+    designation: 'Jupiter I',
+    radiusKm: 1821.6,
+    massEarth: 0.015,
+    meanTempK: 110,
+    gravityG: 0.183,
+    spectralOrClass: 'Volcanic Galilean Satellite',
+    discoveryInfo: 'Galileo Galilei (1610) · Probed by Galileo & Juno',
+    summary: 'Most volcanically active body in the Solar System, heated by Jupiter tidal flexing.',
+    axialTiltDeg: 0.05,
+  },
+  europa: {
+    designation: 'Jupiter II',
+    radiusKm: 1560.8,
+    massEarth: 0.008,
+    meanTempK: 102,
+    gravityG: 0.134,
+    spectralOrClass: 'Oceanic Icy Galilean Satellite',
+    discoveryInfo: 'Galileo Galilei (1610) · Probed by Galileo',
+    summary: 'Fractured water-ice shell floating above a global salty subsurface ocean.',
+    axialTiltDeg: 0.1,
+  },
+  ganymede: {
+    designation: 'Jupiter III',
+    radiusKm: 2634.1,
+    massEarth: 0.0248,
+    meanTempK: 110,
+    gravityG: 0.146,
+    spectralOrClass: 'Magnetized Galilean Satellite',
+    discoveryInfo: 'Galileo Galilei (1610) · Probed by Galileo & Juno',
+    summary: 'Largest moon in the Solar System and the only satellite with its own intrinsic magnetic dynamo.',
+    axialTiltDeg: 0.2,
+  },
+  callisto: {
+    designation: 'Jupiter IV',
+    radiusKm: 2410.3,
+    massEarth: 0.018,
+    meanTempK: 134,
+    gravityG: 0.126,
+    spectralOrClass: 'Ice–Rock Galilean Satellite',
+    discoveryInfo: 'Galileo Galilei (1610) · Probed by Galileo',
+    summary: 'Ancient heavily cratered rock-ice moon with a partially differentiated interior.',
+    axialTiltDeg: 0.2,
+  },
+  enceladus: {
+    designation: 'Saturn II',
+    radiusKm: 252.1,
+    massEarth: 0.000018,
+    meanTempK: 75,
+    gravityG: 0.0113,
+    spectralOrClass: 'Cryovolcanic Ocean Moon',
+    discoveryInfo: 'William Herschel (1789) · Sampled by Cassini',
+    summary: 'Bright icy moon venting plumes from a global hydrothermal ocean into Saturn’s E ring.',
+    axialTiltDeg: 0.02,
+  },
+  titan: {
+    designation: 'Saturn VI',
+    radiusKm: 2574.7,
+    massEarth: 0.0225,
+    meanTempK: 94,
+    gravityG: 0.138,
+    spectralOrClass: 'Atmospheric Ocean Moon',
+    discoveryInfo: 'Christiaan Huygens (1655) · Explored by Cassini–Huygens',
+    summary: 'Dense nitrogen–methane atmosphere over a water-ice crust and global subsurface ocean.',
+    axialTiltDeg: 0.3,
+  },
+  titania: {
+    designation: 'Uranus III',
+    radiusKm: 788.4,
+    massEarth: 0.00059,
+    meanTempK: 70,
+    gravityG: 0.038,
+    spectralOrClass: 'Uranian Ice–Rock Satellite',
+    discoveryInfo: 'William Herschel (1787) · Imaged by Voyager 2',
+    summary: 'Largest moon of Uranus with roughly equal proportions of rock and water ice.',
+    axialTiltDeg: 0.3,
+  },
+  triton: {
+    designation: 'Neptune I',
+    radiusKm: 1353.4,
+    massEarth: 0.00359,
+    meanTempK: 38,
+    gravityG: 0.079,
+    spectralOrClass: 'Captured Kuiper Belt Moon',
+    discoveryInfo: 'William Lassell (1846) · Explored by Voyager 2',
+    summary: 'Retrograde cryovolcanic moon with a large rock-metal core and frozen nitrogen geysers.',
+    axialTiltDeg: 0,
+  },
+};
+
+/**
+ * Returns true when a planet (non-star) has a scientific interior model.
+ */
+export function hasInteriorProfileForPlanet(
+  body: CelestialBodyData | null | undefined
+): boolean {
+  return Boolean(body && body.kind !== 'star');
+}
+
+/**
+ * Returns true when a natural satellite has a published scientific interior model
+ * (tiny irregular rubble-pile moons like Phobos and Deimos return false).
+ */
+export function hasInteriorProfileForMoon(moonId: string | null | undefined): boolean {
+  return Boolean(moonId && PROFILED_SOLAR_MOON_IDS.has(moonId));
+}
+
+/**
+ * Builds a CelestialBodyData representation for any profiled natural satellite
+ * so planets and moons flow through the exact same interior-profile and 3D dive path.
+ */
+export function buildSyntheticMoonBody(
+  moon: MoonSpec,
+  parentBody: CelestialBodyData
+): CelestialBodyData {
+  const meta = PROFILED_MOON_METADATA[moon.id];
+  const approxRadiusKm = Math.max(
+    50,
+    Math.round((moon.radiusScene / Math.max(0.1, parentBody.visualRadius)) * parentBody.radiusKm)
+  );
+  return {
+    id: moon.id,
+    name: moon.name,
+    designation: meta?.designation ?? `Satellite of ${parentBody.name}`,
+    kind: 'terrestrial',
+    textureType: moon.id === 'moon' || moon.id === 'io' ? 'mercury' : 'ice-world',
+    swatchColor: moon.color,
+    visualRadius: moon.radiusScene,
+    orbitRadiusScene: moon.orbitRadiusScene,
+    semiMajorAxisAU: parentBody.semiMajorAxisAU,
+    eccentricity: 0.01,
+    inclinationDeg: moon.inclinationDeg ?? 0,
+    longitudeAscendingNodeDeg: 0,
+    argPeriapsisDeg: 0,
+    meanAnomalyEpochDeg: 0,
+    orbitalPeriodDays: Math.abs(moon.orbitalPeriodDays),
+    axialTiltDeg: meta?.axialTiltDeg ?? 0,
+    rotationPeriodHours: moon.rotationPeriodHours ?? Math.abs(moon.orbitalPeriodDays) * 24,
+    radiusKm: meta?.radiusKm ?? approxRadiusKm,
+    massEarth: meta?.massEarth ?? 0.005,
+    meanTempK: meta?.meanTempK ?? parentBody.meanTempK,
+    gravityG: meta?.gravityG ?? 0.1,
+    spectralOrClass: meta?.spectralOrClass ?? `Moon of ${parentBody.name}`,
+    discoveryInfo: meta?.discoveryInfo ?? `Natural satellite of ${parentBody.name}`,
+    summary: meta?.summary ?? `Differentiated natural satellite orbiting ${parentBody.name}.`,
+  };
+}
+
+export interface ResolvedInteriorTarget {
+  targetId: string;
+  isMoon: boolean;
+  displayName: string;
+  parentBodyId: string;
+  moonId: string | null;
+  bodyData: CelestialBodyData;
+  profile: PlanetaryInteriorProfile;
+}
+
+/**
+ * Single shared resolver for "Journey inside" across planets AND moons.
+ * Used identically by App, TelemetryCard, PlanetInteriorOverlay, and OrreryViewport.
+ * - If focusedMoonId is set: resolves ONLY if that moon has a real interior profile
+ *   (never falls through to the parent planet when an unprofiled moon like Phobos is focused).
+ * - Otherwise: resolves the focused planet if it is not a star.
+ */
+export function resolveInteriorTarget(
+  system: StarSystemData,
+  focusedBodyId: string | null,
+  focusedMoonId: string | null
+): ResolvedInteriorTarget | null {
+  if (focusedMoonId) {
+    if (!hasInteriorProfileForMoon(focusedMoonId)) {
+      return null;
+    }
+    let parentBody = focusedBodyId
+      ? system.planets.find((p) => p.id === focusedBodyId) ?? null
+      : null;
+    let moonSpec = parentBody?.moons?.find((m) => m.id === focusedMoonId) ?? null;
+
+    if (!moonSpec || !parentBody) {
+      for (const planet of system.planets) {
+        const found = planet.moons?.find((m) => m.id === focusedMoonId);
+        if (found) {
+          parentBody = planet;
+          moonSpec = found;
+          break;
+        }
+      }
+    }
+    if (!parentBody || !moonSpec) return null;
+
+    const bodyData = buildSyntheticMoonBody(moonSpec, parentBody);
+    const profile = buildPlanetaryInteriorProfile(bodyData);
+    return {
+      targetId: moonSpec.id,
+      isMoon: true,
+      displayName: moonSpec.name,
+      parentBodyId: parentBody.id,
+      moonId: moonSpec.id,
+      bodyData,
+      profile,
+    };
+  }
+
+  if (!focusedBodyId) return null;
+  const planet = system.planets.find((p) => p.id === focusedBodyId);
+  if (!hasInteriorProfileForPlanet(planet) || !planet) return null;
+
+  const profile = buildPlanetaryInteriorProfile(planet);
+  return {
+    targetId: planet.id,
+    isMoon: false,
+    displayName: planet.name,
+    parentBodyId: planet.id,
+    moonId: null,
+    bodyData: planet,
+    profile,
+  };
+}
+
 /**
  * Convenience profile for Earth's Moon based on Apollo Passive Seismic Experiment
  * & NASA GRAIL gravity results.
  */
 export function buildMoonInteriorProfile(): PlanetaryInteriorProfile {
+  const meta = PROFILED_MOON_METADATA.moon;
   const syntheticMoon: CelestialBodyData = {
     id: 'moon',
-    name: 'Luna (Moon)',
-    designation: 'Earth I',
+    name: 'Luna',
+    designation: meta.designation,
     kind: 'terrestrial',
     textureType: 'mercury',
     swatchColor: '#cbd5e1',
@@ -1786,15 +2765,15 @@ export function buildMoonInteriorProfile(): PlanetaryInteriorProfile {
     argPeriapsisDeg: 0,
     meanAnomalyEpochDeg: 0,
     orbitalPeriodDays: 27.32,
-    axialTiltDeg: 6.68,
+    axialTiltDeg: meta.axialTiltDeg,
     rotationPeriodHours: 655.7,
-    radiusKm: 1737.4,
-    massEarth: 0.0123,
-    meanTempK: 220,
-    gravityG: 0.1654,
-    spectralOrClass: 'Differentiated Silicate Satellite',
-    discoveryInfo: 'Apollo Passive Seismic Experiment & NASA GRAIL',
-    summary: 'Differentiated silicate moon probed by Apollo seismometers and GRAIL.',
+    radiusKm: meta.radiusKm,
+    massEarth: meta.massEarth,
+    meanTempK: meta.meanTempK,
+    gravityG: meta.gravityG,
+    spectralOrClass: meta.spectralOrClass,
+    discoveryInfo: meta.discoveryInfo,
+    summary: meta.summary,
   };
   return buildPlanetaryInteriorProfile(syntheticMoon);
 }

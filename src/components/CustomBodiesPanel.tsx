@@ -41,6 +41,7 @@ import {
 } from '../data/liveAstronomy';
 import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
 import { apiUrl } from '../utils/apiUrl';
+import { formatAsteroidShapeLine, matchNasaAsteroidShape } from '../data/nasa3dResources';
 
 const JPL_QUICK_EXAMPLES = ['Apophis', 'Bennu', '1P/Halley', 'C/2023 A3'] as const;
 
@@ -1156,6 +1157,10 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                       system.starMassSolar
                     );
                     const isSelected = selectedBodyId === body.id;
+                    const nasaShape =
+                      body.bodyType === 'asteroid'
+                        ? matchNasaAsteroidShape(body.name)
+                        : null;
 
                     return (
                       <div
@@ -1190,6 +1195,17 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                                 </>
                               )}
                             </div>
+                            {body.bodyType === 'asteroid' && (
+                              <div className="text-[10px] font-mono-tabular text-teal-200/90 mt-0.5 truncate">
+                                <span>{formatAsteroidShapeLine(nasaShape)}</span>
+                                {nasaShape && (
+                                  <span className="text-slate-400">
+                                    {' '}
+                                    · {nasaShape.realSizeLabel}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </button>
 
                           <div className="flex items-center gap-0.5 shrink-0">

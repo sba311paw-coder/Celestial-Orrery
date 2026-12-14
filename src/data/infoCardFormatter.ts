@@ -11,6 +11,8 @@ import {
   INTERIOR_MODEL_DISCLAIMER,
   PlanetaryInteriorLayer,
   PlanetaryInteriorProfile,
+  hasInteriorProfileForMoon,
+  hasInteriorProfileForPlanet,
 } from './planetaryInteriors';
 import { CelestialBodyData, MoonSpec } from './systems';
 import {
@@ -172,7 +174,7 @@ export function formatPlanetInfoCard(
   options?: { canGoInside?: boolean }
 ): FormattedInfoCard {
   const isStar = body.kind === 'star';
-  const canGoInside = options?.canGoInside ?? !isStar;
+  const canGoInside = options?.canGoInside ?? hasInteriorProfileForPlanet(body);
   const tempC = Math.round(body.meanTempK - 273.15);
 
   const facts: FormattedInfoCardFact[] = isStar
@@ -219,7 +221,7 @@ export function formatMoonInfoCard(
   parentBody: CelestialBodyData,
   options?: { canGoInside?: boolean }
 ): FormattedInfoCard {
-  const canGoInside = options?.canGoInside ?? moon.id === 'moon';
+  const canGoInside = options?.canGoInside ?? hasInteriorProfileForMoon(moon.id);
   const radiusKm = Math.round(
     (moon.radiusScene / Math.max(0.1, parentBody.visualRadius)) * parentBody.radiusKm
   );

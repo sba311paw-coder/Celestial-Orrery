@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { BeltAsteroidProfile } from '../data/asteroidBeltCatalog';
+import { formatAsteroidShapeLine } from '../data/nasa3dResources';
 
 interface BeltAsteroidInspectorCardProps {
   asteroid: BeltAsteroidProfile;
@@ -79,14 +80,16 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
             >
               {asteroid.spectralType}
             </span>
-            {asteroid.nasaShapeModel && (
-              <span
-                title={asteroid.nasaShapeModel.sourceLabel}
-                className="px-1.5 py-0.5 rounded border border-teal-400/50 bg-teal-500/15 text-teal-200 text-[9.5px] font-mono-tabular font-medium"
-              >
-                NASA 3D Scan
-              </span>
-            )}
+            <span
+              title={asteroid.nasaShapeModel?.sourceLabel ?? 'Procedural rocky asteroid shape'}
+              className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono-tabular font-medium ${
+                asteroid.nasaShapeModel
+                  ? 'border-teal-400/50 bg-teal-500/15 text-teal-200'
+                  : 'border-slate-700/80 bg-slate-800/50 text-slate-300'
+              }`}
+            >
+              {formatAsteroidShapeLine(asteroid.nasaShapeModel)}
+            </span>
             <span className="text-[10.5px] text-slate-400 font-mono-tabular truncate">
               {asteroid.regionLabel}
             </span>
@@ -134,11 +137,15 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
         {/* Physical & Orbital Telemetry Grid */}
         <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
-            <div className="text-[9.5px] text-slate-500">Diameter</div>
+            <div className="text-[9.5px] text-slate-500">
+              {asteroid.nasaShapeModel ? 'Real Size' : 'Diameter'}
+            </div>
             <div className="text-white font-medium">
-              {asteroid.diameterKm >= 10
-                ? `${asteroid.diameterKm.toFixed(0)} km`
-                : `${asteroid.diameterKm.toFixed(2)} km`}
+              {asteroid.nasaShapeModel
+                ? asteroid.nasaShapeModel.realSizeLabel
+                : asteroid.diameterKm >= 10
+                  ? `${asteroid.diameterKm.toFixed(0)} km`
+                  : `${asteroid.diameterKm.toFixed(2)} km`}
             </div>
           </div>
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">

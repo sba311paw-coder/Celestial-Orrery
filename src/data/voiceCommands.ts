@@ -20,6 +20,7 @@ export type VoiceCommandAction =
   | { type: 'reset-overview' }
   | { type: 'select-system'; systemId: string; label: string }
   | { type: 'focus-body'; systemId: string; bodyId: string; label: string }
+  | { type: 'focus-moon'; systemId: string; bodyId: string; moonId: string; label: string }
   | { type: 'open-galaxy-view'; scaleMode: CosmicScaleMode; zoomOutAll?: boolean }
   | { type: 'focus-galaxy'; galaxyId: string; label: string }
   | { type: 'focus-landmark'; landmarkId: string; label: string }
@@ -137,6 +138,9 @@ interface AliasTarget<T> {
 
 // Build normalized lookup tables once from the real scientific catalogs
 const BODY_ALIASES: Array<AliasTarget<{ systemId: string; bodyId: string; label: string }>> = [];
+const MOON_ALIASES: Array<
+  AliasTarget<{ systemId: string; bodyId: string; moonId: string; label: string }>
+> = [];
 const SYSTEM_ALIASES: Array<AliasTarget<{ systemId: string; label: string }>> = [];
 
 for (const sys of STAR_SYSTEMS) {
@@ -186,8 +190,39 @@ for (const sys of STAR_SYSTEMS) {
         });
       }
     }
+
+    if (planet.moons && planet.moons.length > 0) {
+      for (const moon of planet.moons) {
+        const mAliases = new Set<string>([
+          normalizeTranscript(moon.name),
+          normalizeTranscript(moon.id),
+        ]);
+        const displayLabel = moon.id === 'moon' ? 'Luna (the Moon)' : moon.name;
+        if (moon.id === 'moon') {
+          mAliases.add('earths moon');
+          mAliases.add('the moon');
+          mAliases.add('moon');
+          mAliases.add('luna');
+          mAliases.add('luna the moon');
+        }
+        for (const alias of mAliases) {
+          if (alias.length >= 2) {
+            MOON_ALIASES.push({
+              alias,
+              payload: {
+                systemId: sys.id,
+                bodyId: planet.id,
+                moonId: moon.id,
+                label: displayLabel,
+              },
+            });
+          }
+        }
+      }
+    }
   }
 }
+MOON_ALIASES.sort((a, b) => b.alias.length - a.alias.length);
 
 const GALAXY_ALIASES: Array<AliasTarget<{ galaxyId: string; label: string }>> = [];
 for (const gal of NEIGHBOR_GALAXIES_CATALOG) {
@@ -955,6 +990,24 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
       summary: 'Opened 24-Galaxy Extragalactic View',
       action: { type: 'open-galaxy-view', scaleMode: 'local-group', zoomOutAll: true },
     };
+  }
+
+  // 7b. Natural Satellites / Moons (checked before planets so "Earth's Moon" resolves to Luna instead of Earth)
+  for (const item of MOON_ALIASES) {
+    if (containsPhrase(text, item.alias)) {
+      return {
+        matched: true,
+        transcript: trimmed,
+        summary: `Focused on ${item.payload.label}`,
+        action: {
+          type: 'focus-moon',
+          systemId: item.payload.systemId,
+          bodyId: item.payload.bodyId,
+          moonId: item.payload.moonId,
+          label: item.payload.label,
+        },
+      };
+    }
   }
 
   // 8. Planets & Specific Bodies (checked before parent systems so "trappist 1 e" matches planet e first)
