@@ -12,6 +12,7 @@ import {
   NEIGHBOR_GALAXIES_CATALOG,
 } from './galacticCatalog';
 import { SoundscapeLayerKey } from './soundscapeEngine';
+import { NASA_SPACECRAFT_ASSETS, type NasaSpacecraftId } from './nasa3dResources';
 import { STAR_SYSTEMS } from './systems';
 import { VoyagerId } from './voyagerMissions';
 
@@ -21,6 +22,7 @@ export type VoiceCommandAction =
   | { type: 'select-system'; systemId: string; label: string }
   | { type: 'focus-body'; systemId: string; bodyId: string; label: string }
   | { type: 'focus-moon'; systemId: string; bodyId: string; moonId: string; label: string }
+  | { type: 'focus-spacecraft'; spacecraftId: NasaSpacecraftId; label: string }
   | { type: 'open-galaxy-view'; scaleMode: CosmicScaleMode; zoomOutAll?: boolean }
   | { type: 'focus-galaxy'; galaxyId: string; label: string }
   | { type: 'focus-landmark'; landmarkId: string; label: string }
@@ -142,6 +144,39 @@ const MOON_ALIASES: Array<
   AliasTarget<{ systemId: string; bodyId: string; moonId: string; label: string }>
 > = [];
 const SYSTEM_ALIASES: Array<AliasTarget<{ systemId: string; label: string }>> = [];
+const SPACECRAFT_ALIASES: Array<AliasTarget<{ spacecraftId: NasaSpacecraftId; label: string }>> = [
+  { alias: 'hubble space telescope', payload: { spacecraftId: 'hubble', label: NASA_SPACECRAFT_ASSETS.hubble.name } },
+  { alias: 'hubble telescope', payload: { spacecraftId: 'hubble', label: NASA_SPACECRAFT_ASSETS.hubble.name } },
+  { alias: 'hubble', payload: { spacecraftId: 'hubble', label: NASA_SPACECRAFT_ASSETS.hubble.name } },
+  { alias: 'james webb space telescope', payload: { spacecraftId: 'jwst', label: NASA_SPACECRAFT_ASSETS.jwst.name } },
+  { alias: 'james webb telescope', payload: { spacecraftId: 'jwst', label: NASA_SPACECRAFT_ASSETS.jwst.name } },
+  { alias: 'james webb', payload: { spacecraftId: 'jwst', label: NASA_SPACECRAFT_ASSETS.jwst.name } },
+  { alias: 'jwst', payload: { spacecraftId: 'jwst', label: NASA_SPACECRAFT_ASSETS.jwst.name } },
+  { alias: 'webb telescope', payload: { spacecraftId: 'jwst', label: NASA_SPACECRAFT_ASSETS.jwst.name } },
+  { alias: 'nancy grace roman space telescope', payload: { spacecraftId: 'roman', label: NASA_SPACECRAFT_ASSETS.roman.name } },
+  { alias: 'nancy grace roman', payload: { spacecraftId: 'roman', label: NASA_SPACECRAFT_ASSETS.roman.name } },
+  { alias: 'roman space telescope', payload: { spacecraftId: 'roman', label: NASA_SPACECRAFT_ASSETS.roman.name } },
+  { alias: 'roman telescope', payload: { spacecraftId: 'roman', label: NASA_SPACECRAFT_ASSETS.roman.name } },
+  { alias: 'roman', payload: { spacecraftId: 'roman', label: NASA_SPACECRAFT_ASSETS.roman.name } },
+  { alias: 'deep space climate observatory', payload: { spacecraftId: 'dscovr', label: NASA_SPACECRAFT_ASSETS.dscovr.name } },
+  { alias: 'dscovr', payload: { spacecraftId: 'dscovr', label: NASA_SPACECRAFT_ASSETS.dscovr.name } },
+  { alias: 'discover spacecraft', payload: { spacecraftId: 'dscovr', label: NASA_SPACECRAFT_ASSETS.dscovr.name } },
+  { alias: 'transiting exoplanet survey satellite', payload: { spacecraftId: 'tess', label: NASA_SPACECRAFT_ASSETS.tess.name } },
+  { alias: 'tess telescope', payload: { spacecraftId: 'tess', label: NASA_SPACECRAFT_ASSETS.tess.name } },
+  { alias: 'tess', payload: { spacecraftId: 'tess', label: NASA_SPACECRAFT_ASSETS.tess.name } },
+  { alias: 'cassini huygens', payload: { spacecraftId: 'cassini-huygens', label: NASA_SPACECRAFT_ASSETS['cassini-huygens'].name } },
+  { alias: 'cassini', payload: { spacecraftId: 'cassini-huygens', label: NASA_SPACECRAFT_ASSETS['cassini-huygens'].name } },
+  { alias: 'juno spacecraft', payload: { spacecraftId: 'juno', label: NASA_SPACECRAFT_ASSETS.juno.name } },
+  { alias: 'juno probe', payload: { spacecraftId: 'juno', label: NASA_SPACECRAFT_ASSETS.juno.name } },
+  { alias: 'juno', payload: { spacecraftId: 'juno', label: NASA_SPACECRAFT_ASSETS.juno.name } },
+  { alias: 'parker solar probe', payload: { spacecraftId: 'parker-solar-probe', label: NASA_SPACECRAFT_ASSETS['parker-solar-probe'].name } },
+  { alias: 'parker probe', payload: { spacecraftId: 'parker-solar-probe', label: NASA_SPACECRAFT_ASSETS['parker-solar-probe'].name } },
+  { alias: 'parker', payload: { spacecraftId: 'parker-solar-probe', label: NASA_SPACECRAFT_ASSETS['parker-solar-probe'].name } },
+  { alias: 'kepler space telescope', payload: { spacecraftId: 'kepler', label: NASA_SPACECRAFT_ASSETS.kepler.name } },
+  { alias: 'kepler telescope', payload: { spacecraftId: 'kepler', label: NASA_SPACECRAFT_ASSETS.kepler.name } },
+  { alias: 'kepler spacecraft', payload: { spacecraftId: 'kepler', label: NASA_SPACECRAFT_ASSETS.kepler.name } },
+];
+SPACECRAFT_ALIASES.sort((a, b) => b.alias.length - a.alias.length);
 
 for (const sys of STAR_SYSTEMS) {
   const sysAliases = new Set<string>([
@@ -902,6 +937,22 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandResult {
       summary: 'Focused on Voyager 1 interstellar probe',
       action: { type: 'focus-voyager', voyagerId: 'voyager-1', label: 'Voyager 1' },
     };
+  }
+
+  // 5b. NASA Spacecraft & Space Telescopes (9 craft, checked before generic bodies/systems)
+  for (const item of SPACECRAFT_ALIASES) {
+    if (containsPhrase(text, item.alias)) {
+      return {
+        matched: true,
+        transcript: trimmed,
+        summary: `Focused on ${item.payload.label}`,
+        action: {
+          type: 'focus-spacecraft',
+          spacecraftId: item.payload.spacecraftId,
+          label: item.payload.label,
+        },
+      };
+    }
   }
 
   // 6. Star Cluster

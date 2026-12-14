@@ -1,5 +1,236 @@
 import * as THREE from 'three';
-import type { NasaSpacecraftId } from '../data/nasa3dResources';
+import {
+  NASA_LAGRANGE_SPACECRAFT_IDS,
+  NASA_SPACECRAFT_ASSETS,
+  type NasaSpacecraftAsset,
+  type NasaSpacecraftId,
+} from '../data/nasa3dResources';
+
+export const TARGET_SPACECRAFT_LAP_SECONDS = 60;
+
+export type SpacecraftFocusSource = 'click' | 'search' | 'voice' | 'list' | 'xr';
+
+export interface SpacecraftSpeedOverride {
+  readonly craftId: NasaSpacecraftId;
+  readonly craftName: string;
+  readonly orbitPeriodLabel: string;
+  readonly previousTimeScaleDaysPerSec: number;
+  readonly slowedTimeScaleDaysPerSec: number;
+}
+
+export interface SpacecraftFocusTimeScaleResult {
+  readonly shouldSlow: boolean;
+  readonly targetTimeScaleDaysPerSec: number;
+  readonly previousTimeScaleDaysPerSec: number;
+  readonly secondsPerLapBefore: number;
+  readonly secondsPerLapAfter: number;
+  readonly craftName: string;
+  readonly orbitPeriodLabel: string;
+}
+
+export interface FocusSpacecraftActionHandlers {
+  readonly onSwitchToSolarSystem: () => void;
+  readonly onEnableLagrangeOverlay: () => void;
+  readonly onClearOtherSelections: () => void;
+  readonly onSelectCraft: (craftId: NasaSpacecraftId) => void;
+  readonly onTriggerCameraFocus: () => void;
+  readonly onSetTimeScale: (daysPerSec: number) => void;
+  readonly onSetSpeedOverride: (override: SpacecraftSpeedOverride | null) => void;
+}
+
+export interface FocusSpacecraftActionParams {
+  readonly craftId: NasaSpacecraftId;
+  readonly source: SpacecraftFocusSource;
+  readonly activeSystemId: string;
+  readonly currentTimeScaleDaysPerSec: number;
+  readonly defaultSolarTimeScaleDaysPerSec?: number;
+  readonly existingOverride: SpacecraftSpeedOverride | null;
+  readonly isXrPresenting?: boolean;
+  readonly focusCamera?: boolean;
+  readonly handlers: FocusSpacecraftActionHandlers;
+}
+
+export interface FocusSpacecraftActionOutcome {
+  readonly craftId: NasaSpacecraftId;
+  readonly source: SpacecraftFocusSource;
+  readonly isLagrangeCraft: boolean;
+  readonly cameraFocusTriggered: boolean;
+  readonly xrRigMoved: boolean;
+  readonly appliedTimeScaleDaysPerSec: number;
+  readonly speedOverride: SpacecraftSpeedOverride | null;
+}
+
+/**
+ * Formats an authentic, concise human-readable orbital period phrase for the
+ * time-slowdown chip (e.g. "95-minute orbit", "6.5-day orbit", "6-month halo orbit").
+ */
+export function formatSpacecraftOrbitPeriod(asset: NasaSpacecraftAsset): string {
+  if (asset.id === 'jwst' || asset.id === 'roman') {
+    return '6-month halo orbit';
+  }
+  if (asset.id === 'dscovr') {
+    return '6-month Lissajous orbit';
+  }
+  const periodDays = asset.orbitalPeriodDays ?? 10;
+  if (periodDays < 1) {
+    const mins = Math.round(periodDays * 1440);
+    return `${mins}-minute orbit`;
+  }
+  const rounded = Number.isInteger(periodDays)
+    ? String(periodDays)
+    : Number(periodDays.toFixed(1)).toString();
+  return `${rounded}-day orbit`;
+}
+
+/**
+ * Computes whether focusing `craftId` at `currentTimeScaleDaysPerSec` would make
+ * one orbit complete in under 60 seconds, and if so returns the exact slowed
+ * `timeScaleDaysPerSec` so one lap takes ~60 seconds while keeping the shared
+ * simulation clock in step for all bodies.
+ */
+export function computeSpacecraftFocusTimeScale(
+  craftId: NasaSpacecraftId,
+  currentTimeScaleDaysPerSec: number,
+  targetLapSeconds: number = TARGET_SPACECRAFT_LAP_SECONDS
+): SpacecraftFocusTimeScaleResult {
+  const asset = NASA_SPACECRAFT_ASSETS[craftId];
+  const craftName = asset.shortLabel || asset.name;
+  const orbitPeriodLabel = formatSpacecraftOrbitPeriod(asset);
+  const periodDays = Math.max(1e-4, asset.orbitalPeriodDays ?? 10);
+  const absSpeed = Math.abs(currentTimeScaleDaysPerSec);
+
+  if (absSpeed <= 1e-6) {
+    return {
+      shouldSlow: false,
+      targetTimeScaleDaysPerSec: currentTimeScaleDaysPerSec,
+      previousTimeScaleDaysPerSec: currentTimeScaleDaysPerSec,
+      secondsPerLapBefore: Infinity,
+      secondsPerLapAfter: Infinity,
+      craftName,
+      orbitPeriodLabel,
+    };
+  }
+
+  const secondsPerLapBefore = periodDays / absSpeed;
+  if (secondsPerLapBefore < targetLapSeconds) {
+    const sign = currentTimeScaleDaysPerSec < 0 ? -1 : 1;
+    const slowedAbs = periodDays / targetLapSeconds;
+    const targetTimeScaleDaysPerSec = sign * slowedAbs;
+    return {
+      shouldSlow: true,
+      targetTimeScaleDaysPerSec,
+      previousTimeScaleDaysPerSec: currentTimeScaleDaysPerSec,
+      secondsPerLapBefore,
+      secondsPerLapAfter: periodDays / Math.abs(targetTimeScaleDaysPerSec),
+      craftName,
+      orbitPeriodLabel,
+    };
+  }
+
+  return {
+    shouldSlow: false,
+    targetTimeScaleDaysPerSec: currentTimeScaleDaysPerSec,
+    previousTimeScaleDaysPerSec: currentTimeScaleDaysPerSec,
+    secondsPerLapBefore,
+    secondsPerLapAfter: secondsPerLapBefore,
+    craftName,
+    orbitPeriodLabel,
+  };
+}
+
+/**
+ * Formats the plain-language notice shown near the time controls when time has
+ * been automatically slowed to follow a fast-orbiting spacecraft.
+ */
+export function formatSpacecraftSlowChipText(override: SpacecraftSpeedOverride): string {
+  return `Time slowed to follow ${override.craftName} (${override.orbitPeriodLabel})`;
+}
+
+/**
+ * Comfort invariant for WebXR headsets (Vision Pro, Android XR, Meta Quest, Pico):
+ * focusing a spacecraft NEVER teleports or moves the XR rig.
+ */
+export function shouldMoveXrRigOnSpacecraftFocus(): boolean {
+  return false;
+}
+
+/**
+ * Single unified entry point used by 3D click, search bar, voice commands,
+ * spacecraft lists, and WebXR selection to focus any of the 9 NASA spacecraft.
+ */
+export function focusSpacecraftAction(
+  params: FocusSpacecraftActionParams
+): FocusSpacecraftActionOutcome {
+  const {
+    craftId,
+    source,
+    activeSystemId,
+    currentTimeScaleDaysPerSec,
+    defaultSolarTimeScaleDaysPerSec = 5.0,
+    existingOverride,
+    isXrPresenting = false,
+    focusCamera,
+    handlers,
+  } = params;
+
+  const isLagrangeCraft = NASA_LAGRANGE_SPACECRAFT_IDS.includes(craftId);
+  const switchingToSolar = activeSystemId !== 'solar';
+
+  if (switchingToSolar) {
+    handlers.onSwitchToSolarSystem();
+  }
+
+  if (isLagrangeCraft) {
+    handlers.onEnableLagrangeOverlay();
+  }
+
+  handlers.onClearOtherSelections();
+
+  const baselineSpeed = switchingToSolar
+    ? defaultSolarTimeScaleDaysPerSec
+    : existingOverride
+      ? existingOverride.previousTimeScaleDaysPerSec
+      : currentTimeScaleDaysPerSec;
+
+  const speedPlan = computeSpacecraftFocusTimeScale(craftId, baselineSpeed);
+  let nextOverride: SpacecraftSpeedOverride | null = null;
+  let appliedSpeed = baselineSpeed;
+
+  if (speedPlan.shouldSlow) {
+    nextOverride = {
+      craftId,
+      craftName: speedPlan.craftName,
+      orbitPeriodLabel: speedPlan.orbitPeriodLabel,
+      previousTimeScaleDaysPerSec: baselineSpeed,
+      slowedTimeScaleDaysPerSec: speedPlan.targetTimeScaleDaysPerSec,
+    };
+    appliedSpeed = speedPlan.targetTimeScaleDaysPerSec;
+    handlers.onSetTimeScale(appliedSpeed);
+    handlers.onSetSpeedOverride(nextOverride);
+  } else if (existingOverride || switchingToSolar) {
+    handlers.onSetTimeScale(baselineSpeed);
+    handlers.onSetSpeedOverride(null);
+  }
+
+  handlers.onSelectCraft(craftId);
+
+  const inXr = isXrPresenting || source === 'xr';
+  const wantsCameraFocus = focusCamera ?? !inXr;
+  const shouldTriggerCamera = wantsCameraFocus && !inXr;
+  if (shouldTriggerCamera) {
+    handlers.onTriggerCameraFocus();
+  }
+
+  return {
+    craftId,
+    source,
+    isLagrangeCraft,
+    cameraFocusTriggered: shouldTriggerCamera,
+    xrRigMoved: shouldMoveXrRigOnSpacecraftFocus(),
+    appliedTimeScaleDaysPerSec: appliedSpeed,
+    speedOverride: nextOverride,
+  };
+}
 
 export interface SpacecraftPickCandidate {
   readonly id: NasaSpacecraftId;

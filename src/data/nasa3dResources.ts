@@ -284,6 +284,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     statusKind: 'operating',
     sources: ['NASA', 'ESA', 'CSA', 'STScI'],
     colorHex: '#f59e0b',
+    orbitalPeriodDays: 180,
     sceneScale: 1.55,
   },
   roman: {
@@ -327,6 +328,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     statusKind: 'commissioning',
     sources: ['NASA Goddard', 'STScI'],
     colorHex: '#c084fc',
+    orbitalPeriodDays: 180,
     sceneScale: 1.4,
   },
   dscovr: {
@@ -364,6 +366,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     statusKind: 'unconfirmed',
     sources: ['NOAA SWPC', 'NASA EPIC'],
     colorHex: '#38bdf8',
+    orbitalPeriodDays: 180,
     sceneScale: 1.2,
   },
   'parker-solar-probe': {
@@ -441,7 +444,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     colorHex: '#60a5fa',
     orbitRadiusFactor: 1.52,
     inclinationDeg: 28.5,
-    orbitalPeriodDays: 1.8,
+    orbitalPeriodDays: 95 / 1440,
     sceneScale: 0.62,
   },
   tess: {

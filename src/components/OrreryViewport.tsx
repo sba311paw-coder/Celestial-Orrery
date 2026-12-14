@@ -436,6 +436,7 @@ import {
   pickSpacecraftAtScreenPoint,
   pickSpacecraftFromWorldRay,
   PlanetDiskOccluder,
+  SpacecraftFocusSource,
   SpacecraftPickCandidate,
 } from '../three/spacecraftPicking';
 import {
@@ -443,6 +444,10 @@ import {
   BuiltXrInfoPanel,
   XrInfoPanelActionResult,
 } from '../three/xrInfoPanel';
+import {
+  buildXrCraftDirectionArrow,
+  BuiltXrCraftDirectionArrow,
+} from '../three/xrCraftDirectionArrow';
 import { buildXrComfortFade, BuiltXrComfortFade } from '../three/xrComfortFade';
 import {
   buildRealSizeShowcase,
@@ -613,7 +618,10 @@ export interface OrreryViewportProps {
   selectedNasaSpacecraftId?: NasaSpacecraftId | null;
   realSizeSpacecraftId?: NasaSpacecraftId | null;
   nasaSpacecraftFocusSignal?: number;
-  onSelectNasaSpacecraft?: (spacecraftId: NasaSpacecraftId | null) => void;
+  onSelectNasaSpacecraft?: (
+    spacecraftId: NasaSpacecraftId | null,
+    options?: { focusCamera?: boolean; source?: SpacecraftFocusSource }
+  ) => void;
   customSmallBodies?: CustomSmallBody[];
   customBodyDraftPreview?: CustomSmallBodyDraft | null;
   selectedCustomBodyId?: string | null;
@@ -2026,11 +2034,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     xrRig.add(xrInfoPanel.root);
     let lastXrInfoCardRef: FormattedInfoCard | null = null;
 
+    // Small 3D direction arrow toward a focused spacecraft when it leaves the viewer's field of view
+    const xrCraftDirectionArrow: BuiltXrCraftDirectionArrow = buildXrCraftDirectionArrow();
+    xrRig.add(xrCraftDirectionArrow.root);
+
     // Head-locked comfort fade-to-dark veil for automatic XR transitions (works in VR & AR passthrough)
     const xrComfortFade: BuiltXrComfortFade = buildXrComfortFade();
     xrRig.add(xrComfortFade.mesh);
 
     const _xrHeadPosRig = new THREE.Vector3();
+    const _xrHeadPosWorld = new THREE.Vector3();
+    const _xrCraftPosWorld = new THREE.Vector3();
     const _xrHeadFwdRig = new THREE.Vector3();
     const _xrHeadQuatRig = new THREE.Quaternion();
     const _xrRigInvQuat = new THREE.Quaternion();
@@ -2764,8 +2778,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let prevTrackedCustomBodyId: string | null = null;
     const _nasaCraftPickVec = new THREE.Vector3();
     const _nasaCraftFocusPos = new THREE.Vector3();
+    const _nasaCraftHostPos = new THREE.Vector3();
+    const _nasaCraftRelPos = new THREE.Vector3();
     const _nasaCraftDeltaPos = new THREE.Vector3();
+    const _nasaCraftTargetErr = new THREE.Vector3();
     const prevNasaCraftPos = new THREE.Vector3();
+    const prevNasaCraftHostPos = new THREE.Vector3();
+    const prevNasaCraftRelPos = new THREE.Vector3();
     let prevTrackedNasaCraftId: NasaSpacecraftId | null = null;
     let orbitAnimElapsedSec = 0;
     const _beltAsteroidPos = new THREE.Vector3();
@@ -3896,7 +3915,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             isTouch: e.pointerType === 'touch',
           });
           if (craftHit) {
-            propsRef.current.onSelectNasaSpacecraft?.(craftHit.id);
+            propsRef.current.onSelectNasaSpacecraft?.(craftHit.id, {
+              focusCamera: true,
+              source: 'click',
+            });
             return;
           }
         }
@@ -5834,6 +5856,64 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         nasaMissionsOverlay.root.visible = false;
       }
 
+      // Update Sun–Earth L1–L5 Spacecraft & Marker Icons Overlay BEFORE camera/XR tracking
+      // so JWST, Roman, and DSCOVR have exact same-frame coordinates before controls.update() and render()
+      let sunEarthLagrangeActive = false;
+      let sunEarthPlanetData: CelestialBodyData | null = null;
+      let sunEarthSepAU = 1.0;
+      let sunEarthVelocityKmS: number | undefined = undefined;
+      if (curShowSunEarthLagrange && curSys.id === 'solar') {
+        let earthBuilt: BuiltPlanet | null = null;
+        for (let i = 0; i < builtPlanets.length; i++) {
+          if (builtPlanets[i].data.id === 'earth') {
+            earthBuilt = builtPlanets[i];
+            break;
+          }
+        }
+        if (earthBuilt) {
+          sunEarthPlanetData = earthBuilt.data;
+          const earthPhaseDays = phaseOffsetDegToDays(
+            earthBuilt.data.orbitalPeriodDays,
+            orbitPhaseOffsetsRef.current['earth'] ?? 0
+          );
+          const earthEffectiveDays =
+            curLightTravelDelay && liveTelemetry['earth']?.lightDelay
+              ? liveTelemetry['earth'].lightDelay.retardedSimDays
+              : simDays + earthPhaseDays;
+          const earthCurState = computeKeplerianState(
+            earthBuilt.data,
+            earthEffectiveDays,
+            curSys.starMassSolar
+          );
+          sunEarthSepAU = earthCurState.distanceAU;
+          sunEarthVelocityKmS = earthCurState.velocityKmS;
+          const earthAhead = computeKeplerianState(
+            earthBuilt.data,
+            earthEffectiveDays + 0.365,
+            curSys.starMassSolar
+          );
+          const lunaOrbitR = earthBuilt.data.moons?.[0]?.orbitRadiusScene ?? 2.35;
+          sunEarthLagrangeActive = sunEarthLagrangeOverlay.update(
+            earthBuilt.root.position,
+            earthAhead,
+            earthBuilt.data.visualRadius,
+            lunaOrbitR,
+            camera.position,
+            selectedSunEarthLPointRef.current,
+            elapsed,
+            curShowLagrangePath,
+            Boolean(prefersReducedMotion),
+            hoveredLagrangeRef.current?.pointId ?? null,
+            earthEffectiveDays
+          );
+          sunEarthLagrangeOverlay.root.visible = sunEarthLagrangeActive;
+        } else {
+          sunEarthLagrangeOverlay.root.visible = false;
+        }
+      } else {
+        sunEarthLagrangeOverlay.root.visible = false;
+      }
+
       if (gravityWellVis && gravityWellOverlay) {
         gravityWellOverlay.update(gravityPosScratch, elapsed);
       }
@@ -6000,6 +6080,45 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
           xrInfoPanel.setHoveredButton(hoveredBtn?.buttonId ?? null);
+        }
+
+        // WebXR off-screen craft direction arrow (points toward focused craft if it leaves FOV; xrRig never moves)
+        if (
+          curSelectedNasaSpacecraftId &&
+          curSys.id === 'solar' &&
+          !propsRef.current.realSizeSpacecraftId &&
+          (propsRef.current.interiorJourneyStep ?? null) === null
+        ) {
+          const isXrLagrangeCraft = NASA_LAGRANGE_SPACECRAFT_IDS.includes(
+            curSelectedNasaSpacecraftId
+          );
+          const hasXrCraftPos = isXrLagrangeCraft
+            ? sunEarthLagrangeOverlay.root.visible &&
+              sunEarthLagrangeOverlay.getSpacecraftPosition(
+                curSelectedNasaSpacecraftId,
+                _xrCraftPosWorld
+              )
+            : Boolean(nasaMissionsOverlay) &&
+              nasaMissionsOverlay!.root.visible &&
+              nasaMissionsOverlay!.getSpacecraftPosition(
+                curSelectedNasaSpacecraftId,
+                _xrCraftPosWorld
+              );
+          if (hasXrCraftPos) {
+            xrCam.getWorldPosition(_xrHeadPosWorld);
+            xrCraftDirectionArrow.update({
+              headPosWorld: _xrHeadPosWorld,
+              headQuatWorld: _xrHeadQuatRig,
+              craftPosWorld: _xrCraftPosWorld,
+              rigInvMatrixWorld: _xrRigInvMat,
+              rigInvQuatWorld: _xrRigInvQuat,
+              accentHex: NASA_SPACECRAFT_ASSETS[curSelectedNasaSpacecraftId]?.colorHex,
+            });
+          } else {
+            xrCraftDirectionArrow.hide();
+          }
+        } else {
+          xrCraftDirectionArrow.hide();
         }
 
         // Step head-locked comfort fade-to-dark veil
@@ -6305,6 +6424,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       } else {
         xrSpatialMenu.root.visible = false;
         xrInfoPanel.root.visible = false;
+        xrCraftDirectionArrow.hide();
         xrComfortFade.mesh.visible = false;
         let focusedParallaxStarPos: THREE.Vector3 | null = null;
         let focusedParallaxViewDist = 34;
@@ -6857,26 +6977,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               ? curSys.id === 'solar' &&
                 curShowSunEarthLagrange &&
                 sunEarthLagrangeOverlay.root.visible &&
-                sunEarthLagrangeOverlay.getSpacecraftPosition(craftReqId, _nasaCraftFocusPos)
+                sunEarthLagrangeOverlay.getSpacecraftFrameState(
+                  craftReqId,
+                  _nasaCraftHostPos,
+                  _nasaCraftRelPos,
+                  _nasaCraftFocusPos
+                )
               : nasaFleetActive &&
                 Boolean(nasaMissionsOverlay) &&
-                nasaMissionsOverlay!.getSpacecraftPosition(craftReqId, _nasaCraftFocusPos);
+                nasaMissionsOverlay!.getSpacecraftFrameState(
+                  craftReqId,
+                  _nasaCraftHostPos,
+                  _nasaCraftRelPos,
+                  _nasaCraftFocusPos
+                );
             if (hasPosition) {
               pendingNasaSpacecraftFocusRef.current = null;
               const asset = NASA_SPACECRAFT_ASSETS[craftReqId];
-              const hostInfo =
-                nasaFleetHosts[asset.hostId] ??
-                (isLagrangeCraft ? nasaFleetHosts['earth'] : undefined);
               cameraFlightRef.current.customGoalTarget.copy(_nasaCraftFocusPos);
-              if (hostInfo) {
-                _galaxyDirScratch.subVectors(_nasaCraftFocusPos, hostInfo.position);
+              if (_nasaCraftRelPos.lengthSq() > 1e-4) {
+                _galaxyDirScratch.copy(_nasaCraftRelPos).normalize();
               } else {
                 _galaxyDirScratch.copy(_nasaCraftFocusPos);
-              }
-              if (_galaxyDirScratch.lengthSq() < 0.001) {
-                _galaxyDirScratch.set(0.5, 0.25, 0.8).normalize();
-              } else {
-                _galaxyDirScratch.normalize();
+                if (_galaxyDirScratch.lengthSq() < 0.001) {
+                  _galaxyDirScratch.set(0.5, 0.25, 0.8).normalize();
+                } else {
+                  _galaxyDirScratch.normalize();
+                }
               }
               _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
               if (_galaxyTanScratch.lengthSq() < 0.001) {
@@ -6894,11 +7021,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               cameraFlightRef.current.useCustomGoal = true;
               cameraFlightRef.current.pendingInit = true;
               prevNasaCraftPos.copy(_nasaCraftFocusPos);
+              prevNasaCraftHostPos.copy(_nasaCraftHostPos);
+              prevNasaCraftRelPos.copy(_nasaCraftRelPos);
               prevTrackedNasaCraftId = craftReqId;
             }
           }
 
-          // Continuously track focused NASA orbiting or Sun-Earth L1/L2 spacecraft (e.g. Hubble, JWST, Roman)
+          // Smooth host-relative camera follow for focused NASA orbiting or Sun-Earth L1/L2 spacecraft.
+          // Runs in the same frame after both overlays update and before controls.update() / render().
+          // User keeps full orbit/zoom control around the craft; follow ends cleanly on exit or new selection.
           const isTrackedLagrangeCraft = Boolean(
             curSelectedNasaSpacecraftId &&
               NASA_LAGRANGE_SPACECRAFT_IDS.includes(curSelectedNasaSpacecraftId)
@@ -6907,31 +7038,42 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             curSelectedNasaSpacecraftId &&
               NASA_ORBITING_FLEET_IDS.includes(curSelectedNasaSpacecraftId)
           );
+          const activeRealSizeCraftId = propsRef.current.realSizeSpacecraftId ?? null;
           if (
             curSelectedNasaSpacecraftId &&
             (isTrackedFleetCraft || isTrackedLagrangeCraft) &&
-            !curFocus
+            !curFocus &&
+            !activeRealSizeCraftId
           ) {
             const trackedOk = isTrackedLagrangeCraft
               ? curSys.id === 'solar' &&
                 curShowSunEarthLagrange &&
                 sunEarthLagrangeOverlay.root.visible &&
-                sunEarthLagrangeOverlay.getSpacecraftPosition(
+                sunEarthLagrangeOverlay.getSpacecraftFrameState(
                   curSelectedNasaSpacecraftId,
+                  _nasaCraftHostPos,
+                  _nasaCraftRelPos,
                   _nasaCraftFocusPos
                 )
               : nasaFleetActive &&
                 Boolean(nasaMissionsOverlay) &&
-                nasaMissionsOverlay!.getSpacecraftPosition(
+                nasaMissionsOverlay!.getSpacecraftFrameState(
                   curSelectedNasaSpacecraftId,
+                  _nasaCraftHostPos,
+                  _nasaCraftRelPos,
                   _nasaCraftFocusPos
                 );
             if (trackedOk) {
-              const nearCraft =
-                camera.position.distanceTo(_nasaCraftFocusPos) < 28 ||
-                cameraFlightRef.current.active;
-              if (prevTrackedNasaCraftId === curSelectedNasaSpacecraftId && nearCraft) {
-                _nasaCraftDeltaPos.subVectors(_nasaCraftFocusPos, prevNasaCraftPos);
+              if (prevTrackedNasaCraftId === curSelectedNasaSpacecraftId) {
+                // Separate host + relative deltas to prevent float cancellation jitter at large radii
+                _nasaCraftDeltaPos.set(
+                  (_nasaCraftHostPos.x - prevNasaCraftHostPos.x) +
+                    (_nasaCraftRelPos.x - prevNasaCraftRelPos.x),
+                  (_nasaCraftHostPos.y - prevNasaCraftHostPos.y) +
+                    (_nasaCraftRelPos.y - prevNasaCraftRelPos.y),
+                  (_nasaCraftHostPos.z - prevNasaCraftHostPos.z) +
+                    (_nasaCraftRelPos.z - prevNasaCraftRelPos.z)
+                );
                 if (_nasaCraftDeltaPos.lengthSq() < 1600) {
                   if (cameraFlightRef.current.active && cameraFlightRef.current.useCustomGoal) {
                     cameraFlightRef.current.customGoalTarget.add(_nasaCraftDeltaPos);
@@ -6940,17 +7082,29 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     !cameraFlightRef.current.active &&
                     !cameraFlightRef.current.pendingInit
                   ) {
+                    // Carry target & camera with the craft's exact host+orbit displacement
                     controls.target.add(_nasaCraftDeltaPos);
                     camera.position.add(_nasaCraftDeltaPos);
+                    // Smoothly damp any residual centering offset without fighting user orbit/zoom
+                    _nasaCraftTargetErr.subVectors(_nasaCraftFocusPos, controls.target);
+                    const errLenSq = _nasaCraftTargetErr.lengthSq();
+                    if (errLenSq > 1e-8 && errLenSq < 900) {
+                      const dampAlpha = 1 - Math.exp(-Math.min(dt, 0.05) * 12);
+                      _nasaCraftTargetErr.multiplyScalar(dampAlpha);
+                      controls.target.add(_nasaCraftTargetErr);
+                      camera.position.add(_nasaCraftTargetErr);
+                    }
                   }
                 }
               }
               prevNasaCraftPos.copy(_nasaCraftFocusPos);
+              prevNasaCraftHostPos.copy(_nasaCraftHostPos);
+              prevNasaCraftRelPos.copy(_nasaCraftRelPos);
               prevTrackedNasaCraftId = curSelectedNasaSpacecraftId;
             } else {
               prevTrackedNasaCraftId = null;
             }
-          } else if (!curSelectedNasaSpacecraftId || curFocus) {
+          } else if (!curSelectedNasaSpacecraftId || curFocus || activeRealSizeCraftId) {
             prevTrackedNasaCraftId = null;
           }
 
@@ -8091,62 +8245,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      // Update Sun–Earth L1–L5 Subtle Marker Icons Overlay (Solar System)
-      let sunEarthLagrangeActive = false;
-      let sunEarthPlanetData: CelestialBodyData | null = null;
-      let sunEarthSepAU = 1.0;
-      let sunEarthVelocityKmS: number | undefined = undefined;
-      if (curShowSunEarthLagrange && curSys.id === 'solar') {
-        let earthBuilt: BuiltPlanet | null = null;
-        for (let i = 0; i < builtPlanets.length; i++) {
-          if (builtPlanets[i].data.id === 'earth') {
-            earthBuilt = builtPlanets[i];
-            break;
-          }
-        }
-        if (earthBuilt) {
-          sunEarthPlanetData = earthBuilt.data;
-          const earthPhaseDays = phaseOffsetDegToDays(
-            earthBuilt.data.orbitalPeriodDays,
-            orbitPhaseOffsetsRef.current['earth'] ?? 0
-          );
-          const earthEffectiveDays =
-            curLightTravelDelay && liveTelemetry['earth']?.lightDelay
-              ? liveTelemetry['earth'].lightDelay.retardedSimDays
-              : simDays + earthPhaseDays;
-          const earthCurState = computeKeplerianState(
-            earthBuilt.data,
-            earthEffectiveDays,
-            curSys.starMassSolar
-          );
-          sunEarthSepAU = earthCurState.distanceAU;
-          sunEarthVelocityKmS = earthCurState.velocityKmS;
-          const earthAhead = computeKeplerianState(
-            earthBuilt.data,
-            earthEffectiveDays + 0.365,
-            curSys.starMassSolar
-          );
-          const lunaOrbitR = earthBuilt.data.moons?.[0]?.orbitRadiusScene ?? 2.35;
-          sunEarthLagrangeActive = sunEarthLagrangeOverlay.update(
-            earthBuilt.root.position,
-            earthAhead,
-            earthBuilt.data.visualRadius,
-            lunaOrbitR,
-            camera.position,
-            selectedSunEarthLPointRef.current,
-            elapsed,
-            curShowLagrangePath,
-            Boolean(prefersReducedMotion),
-            hoveredLagrangePointId,
-            earthEffectiveDays
-          );
-          sunEarthLagrangeOverlay.root.visible = sunEarthLagrangeActive;
-        } else {
-          sunEarthLagrangeOverlay.root.visible = false;
-        }
-      } else {
-        sunEarthLagrangeOverlay.root.visible = false;
-      }
+      // (sunEarthLagrangeOverlay already updated earlier in the frame before camera/XR tracking)
 
       // Update Lagrange Point Path Mission Trajectory & Stability Regions Overlay
       const lagrangePathPlanet = curShowLagrangePath
@@ -12452,7 +12551,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             planetOccluders: _planetDiskOccluders,
           });
           if (xrCraftHit) {
-            propsRef.current.onSelectNasaSpacecraft?.(xrCraftHit.id);
+            propsRef.current.onSelectNasaSpacecraft?.(xrCraftHit.id, {
+              focusCamera: false,
+              source: 'xr',
+            });
             return;
           }
         }
@@ -13167,6 +13269,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       xrSpatialMenu.dispose();
       xrInfoPanel.dispose();
+      xrCraftDirectionArrow.dispose();
       xrComfortFade.dispose();
       if (xrRig.parent !== scene) {
         scene.add(xrRig);
@@ -13744,7 +13847,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   e.stopPropagation();
                   if (e.button === 0) {
                     labelPointerHandledRef.current = true;
-                    onSelectNasaSpacecraft?.(craftId);
+                    onSelectNasaSpacecraft?.(craftId, {
+                      focusCamera: true,
+                      source: 'click',
+                    });
                   }
                 }}
                 onClick={() => {
@@ -13752,7 +13858,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     labelPointerHandledRef.current = false;
                     return;
                   }
-                  onSelectNasaSpacecraft?.(craftId);
+                  onSelectNasaSpacecraft?.(craftId, {
+                    focusCamera: true,
+                    source: 'click',
+                  });
                 }}
                 title={`${craft.name} (${craft.orbitDescription}) — Click to open info card`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}

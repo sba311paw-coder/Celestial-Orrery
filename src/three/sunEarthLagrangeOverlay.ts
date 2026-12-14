@@ -31,6 +31,13 @@ export interface BuiltSunEarthLagrangeOverlay {
   root: THREE.Group;
   markers: ReadonlyArray<BuiltSunEarthLagrangeMarker>;
   getSpacecraftPosition: (id: NasaSpacecraftId, out: THREE.Vector3) => boolean;
+  /** Populates Earth host position, craft offset relative to Earth, and world position (for jitter-free camera follow) */
+  getSpacecraftFrameState: (
+    id: NasaSpacecraftId,
+    outHostPos: THREE.Vector3,
+    outRelPos: THREE.Vector3,
+    outWorldPos: THREE.Vector3
+  ) => boolean;
   getSpacecraftPickCandidates: (out: SpacecraftPickCandidate[]) => void;
   update: (
     earthPos: { x: number; y: number; z: number },
@@ -303,6 +310,12 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
   ownedProceduralGroups.push(romanModel);
   root.add(romanPivot);
 
+  const craftHostEarthPos = new THREE.Vector3();
+  const craftRelPositions: Partial<Record<NasaSpacecraftId, THREE.Vector3>> = {
+    dscovr: new THREE.Vector3(),
+    jwst: new THREE.Vector3(),
+    roman: new THREE.Vector3(),
+  };
   const craftWorldPositions: Partial<Record<NasaSpacecraftId, THREE.Vector3>> = {
     dscovr: new THREE.Vector3(),
     jwst: new THREE.Vector3(),
@@ -548,6 +561,7 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
       const s = baseScale * gentleBreath;
       m.sprite.scale.set(s, s, 1);
 
+      craftHostEarthPos.set(earthPos.x, earthPos.y, earthPos.z);
       let closeFade = 1.0;
       if (m.spacecraftPivot) {
         if (m.meta.id === 'L2' && hJwst && hEarth) {
@@ -560,14 +574,33 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
             m.position.z - earthPos.z
           );
           const scale = l2DistScene / 0.01;
+          const relX = dx * scale;
+          const relY = dz * scale;
+          const relZ = dy * scale;
+          craftRelPositions.jwst?.set(relX, relY, relZ);
           m.spacecraftPivot.position.set(
-            earthPos.x + dx * scale,
-            earthPos.y + dz * scale,
-            earthPos.z + dy * scale
+            earthPos.x + relX,
+            earthPos.y + relY,
+            earthPos.z + relZ
           );
         } else {
-          const bob = reducedMotion ? 0 : Math.sin(elapsedSec * 1.4 + i * 1.7) * 0.14;
-          m.spacecraftPivot.position.set(m.position.x, m.position.y + bob, m.position.z);
+          // Real ~180-day halo/Lissajous phase driven solely by simDays (zero drift when paused or reduced-motion)
+          const craftIdForPoint: NasaSpacecraftId = m.meta.id === 'L1' ? 'dscovr' : 'jwst';
+          const haloPeriodDays = NASA_SPACECRAFT_ASSETS[craftIdForPoint].orbitalPeriodDays ?? 180;
+          const haloPhase =
+            reducedMotion || typeof simDays !== 'number'
+              ? 0
+              : (simDays / haloPeriodDays) * Math.PI * 2;
+          const bob = reducedMotion ? 0 : Math.sin(haloPhase + i * 1.7) * 0.14;
+          const relX = m.position.x - earthPos.x;
+          const relY = m.position.y - earthPos.y + bob;
+          const relZ = m.position.z - earthPos.z;
+          craftRelPositions[craftIdForPoint]?.set(relX, relY, relZ);
+          m.spacecraftPivot.position.set(
+            earthPos.x + relX,
+            earthPos.y + relY,
+            earthPos.z + relZ
+          );
         }
         m.spacecraftPivot.lookAt(_originVec);
         const craftScale =
@@ -582,14 +615,26 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
           craftWorldPositions.jwst?.copy(m.spacecraftPivot.position);
           jwstCandidate.radiusScene = 0.92 * craftScale;
           jwstCandidate.meshRoot = m.spacecraftPivot;
-          // Position Nancy Grace Roman Space Telescope on a companion L2 halo offset beside JWST
-          const romanPhase = reducedMotion ? 0.8 : elapsedSec * 0.55 + 0.8;
-          const sideOffset = 1.45;
-          const vertOffset = 0.55 + Math.sin(romanPhase) * 0.14;
-          romanPivot.position
-            .copy(m.position)
-            .addScaledVector(_tVec, sideOffset)
-            .addScaledVector(_nVec, vertOffset);
+          // Position Nancy Grace Roman Space Telescope on its real ~180-day L2 quasi-halo orbit beside JWST
+          const romanPeriodDays = NASA_SPACECRAFT_ASSETS.roman.orbitalPeriodDays ?? 180;
+          const romanPhase =
+            reducedMotion || typeof simDays !== 'number'
+              ? 0.8
+              : (simDays / romanPeriodDays) * Math.PI * 2 + 0.8;
+          const sideOffset = 1.45 + (reducedMotion ? 0 : Math.cos(romanPhase) * 0.16);
+          const vertOffset = 0.55 + (reducedMotion ? 0 : Math.sin(romanPhase) * 0.14);
+          const romanRelX =
+            m.position.x - earthPos.x + _tVec.x * sideOffset + _nVec.x * vertOffset;
+          const romanRelY =
+            m.position.y - earthPos.y + _tVec.y * sideOffset + _nVec.y * vertOffset;
+          const romanRelZ =
+            m.position.z - earthPos.z + _tVec.z * sideOffset + _nVec.z * vertOffset;
+          craftRelPositions.roman?.set(romanRelX, romanRelY, romanRelZ);
+          romanPivot.position.set(
+            earthPos.x + romanRelX,
+            earthPos.y + romanRelY,
+            earthPos.z + romanRelZ
+          );
           // Orient Roman's flat dark solar panel & sunshade (+Z) toward the Sun
           romanPivot.lookAt(_originVec);
           const dCamRoman = Math.max(1.5, cameraPos.distanceTo(romanPivot.position));
@@ -671,6 +716,22 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     return true;
   };
 
+  const getSpacecraftFrameState = (
+    id: NasaSpacecraftId,
+    outHostPos: THREE.Vector3,
+    outRelPos: THREE.Vector3,
+    outWorldPos: THREE.Vector3
+  ): boolean => {
+    if (!root.visible) return false;
+    const pos = craftWorldPositions[id];
+    const rel = craftRelPositions[id];
+    if (!pos || !rel) return false;
+    outHostPos.copy(craftHostEarthPos);
+    outRelPos.copy(rel);
+    outWorldPos.copy(pos);
+    return true;
+  };
+
   const getSpacecraftPickCandidates = (out: SpacecraftPickCandidate[]): void => {
     if (!root.visible) return;
     out.push(dscovrCandidate, jwstCandidate, romanCandidate);
@@ -692,6 +753,7 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     root,
     markers,
     getSpacecraftPosition,
+    getSpacecraftFrameState,
     getSpacecraftPickCandidates,
     update,
     dispose,

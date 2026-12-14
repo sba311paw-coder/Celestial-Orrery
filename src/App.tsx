@@ -121,6 +121,11 @@ import {
   FormattedInfoCard,
 } from './data/infoCardFormatter';
 import type { XrInfoPanelActionResult } from './three/xrInfoPanel';
+import {
+  focusSpacecraftAction,
+  type SpacecraftFocusSource,
+  type SpacecraftSpeedOverride,
+} from './three/spacecraftPicking';
 import { OfflineBanner } from './components/OfflineBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
@@ -576,11 +581,44 @@ export default function App() {
   const [realSizeSpacecraftId, setRealSizeSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
   const [nasaSpacecraftFocusSignal, setNasaSpacecraftFocusSignal] = useState<number>(0);
+  const [spacecraftSpeedOverride, setSpacecraftSpeedOverride] =
+    useState<SpacecraftSpeedOverride | null>(null);
+  const spacecraftSpeedOverrideRef = useRef<SpacecraftSpeedOverride | null>(null);
+  spacecraftSpeedOverrideRef.current = spacecraftSpeedOverride;
+
+  const clearSpacecraftSpeedOverride = useCallback(() => {
+    spacecraftSpeedOverrideRef.current = null;
+    setSpacecraftSpeedOverride(null);
+  }, []);
+
+  const restoreSpacecraftSpeedIfNeeded = useCallback(() => {
+    const active = spacecraftSpeedOverrideRef.current;
+    if (!active) return;
+    spacecraftSpeedOverrideRef.current = null;
+    setSpacecraftSpeedOverride(null);
+    setTimeScaleDaysPerSec(active.previousTimeScaleDaysPerSec);
+  }, []);
+
+  const handleManualTimeScaleChange = useCallback(
+    (nextSpeed: number) => {
+      clearSpacecraftSpeedOverride();
+      setTimeScaleDaysPerSec(nextSpeed);
+    },
+    [clearSpacecraftSpeedOverride]
+  );
+
   useEffect(() => {
-    if (!selectedNasaSpacecraftId || realSizeSpacecraftId !== selectedNasaSpacecraftId) {
+    if (!selectedNasaSpacecraftId) {
+      setRealSizeSpacecraftId(null);
+      if (spacecraftSpeedOverrideRef.current) {
+        restoreSpacecraftSpeedIfNeeded();
+      }
+      return;
+    }
+    if (realSizeSpacecraftId !== selectedNasaSpacecraftId) {
       setRealSizeSpacecraftId(null);
     }
-  }, [selectedNasaSpacecraftId, realSizeSpacecraftId]);
+  }, [selectedNasaSpacecraftId, realSizeSpacecraftId, restoreSpacecraftSpeedIfNeeded]);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() =>
     loadDockCollapsedPreference()
   );
@@ -1488,6 +1526,8 @@ export default function App() {
         );
         return matched ? prev : null;
       });
+      clearSpacecraftSpeedOverride();
+      setSelectedNasaSpacecraftId(null);
       setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
       simDaysRef.current = startDays;
       setDisplayDays(startDays);
@@ -1530,6 +1570,8 @@ export default function App() {
         parallaxView: false,
         showVoyagerTrajectories: false,
       }));
+      clearSpacecraftSpeedOverride();
+      setSelectedNasaSpacecraftId(null);
       setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(built.id, built));
       simDaysRef.current = 0;
       setDisplayDays(0);
@@ -2005,37 +2047,72 @@ export default function App() {
   }, []);
 
   const handleSelectNasaSpacecraft = useCallback(
-    (craftId: NasaSpacecraftId | null, options?: { focusCamera?: boolean }) => {
+    (
+      craftId: NasaSpacecraftId | null,
+      options?: { focusCamera?: boolean; source?: SpacecraftFocusSource }
+    ) => {
       if (!craftId) {
-        setSelectedNasaSpacecraftId(null);
         setRealSizeSpacecraftId(null);
+        setSelectedNasaSpacecraftId(null);
+        restoreSpacecraftSpeedIfNeeded();
         return;
       }
+      const source: SpacecraftFocusSource =
+        options?.source ?? (webXrStatus.isPresenting ? 'xr' : 'click');
       setCelestialVoyageActive(false);
-      if (activeSystemId !== 'solar') {
-        setActiveSystemId('solar');
-        simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-        setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
-        setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
-      }
-      setFocusedBodyId(null);
-      setFocusedMoonId(null);
-      setFocusedParallaxStarId(null);
-      setSelectedBeltAsteroid(null);
-      setBeltAsteroidCloseUp(false);
-      setSelectedCustomBodyId(null);
-      setDisplaySettings((prev) => ({
-        ...prev,
-        galaxyView: false,
-        starClusterView: false,
-        parallaxView: false,
-      }));
-      setSelectedNasaSpacecraftId(craftId);
-      if (options?.focusCamera) {
-        setNasaSpacecraftFocusSignal((n) => n + 1);
-      }
+      focusSpacecraftAction({
+        craftId,
+        source,
+        activeSystemId,
+        currentTimeScaleDaysPerSec: timeScaleDaysPerSecRef.current,
+        defaultSolarTimeScaleDaysPerSec: getDefaultTimeScaleForSystem('solar'),
+        existingOverride: spacecraftSpeedOverrideRef.current,
+        isXrPresenting: webXrStatus.isPresenting,
+        focusCamera: options?.focusCamera,
+        handlers: {
+          onSwitchToSolarSystem: () => {
+            setActiveSystemId('solar');
+            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
+            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+          },
+          onEnableLagrangeOverlay: () => {
+            setDisplaySettings((prev) => ({
+              ...prev,
+              showSunEarthLagrange: true,
+              showLagrangePoints: true,
+            }));
+          },
+          onClearOtherSelections: () => {
+            setFocusedBodyId(null);
+            setFocusedMoonId(null);
+            setFocusedParallaxStarId(null);
+            setSelectedBeltAsteroid(null);
+            setBeltAsteroidCloseUp(false);
+            setSelectedCustomBodyId(null);
+            setDisplaySettings((prev) => ({
+              ...prev,
+              galaxyView: false,
+              starClusterView: false,
+              parallaxView: false,
+            }));
+          },
+          onSelectCraft: (id) => {
+            setSelectedNasaSpacecraftId(id);
+          },
+          onTriggerCameraFocus: () => {
+            setNasaSpacecraftFocusSignal((n) => n + 1);
+          },
+          onSetTimeScale: (daysPerSec) => {
+            setTimeScaleDaysPerSec(daysPerSec);
+          },
+          onSetSpeedOverride: (override) => {
+            spacecraftSpeedOverrideRef.current = override;
+            setSpacecraftSpeedOverride(override);
+          },
+        },
+      });
     },
-    [activeSystemId]
+    [activeSystemId, restoreSpacecraftSpeedIfNeeded, webXrStatus.isPresenting]
   );
 
   const handleSelectCelestialSearchItem = useCallback(
@@ -2064,36 +2141,10 @@ export default function App() {
           handleFocusVoyager(item.spacecraftId);
           return;
         }
-        if (
-          item.spacecraftId === 'jwst' ||
-          item.spacecraftId === 'dscovr' ||
-          item.spacecraftId === 'roman'
-        ) {
-          if (activeSystemId !== 'solar') {
-            setActiveSystemId('solar');
-            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
-            setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
-          }
-          setDisplaySettings((prev) => ({
-            ...prev,
-            showSunEarthLagrange: true,
-            showLagrangePoints: true,
-            galaxyView: false,
-            starClusterView: false,
-            parallaxView: false,
-          }));
-          setFocusedBodyId(null);
-          setFocusedMoonId(null);
-          setFocusedParallaxStarId(null);
-          setSelectedBeltAsteroid(null);
-          setBeltAsteroidCloseUp(false);
-          setSelectedCustomBodyId(null);
-          setSelectedNasaSpacecraftId(item.spacecraftId);
-          setNasaSpacecraftFocusSignal((n) => n + 1);
-          return;
-        }
-        handleSelectNasaSpacecraft(item.spacecraftId, { focusCamera: true });
+        handleSelectNasaSpacecraft(item.spacecraftId, {
+          focusCamera: true,
+          source: 'search',
+        });
         return;
       }
 
@@ -3065,6 +3116,8 @@ export default function App() {
     setFocusedBodyId(null);
     setFocusedMoonId(null);
     setFocusedParallaxStarId(null);
+    setSelectedNasaSpacecraftId(null);
+    setRealSizeSpacecraftId(null);
     setSelectedCustomBodyId(null);
     setSelectedBeltAsteroid(null);
     setBeltAsteroidCloseUp(false);
@@ -3755,6 +3808,12 @@ export default function App() {
             handleResetOverview();
           }
           return;
+        case 'focus-spacecraft':
+          handleSelectNasaSpacecraft(action.spacecraftId, {
+            focusCamera: true,
+            source: 'voice',
+          });
+          return;
         case 'focus-voyager':
           setCelestialVoyageActive(false);
           if (activeSystemId !== 'solar') {
@@ -3816,6 +3875,7 @@ export default function App() {
           setIsPlaying(action.playing);
           return;
         case 'playback-speed':
+          clearSpacecraftSpeedOverride();
           setTimeScaleDaysPerSec((prev) => {
             if (action.direction === 'reverse') return -Math.abs(prev || 1);
             if (action.direction === 'forward') return Math.abs(prev || 1);
@@ -3829,6 +3889,7 @@ export default function App() {
           });
           return;
         case 'set-orbit-speed':
+          clearSpacecraftSpeedOverride();
           setTimeScaleDaysPerSec((prev) => (prev < 0 ? -action.daysPerSec : action.daysPerSec));
           setIsPlaying(true);
           return;
@@ -4439,13 +4500,16 @@ export default function App() {
       } else if (e.key === 'R' && e.shiftKey) {
         handleToggleDisplaySetting('showResonanceChains');
       } else if ((e.key === 'r' || e.key === 'R') && !e.shiftKey) {
+        clearSpacecraftSpeedOverride();
         setTimeScaleDaysPerSec((s) => -s);
       } else if (e.key === '[') {
+        clearSpacecraftSpeedOverride();
         setTimeScaleDaysPerSec((s) => {
           const sign = s < 0 ? -1 : 1;
           return sign * Math.max(0.05, Math.abs(s) * 0.5);
         });
       } else if (e.key === ']') {
+        clearSpacecraftSpeedOverride();
         setTimeScaleDaysPerSec((s) => {
           const sign = s < 0 ? -1 : 1;
           return sign * Math.min(730, Math.abs(s) * 2);
@@ -6252,13 +6316,11 @@ export default function App() {
                       activeNasaCraftAsset.hostType === 'lagrange'
                         ? 'earth'
                         : activeNasaCraftAsset.hostId;
-                    setRealSizeSpacecraftId(null);
-                    setSelectedNasaSpacecraftId(null);
+                    handleSelectNasaSpacecraft(null);
                     handleSelectBody(hostId);
                   }}
                   onClose={() => {
-                    setRealSizeSpacecraftId(null);
-                    setSelectedNasaSpacecraftId(null);
+                    handleSelectNasaSpacecraft(null);
                   }}
                 />
               ) : null}
@@ -6370,7 +6432,7 @@ export default function App() {
                   activeEclipses={activeEclipses}
                   onSelectMoon={handleSelectMoon}
                   onSelectPlanet={(planetId) => handleSelectBody(planetId)}
-                  onSetTimeScale={setTimeScaleDaysPerSec}
+                  onSetTimeScale={handleManualTimeScaleChange}
                 />
               ) : null}
             </OverlayPresence>
@@ -6399,7 +6461,7 @@ export default function App() {
           timeScaleDaysPerSec={timeScaleDaysPerSec}
           effectiveTimeScale={effectiveTimeScaleState.speed}
           isTimeScaleTransitioning={effectiveTimeScaleState.isTransitioning}
-          onChangeTimeScale={setTimeScaleDaysPerSec}
+          onChangeTimeScale={handleManualTimeScaleChange}
           onResetEpoch={handleResetEpoch}
           displaySettings={displaySettings}
           onToggleSetting={handleToggleDisplaySetting}
@@ -6413,6 +6475,8 @@ export default function App() {
           eclipseAutoSlow={eclipseAutoSlow}
           onToggleEclipseAutoSlow={() => setEclipseAutoSlow((v) => !v)}
           eclipseDilatedSpeed={eclipseDilatedSpeed}
+          spacecraftSpeedOverride={spacecraftSpeedOverride}
+          onRestoreSpacecraftSpeed={restoreSpacecraftSpeedIfNeeded}
           discoveryMode={discoveryMode}
           discoveryMatchIds={activeDiscoveryMatchIds}
           dockCollapsed={dockCollapsed}

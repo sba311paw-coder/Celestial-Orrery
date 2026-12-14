@@ -132,6 +132,12 @@ export interface BuiltGalacticLayer {
   getActiveInPlaceShadowSpec: (outCenter: THREE.Vector3) => ActiveInPlaceShadowSpec;
   /** Returns current core clear-zone strength and radius applied to Milky Way bulge stars (for testing) */
   getCoreParticleClearState: () => { strength: number; radius: number; fadeSpan: number };
+  /** Returns bracket visibility and in-place black hole shader source (for testing) */
+  getBracketDebugState: () => {
+    selectionVisible: boolean;
+    hoverVisible: boolean;
+    inPlaceBhFragmentShader: string;
+  };
   getGalaxyPosition: (id: string, out: THREE.Vector3) => boolean;
   getCosmicWebPosition: (id: string, out: THREE.Vector3) => boolean;
   getVisualRadiusForTarget: (scaleMode: CosmicScaleMode, id: string | null) => number;
@@ -2569,6 +2575,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       uOpacity: { value: 0 },
       uInclination: { value: (25 * Math.PI) / 180 },
       uYaw: { value: 0.4 },
+      uIsSgrA: { value: 1.0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -2584,6 +2591,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       uniform float uOpacity;
       uniform float uInclination;
       uniform float uYaw;
+      uniform float uIsSgrA;
 
       vec3 blackbodyColor(float kelvin) {
         float k = clamp(kelvin, 900.0, 40000.0);
@@ -2602,7 +2610,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       void main() {
         vec2 p = vUv - 0.5;
         float rad = length(p);
-        float edgeMask = smoothstep(0.5, 0.30, rad);
+        float edgeMask = smoothstep(0.5, 0.24, rad);
         if (edgeMask <= 0.002 || uOpacity <= 0.002) {
           discard;
         }
@@ -2627,20 +2635,21 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         float transmittance = 1.0;
 
         const float R_ISCO = 3.0;
-        const float R_OUTER = 10.5;
+        const float R_OUTER = 9.2;
         const float NT_PEAK = 0.21384106;
+        float isSgrA = step(0.5, uIsSgrA);
 
         for (int i = 0; i < ${inPlaceSteps}; i++) {
           float r = length(pos);
-          minR = min(minR, r);
           if (r <= 1.02) {
             absorbed = 1.0;
+            minR = min(minR, r);
             break;
           }
           if (r > 26.0 && dot(pos, vel) > 0.0) {
             break;
           }
-          float stepLen = clamp((r - 0.92) * 0.21 * ${inPlaceStepScale}, 0.085, 0.95 * ${inPlaceStepScale});
+          float stepLen = clamp((r - 0.96) * 0.15 * ${inPlaceStepScale}, 0.05, 0.72 * ${inPlaceStepScale});
           vec3 L = cross(pos, vel);
           float h2 = dot(L, L);
           float r2 = r * r;
@@ -2648,36 +2657,63 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           vec3 nextVel = normalize(vel + accel * stepLen);
           vec3 nextPos = pos + normalize(vel + nextVel) * stepLen;
 
+          // Continuous segment closest-approach prevents discrete step-quantization ripples
+          vec3 seg = nextPos - pos;
+          float segLenSq = max(dot(seg, seg), 1e-6);
+          float tSeg = clamp(-dot(pos, seg) / segLenSq, 0.0, 1.0);
+          float segMinR = length(pos + seg * tSeg);
+          minR = min(minR, segMinR);
+
           if ((pos.y > 0.0 && nextPos.y <= 0.0) || (pos.y < 0.0 && nextPos.y >= 0.0)) {
             float tHit = abs(pos.y) / max(1e-5, abs(pos.y - nextPos.y));
             vec3 hit = mix(pos, nextPos, tHit);
             float hr = length(hit.xz);
             if (hr > R_ISCO && hr <= R_OUTER) {
-              float ntRaw = pow(hr, -0.75) * pow(max(0.0, 1.0 - sqrt(R_ISCO / hr)), 0.25);
-              float tNorm = clamp(ntRaw / NT_PEAK, 0.0, 1.0);
-              float tEmitK = 1400.0 + 7800.0 * tNorm;
               vec3 gasDir = normalize(vec3(-hit.z, 0.0, hit.x));
               float cosPsi = clamp(dot(normalize(-vel), gasDir), -1.0, 1.0);
               float beta = sqrt(1.0 / (2.0 * (hr - 1.0)));
-              float gFactor = sqrt(max(0.0, 1.0 - 1.5 / hr)) / max(0.20, 1.0 - beta * cosPsi);
-              float g2 = gFactor * gFactor;
-              float g4 = clamp(g2 * g2, 0.05, 8.5);
-              float angle = atan(hit.z, hit.x);
-              float rings = 0.72 + 0.28 * sin(hr * 8.0 + angle * 2.0 - uTime * 1.4);
-              float outerFade = smoothstep(R_OUTER, R_OUTER - 2.2, hr);
-              float emiss = pow(tNorm, 1.65) * outerFade * rings * g4 * 1.15;
-              accum += blackbodyColor(tEmitK * gFactor) * emiss * transmittance;
-              transmittance *= mix(0.68, 0.28, clamp(tNorm * 0.85, 0.0, 1.0));
+              float gFactor = sqrt(max(0.0, 1.0 - 1.5 / hr)) / max(0.24, 1.0 - beta * cosPsi);
+              float outerFade = smoothstep(R_OUTER, R_OUTER - 2.6, hr);
+
+              if (isSgrA > 0.5) {
+                // Sgr A* (EHT 2022): dim, warm orange-amber synchrotron ring, smooth radial falloff,
+                // gently brighter on the Doppler-approaching side, zero concentric stripes or white clipping
+                float innerTurnOn = smoothstep(R_ISCO, R_ISCO + 0.55, hr);
+                float radialFalloff = exp(-(hr - R_ISCO) * 0.72) * innerTurnOn * outerFade;
+                float dopplerAsym = mix(0.54, 1.48, 0.5 + 0.5 * cosPsi);
+                float warmK = mix(1750.0, 2950.0, clamp(radialFalloff * 0.85 + (0.5 + 0.5 * cosPsi) * 0.25, 0.0, 1.0));
+                float emiss = radialFalloff * dopplerAsym * 0.78;
+                accum += blackbodyColor(warmK) * emiss * transmittance;
+                transmittance *= mix(0.84, 0.52, clamp(radialFalloff, 0.0, 1.0));
+              } else {
+                // M87* (EHT 2019): smooth warm orange-gold relativistic ring, band-free falloff
+                float ntRaw = pow(hr, -0.75) * pow(max(0.0, 1.0 - sqrt(R_ISCO / hr)), 0.25);
+                float tNorm = clamp(ntRaw / NT_PEAK, 0.0, 1.0);
+                float g2 = gFactor * gFactor;
+                float g3 = clamp(g2 * gFactor, 0.12, 3.2);
+                float warmK = 1900.0 + 1850.0 * tNorm * clamp(gFactor, 0.6, 1.35);
+                float emiss = pow(tNorm, 1.45) * outerFade * g3 * 0.62;
+                accum += blackbodyColor(warmK) * emiss * transmittance;
+                transmittance *= mix(0.76, 0.42, clamp(tNorm * 0.8, 0.0, 1.0));
+              }
             }
           }
           pos = nextPos;
           vel = nextVel;
         }
 
-        float photonRing = exp(-pow((minR - 1.51) * 14.0, 2.0)) * (1.0 - absorbed * 0.85);
-        vec3 col = accum + blackbodyColor(6400.0) * photonRing * 0.68;
-        col = col / (col + vec3(0.92));
-        col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.05));
+        // Smooth lensed photon ring (warm amber for Sgr A*, warm gold for M87*, never clipped white)
+        float ringWidth = mix(10.5, 8.5, isSgrA);
+        float photonRing = exp(-pow((minR - 1.52) * ringWidth, 2.0)) * (1.0 - absorbed * 0.92);
+        // Subtle one-sided EHT Doppler brightness asymmetry on the lensed ring
+        float ringAzimuth = atan(p.y, p.x);
+        float ringAsym = mix(0.68, 1.32, 0.5 + 0.5 * cos(ringAzimuth - uYaw * 0.35 + 0.8));
+        vec3 photonCol = blackbodyColor(mix(3450.0, 2750.0, isSgrA)) * photonRing * ringAsym * mix(0.48, 0.42, isSgrA);
+
+        vec3 col = accum + photonCol;
+        // Soft highlight roll-off preserves warm amber-orange hue instead of saturating to white
+        col = col / (col + vec3(mix(1.05, 1.28, isSgrA)));
+        col = pow(max(col, vec3(0.0)), vec3(1.0 / 1.95));
 
         vec3 outCol = col * edgeMask * uOpacity;
         if (max(outCol.r, max(outCol.g, outCol.b)) <= 0.002) {
@@ -2796,6 +2832,10 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
   let activeShadowRadiusScene = 0;
   let activeKeepOutRadiusScene = 0;
   const activeShadowWorldCenter = new THREE.Vector3();
+  const _selectedBracketPos = new THREE.Vector3();
+  const _hoverBracketPos = new THREE.Vector3();
+  const isSgrACoreTargetId = (id: string | null | undefined): boolean =>
+    id === 'bh-sgr-a' || id === 'mw-sgr-a' || id === 'mw-euclid-bulge';
 
   const ehtQuadTextures = new Map<'sgra' | 'm87', THREE.Texture>();
   const ehtQuadRequested = new Set<'sgra' | 'm87'>();
@@ -2958,6 +2998,11 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       strength: mwStars.material.uniforms.uCoreClearStrength.value as number,
       radius: mwStars.material.uniforms.uCoreClearRadius.value as number,
       fadeSpan: mwStars.material.uniforms.uCoreClearFadeSpan.value as number,
+    }),
+    getBracketDebugState: () => ({
+      selectionVisible: selectionBrackets.mesh.visible,
+      hoverVisible: hoverBrackets.mesh.visible,
+      inPlaceBhFragmentShader: inPlaceBhShaderMat.fragmentShader,
     }),
     getGalaxyPosition: (id: string, out: THREE.Vector3) => {
       const n = galaxyNodeById.get(id);
@@ -3607,24 +3652,16 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         activeSelectionKey = selectionKey;
         activeSelectionStartSec = elapsed;
       }
-
-      selectionBrackets.mesh.visible = showReticle;
       if (showReticle) {
-        selectionBrackets.updateFrame({
-          camera,
-          radiusScene: reticleRadius,
-          elapsedSinceSelectSec: Math.max(0, elapsed - activeSelectionStartSec),
-          isHovered: isSelectedTargetHovered,
-          hoverOnly: false,
-          layerOpacity: clampedOpacity,
-          isXr: isXrActive,
-          worldPosition: _tmpVec,
-        });
+        _selectedBracketPos.copy(_tmpVec);
       }
 
-      // Update Shared Camera-Facing Hover Corner Brackets (unselected hovered target)
+      // Update Shared Camera-Facing Hover Corner Brackets (unselected hovered target).
+      // Computed before updating selectionBrackets so co-located targets (e.g., bh-sgr-a,
+      // mw-sgr-a, mw-euclid-bulge at the galactic centre) NEVER stack two concentric bracket sets.
       let showHoverReticle = false;
       let hoverRadius = 6;
+      let hoveredCoreAlias = false;
       if (
         isDeepInside &&
         hoveredInteriorObjectId &&
@@ -3633,9 +3670,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       ) {
         const p = interiorObjectPositions.get(hoveredInteriorObjectId);
         if (p) {
-          _tmpVec.copy(p);
+          _hoverBracketPos.copy(p);
           if (interiorSpinGroup.rotation.y !== 0) {
-            _tmpVec.applyAxisAngle(_yAxis, interiorSpinGroup.rotation.y);
+            _hoverBracketPos.applyAxisAngle(_yAxis, interiorSpinGroup.rotation.y);
           }
           const obj = interiorObjects.find((o) => o.id === hoveredInteriorObjectId);
           hoverRadius = Math.max(5.0, (obj?.visualRadius ?? 5.0) * 1.25);
@@ -3649,15 +3686,16 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       ) {
         const p = blackHolePositions.get(hoveredBlackHoleId);
         if (p) {
-          _tmpVec.copy(p);
+          _hoverBracketPos.copy(p);
           if (mwDiskGroup.rotation.y !== 0) {
             const c = Math.cos(mwDiskGroup.rotation.y);
             const s = Math.sin(mwDiskGroup.rotation.y);
-            const rx = _tmpVec.x * c + _tmpVec.z * s;
-            const rz = -_tmpVec.x * s + _tmpVec.z * c;
-            _tmpVec.set(rx, _tmpVec.y, rz);
+            const rx = _hoverBracketPos.x * c + _hoverBracketPos.z * s;
+            const rz = -_hoverBracketPos.x * s + _hoverBracketPos.z * c;
+            _hoverBracketPos.set(rx, _hoverBracketPos.y, rz);
           }
-          hoverRadius = hoveredBlackHoleId === 'bh-sgr-a' ? 8.0 : 3.8;
+          hoverRadius = hoveredBlackHoleId === 'bh-sgr-a' ? 7.4 : 3.8;
+          hoveredCoreAlias = isSgrACoreTargetId(hoveredBlackHoleId);
           showHoverReticle = true;
         }
       } else if (
@@ -3668,9 +3706,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       ) {
         const p = mwStructurePositions.get(hoveredStructureId);
         if (p) {
-          _tmpVec.copy(p);
+          _hoverBracketPos.copy(p);
           if (mwDiskGroup.rotation.y !== 0) {
-            _tmpVec.applyAxisAngle(_yAxis, mwDiskGroup.rotation.y);
+            _hoverBracketPos.applyAxisAngle(_yAxis, mwDiskGroup.rotation.y);
           }
           hoverRadius = hoveredStructureId === 'struct-fermi-erosita' ? 18 : 8.5;
           showHoverReticle = true;
@@ -3683,15 +3721,16 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       ) {
         const p = landmarkPositions.get(hoveredLandmarkId);
         if (p) {
-          _tmpVec.copy(p);
+          _hoverBracketPos.copy(p);
           if (mwDiskGroup.rotation.y !== 0) {
             const c = Math.cos(mwDiskGroup.rotation.y);
             const s = Math.sin(mwDiskGroup.rotation.y);
-            const rx = _tmpVec.x * c + _tmpVec.z * s;
-            const rz = -_tmpVec.x * s + _tmpVec.z * c;
-            _tmpVec.set(rx, _tmpVec.y, rz);
+            const rx = _hoverBracketPos.x * c + _hoverBracketPos.z * s;
+            const rz = -_hoverBracketPos.x * s + _hoverBracketPos.z * c;
+            _hoverBracketPos.set(rx, _hoverBracketPos.y, rz);
           }
-          hoverRadius = hoveredLandmarkId === 'mw-sgr-a' ? 8.0 : 6.0;
+          hoverRadius = hoveredLandmarkId === 'mw-sgr-a' ? 7.4 : 6.0;
+          hoveredCoreAlias = isSgrACoreTargetId(hoveredLandmarkId);
           showHoverReticle = true;
         }
       } else if (
@@ -3703,9 +3742,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       ) {
         const node = galaxyNodeById.get(hoveredGalaxyId);
         if (node) {
-          _tmpVec.set(node.sceneX, node.sceneY, node.sceneZ);
+          _hoverBracketPos.set(node.sceneX, node.sceneY, node.sceneZ);
           if (localGroupGroup.rotation.y !== 0) {
-            _tmpVec.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
+            _hoverBracketPos.applyAxisAngle(_yAxis, localGroupGroup.rotation.y);
           }
           hoverRadius = Math.max(8.2, node.visualRadius * 1.22);
           showHoverReticle = true;
@@ -3718,13 +3757,39 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       ) {
         const node = cosmicWebNodeById.get(hoveredCosmicWebId);
         if (node) {
-          _tmpVec.set(node.sceneX, node.sceneY, node.sceneZ);
+          _hoverBracketPos.set(node.sceneX, node.sceneY, node.sceneZ);
           if (cosmicWebGroup.rotation.y !== 0) {
-            _tmpVec.applyAxisAngle(_yAxis, cosmicWebGroup.rotation.y);
+            _hoverBracketPos.applyAxisAngle(_yAxis, cosmicWebGroup.rotation.y);
           }
           hoverRadius = Math.max(13.0, node.visualRadius * 1.14);
           showHoverReticle = true;
         }
+      }
+
+      // Single-marker guard: never draw hoverBrackets concentrically on top of selectionBrackets
+      if (showReticle && showHoverReticle) {
+        const selectedIsSgrACore =
+          isSgrACoreTargetId(selectedBlackHoleId) || isSgrACoreTargetId(selectedLandmarkId);
+        const overlapDist = _hoverBracketPos.distanceTo(_selectedBracketPos);
+        const overlapThreshold = Math.max(reticleRadius, hoverRadius) * 0.85;
+        if ((selectedIsSgrACore && hoveredCoreAlias) || overlapDist < overlapThreshold) {
+          showHoverReticle = false;
+          isSelectedTargetHovered = true;
+        }
+      }
+
+      selectionBrackets.mesh.visible = showReticle;
+      if (showReticle) {
+        selectionBrackets.updateFrame({
+          camera,
+          radiusScene: reticleRadius,
+          elapsedSinceSelectSec: Math.max(0, elapsed - activeSelectionStartSec),
+          isHovered: isSelectedTargetHovered,
+          hoverOnly: false,
+          layerOpacity: clampedOpacity,
+          isXr: isXrActive,
+          worldPosition: _selectedBracketPos,
+        });
       }
 
       hoverBrackets.mesh.visible = showHoverReticle;
@@ -3737,7 +3802,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           hoverOnly: true,
           layerOpacity: clampedOpacity,
           isXr: isXrActive,
-          worldPosition: _tmpVec,
+          worldPosition: _hoverBracketPos,
         });
       }
 
@@ -3834,6 +3899,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           inPlaceBhShaderMat.uniforms.uOpacity.value = bhQuadAlpha;
           inPlaceBhShaderMat.uniforms.uInclination.value = bhQuadIncRad;
           inPlaceBhShaderMat.uniforms.uYaw.value = 0.35 + elapsed * 0.07;
+          inPlaceBhShaderMat.uniforms.uIsSgrA.value = bhQuadTarget === 'sgra' ? 1.0 : 0.0;
           inPlaceBhShadowMat.uniforms.uOpacity.value = shadowOpacity;
           inPlaceBhShadowMat.uniforms.uShadowRadius.value = 0.1302;
           inPlaceBhGroup.visible = true;

@@ -184,8 +184,12 @@ export function sliderToSpeed(sliderVal: number): number {
 export function formatTimeScale(daysPerSec: number): string {
   const sign = daysPerSec < 0 ? '-' : '';
   const abs = Math.abs(daysPerSec);
-  if (abs > 0 && abs <= 0.0002) return `${sign}Real 1×`;
-  if (abs < 0.005) return '0.00 d/s';
+  if (abs === 0) return '0.00 d/s';
+  if (abs <= 0.0002) return `${sign}Real 1×`;
+  if (abs < 0.01) {
+    const minsPerSec = abs * 1440;
+    return `${sign}${minsPerSec.toFixed(1)} min/s`;
+  }
   if (abs < 1) return `${sign}${abs.toFixed(2)} d/s`;
   if (abs < 10) return `${sign}${abs.toFixed(1)} d/s`;
   if (abs >= 360 && abs <= 370) return `${sign}1.0 yr/s`;
