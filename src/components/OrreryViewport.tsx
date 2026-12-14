@@ -426,10 +426,12 @@ import {
 import {
   buildPlanetInteriorDive,
   BuiltPlanetInteriorDive,
+  computeInteriorDiveCameraClipPlanes,
   computeInteriorDiveCameraPosition,
   computeInteriorDiveLookTarget,
 } from '../three/planetInteriorDive';
 import {
+  buildMoonInteriorProfile,
   buildPlanetaryInteriorProfile,
   getJourneyLayersSurfaceToCore,
 } from '../data/planetaryInteriors';
@@ -449,6 +451,8 @@ import { buildXrComfortFade, BuiltXrComfortFade } from '../three/xrComfortFade';
 import {
   buildRealSizeShowcase,
   BuiltRealSizeShowcase,
+  computeOrreryIsolationState,
+  computeRealSizeCameraFraming,
 } from '../three/realSizeShowcase';
 import type { FormattedInfoCard } from '../data/infoCardFormatter';
 import {
@@ -1910,7 +1914,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   useEffect(() => {
     if (prevShowPlanetInteriorRef.current !== showPlanetInterior) {
       prevShowPlanetInteriorRef.current = showPlanetInterior;
-      if (focusedBodyId && focusedBodyId !== system.star.id) {
+      if (
+        focusedBodyId &&
+        focusedBodyId !== system.star.id &&
+        propsRef.current.interiorJourneyStep === null
+      ) {
         cameraFlightRef.current.flightKind = 'interplanetary';
         cameraFlightRef.current.useCustomGoal = false;
         cameraFlightRef.current.pendingInit = true;
@@ -2041,8 +2049,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastInteriorDiveStep: number | null = null;
     let lastInteriorDiveBodyId: string | null = null;
     let hiddenInteriorMoonMesh: THREE.Object3D | null = null;
-    let savedDesktopNearBeforeDive: number | null = null;
-    let savedDesktopMinDistBeforeDive: number | null = null;
+    let diveStepTransitionActive = false;
+    let hasSavedPreDiveCam = false;
+    const savedDiveCamPos = new THREE.Vector3();
+    const savedDiveCamQuat = new THREE.Quaternion();
+    const savedDiveTarget = new THREE.Vector3();
+    let savedDiveNear = 0.1;
+    let savedDiveFar = 12000;
+    let savedDiveMinDist = 1.5;
+    let savedDiveMaxDist = 270;
+    let savedDiveMaxPolar = Math.PI * 0.92;
+    let hasSavedPreDiveXr = false;
+    const savedDiveXrPos = new THREE.Vector3();
+    const savedDiveXrRot = new THREE.Euler();
+    const savedDiveXrScale = new THREE.Vector3(1, 1, 1);
     const _diveCenter = new THREE.Vector3();
     const _prevDiveCenter = new THREE.Vector3();
     let hasPrevDiveCenter = false;
@@ -2054,10 +2074,26 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let activeRealSizeShowcase: BuiltRealSizeShowcase | null = null;
     let activeRealSizeCraftId: NasaSpacecraftId | null = null;
     let activeRealSizeInXr = false;
+    let realSizeUserOrbited = false;
     const savedPreRealSizeCamPos = new THREE.Vector3();
+    const savedPreRealSizeCamQuat = new THREE.Quaternion();
     const savedPreRealSizeTarget = new THREE.Vector3();
+    let savedPreRealSizeNear = 0.1;
+    let savedPreRealSizeFar = 12000;
+    let savedPreRealSizeFov = 48;
+    let savedPreRealSizeMinDist = 1.5;
+    let savedPreRealSizeMaxDist = 270;
+    let savedPreRealSizeMaxPolar = Math.PI * 0.92;
+    let savedPreRealSizeEnablePan = true;
     let hasSavedPreRealSizeCam = false;
+    let hasSavedPreRealSizeXr = false;
+    const savedPreRealSizeXrPos = new THREE.Vector3();
+    const savedPreRealSizeXrRot = new THREE.Euler();
+    const savedPreRealSizeXrScale = new THREE.Vector3(1, 1, 1);
     const _rsForward = new THREE.Vector3();
+    const _rsHitPos = new THREE.Vector3();
+    const _rsBoxScratch = new THREE.Box3();
+    const _rsSizeScratch = new THREE.Vector3();
 
     // Spatial AR hit-test surface reticle (attached to xrRig so local space = real-world meters)
     const arReticle: BuiltArPlacementReticle = buildArPlacementReticle();
@@ -2188,6 +2224,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastSafariGestureScale = 1;
 
     const cancelTransitionOnUserDrag = () => {
+      if (activeRealSizeShowcase) {
+        realSizeUserOrbited = true;
+      }
+      if (activeInteriorDive) {
+        diveStepTransitionActive = false;
+      }
       const wasFastTravel = cameraFlightRef.current.isFastTravel;
       const wasInterstellar = interstellarStateRef.current.active;
       cancelCameraFlight(cameraFlightRef.current);
@@ -2202,12 +2244,40 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     controls.addEventListener('start', cancelTransitionOnUserDrag);
 
+    const applyRealSizeDesktopFraming = (showcase: BuiltRealSizeShowcase) => {
+      const combined = showcase.getCombinedBoundingBox(_rsBoxScratch);
+      const framing = computeRealSizeCameraFraming({
+        combinedBox: combined,
+        fovDeg: BASE_CAMERA_FOV_DEG,
+        aspect: camera.aspect,
+        marginFraction: 0.15,
+      });
+      camera.fov = BASE_CAMERA_FOV_DEG;
+      camera.near = 0.05;
+      camera.far = Math.max(600, framing.maxDistance * 4);
+      camera.updateProjectionMatrix();
+      camera.position.copy(framing.position);
+      controls.target.copy(framing.target);
+      controls.minDistance = framing.minDistance;
+      controls.maxDistance = framing.maxDistance;
+      controls.maxPolarAngle = Math.PI * 0.492;
+      controls.enablePan = true;
+      controls.update();
+    };
+
     // Refined logarithmic wheel + trackpad pinch-to-zoom handler (capture phase overrides coarse linear wheel jumps
     // while keeping native two-finger touch DOLLY_ROTATE on touchscreens & Apple visionOS Safari)
     const onCanvasWheel = (e: WheelEvent) => {
       if (renderer.xr.isPresenting || !controls.enabled) return;
       e.preventDefault();
       e.stopPropagation();
+
+      if (activeRealSizeShowcase) {
+        realSizeUserOrbited = true;
+      }
+      if (activeInteriorDive) {
+        diveStepTransitionActive = false;
+      }
 
       if (
         cameraFlightRef.current.active ||
@@ -3680,6 +3750,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
       if (dist > 12) return; // Was an orbit drag, not a click
 
+      if (activeRealSizeShowcase || activeInteriorDive) return;
       const upRect = renderer.domElement.getBoundingClientRect();
       if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
         const galHit = pickGalacticTargetAtPointer(
@@ -3929,6 +4000,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     let lastBeltHoverId: number | null = null;
     const onPointerMove = (e: PointerEvent) => {
+      if (activeRealSizeShowcase || activeInteriorDive) {
+        hoverCursorStateRef.current = null;
+        return;
+      }
       if (galaxyScreenDrag.active) {
         const rect = renderer.domElement.getBoundingClientRect();
         const spanX = Math.max(120, rect.width * 0.44);
@@ -4167,6 +4242,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     const onDoubleClick = (e: MouseEvent) => {
+      if (activeRealSizeShowcase || activeInteriorDive) return;
       const rect = renderer.domElement.getBoundingClientRect();
       if (!propsRef.current.displaySettings.galaxyView || smoothedGalaxyOpacity < 0.35) {
         // Double-click any belt asteroid rock to go straight inside / close-up cutaway
@@ -4263,6 +4339,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (composer) {
         composer.setPixelRatio(renderer.getPixelRatio());
         composer.setSize(w, h);
+      }
+      if (activeRealSizeShowcase && !realSizeUserOrbited) {
+        applyRealSizeDesktopFraming(activeRealSizeShowcase);
       }
     };
     window.addEventListener('resize', onResize);
@@ -6117,7 +6196,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           );
           if (userFlew) {
             xrManualOffset = true;
-          } else if (focusedPlanet && !xrManualOffset && !curGalaxyView) {
+          } else if (
+            focusedPlanet &&
+            !xrManualOffset &&
+            !curGalaxyView &&
+            !activeRealSizeShowcase &&
+            !activeInteriorDive
+          ) {
             const prevP = prevPlanetPos.get(focusedPlanet.data.id);
             if (prevP) {
               xrRig.position.x += focusedPlanet.root.position.x - prevP.x;
@@ -6907,80 +6992,90 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             prevTrackedBeltAsteroidId = null;
           }
 
-          stepCameraFlightAndTracking({
-            flight: cameraFlightRef.current,
-            goalInput: {
-              system: curSys,
-              viewMode,
-              focusedBodyId: curFocus,
-              focusedPlanet,
-              focusedMoon,
-              builtStar,
-              showHillSphere: curShowHillSphere,
-              showHeliopause: curShowHeliopause,
-              showVelocityVectors: curShowVelocityVectors,
-              showTidalForces: curShowTidalForces,
-              showRings: ringsVis,
-              showPlanetInterior: curShowPlanetInterior,
-              orbitSnap: curOrbitSnap,
-              focusedParallaxStarPos,
-              focusedParallaxViewDist,
-              hillRadiusScene: focusedHillRadiusScene,
-            },
-            camera,
-            controls,
-            dt,
-            isSoftwareGl,
-            prefersReducedMotion: Boolean(prefersReducedMotion),
-            easingCurve: curCameraEasingCurve,
-            springStiffness: curCameraSpringStiffness,
-            springDamping: curCameraSpringDamping,
-            prevPlanetPos,
-            prevMoonPos,
-            goalTargetScratch: _goalTarget,
-            goalPosScratch: _goalPos,
-            onFastTravelComplete: () => {
-              propsRef.current.onFastTravelComplete?.();
-            },
-          });
+          const isIsolatedShowcaseOrDive =
+            Boolean(propsRef.current.realSizeSpacecraftId) ||
+            propsRef.current.interiorJourneyStep !== null;
 
-          stepFlightDynamicFov(
-            camera,
-            cameraFlightRef.current,
-            BASE_CAMERA_FOV_DEG,
-            dt,
-            Boolean(prefersReducedMotion)
-          );
-
-          const flight = cameraFlightRef.current;
-          if (
-            flight.active &&
-            curShowTrajectoryParticles &&
-            !isoReducedMotion &&
-            flight.travelDist >= 4 &&
-            flight.velocityNorm > 0.02
-          ) {
-            const distScale = THREE.MathUtils.clamp(flight.travelDist / 30, 0.38, 1.0);
-            const starTint = getStarColorFromTemperature(curSys.starTempK).swatchHex;
-            const targetTint = focusedPlanet
-              ? focusedPlanet.data.swatchColor
-              : flight.flightKind === 'scale-shift'
-                ? '#38bdf8'
-                : starTint;
-            trajectoryParticles.update({
-              cameraPos: camera.position,
-              travelDir: flight.travelTangent,
-              intensity: flight.velocityNorm * distScale,
-              progress: flight.progress,
+          if (!isIsolatedShowcaseOrDive) {
+            stepCameraFlightAndTracking({
+              flight: cameraFlightRef.current,
+              goalInput: {
+                system: curSys,
+                viewMode,
+                focusedBodyId: curFocus,
+                focusedPlanet,
+                focusedMoon,
+                builtStar,
+                showHillSphere: curShowHillSphere,
+                showHeliopause: curShowHeliopause,
+                showVelocityVectors: curShowVelocityVectors,
+                showTidalForces: curShowTidalForces,
+                showRings: ringsVis,
+                showPlanetInterior: curShowPlanetInterior,
+                orbitSnap: curOrbitSnap,
+                focusedParallaxStarPos,
+                focusedParallaxViewDist,
+                hillRadiusScene: focusedHillRadiusScene,
+              },
+              camera,
+              controls,
               dt,
-              elapsed,
-              mode: flight.flightKind === 'scale-shift' ? 'scale-shift' : 'interplanetary',
-              fromColorHex: starTint,
-              toColorHex: targetTint,
-              tintMix: flight.progress,
+              isSoftwareGl,
+              prefersReducedMotion: Boolean(prefersReducedMotion),
+              easingCurve: curCameraEasingCurve,
+              springStiffness: curCameraSpringStiffness,
+              springDamping: curCameraSpringDamping,
+              prevPlanetPos,
+              prevMoonPos,
+              goalTargetScratch: _goalTarget,
+              goalPosScratch: _goalPos,
+              onFastTravelComplete: () => {
+                propsRef.current.onFastTravelComplete?.();
+              },
             });
+
+            stepFlightDynamicFov(
+              camera,
+              cameraFlightRef.current,
+              BASE_CAMERA_FOV_DEG,
+              dt,
+              Boolean(prefersReducedMotion)
+            );
+
+            const flight = cameraFlightRef.current;
+            if (
+              flight.active &&
+              curShowTrajectoryParticles &&
+              !isoReducedMotion &&
+              flight.travelDist >= 4 &&
+              flight.velocityNorm > 0.02
+            ) {
+              const distScale = THREE.MathUtils.clamp(flight.travelDist / 30, 0.38, 1.0);
+              const starTint = getStarColorFromTemperature(curSys.starTempK).swatchHex;
+              const targetTint = focusedPlanet
+                ? focusedPlanet.data.swatchColor
+                : flight.flightKind === 'scale-shift'
+                  ? '#38bdf8'
+                  : starTint;
+              trajectoryParticles.update({
+                cameraPos: camera.position,
+                travelDir: flight.travelTangent,
+                intensity: flight.velocityNorm * distScale,
+                progress: flight.progress,
+                dt,
+                elapsed,
+                mode: flight.flightKind === 'scale-shift' ? 'scale-shift' : 'interplanetary',
+                fromColorHex: starTint,
+                toColorHex: targetTint,
+                tintMix: flight.progress,
+              });
+            } else {
+              trajectoryParticles.hide();
+            }
           } else {
+            cancelCameraFlight(cameraFlightRef.current);
             trajectoryParticles.hide();
+            controls.update();
           }
         }
       }
@@ -6988,8 +7083,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // True 3D "Go inside" dive for planets AND the Moon:
       // Clicking a planet/Moon shows the normal intact globe. Only when the user starts
       // "Journey inside" (`interiorJourneyStep !== null`) do we lazy-build nested layer
-      // spheres with inside faces visible and move the camera / XR rig strictly inside
-      // `[innerFrac * R, outerFrac * R]` looking toward the centre.
+      // spheres inside an isolated THREE.Scene and move the camera / XR rig strictly inside
+      // `[innerFrac * R, outerFrac * R]` centred on the body.
+      const curRealSizeCraftId = propsRef.current.realSizeSpacecraftId ?? null;
       const curInteriorJourneyStep = propsRef.current.interiorJourneyStep ?? null;
       const isMoonDive =
         curInteriorJourneyStep !== null &&
@@ -7001,7 +7097,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         !isMoonDive &&
         Boolean(focusedPlanet) &&
         !focusedMoon;
-      const isInteriorDiveActive = (isMoonDive || isPlanetDive) && !activeRealSizeShowcase;
+      const isInteriorDiveActive = (isMoonDive || isPlanetDive) && !curRealSizeCraftId;
 
       // Keep cutaway closed when normal globe is shown or when full inside-dive is active
       const activeInteriorPlanetId =
@@ -7076,22 +7172,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       if (isInteriorDiveActive && curInteriorJourneyStep !== null) {
-        const diveBodyData = isMoonDive && focusedMoon && focusedPlanet
-          ? {
-              ...focusedPlanet.data,
-              id: 'moon',
-              name: 'Moon',
-              kind: 'terrestrial' as const,
-              radiusKm: 1737.4,
-              massEarth: 0.0123,
-              visualRadius: focusedMoon.spec.radiusScene,
-            }
-          : focusedPlanet!.data;
+        const diveBodyId = isMoonDive ? 'moon' : focusedPlanet!.data.id;
         const diveRadius = isMoonDive && focusedMoon
           ? focusedMoon.spec.radiusScene
           : focusedPlanet!.data.visualRadius;
 
         if (isMoonDive && focusedMoon) {
+          focusedPlanet!.root.updateMatrixWorld(true);
           focusedMoon.mesh.getWorldPosition(_diveCenter);
           focusedMoon.mesh.visible = false;
           hiddenInteriorMoonMesh = focusedMoon.mesh;
@@ -7103,206 +7190,267 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
 
-        if (
+        const enteringFreshDive =
           !activeInteriorDive ||
-          activeInteriorDive.bodyId !== diveBodyData.id ||
-          activeInteriorDiveSmooth !== isXrSmoothMode
-        ) {
+          activeInteriorDive.bodyId !== diveBodyId ||
+          activeInteriorDiveSmooth !== isXrSmoothMode;
+
+        if (enteringFreshDive) {
+          if (!isXrPresenting && !hasSavedPreDiveCam) {
+            savedDiveCamPos.copy(camera.position);
+            savedDiveCamQuat.copy(camera.quaternion);
+            savedDiveTarget.copy(controls.target);
+            savedDiveNear = camera.near;
+            savedDiveFar = camera.far;
+            savedDiveMinDist = controls.minDistance;
+            savedDiveMaxDist = controls.maxDistance;
+            savedDiveMaxPolar = controls.maxPolarAngle;
+            hasSavedPreDiveCam = true;
+          }
+          if (isXrPresenting && !hasSavedPreDiveXr) {
+            savedDiveXrPos.copy(xrRig.position);
+            savedDiveXrRot.copy(xrRig.rotation);
+            savedDiveXrScale.copy(xrRig.scale);
+            hasSavedPreDiveXr = true;
+          }
           if (activeInteriorDive) {
-            scene.remove(activeInteriorDive.root);
+            if (xrRig.parent === activeInteriorDive.scene) {
+              scene.add(xrRig);
+            }
             activeInteriorDive.dispose();
           }
-          const diveProfile = buildPlanetaryInteriorProfile(diveBodyData);
+          const diveProfile = isMoonDive
+            ? buildMoonInteriorProfile()
+            : buildPlanetaryInteriorProfile(focusedPlanet!.data);
           activeInteriorDive = buildPlanetInteriorDive(diveProfile, diveRadius, isXrSmoothMode);
           activeInteriorDiveSmooth = isXrSmoothMode;
-          scene.add(activeInteriorDive.root);
           hasPrevDiveCenter = false;
+          cancelCameraFlight(cameraFlightRef.current);
         }
 
-        const diveProfile = buildPlanetaryInteriorProfile(diveBodyData);
-        const layersTopDown = getJourneyLayersSurfaceToCore(diveProfile);
-        const clampedStep = Math.max(
-          0,
-          Math.min(layersTopDown.length - 1, curInteriorJourneyStep)
-        );
-        const activeLayer = layersTopDown[clampedStep];
-
-        activeInteriorDive.update({
-          planetCenter: _diveCenter,
-          activeLayerIndex: clampedStep,
-          elapsedSec: elapsed,
-          smoothMode: isXrSmoothMode,
-        });
-
-        const stepOrBodyChanged =
-          clampedStep !== lastInteriorDiveStep || diveBodyData.id !== lastInteriorDiveBodyId;
-        lastInteriorDiveStep = clampedStep;
-        lastInteriorDiveBodyId = diveBodyData.id;
-
-        if (activeLayer) {
-          computeInteriorDiveCameraPosition({
-            planetCenter: _diveCenter,
-            planetRadiusScene: diveRadius,
-            layer: activeLayer,
-            viewDir: _diveViewDir,
-            out: _diveCamGoal,
-          });
-          computeInteriorDiveLookTarget(_diveCenter, _diveLookGoal);
-
-          if (isXrPresenting) {
-            // Ride along with orbiting planet/Moon inside the interior shell
-            if (hasPrevDiveCenter) {
-              _diveDelta.subVectors(_diveCenter, _prevDiveCenter);
-              xrRig.position.add(_diveDelta);
-            }
-            if (stepOrBodyChanged) {
-              const targetX = _diveCamGoal.x;
-              const targetY = _diveCamGoal.y;
-              const targetZ = _diveCamGoal.z;
-              const lookX = _diveLookGoal.x;
-              const lookZ = _diveLookGoal.z;
-              xrComfortFade.trigger(() => {
-                xrRig.position.set(targetX, targetY, targetZ);
-                xrRig.rotation.set(
-                  0,
-                  computeVrRigYawRadians(xrRig.position, { x: lookX, z: lookZ }),
-                  0
-                );
-                xrManualOffset = true;
-              }, 0.30);
-            }
-          } else {
-            // Tighten near plane & OrbitControls minimum distance safely while inside
-            if (savedDesktopNearBeforeDive === null) {
-              savedDesktopNearBeforeDive = camera.near;
-              savedDesktopMinDistBeforeDive = controls.minDistance;
-            }
-            const desiredNear = Math.max(0.005, Math.min(0.03, diveRadius * 0.012));
-            if (Math.abs(camera.near - desiredNear) > 0.001) {
-              camera.near = desiredNear;
-              camera.updateProjectionMatrix();
-            }
-            controls.minDistance = 0.01;
-
-            if (hasPrevDiveCenter) {
-              _diveDelta.subVectors(_diveCenter, _prevDiveCenter);
-              camera.position.add(_diveDelta);
-              controls.target.add(_diveDelta);
-            }
-
-            if (!cameraFlightRef.current.active) {
-              const dampRate = prefersReducedMotion ? 18 : 5.2;
-              camera.position.x = THREE.MathUtils.damp(
-                camera.position.x,
-                _diveCamGoal.x,
-                dampRate,
-                dt
-              );
-              camera.position.y = THREE.MathUtils.damp(
-                camera.position.y,
-                _diveCamGoal.y,
-                dampRate,
-                dt
-              );
-              camera.position.z = THREE.MathUtils.damp(
-                camera.position.z,
-                _diveCamGoal.z,
-                dampRate,
-                dt
-              );
-              controls.target.x = THREE.MathUtils.damp(
-                controls.target.x,
-                _diveLookGoal.x,
-                dampRate,
-                dt
-              );
-              controls.target.y = THREE.MathUtils.damp(
-                controls.target.y,
-                _diveLookGoal.y,
-                dampRate,
-                dt
-              );
-              controls.target.z = THREE.MathUtils.damp(
-                controls.target.z,
-                _diveLookGoal.z,
-                dampRate,
-                dt
-              );
-            }
+        if (activeInteriorDive) {
+          if (isXrPresenting && xrRig.parent !== activeInteriorDive.scene) {
+            activeInteriorDive.scene.add(xrRig);
+          } else if (!isXrPresenting && xrRig.parent === activeInteriorDive.scene) {
+            scene.add(xrRig);
           }
-          _prevDiveCenter.copy(_diveCenter);
-          hasPrevDiveCenter = true;
+
+          const layersTopDown = activeInteriorDive.layersTopDown;
+          const clampedStep = Math.max(
+            0,
+            Math.min(layersTopDown.length - 1, curInteriorJourneyStep)
+          );
+          const activeLayer = layersTopDown[clampedStep];
+
+          activeInteriorDive.update({
+            planetCenter: _diveCenter,
+            activeLayerIndex: clampedStep,
+            elapsedSec: elapsed,
+            smoothMode: isXrSmoothMode,
+          });
+
+          const stepOrBodyChanged =
+            clampedStep !== lastInteriorDiveStep || diveBodyId !== lastInteriorDiveBodyId;
+          lastInteriorDiveStep = clampedStep;
+          lastInteriorDiveBodyId = diveBodyId;
+
+          if (activeLayer) {
+            computeInteriorDiveCameraPosition({
+              planetCenter: _diveCenter,
+              planetRadiusScene: diveRadius,
+              layer: activeLayer,
+              viewDir: _diveViewDir,
+              out: _diveCamGoal,
+            });
+            computeInteriorDiveLookTarget(_diveCenter, _diveLookGoal);
+
+            if (isXrPresenting) {
+              if (hasPrevDiveCenter) {
+                _diveDelta.subVectors(_diveCenter, _prevDiveCenter);
+                xrRig.position.add(_diveDelta);
+              }
+              if (stepOrBodyChanged) {
+                const targetX = _diveCamGoal.x;
+                const targetY = _diveCamGoal.y;
+                const targetZ = _diveCamGoal.z;
+                const lookX = _diveLookGoal.x;
+                const lookZ = _diveLookGoal.z;
+                xrComfortFade.trigger(() => {
+                  xrRig.scale.set(1, 1, 1);
+                  xrRig.position.set(targetX, targetY, targetZ);
+                  xrRig.rotation.set(
+                    0,
+                    computeVrRigYawRadians(xrRig.position, { x: lookX, z: lookZ }),
+                    0
+                  );
+                  xrManualOffset = true;
+                }, 0.30);
+              }
+            } else {
+              const clipPlanes = computeInteriorDiveCameraClipPlanes(diveRadius);
+              if (
+                Math.abs(camera.near - clipPlanes.near) > 1e-5 ||
+                Math.abs(camera.far - clipPlanes.far) > 0.5
+              ) {
+                camera.near = clipPlanes.near;
+                camera.far = clipPlanes.far;
+                camera.updateProjectionMatrix();
+              }
+              controls.minDistance = Math.max(0.002, diveRadius * 0.015);
+              controls.maxDistance = diveRadius * 0.992;
+              controls.maxPolarAngle = Math.PI * 0.98;
+
+              if (hasPrevDiveCenter) {
+                _diveDelta.subVectors(_diveCenter, _prevDiveCenter);
+                camera.position.add(_diveDelta);
+                controls.target.add(_diveDelta);
+              }
+
+              if (enteringFreshDive) {
+                // Place camera immediately inside the outermost shell on entry
+                camera.position.copy(_diveCamGoal);
+                controls.target.copy(_diveLookGoal);
+                controls.update();
+                diveStepTransitionActive = false;
+              } else if (stepOrBodyChanged) {
+                diveStepTransitionActive = true;
+              }
+
+              if (diveStepTransitionActive) {
+                const dampRate = prefersReducedMotion ? 22 : 6.2;
+                camera.position.x = THREE.MathUtils.damp(
+                  camera.position.x,
+                  _diveCamGoal.x,
+                  dampRate,
+                  dt
+                );
+                camera.position.y = THREE.MathUtils.damp(
+                  camera.position.y,
+                  _diveCamGoal.y,
+                  dampRate,
+                  dt
+                );
+                camera.position.z = THREE.MathUtils.damp(
+                  camera.position.z,
+                  _diveCamGoal.z,
+                  dampRate,
+                  dt
+                );
+                controls.target.x = THREE.MathUtils.damp(
+                  controls.target.x,
+                  _diveLookGoal.x,
+                  dampRate,
+                  dt
+                );
+                controls.target.y = THREE.MathUtils.damp(
+                  controls.target.y,
+                  _diveLookGoal.y,
+                  dampRate,
+                  dt
+                );
+                controls.target.z = THREE.MathUtils.damp(
+                  controls.target.z,
+                  _diveLookGoal.z,
+                  dampRate,
+                  dt
+                );
+                controls.update();
+                if (
+                  camera.position.distanceTo(_diveCamGoal) < Math.max(0.0008, diveRadius * 0.004)
+                ) {
+                  camera.position.copy(_diveCamGoal);
+                  controls.target.copy(_diveLookGoal);
+                  controls.update();
+                  diveStepTransitionActive = false;
+                }
+              }
+            }
+            _prevDiveCenter.copy(_diveCenter);
+            hasPrevDiveCenter = true;
+          }
         }
       } else if (activeInteriorDive) {
-        const exitedRadius = activeInteriorDive.planetRadiusScene;
-        scene.remove(activeInteriorDive.root);
+        if (xrRig.parent === activeInteriorDive.scene) {
+          scene.add(xrRig);
+        }
         activeInteriorDive.dispose();
         activeInteriorDive = null;
         lastInteriorDiveStep = null;
         lastInteriorDiveBodyId = null;
         hasPrevDiveCenter = false;
+        diveStepTransitionActive = false;
 
         if (hiddenInteriorMoonMesh) {
           hiddenInteriorMoonMesh.visible = true;
           hiddenInteriorMoonMesh = null;
         }
-        if (savedDesktopNearBeforeDive !== null) {
-          camera.near = savedDesktopNearBeforeDive;
-          camera.updateProjectionMatrix();
-          savedDesktopNearBeforeDive = null;
-        }
-        if (savedDesktopMinDistBeforeDive !== null) {
-          controls.minDistance = savedDesktopMinDistBeforeDive;
-          savedDesktopMinDistBeforeDive = null;
-        }
-        // Return viewer outside the intact globe cleanly
-        const exitStandoff = Math.max(3.6, exitedRadius * 3.4);
-        if (isXrPresenting) {
-          const cx = _prevDiveCenter.x;
-          const cy = _prevDiveCenter.y;
-          const cz = _prevDiveCenter.z;
+        if (isXrPresenting && hasSavedPreDiveXr) {
+          const rx = savedDiveXrPos.x;
+          const ry = savedDiveXrPos.y;
+          const rz = savedDiveXrPos.z;
+          const rotY = savedDiveXrRot.y;
+          const sx = savedDiveXrScale.x;
+          const sy = savedDiveXrScale.y;
+          const sz = savedDiveXrScale.z;
+          hasSavedPreDiveXr = false;
           xrComfortFade.trigger(() => {
-            xrRig.position.set(
-              cx + _diveViewDir.x * exitStandoff,
-              cy + exitStandoff * 0.25,
-              cz + _diveViewDir.z * exitStandoff
-            );
-            xrRig.rotation.set(
-              0,
-              computeVrRigYawRadians(xrRig.position, { x: cx, z: cz }),
-              0
-            );
+            xrRig.position.set(rx, ry, rz);
+            xrRig.rotation.set(0, rotY, 0);
+            xrRig.scale.set(sx, sy, sz);
             xrManualOffset = false;
           }, 0.30);
-        } else {
-          camera.position
-            .copy(_prevDiveCenter)
-            .addScaledVector(_diveViewDir, exitStandoff);
-          controls.target.copy(_prevDiveCenter);
+        } else if (!isXrPresenting && hasSavedPreDiveCam) {
+          camera.near = savedDiveNear;
+          camera.far = savedDiveFar;
+          camera.updateProjectionMatrix();
+          camera.position.copy(savedDiveCamPos);
+          camera.quaternion.copy(savedDiveCamQuat);
+          controls.target.copy(savedDiveTarget);
+          controls.minDistance = savedDiveMinDist;
+          controls.maxDistance = savedDiveMaxDist;
+          controls.maxPolarAngle = savedDiveMaxPolar;
+          controls.update();
+          hasSavedPreDiveCam = false;
         }
       }
 
-      // True 1:1 meter "Real size" spacecraft showcase (desktop/phone & WebXR VR/AR)
-      const curRealSizeCraftId = propsRef.current.realSizeSpacecraftId ?? null;
+      // True 1:1 meter "Real size" spacecraft showcase (own isolated THREE.Scene for desktop/phone & WebXR VR/AR)
       if (
         curRealSizeCraftId !== activeRealSizeCraftId ||
         (activeRealSizeShowcase && activeRealSizeInXr !== isXrPresenting)
       ) {
         const teardownRealSize = () => {
           if (activeRealSizeShowcase) {
-            activeRealSizeShowcase.root.parent?.remove(activeRealSizeShowcase.root);
+            if (xrRig.parent === activeRealSizeShowcase.scene) {
+              scene.add(xrRig);
+            }
             activeRealSizeShowcase.dispose();
             activeRealSizeShowcase = null;
           }
-          systemRoot.visible = true;
-          sunLensFlare.mesh.visible = true;
           if (!curRealSizeCraftId) {
             activeRealSizeCraftId = null;
             activeRealSizeInXr = false;
+            realSizeUserOrbited = false;
+            cancelCameraFlight(cameraFlightRef.current);
             if (!isXrPresenting && hasSavedPreRealSizeCam) {
+              camera.fov = savedPreRealSizeFov;
+              camera.near = savedPreRealSizeNear;
+              camera.far = savedPreRealSizeFar;
+              camera.updateProjectionMatrix();
               camera.position.copy(savedPreRealSizeCamPos);
+              camera.quaternion.copy(savedPreRealSizeCamQuat);
               controls.target.copy(savedPreRealSizeTarget);
+              controls.minDistance = savedPreRealSizeMinDist;
+              controls.maxDistance = savedPreRealSizeMaxDist;
+              controls.maxPolarAngle = savedPreRealSizeMaxPolar;
+              controls.enablePan = savedPreRealSizeEnablePan;
+              controls.update();
               hasSavedPreRealSizeCam = false;
+            } else if (isXrPresenting && hasSavedPreRealSizeXr) {
+              xrRig.position.copy(savedPreRealSizeXrPos);
+              xrRig.rotation.copy(savedPreRealSizeXrRot);
+              xrRig.scale.copy(savedPreRealSizeXrScale);
+              hasSavedPreRealSizeXr = false;
             }
           }
         };
@@ -7312,47 +7460,84 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (!asset) return;
           if (!isXrPresenting && !hasSavedPreRealSizeCam) {
             savedPreRealSizeCamPos.copy(camera.position);
+            savedPreRealSizeCamQuat.copy(camera.quaternion);
             savedPreRealSizeTarget.copy(controls.target);
+            savedPreRealSizeNear = camera.near;
+            savedPreRealSizeFar = camera.far;
+            savedPreRealSizeFov = camera.fov;
+            savedPreRealSizeMinDist = controls.minDistance;
+            savedPreRealSizeMaxDist = controls.maxDistance;
+            savedPreRealSizeMaxPolar = controls.maxPolarAngle;
+            savedPreRealSizeEnablePan = controls.enablePan;
             hasSavedPreRealSizeCam = true;
           }
+          if (isXrPresenting && !hasSavedPreRealSizeXr) {
+            savedPreRealSizeXrPos.copy(xrRig.position);
+            savedPreRealSizeXrRot.copy(xrRig.rotation);
+            savedPreRealSizeXrScale.copy(xrRig.scale);
+            hasSavedPreRealSizeXr = true;
+          }
           teardownRealSize();
-          const showcase = buildRealSizeShowcase(asset, isXrSmoothMode);
+          realSizeUserOrbited = false;
+
+          const showcase = buildRealSizeShowcase(asset, {
+            smoothMode: isXrSmoothMode,
+            environment: scene.environment,
+            onBoundsUpdated: () => {
+              if (
+                activeRealSizeShowcase === showcase &&
+                !renderer.xr.isPresenting &&
+                !realSizeUserOrbited
+              ) {
+                applyRealSizeDesktopFraming(showcase);
+              }
+            },
+          });
           activeRealSizeShowcase = showcase;
           activeRealSizeCraftId = craftId;
           activeRealSizeInXr = isXrPresenting;
 
-          systemRoot.visible = false;
-          sunEarthLagrangeOverlay.root.visible = false;
-          if (nasaMissionsOverlay) nasaMissionsOverlay.root.visible = false;
-          sunLensFlare.mesh.visible = false;
-          beltSelectionRing.visible = false;
-
-          const realMeters = asset.realSizeMeters ?? 4.0;
           if (isXrPresenting) {
-            // Place on floor (y = 0) ~3 m in front of viewer at 1:1 physical meters
+            // Move xrRig into the isolated showcase scene at true 1:1 physical meters
+            showcase.scene.add(xrRig);
+            xrRig.scale.set(1, 1, 1);
+            xrRig.position.set(0, 0, 0);
+            xrRig.rotation.set(0, 0, 0);
+            showcase.setArPassthrough(activeXrMode === 'ar');
+            showcase.setBannerVisible(true);
+
             _rsForward.set(_xrHeadFwdRig.x, 0, _xrHeadFwdRig.z);
             if (_rsForward.lengthSq() < 1e-4) _rsForward.set(0, 0, -1);
             else _rsForward.normalize();
-            const standDist = Math.max(3.0, Math.min(7.5, realMeters * 0.45));
-            showcase.root.position.set(
-              _xrHeadPosRig.x + _rsForward.x * standDist,
-              0,
-              _xrHeadPosRig.z + _rsForward.z * standDist
-            );
-            showcase.root.lookAt(_xrHeadPosRig.x, 0, _xrHeadPosRig.z);
-            xrRig.add(showcase.root);
+
+            const craftBox = showcase.getCraftBoundingBox(_rsBoxScratch);
+            craftBox.getSize(_rsSizeScratch);
+            const halfDepth = Math.max(0.5, _rsSizeScratch.z * 0.5);
+
+            if (activeXrMode === 'ar' && arReticle.root.visible) {
+              // Place directly on the real-world AR hit-test floor surface
+              _rsHitPos.setFromMatrixPosition(arReticle.root.matrix);
+              showcase.root.position.set(_rsHitPos.x, _rsHitPos.y, _rsHitPos.z);
+            } else {
+              // AR fallback: 2 m ahead at floor level; VR: 2 to 3 m ahead (cleared for craft depth)
+              const standDist =
+                activeXrMode === 'ar'
+                  ? 2.0
+                  : THREE.MathUtils.clamp(2.2 + halfDepth * 0.5, 2.2, 3.0);
+              showcase.root.position.set(
+                _xrHeadPosRig.x + _rsForward.x * standDist,
+                0,
+                _xrHeadPosRig.z + _rsForward.z * standDist
+              );
+            }
+            showcase.root.lookAt(_xrHeadPosRig.x, showcase.root.position.y, _xrHeadPosRig.z);
           } else {
+            showcase.setArPassthrough(false);
+            // Desktop/phone uses the crisp HTML top-center banner; keep 3D banner hidden so it doesn't clutter framing
+            showcase.setBannerVisible(false);
             showcase.root.position.set(0, 0, 0);
-            scene.add(showcase.root);
             cancelCameraFlight(cameraFlightRef.current);
-            const d = showcase.recommendedCameraDistanceMeters;
-            camera.position.set(
-              d * 0.58,
-              Math.max(2.1, realMeters * 0.34),
-              d * 0.92
-            );
-            controls.target.copy(showcase.focusTargetLocal);
-            controls.update();
+            applyRealSizeDesktopFraming(showcase);
           }
         };
 
@@ -7380,10 +7565,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
       if (activeRealSizeShowcase) {
-        systemRoot.visible = false;
-        sunEarthLagrangeOverlay.root.visible = false;
-        if (nasaMissionsOverlay) nasaMissionsOverlay.root.visible = false;
-        sunLensFlare.mesh.visible = false;
+        if (isXrPresenting) {
+          activeRealSizeShowcase.setArPassthrough(activeXrMode === 'ar');
+        }
         activeRealSizeShowcase.update(elapsed);
       }
 
@@ -8606,7 +8790,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       } else if (!systemRoot.visible) {
         systemRoot.visible = true;
       }
-      if (!activeIsoSample) {
+      if (!activeIsoSample && !activeRealSizeShowcase && !activeInteriorDive) {
         controls.maxDistance = curGalaxyView
           ? curEnteredGalaxyId
             ? 280
@@ -9343,15 +9527,35 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         });
       }
 
-      // Bypass 2D screen-space EffectComposer in WebXR so stereo multiview renders natively
-      if (composer && !isXrPresenting) {
+      // Render isolated Real size showcase or Planet/Moon interior dive scene when active,
+      // guaranteeing zero orrery objects, orbits, belts, asteroids, or flares ever appear.
+      const isolationState = computeOrreryIsolationState({
+        realSizeActive: Boolean(activeRealSizeShowcase),
+        interiorDiveActive: Boolean(activeInteriorDive),
+      });
+      const activeIsolatedScene = activeRealSizeShowcase
+        ? activeRealSizeShowcase.scene
+        : activeInteriorDive
+          ? activeInteriorDive.scene
+          : null;
+
+      if (activeIsolatedScene) {
+        renderer.render(activeIsolatedScene, camera);
+      } else if (composer && !isXrPresenting) {
         composer.render();
       } else {
         renderer.render(scene, camera);
       }
 
+      // Hide every projected orrery HTML label immediately during Real size showcase or Interior dive
+      if (labelsLayerRef.current) {
+        labelsLayerRef.current.style.visibility = isolationState.showOrreryLabels
+          ? 'visible'
+          : 'hidden';
+      }
+
       // Update projected 3D DOM labels directly via style.transform (zero React re-renders!)
-      if (!isXrPresenting) {
+      if (!isXrPresenting && isolationState.showOrreryLabels) {
       const solarSystemLabelsActive = isSolarSystemLabelContextActive({
         galaxyView: curGalaxyView,
         starClusterView: curStarClusterView,
@@ -12049,6 +12253,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
+      // During Real size showcase or Planet/Moon interior dive, only XR menu and info panel are interactive
+      if (activeRealSizeShowcase || activeInteriorDive) {
+        return;
+      }
+
       // 2. In Galaxy / Local Group view, support direct XR gaze-pinch & controller picking of galaxies, landmarks, and black holes
       if (propsRef.current.displaySettings.galaxyView && galacticLayer) {
         const curScale = propsRef.current.galaxyScaleMode ?? 'milky-way';
@@ -12391,6 +12600,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       if (!disposed) {
+        if (xrRig.parent !== scene) {
+          scene.add(xrRig);
+        }
         restoreOpaqueSpaceBackdrop();
         xrRig.scale.set(1, 1, 1);
         xrRig.position.set(0, 0, 0);
@@ -12737,7 +12949,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const captureCompositedPng = (): { dataUrl: string; aspectRatio: number } | null => {
       if (disposed) return null;
-      if (composer && !renderer.xr.isPresenting) {
+      const captureScene = activeRealSizeShowcase
+        ? activeRealSizeShowcase.scene
+        : activeInteriorDive
+          ? activeInteriorDive.scene
+          : null;
+      if (captureScene) {
+        renderer.render(captureScene, camera);
+      } else if (composer && !renderer.xr.isPresenting) {
         composer.render();
       } else {
         renderer.render(scene, camera);
@@ -12745,7 +12964,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const dataUrl = compositeWebGlAndLabelsToDataUrl(
         renderer.domElement,
         labelsLayerRef.current,
-        { includeLabels: true }
+        { includeLabels: !captureScene }
       );
       const w = renderer.domElement.width || 16;
       const h = renderer.domElement.height || 9;
@@ -12824,13 +13043,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       xrSpatialMenu.dispose();
       xrInfoPanel.dispose();
       xrComfortFade.dispose();
+      if (xrRig.parent !== scene) {
+        scene.add(xrRig);
+      }
       if (activeInteriorDive) {
-        scene.remove(activeInteriorDive.root);
         activeInteriorDive.dispose();
         activeInteriorDive = null;
       }
       if (activeRealSizeShowcase) {
-        activeRealSizeShowcase.root.parent?.remove(activeRealSizeShowcase.root);
         activeRealSizeShowcase.dispose();
         activeRealSizeShowcase = null;
       }

@@ -78,9 +78,11 @@ import { ParallaxPanel } from './components/ParallaxPanel';
 import { PeriodHistogramOverlay } from './components/PeriodHistogramOverlay';
 import { PlanetInteriorOverlay } from './components/PlanetInteriorOverlay';
 import {
+  buildMoonInteriorProfile,
   buildPlanetaryInteriorProfile,
   getJourneyLayersSurfaceToCore,
 } from './data/planetaryInteriors';
+import { formatRealSizeBannerText } from './three/realSizeShowcase';
 import { ResonanceChainOverlay } from './components/ResonanceChainOverlay';
 import { VoyagerMissionPanel } from './components/VoyagerMissionPanel';
 import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
@@ -922,10 +924,13 @@ export default function App() {
     return null;
   }, [activeSystem, focusedBodyId, focusedMoonId]);
 
-  const activeInteriorProfile = useMemo(
-    () => (focusedPlanetForInterior ? buildPlanetaryInteriorProfile(focusedPlanetForInterior) : null),
-    [focusedPlanetForInterior]
-  );
+  const activeInteriorProfile = useMemo(() => {
+    if (!focusedPlanetForInterior) return null;
+    if (focusedPlanetForInterior.id === 'moon') {
+      return buildMoonInteriorProfile();
+    }
+    return buildPlanetaryInteriorProfile(focusedPlanetForInterior);
+  }, [focusedPlanetForInterior]);
 
   const activeJourneyLayer = useMemo(() => {
     if (!activeInteriorProfile || interiorJourneyStep === null) return null;
@@ -945,8 +950,10 @@ export default function App() {
   const handleStartInteriorJourney = useCallback(() => {
     if (!focusedPlanetForInterior) return;
     setRealSizeSpacecraftId(null);
+    // Keep showPlanetInterior false so the old outside cutaway and its camera flight never trigger;
+    // the true 3D interior dive is driven solely by interiorJourneyStep !== null.
     setDisplaySettings((prev) =>
-      prev.showPlanetInterior ? prev : { ...prev, showPlanetInterior: true }
+      prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
     );
     setInteriorJourneyStep(0);
   }, [focusedPlanetForInterior]);
@@ -4279,6 +4286,10 @@ export default function App() {
           setScaleComparisonOpen(false);
         } else if (lagrangePotentialOpen) {
           setLagrangePotentialOpen(false);
+        } else if (realSizeSpacecraftId) {
+          setRealSizeSpacecraftId(null);
+        } else if (interiorJourneyStep !== null) {
+          handleExitInteriorJourney();
         } else if (focusedParallaxStarId) {
           setFocusedParallaxStarId(null);
         } else {
@@ -4581,6 +4592,9 @@ export default function App() {
     transitLogOpen,
     hzChartOpen,
     allStarSystems,
+    realSizeSpacecraftId,
+    interiorJourneyStep,
+    handleExitInteriorJourney,
   ]);
 
   return (
@@ -5760,7 +5774,115 @@ export default function App() {
         />
       </div>
 
-      {/* Orbital Telemetry Card (Top-Left, Collapsible) */}
+      {/* Real size Spacecraft Showcase Top-Center Banner */}
+      {realSizeSpacecraftId &&
+        NASA_SPACECRAFT_ASSETS[realSizeSpacecraftId] &&
+        !zenMode && (() => {
+          const rsAsset = NASA_SPACECRAFT_ASSETS[realSizeSpacecraftId];
+          const bannerLabel = formatRealSizeBannerText(rsAsset);
+          return (
+            <div
+              role="status"
+              aria-label={bannerLabel}
+              className="pointer-events-auto fixed top-[132px] min-[1420px]:top-[94px] left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-2 rounded-xl border border-cyan-400/55 bg-[#070d1b]/95 text-slate-100 shadow-2xl"
+            >
+              <span className="text-xs font-semibold text-cyan-100 tracking-wide">
+                {bannerLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setRealSizeSpacecraftId(null)}
+                className="px-2.5 py-1 rounded-md border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-semibold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Exit Real size
+              </button>
+            </div>
+          );
+        })()}
+
+      {/* Interior Dive Top-Center Live Depth Gauge HUD (always visible for Planets & the Moon) */}
+      {interiorJourneyStep !== null &&
+        activeInteriorProfile &&
+        activeJourneyLayer &&
+        !realSizeSpacecraftId &&
+        !zenMode && (() => {
+          const allLayers = getJourneyLayersSurfaceToCore(activeInteriorProfile);
+          const totalSteps = allLayers.length;
+          const bodyLabel =
+            activeInteriorProfile.planetId === 'moon'
+              ? 'Moon'
+              : activeInteriorProfile.planetName;
+          return (
+            <div
+              role="region"
+              aria-label={`Inside ${bodyLabel} depth gauge`}
+              className="pointer-events-auto fixed top-[132px] min-[1420px]:top-[94px] left-1/2 -translate-x-1/2 z-30 w-[min(440px,calc(100vw-1.5rem))] rounded-xl border border-amber-400/55 bg-[#080d1a]/95 px-3.5 py-2.5 text-slate-100 shadow-2xl space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                    Inside {bodyLabel} · Layer {interiorJourneyStep + 1} / {totalSteps}
+                  </div>
+                  <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                    {activeJourneyLayer.name}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExitInteriorJourney}
+                  className="px-2.5 py-1 rounded-md border border-rose-400/60 bg-rose-500/20 hover:bg-rose-500/30 text-[11px] font-semibold text-rose-100 transition-colors cursor-pointer shrink-0"
+                >
+                  Exit inside
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] font-mono-tabular text-slate-300">
+                <span>
+                  Depth:{' '}
+                  <span className="text-amber-200">
+                    {activeJourneyLayer.outerDepthKm.toLocaleString()}–
+                    {activeJourneyLayer.innerDepthKm.toLocaleString()} km
+                  </span>
+                </span>
+                <span>
+                  Temp: <span className="text-amber-300">{activeJourneyLayer.tempRangeK}</span>
+                </span>
+                <span>
+                  Pressure:{' '}
+                  <span className="text-cyan-300">{activeJourneyLayer.pressureRangeGPa}</span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={interiorJourneyStep <= 0}
+                  onClick={() =>
+                    setInteriorJourneyStep((prev) =>
+                      prev !== null ? Math.max(0, prev - 1) : null
+                    )
+                  }
+                  className="flex-1 px-2 py-1 rounded border border-slate-700/90 bg-[#060a14] text-[11px] font-medium text-slate-200 hover:border-amber-400/60 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Shallower
+                </button>
+                <button
+                  type="button"
+                  disabled={interiorJourneyStep >= totalSteps - 1}
+                  onClick={() =>
+                    setInteriorJourneyStep((prev) =>
+                      prev !== null ? Math.min(totalSteps - 1, prev + 1) : null
+                    )
+                  }
+                  className="flex-1 px-2 py-1 rounded border border-amber-400/55 bg-amber-500/20 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {interiorJourneyStep >= totalSteps - 1 ? 'At Core' : 'Deeper'}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+      {/* Orbital Telemetry Card (Top-Left, Collapsible — hidden during Real size showcase) */}
+      {!realSizeSpacecraftId && (
       <div
         aria-hidden={zenMode}
         className={`pointer-events-none fixed top-[132px] min-[1420px]:top-[94px] left-3 sm:left-6 z-20 zen-hud-layer ${
@@ -5815,12 +5937,15 @@ export default function App() {
           onOpenExport={() => setExportModalOpen(true)}
           onOpenSurfaceViewer={() => setSurfaceViewerOpen(true)}
           onStartInteriorJourney={handleStartInteriorJourney}
+          onExitInteriorJourney={handleExitInteriorJourney}
+          isInteriorJourneyActive={interiorJourneyStep !== null}
           shareUrl={telemetryShareUrl}
           onOpenShareQr={handleOpenOrbitPathShareQr}
           usingHorizonsPositions={usingHorizonsPositions}
           horizonsRangeLabel={horizonsRangeLabel}
         />
       </div>
+      )}
 
       {/* Fast Forward Event Active Time-Warp HUD */}
       {activeFastForward && !zenMode && (
@@ -6012,9 +6137,6 @@ export default function App() {
                       return;
                     }
                     setInteriorJourneyStep(step);
-                    if (!displaySettings.showPlanetInterior) {
-                      handleUpdateDisplaySettings({ showPlanetInterior: true });
-                    }
                   }}
                 />
               ) : null}
@@ -6271,7 +6393,11 @@ export default function App() {
               />
             </OverlayPresence>
             <OverlayPresence
-              show={Boolean(focusedPlanetWithMoons)}
+              show={
+                Boolean(focusedPlanetWithMoons) &&
+                interiorJourneyStep === null &&
+                !realSizeSpacecraftId
+              }
               direction="right"
               collapseOnExit
             >

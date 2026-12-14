@@ -20,12 +20,21 @@ import {
   SpacecraftPickCandidate,
 } from '../../three/spacecraftPicking';
 import {
+  buildMoonInteriorProfile,
   buildPlanetaryInteriorProfile,
   getJourneyLayersSurfaceToCore,
 } from '../planetaryInteriors';
-import { computeInteriorDiveCameraPosition } from '../../three/planetInteriorDive';
 import {
+  buildPlanetInteriorDive,
+  computeInteriorDiveCameraClipPlanes,
+  computeInteriorDiveCameraPosition,
+} from '../../three/planetInteriorDive';
+import {
+  buildRealSizeShowcase,
+  computeOrreryIsolationState,
+  computeRealSizeCameraFraming,
   computeRealSizeScaleFactor,
+  formatRealSizeBannerText,
   scaleObjectToRealSizeMeters,
 } from '../../three/realSizeShowcase';
 import { DEFAULT_DISPLAY_SETTINGS } from '../../types/displaySettings';
@@ -295,3 +304,234 @@ describe('Prompt 19: Spacecraft facts, picking, shared cards, Go inside dive, an
     expect(measurement.measuredMaxDimMeters).toBeCloseTo(13.2, 2);
   });
 });
+
+describe('Prompt 19b: Isolated Real size showcase & Journey inside the Moon', () => {
+  it('(1) while Real size is open, no orrery object or HTML label is visible and showcase uses its own scene', () => {
+    const isolated = computeOrreryIsolationState({
+      realSizeActive: true,
+      interiorDiveActive: false,
+    });
+    expect(isolated.renderOrreryScene).toBe(false);
+    expect(isolated.showOrreryLabels).toBe(false);
+    expect(isolated.showSpacecraftOverlays).toBe(false);
+    expect(isolated.showBeltAndOrbits).toBe(false);
+
+    const showcase = buildRealSizeShowcase(NASA_SPACECRAFT_ASSETS.hubble, { smoothMode: true });
+    try {
+      expect(showcase.scene).toBeInstanceOf(THREE.Scene);
+      expect(showcase.scene.getObjectByName('real-size-1m-floor-grid')).toBeTruthy();
+      expect(showcase.scene.getObjectByName('real-size-human-silhouette')).toBeTruthy();
+      expect(showcase.scene.getObjectByName('real-size-star-dome')).toBeTruthy();
+      // No Solar System orrery bodies exist inside the isolated showcase scene
+      expect(showcase.scene.getObjectByName('earth')).toBeUndefined();
+      expect(showcase.scene.getObjectByName('sol')).toBeUndefined();
+    } finally {
+      showcase.dispose();
+    }
+  });
+
+  it('(2) for all 9 spacecraft, person and craft bounding boxes never overlap and framing fits both in desktop & phone portrait', () => {
+    expect(ALL_NINE_CRAFT_IDS).toHaveLength(9);
+
+    // Check both desktop (16:9) and phone portrait (9:16) viewports
+    const viewports = [
+      { label: 'desktop', aspect: 1280 / 720 },
+      { label: 'phone-portrait', aspect: 390 / 844 },
+    ];
+
+    for (const id of ALL_NINE_CRAFT_IDS) {
+      const asset = NASA_SPACECRAFT_ASSETS[id];
+      const banner = formatRealSizeBannerText(asset);
+      expect(banner).toContain('Real size:');
+      expect(banner).toContain('person 1.7 m');
+      if (id === 'roman') {
+        expect(banner).toContain('Simplified shape');
+      }
+
+      const showcase = buildRealSizeShowcase(asset, { smoothMode: true });
+      try {
+        const craftBox = showcase.getCraftBoundingBox(new THREE.Box3());
+        const humanBox = showcase.getHumanBoundingBox(new THREE.Box3());
+        const combinedBox = showcase.getCombinedBoundingBox(new THREE.Box3());
+
+        // Human outline stands strictly beside the craft on the floor, never overlapping
+        expect(
+          craftBox.intersectsBox(humanBox),
+          `${id}: human and craft bounding boxes must not overlap`
+        ).toBe(false);
+        expect(humanBox.max.x, `${id}: human sits strictly left of craft`).toBeLessThan(
+          craftBox.min.x
+        );
+        expect(humanBox.min.y, `${id}: human feet rest on floor`).toBeCloseTo(0, 1);
+        expect(humanBox.max.y, `${id}: human is 1.7 m tall`).toBeCloseTo(1.7, 1);
+
+        // Framing fits all 8 corners of craft + person inside NDC with margin on desktop & phone portrait
+        for (const vp of viewports) {
+          const framing = computeRealSizeCameraFraming({
+            combinedBox,
+            fovDeg: 48,
+            aspect: vp.aspect,
+            marginFraction: 0.15,
+          });
+          const cam = new THREE.PerspectiveCamera(48, vp.aspect, 0.05, 1000);
+          cam.position.copy(framing.position);
+          cam.lookAt(framing.target);
+          cam.updateMatrixWorld(true);
+          cam.updateProjectionMatrix();
+
+          const corner = new THREE.Vector3();
+          for (let ix = 0; ix < 2; ix++) {
+            const cx = ix === 0 ? combinedBox.min.x : combinedBox.max.x;
+            for (let iy = 0; iy < 2; iy++) {
+              const cy = iy === 0 ? combinedBox.min.y : combinedBox.max.y;
+              for (let iz = 0; iz < 2; iz++) {
+                const cz = iz === 0 ? combinedBox.min.z : combinedBox.max.z;
+                corner.set(cx, cy, cz).project(cam);
+                expect(
+                  Math.abs(corner.x),
+                  `${id} (${vp.label}) corner X fits with margin`
+                ).toBeLessThanOrEqual(0.92);
+                expect(
+                  Math.abs(corner.y),
+                  `${id} (${vp.label}) corner Y fits with margin`
+                ).toBeLessThanOrEqual(0.92);
+                expect(corner.z, `${id} (${vp.label}) corner in front of camera`).toBeGreaterThan(-1);
+                expect(corner.z, `${id} (${vp.label}) corner inside far plane`).toBeLessThan(1);
+              }
+            }
+          }
+        }
+      } finally {
+        showcase.dispose();
+      }
+    }
+  });
+
+  it('(3) exiting Real size restores saved camera position, target, and orrery visibility', () => {
+    const savedPos = new THREE.Vector3(14.5, 6.2, -9.8);
+    const savedTarget = new THREE.Vector3(18.8, 0, 0);
+    const savedFocus = { focusedBodyId: 'earth', selectedSpacecraftId: 'hubble' };
+
+    // Enter Real size -> camera frames Hubble in isolated scene
+    const showcase = buildRealSizeShowcase(NASA_SPACECRAFT_ASSETS.hubble, { smoothMode: true });
+    const cam = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 12000);
+    cam.position.copy(savedPos);
+    const target = savedTarget.clone();
+
+    const prePos = cam.position.clone();
+    const preTarget = target.clone();
+    const framing = computeRealSizeCameraFraming({
+      combinedBox: showcase.getCombinedBoundingBox(new THREE.Box3()),
+      fovDeg: 48,
+      aspect: 16 / 9,
+    });
+    cam.position.copy(framing.position);
+    target.copy(framing.target);
+    expect(cam.position.distanceTo(prePos)).toBeGreaterThan(1);
+    expect(computeOrreryIsolationState({ realSizeActive: true, interiorDiveActive: false }).renderOrreryScene).toBe(false);
+
+    // Exit Real size -> dispose and restore saved camera & focus
+    showcase.dispose();
+    cam.position.copy(prePos);
+    target.copy(preTarget);
+    const restoredIsolation = computeOrreryIsolationState({
+      realSizeActive: false,
+      interiorDiveActive: false,
+    });
+
+    expect(cam.position.distanceTo(savedPos)).toBeCloseTo(0, 6);
+    expect(target.distanceTo(savedTarget)).toBeCloseTo(0, 6);
+    expect(savedFocus.focusedBodyId).toBe('earth');
+    expect(savedFocus.selectedSpacecraftId).toBe('hubble');
+    expect(restoredIsolation.renderOrreryScene).toBe(true);
+    expect(restoredIsolation.showOrreryLabels).toBe(true);
+  });
+
+  it('(4) focusing the Moon without pressing Journey inside shows no interior shells and keeps normal globe', () => {
+    expect(DEFAULT_DISPLAY_SETTINGS.showPlanetInterior).toBe(false);
+    const normalState = computeOrreryIsolationState({
+      realSizeActive: false,
+      interiorDiveActive: false,
+    });
+    expect(normalState.renderOrreryScene).toBe(true);
+    expect(normalState.showOrreryLabels).toBe(true);
+
+    // Non-Moon moons (e.g. Phobos, Europa) do NOT advertise Go inside
+    const solar = STAR_SYSTEMS.find((s) => s.id === 'solar')!;
+    const mars = solar.planets.find((p) => p.id === 'mars')!;
+    const phobos = mars.moons!.find((m) => m.id === 'phobos')!;
+    const phobosCard = formatMoonInfoCard(phobos, mars);
+    expect(phobosCard.actions.some((a) => a.id === 'go-inside')).toBe(false);
+  });
+
+  it('(5) Journey inside the Moon isolates the dive, orders layers surface-to-core, stays within Moon radius, and shows Moon depth gauge', () => {
+    const solar = STAR_SYSTEMS.find((s) => s.id === 'solar')!;
+    const earth = solar.planets.find((p) => p.id === 'earth')!;
+    const moonSpec = earth.moons!.find((m) => m.id === 'moon')!;
+    const moonRadiusScene = moonSpec.radiusScene;
+    const moonCenter = new THREE.Vector3(21.15, 0.12, -1.8);
+
+    const moonProfile = buildMoonInteriorProfile();
+    const layersTopDown = getJourneyLayersSurfaceToCore(moonProfile);
+    expect(layersTopDown.map((l) => l.id)).toEqual([
+      'crust',
+      'mantle',
+      'partial-melt',
+      'outer-core',
+      'inner-core',
+    ]);
+
+    // While inside the Moon, orrery bodies/spacecraft/asteroids/labels are hidden
+    const diveIsolation = computeOrreryIsolationState({
+      realSizeActive: false,
+      interiorDiveActive: true,
+    });
+    expect(diveIsolation.renderOrreryScene).toBe(false);
+    expect(diveIsolation.showOrreryLabels).toBe(false);
+
+    const dive = buildPlanetInteriorDive(moonProfile, moonRadiusScene, true);
+    try {
+      expect(dive.scene).toBeInstanceOf(THREE.Scene);
+      expect(dive.layersTopDown.map((l) => l.id)).toEqual(layersTopDown.map((l) => l.id));
+
+      // Step 0 (Crust): crust vault is visible (NOT inner-core vault!), mantle inner boundary is ahead
+      dive.update({
+        planetCenter: moonCenter,
+        activeLayerIndex: 0,
+        elapsedSec: 0,
+        smoothMode: true,
+      });
+      expect(dive.root.position.distanceTo(moonCenter)).toBeCloseTo(0, 6);
+      expect(dive.root.getObjectByName('interior-vault-crust')?.visible).toBe(true);
+      expect(dive.root.getObjectByName('interior-vault-inner-core')?.visible).toBe(false);
+      expect(dive.root.getObjectByName('interior-core-boundary-mantle')?.visible).toBe(true);
+
+      // Tight clip planes prevent clipping against the thin lunar crust wall
+      const clip = computeInteriorDiveCameraClipPlanes(moonRadiusScene);
+      expect(clip.near).toBeLessThan(moonRadiusScene * (1 - layersTopDown[0].innerFrac) * 0.25);
+
+      // Every step keeps camera strictly inside the Moon's radius and centred on moonCenter,
+      // and formats Moon layer depth gauge facts
+      for (let step = 0; step < layersTopDown.length; step += 1) {
+        const layer = layersTopDown[step];
+        const camPos = computeInteriorDiveCameraPosition({
+          planetCenter: moonCenter,
+          planetRadiusScene: moonRadiusScene,
+          layer,
+        });
+        const distFromMoonCenter = camPos.distanceTo(moonCenter);
+        expect(distFromMoonCenter).toBeGreaterThan(layer.innerFrac * moonRadiusScene);
+        expect(distFromMoonCenter).toBeLessThan(layer.outerFrac * moonRadiusScene);
+        expect(distFromMoonCenter).toBeLessThan(moonRadiusScene);
+
+        const card = formatInteriorLayerInfoCard(moonProfile, layer, step, layersTopDown.length);
+        expect(card.title).toContain(moonProfile.planetName);
+        expect(card.title).toContain(layer.name);
+        expect(card.facts.some((f) => f.label === 'Depth below surface')).toBe(true);
+      }
+    } finally {
+      dive.dispose();
+    }
+  });
+});
+

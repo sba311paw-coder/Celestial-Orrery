@@ -105,6 +105,8 @@ interface TelemetryCardProps {
   onOpenExport?: () => void;
   onOpenSurfaceViewer?: () => void;
   onStartInteriorJourney?: () => void;
+  onExitInteriorJourney?: () => void;
+  isInteriorJourneyActive?: boolean;
   shareUrl?: string;
   onOpenShareQr?: () => void;
   usingHorizonsPositions?: boolean;
@@ -168,6 +170,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   onOpenExport,
   onOpenSurfaceViewer,
   onStartInteriorJourney,
+  onExitInteriorJourney,
+  isInteriorJourneyActive = false,
   shareUrl = '',
   onOpenShareQr,
   usingHorizonsPositions = false,
@@ -1121,14 +1125,28 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           {onStartInteriorJourney && !isStarBody && (!focusedMoonId || focusedMoonId === 'moon') && (
             <button
               type="button"
-              onClick={onStartInteriorJourney}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-400/55 bg-amber-500/18 hover:bg-amber-500/28 text-xs font-semibold text-amber-100 transition-colors cursor-pointer shadow-sm"
+              onClick={
+                isInteriorJourneyActive && onExitInteriorJourney
+                  ? onExitInteriorJourney
+                  : onStartInteriorJourney
+              }
+              className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shadow-sm ${
+                isInteriorJourneyActive
+                  ? 'border-rose-400/60 bg-rose-500/20 hover:bg-rose-500/30 text-rose-100'
+                  : 'border-amber-400/55 bg-amber-500/18 hover:bg-amber-500/28 text-amber-100'
+              }`}
             >
-              <Compass className="w-3.5 h-3.5 text-amber-300" />
+              <Compass
+                className={`w-3.5 h-3.5 ${
+                  isInteriorJourneyActive ? 'text-rose-300' : 'text-amber-300'
+                }`}
+              />
               <span>
-                {focusedMoonId === 'moon'
-                  ? 'Journey inside the Moon'
-                  : `Journey inside ${activeBody.name}`}
+                {isInteriorJourneyActive
+                  ? 'Exit inside'
+                  : focusedMoonId === 'moon'
+                    ? 'Journey inside the Moon'
+                    : `Journey inside ${activeBody.name}`}
               </span>
             </button>
           )}
