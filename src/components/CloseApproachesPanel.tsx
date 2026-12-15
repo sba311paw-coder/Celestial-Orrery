@@ -509,9 +509,14 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
       </div>
 
       {/* Footer attribution */}
-      <div className="px-3.5 py-2 border-t border-slate-800/90 bg-[#060a14] flex items-center justify-between gap-2 text-[10px] text-slate-400 shrink-0">
-        <span>Data: NASA/JPL CNEOS (CAD &amp; Sentry)</span>
-        <span>Times in your local timezone</span>
+      <div className="px-3.5 py-2 border-t border-slate-800/90 bg-[#060a14] space-y-0.5 text-[10px] text-slate-400 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <span>Data: NASA/JPL CNEOS (CAD &amp; Sentry)</span>
+          <span>Times in your local timezone</span>
+        </div>
+        <div className="text-[9.5px] text-slate-500">
+          3D rock sizes are enlarged for visibility and shrink smoothly near Earth.
+        </div>
       </div>
     </aside>
   );

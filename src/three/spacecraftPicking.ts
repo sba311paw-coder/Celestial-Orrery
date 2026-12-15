@@ -8,6 +8,38 @@ import {
 
 export const TARGET_SPACECRAFT_LAP_SECONDS = 60;
 
+/**
+ * If a spacecraft completes an orbit faster than once every 10 seconds at the
+ * active simulation speed, the camera stops following the craft and gently
+ * follows its parent planet instead so the scene never spins or blurs.
+ */
+export const MIN_FOLLOWABLE_LAP_SECONDS = 10;
+
+/**
+ * Calm visual orbit lap time (seconds) for fast low-orbit craft in the far view
+ * (or when following the parent planet at normal speed) so they glide cleanly
+ * instead of flickering around their orbit ring dozens of times per second.
+ */
+export const CALM_FAST_CRAFT_LAP_SECONDS = 24;
+
+export type SpacecraftFollowMode = 'craft' | 'parent-planet';
+
+export interface SpacecraftParentBodyInfo {
+  readonly bodyId: string;
+  readonly displayName: string;
+}
+
+export interface SpacecraftFollowEvaluation {
+  readonly craftId: NasaSpacecraftId;
+  readonly craftName: string;
+  readonly followMode: SpacecraftFollowMode;
+  readonly tooFastToFollow: boolean;
+  readonly secondsPerLap: number;
+  readonly parentBodyId: string;
+  readonly parentBodyName: string;
+  readonly noteText: string | null;
+}
+
 export type SpacecraftFocusSource = 'click' | 'search' | 'voice' | 'list' | 'xr';
 
 export interface SpacecraftSpeedOverride {
@@ -58,6 +90,136 @@ export interface FocusSpacecraftActionOutcome {
   readonly xrRigMoved: boolean;
   readonly appliedTimeScaleDaysPerSec: number;
   readonly speedOverride: SpacecraftSpeedOverride | null;
+}
+
+/**
+ * Resolves the parent planet (or Sun for heliocentric/coronal craft) that the camera
+ * gently follows whenever a selected spacecraft orbits too fast to track directly.
+ */
+export function resolveSpacecraftParentBody(
+  craftId: NasaSpacecraftId
+): SpacecraftParentBodyInfo {
+  const asset = NASA_SPACECRAFT_ASSETS[craftId];
+  if (asset.hostType === 'planet') {
+    if (asset.hostId === 'earth') return { bodyId: 'earth', displayName: 'Earth' };
+    if (asset.hostId === 'jupiter') return { bodyId: 'jupiter', displayName: 'Jupiter' };
+    if (asset.hostId === 'saturn') return { bodyId: 'saturn', displayName: 'Saturn' };
+    return {
+      bodyId: asset.hostId,
+      displayName: asset.hostId.charAt(0).toUpperCase() + asset.hostId.slice(1),
+    };
+  }
+  if (asset.hostType === 'lagrange') {
+    return { bodyId: 'earth', displayName: 'Earth' };
+  }
+  return { bodyId: 'sol', displayName: 'the Sun' };
+}
+
+/**
+ * Formats the calm chip note shown when a selected spacecraft is too fast to
+ * camera-follow and the camera gently follows its parent planet instead.
+ */
+export function formatSpacecraftParentFollowNote(
+  craftName: string,
+  parentBodyName: string
+): string {
+  return `Following ${parentBodyName}, ${craftName} is too fast to follow at this speed`;
+}
+
+/**
+ * Evaluates whether the camera should follow the selected spacecraft directly or
+ * stay calmly on its parent planet (whenever the craft would lap faster than once
+ * every ~10 seconds at the active simulation speed).
+ */
+export function evaluateSpacecraftFollowState(params: {
+  craftId: NasaSpacecraftId | null;
+  timeScaleDaysPerSec: number;
+  isPlaying: boolean;
+  minFollowableLapSec?: number;
+}): SpacecraftFollowEvaluation | null {
+  const {
+    craftId,
+    timeScaleDaysPerSec,
+    isPlaying,
+    minFollowableLapSec = MIN_FOLLOWABLE_LAP_SECONDS,
+  } = params;
+  if (!craftId) return null;
+  const asset = NASA_SPACECRAFT_ASSETS[craftId];
+  if (!asset) return null;
+
+  const craftName = asset.shortLabel || asset.name;
+  const parent = resolveSpacecraftParentBody(craftId);
+
+  // Hyperbolic escape probes (Voyagers) do not orbit a planet periodically
+  if (asset.hostType === 'interstellar' || !asset.orbitalPeriodDays) {
+    return {
+      craftId,
+      craftName,
+      followMode: 'craft',
+      tooFastToFollow: false,
+      secondsPerLap: Infinity,
+      parentBodyId: parent.bodyId,
+      parentBodyName: parent.displayName,
+      noteText: null,
+    };
+  }
+
+  const periodDays = Math.max(1e-4, asset.orbitalPeriodDays);
+  const absSpeed = isPlaying ? Math.abs(timeScaleDaysPerSec) : 0;
+  const secondsPerLap = absSpeed > 1e-6 ? periodDays / absSpeed : Infinity;
+  const tooFastToFollow = absSpeed > 1e-6 && secondsPerLap < minFollowableLapSec;
+
+  return {
+    craftId,
+    craftName,
+    followMode: tooFastToFollow ? 'parent-planet' : 'craft',
+    tooFastToFollow,
+    secondsPerLap,
+    parentBodyId: parent.bodyId,
+    parentBodyName: parent.displayName,
+    noteText: tooFastToFollow
+      ? formatSpacecraftParentFollowNote(craftName, parent.displayName)
+      : null,
+  };
+}
+
+/**
+ * Returns the exact saved pre-slowdown simulation speed to restore, or `null`
+ * if no override is active (e.g. when the user manually changed speed while slowed).
+ * Never returns a speed faster than the originally saved value.
+ */
+export function resolveRestoreSpacecraftSpeed(
+  override: SpacecraftSpeedOverride | null
+): number | null {
+  if (!override) return null;
+  const saved = override.previousTimeScaleDaysPerSec;
+  return Number.isFinite(saved) ? saved : null;
+}
+
+/**
+ * Determines whether a fast-orbiting spacecraft should glide at a calm visual
+ * pace along its faint orbit ring instead of strobing/flickering dozens of times
+ * per second. Always returns `false` when paused, reduced-motion, or when the
+ * craft's real orbital lap is >= 10 seconds (so selecting a craft & slowing time
+ * always displays its authentic `simDays` orbital position).
+ */
+export function shouldUseCalmFastCraftOrbit(params: {
+  orbitalPeriodDays: number | undefined;
+  simSpeedDaysPerSec: number;
+  reducedMotion?: boolean;
+  minFollowableLapSec?: number;
+}): boolean {
+  const {
+    orbitalPeriodDays,
+    simSpeedDaysPerSec,
+    reducedMotion = false,
+    minFollowableLapSec = MIN_FOLLOWABLE_LAP_SECONDS,
+  } = params;
+  if (reducedMotion || !orbitalPeriodDays || orbitalPeriodDays <= 0) return false;
+  const absSpeed = Math.abs(simSpeedDaysPerSec);
+  if (absSpeed <= 1e-6) return false;
+  const secondsPerLap = orbitalPeriodDays / absSpeed;
+  return secondsPerLap < minFollowableLapSec;
 }
 
 /**
@@ -144,6 +306,43 @@ export function computeSpacecraftFocusTimeScale(
  */
 export function formatSpacecraftSlowChipText(override: SpacecraftSpeedOverride): string {
   return `Time slowed to follow ${override.craftName} (${override.orbitPeriodLabel})`;
+}
+
+/**
+ * Pure visibility rule for the always-visible spacecraft time-slowdown chip.
+ * Importantly, this does NOT depend on `dockCollapsed`: when Controls is collapsed,
+ * the chip remains visible whenever a spacecraft is focused and time was slowed.
+ */
+export function shouldShowSpacecraftSlowChip(params: {
+  override: SpacecraftSpeedOverride | null;
+  selectedSpacecraftId: NasaSpacecraftId | null;
+  inRealSize?: boolean;
+  zenMode?: boolean;
+  dockCollapsed?: boolean;
+}): boolean {
+  if (!params.override || !params.selectedSpacecraftId) return false;
+  if (params.override.craftId !== params.selectedSpacecraftId) return false;
+  if (params.inRealSize || params.zenMode) return false;
+  return true;
+}
+
+/**
+ * Pure visibility rule for the calm parent-planet follow chip shown after Restore speed
+ * or manual speed increase when the selected spacecraft orbits too fast to follow.
+ */
+export function shouldShowSpacecraftParentFollowChip(params: {
+  override: SpacecraftSpeedOverride | null;
+  followEval: SpacecraftFollowEvaluation | null;
+  selectedSpacecraftId: NasaSpacecraftId | null;
+  inRealSize?: boolean;
+  zenMode?: boolean;
+}): boolean {
+  if (params.override) return false;
+  if (!params.selectedSpacecraftId || !params.followEval) return false;
+  if (params.followEval.craftId !== params.selectedSpacecraftId) return false;
+  if (!params.followEval.tooFastToFollow || !params.followEval.noteText) return false;
+  if (params.inRealSize || params.zenMode) return false;
+  return true;
 }
 
 /**
@@ -293,6 +492,40 @@ export interface SpacecraftWorldRayPickHit {
   angularErrorRad: number;
 }
 
+export interface SpacecraftOrbitLineCandidate {
+  readonly id: NasaSpacecraftId;
+  /** Ordered closed-loop world-space points along the spacecraft's visible orbit ring. */
+  readonly worldPoints: readonly THREE.Vector3[];
+  /** Approximate orbital period in days (fast craft like Hubble lap rapidly and benefit most from orbit picking). */
+  readonly orbitalPeriodDays: number;
+}
+
+export interface SpacecraftOrbitLineScreenPickParams {
+  pointerX: number;
+  pointerY: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  camera: THREE.Camera;
+  candidates: readonly SpacecraftOrbitLineCandidate[];
+  planetOccluders?: readonly PlanetDiskOccluder[];
+  isTouch?: boolean;
+  /** Half-width of the clickable strip around the orbit line in CSS pixels (>= 16 px => >= 32 px strip). */
+  hitHalfWidthPx?: number;
+}
+
+export interface SpacecraftOrbitLineScreenPickHit {
+  id: NasaSpacecraftId;
+  distancePx: number;
+  cameraDistance: number;
+}
+
+export interface SpacecraftOrbitLineWorldRayPickParams {
+  ray: THREE.Ray;
+  candidates: readonly SpacecraftOrbitLineCandidate[];
+  planetOccluders?: readonly PlanetDiskOccluder[];
+  maxAngularRad?: number;
+}
+
 // Reusable scratch objects (zero per-pick allocations)
 const _ndcCenter = new THREE.Vector3();
 const _camPos = new THREE.Vector3();
@@ -438,7 +671,7 @@ export function pickSpacecraftAtScreenPoint(
     candidates,
     planetOccluders,
     isTouch = false,
-    hitRadiusPx = isTouch ? 40 : 28,
+    hitRadiusPx = isTouch ? 44 : 28,
     enableMeshRaycast = true,
   } = params;
 
@@ -561,8 +794,8 @@ export function pickSpacecraftFromWorldRay(
     ray,
     candidates,
     planetOccluders,
-    maxAngularRad = 0.068,
-    minHitRadiusScene = 0.25,
+    maxAngularRad = 0.088,
+    minHitRadiusScene = 0.3,
   } = params;
 
   if (candidates.length === 0) return null;
@@ -627,6 +860,199 @@ export function pickSpacecraftFromWorldRay(
         id: craft.id,
         rayDistance: distToCenter,
         angularErrorRad: directSphereHit ? Math.min(angularErrorRad, 0.002) : angularErrorRad,
+      };
+    }
+  }
+
+  return best;
+}
+
+const _segNdcA = new THREE.Vector3();
+const _segNdcB = new THREE.Vector3();
+const _segMidWorld = new THREE.Vector3();
+const _raySegPoint = new THREE.Vector3();
+const _rayLinePoint = new THREE.Vector3();
+const _raySegStart = new THREE.Vector3();
+const _raySegEnd = new THREE.Vector3();
+
+function distPointToSegment2D(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq <= 1e-6) {
+    return Math.hypot(px - ax, py - ay);
+  }
+  const t = THREE.MathUtils.clamp(((px - ax) * abx + (py - ay) * aby) / lenSq, 0, 1);
+  const cx = ax + abx * t;
+  const cy = ay + aby * t;
+  return Math.hypot(px - cx, py - cy);
+}
+
+/**
+ * Picks a spacecraft when the user clicks or taps its visible orbit line.
+ * Makes fast-orbiting craft (such as Hubble in 95-minute LEO) effortless to select
+ * without faking their position. Still respects planet disk precedence so clicking a
+ * planet selects the planet.
+ */
+export function pickSpacecraftOrbitLineAtScreenPoint(
+  params: SpacecraftOrbitLineScreenPickParams
+): SpacecraftOrbitLineScreenPickHit | null {
+  const {
+    pointerX,
+    pointerY,
+    viewportWidth,
+    viewportHeight,
+    camera,
+    candidates,
+    planetOccluders,
+    isTouch = false,
+    hitHalfWidthPx = isTouch ? 28 : 18,
+  } = params;
+
+  if (candidates.length === 0 || viewportWidth <= 0 || viewportHeight <= 0) {
+    return null;
+  }
+
+  // Planet disk precedence: if the pointer is inside a planet's visible disk, planet wins.
+  if (planetOccluders && planetOccluders.length > 0) {
+    for (let i = 0; i < planetOccluders.length; i += 1) {
+      const planet = planetOccluders[i];
+      if (planet.radiusScene <= 0) continue;
+      projectSphereToScreen(
+        planet.worldPos,
+        planet.radiusScene,
+        camera,
+        viewportWidth,
+        viewportHeight,
+        _planetCircle
+      );
+      if (!_planetCircle.visible || _planetCircle.radiusPx <= 0.5) continue;
+      const distToPlanetCenterPx = Math.hypot(
+        pointerX - _planetCircle.screenX,
+        pointerY - _planetCircle.screenY
+      );
+      if (distToPlanetCenterPx <= _planetCircle.radiusPx) {
+        return null;
+      }
+    }
+  }
+
+  camera.getWorldPosition(_camPos);
+  let best: SpacecraftOrbitLineScreenPickHit | null = null;
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const craft = candidates[i];
+    const pts = craft.worldPoints;
+    if (pts.length < 2) continue;
+
+    let minSegDistPx = Infinity;
+    let bestSegCamDist = Infinity;
+
+    for (let s = 0; s < pts.length; s += 1) {
+      const pA = pts[s];
+      const pB = pts[(s + 1) % pts.length];
+
+      _segNdcA.copy(pA).project(camera);
+      _segNdcB.copy(pB).project(camera);
+      if (_segNdcA.z < -1 || _segNdcA.z > 1 || _segNdcB.z < -1 || _segNdcB.z > 1) {
+        continue;
+      }
+
+      const ax = (_segNdcA.x * 0.5 + 0.5) * viewportWidth;
+      const ay = (-_segNdcA.y * 0.5 + 0.5) * viewportHeight;
+      const bx = (_segNdcB.x * 0.5 + 0.5) * viewportWidth;
+      const by = (-_segNdcB.y * 0.5 + 0.5) * viewportHeight;
+
+      const dPx = distPointToSegment2D(pointerX, pointerY, ax, ay, bx, by);
+      if (dPx < minSegDistPx) {
+        minSegDistPx = dPx;
+        _segMidWorld.addVectors(pA, pB).multiplyScalar(0.5);
+        bestSegCamDist = _camPos.distanceTo(_segMidWorld);
+      }
+    }
+
+    if (minSegDistPx > hitHalfWidthPx) continue;
+
+    if (
+      !best ||
+      minSegDistPx < best.distancePx - 1.5 ||
+      (Math.abs(minSegDistPx - best.distancePx) <= 1.5 && bestSegCamDist < best.cameraDistance)
+    ) {
+      best = {
+        id: craft.id,
+        distancePx: minSegDistPx,
+        cameraDistance: bestSegCamDist,
+      };
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Picks a spacecraft's orbit ring along a 3D world-space WebXR ray (controllers,
+ * hand pinch, and Apple Vision Pro transient-pointer).
+ */
+export function pickSpacecraftOrbitLineFromWorldRay(
+  params: SpacecraftOrbitLineWorldRayPickParams
+): SpacecraftWorldRayPickHit | null {
+  const { ray, candidates, planetOccluders, maxAngularRad = 0.055 } = params;
+  if (candidates.length === 0) return null;
+
+  let closestPlanetHitDist = Infinity;
+  if (planetOccluders && planetOccluders.length > 0) {
+    for (let i = 0; i < planetOccluders.length; i += 1) {
+      const planet = planetOccluders[i];
+      if (planet.radiusScene <= 0) continue;
+      _planetSphere.center.copy(planet.worldPos);
+      _planetSphere.radius = planet.radiusScene;
+      if (ray.intersectSphere(_planetSphere, _hitPoint)) {
+        const d = ray.origin.distanceTo(_hitPoint);
+        if (d < closestPlanetHitDist) closestPlanetHitDist = d;
+      }
+    }
+  }
+
+  let best: SpacecraftWorldRayPickHit | null = null;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const craft = candidates[i];
+    const pts = craft.worldPoints;
+    if (pts.length < 2) continue;
+
+    let minAngErr = Infinity;
+    let bestDist = Infinity;
+    for (let s = 0; s < pts.length; s += 1) {
+      _raySegStart.copy(pts[s]);
+      _raySegEnd.copy(pts[(s + 1) % pts.length]);
+      const distSq = ray.distanceSqToSegment(_raySegStart, _raySegEnd, _rayLinePoint, _raySegPoint);
+      const along = _toCandidate.subVectors(_raySegPoint, ray.origin).dot(ray.direction);
+      if (along <= 0.02) continue;
+      const distToSeg = _toCandidate.length();
+      if (distToSeg >= closestPlanetHitDist) continue;
+      const angErr = Math.atan2(Math.sqrt(Math.max(0, distSq)), along);
+      if (angErr < minAngErr) {
+        minAngErr = angErr;
+        bestDist = distToSeg;
+      }
+    }
+
+    if (minAngErr > maxAngularRad) continue;
+    if (
+      !best ||
+      minAngErr < best.angularErrorRad - 0.004 ||
+      (Math.abs(minAngErr - best.angularErrorRad) <= 0.004 && bestDist < best.rayDistance)
+    ) {
+      best = {
+        id: craft.id,
+        rayDistance: bestDist,
+        angularErrorRad: minAngErr,
       };
     }
   }

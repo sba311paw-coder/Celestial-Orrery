@@ -2,6 +2,14 @@
 
 ![Celestial-Orrery — All 36 Galaxies Cosmic Panorama (140 Mly)](./celestial-orrery-36-galaxies-2029-02-09.png)
 
+## What does Celestial Orrery mean?
+
+Celestial means "of the sky": the Sun, Moon, planets, stars and galaxies.
+
+An orrery is a model of the solar system that shows the planets moving around the Sun. The first ones were made of brass and gears in the early 1700s. The name comes from Charles Boyle, the 4th Earl of Orrery, who had one built around 1713.
+
+So Celestial Orrery is a moving model of the sky that runs in your web browser. You can watch the planets go round the Sun, visit real spacecraft, and travel out to other stars and galaxies. No science background needed.
+
 ## Introduction
 
 **Celestial-Orrery** is an interactive, multi-scale 3D astronomical simulator built with React, TypeScript, Tailwind CSS, and Three.js. Starting from the **Solar System (Sol)** and **Voyager 1 & 2** crossing the heliopause, it expands outward through nearby exoplanet systems (**TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**, **Barnard's Star**, plus live imports from the **NASA Exoplanet Archive**), the 51-star local neighborhood, the **Milky Way Galaxy (100 kly)** with 15 public-domain black holes, **36 clickable neighboring galaxies spanning 140 million light-years**, and **15 Cosmic Web superclusters, voids, and JWST Cosmic Dawn landmarks**.

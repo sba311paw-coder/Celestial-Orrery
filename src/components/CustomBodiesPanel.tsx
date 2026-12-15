@@ -1198,14 +1198,25 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                             {body.bodyType === 'asteroid' && (
                               <div className="text-[10px] font-mono-tabular text-teal-200/90 mt-0.5 truncate">
                                 <span>{formatAsteroidShapeLine(nasaShape)}</span>
-                                {nasaShape && (
+                                {nasaShape ? (
                                   <span className="text-slate-400">
                                     {' '}
                                     · {nasaShape.realSizeLabel}
                                   </span>
+                                ) : (
+                                  <span className="text-slate-400">
+                                    {' '}
+                                    · Ø{' '}
+                                    {body.diameterKm >= 1
+                                      ? `${body.diameterKm.toFixed(1)} km`
+                                      : `${Math.round(body.diameterKm * 1000)} m`}
+                                  </span>
                                 )}
                               </div>
                             )}
+                            <div className="text-[9.5px] text-slate-400/90 mt-0.5">
+                              Enlarged in scene for visibility · shrinks near planets
+                            </div>
                           </button>
 
                           <div className="flex items-center gap-0.5 shrink-0">

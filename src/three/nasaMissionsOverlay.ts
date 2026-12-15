@@ -23,7 +23,12 @@ import {
   resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
-import type { SpacecraftPickCandidate } from './spacecraftPicking';
+import {
+  CALM_FAST_CRAFT_LAP_SECONDS,
+  shouldUseCalmFastCraftOrbit,
+  type SpacecraftOrbitLineCandidate,
+  type SpacecraftPickCandidate,
+} from './spacecraftPicking';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -49,6 +54,13 @@ export interface BuiltNasaMissionsOverlay {
     outWorldPos: THREE.Vector3
   ) => boolean;
   getSpacecraftPickCandidates: (out: SpacecraftPickCandidate[]) => void;
+  /** Populates sampled world-space orbit ring loops for clickable orbit-line picking */
+  getSpacecraftOrbitLineCandidates: (out: SpacecraftOrbitLineCandidate[]) => void;
+  /** Returns host center, current visual orbit radius, and period for stable fast-craft label placement */
+  getSpacecraftOrbitInfo: (
+    id: NasaSpacecraftId,
+    outHostPos: THREE.Vector3
+  ) => { orbitRadiusScene: number; orbitalPeriodDays: number } | null;
   update: (params: {
     simDays: number;
     elapsedSec: number;
@@ -57,6 +69,10 @@ export interface BuiltNasaMissionsOverlay {
     visible: boolean;
     selectedId?: NasaSpacecraftId | null;
     reducedMotion?: boolean;
+    /** Active simulation speed (days/sec); 0 when paused. Used only to switch fast low-orbit craft to calm readable pacing when >1 lap per 10 s. */
+    simSpeedDaysPerSec?: number;
+    /** Frame delta in seconds (used to advance calm visual marker cleanly without flickering). */
+    dtSec?: number;
   }) => void;
   dispose: () => void;
 }
@@ -80,7 +96,12 @@ interface FleetCraftNode {
     radiusScene: number;
     meshRoot: THREE.Object3D | null;
   };
+  orbitPickPoints: THREE.Vector3[];
+  orbitPickCandidate: SpacecraftOrbitLineCandidate;
+  currentOrbitRadiusScene: number;
   phaseOffsetRad: number;
+  calmAngleRad: number;
+  inCalmMode: boolean;
   baseRotX: number;
   baseRotZ: number;
 }
@@ -380,6 +401,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     const hostPos = new THREE.Vector3();
     const relPos = new THREE.Vector3();
     const worldPos = new THREE.Vector3();
+    const ORBIT_PICK_SAMPLES = 36;
+    const orbitPickPoints = Array.from({ length: ORBIT_PICK_SAMPLES }, () => new THREE.Vector3());
     nodes.set(id, {
       asset,
       orbitGroup,
@@ -399,7 +422,16 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         radiusScene: CRAFT_TARGET_RADIUS * asset.sceneScale,
         meshRoot: placeholder,
       },
+      orbitPickPoints,
+      orbitPickCandidate: {
+        id,
+        worldPoints: orbitPickPoints,
+        orbitalPeriodDays: asset.orbitalPeriodDays ?? 10,
+      },
+      currentOrbitRadiusScene: 1,
       phaseOffsetRad: idx * 1.17 + 0.45,
+      calmAngleRad: idx * 1.17 + 0.45,
+      inCalmMode: false,
       baseRotX,
       baseRotZ,
     });
@@ -449,7 +481,40 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         out.push(node.pickCandidate);
       });
     },
-    update: ({ simDays, elapsedSec, camera, hosts, visible, selectedId = null, reducedMotion = false }) => {
+    getSpacecraftOrbitLineCandidates: (out) => {
+      if (!root.visible) return;
+      nodes.forEach((node) => {
+        if (!node.orbitGroup.visible || !node.orbitLine.visible) return;
+        node.orbitLine.updateMatrixWorld();
+        const pts = node.orbitPickPoints;
+        const n = pts.length;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          pts[i].set(Math.cos(a), 0, Math.sin(a)).applyMatrix4(node.orbitLine.matrixWorld);
+        }
+        out.push(node.orbitPickCandidate);
+      });
+    },
+    getSpacecraftOrbitInfo: (id, outHostPos) => {
+      const node = nodes.get(id);
+      if (!node || !root.visible || !node.orbitGroup.visible) return null;
+      outHostPos.copy(node.hostPos);
+      return {
+        orbitRadiusScene: node.currentOrbitRadiusScene,
+        orbitalPeriodDays: node.asset.orbitalPeriodDays ?? 10,
+      };
+    },
+    update: ({
+      simDays,
+      elapsedSec,
+      camera,
+      hosts,
+      visible,
+      selectedId = null,
+      reducedMotion = false,
+      simSpeedDaysPerSec = 0,
+      dtSec = 0,
+    }) => {
       root.visible = visible;
       if (!visible) return;
 
@@ -457,6 +522,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
 
       const hTable = getActiveHorizonsTable();
       const jd = simDaysToJd(simDays);
+      const clampedDt = Number.isFinite(dtSec) ? Math.min(0.05, Math.max(0, dtSec)) : 0;
 
       nodes.forEach((node) => {
         const { asset } = node;
@@ -469,8 +535,15 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
 
         let craftPhase01 = 0;
         let usedHorizons = false;
+        let usedCalmFastPace = false;
 
-        if (hTable && asset.id === 'parker-solar-probe') {
+        const useCalmFastOrbit = shouldUseCalmFastCraftOrbit({
+          orbitalPeriodDays: asset.orbitalPeriodDays,
+          simSpeedDaysPerSec,
+          reducedMotion,
+        });
+
+        if (!useCalmFastOrbit && hTable && asset.id === 'parker-solar-probe') {
           const pState = sampleHorizonsBodyState(hTable, 'parker-solar-probe', jd, _hCraftScratch);
           if (pState) {
             const rAU = Math.max(1e-5, Math.hypot(pState.x, pState.y, pState.z));
@@ -485,8 +558,9 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             const ang = Math.atan2(uz, ux);
             craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
             usedHorizons = true;
+            node.inCalmMode = false;
           }
-        } else if (hTable && asset.id === 'juno') {
+        } else if (!useCalmFastOrbit && hTable && asset.id === 'juno') {
           const jState = sampleHorizonsBodyState(hTable, 'juno', jd, _hCraftScratch);
           const jupState = sampleHorizonsBodyState(hTable, 'jupiter', jd, _hHostScratch);
           if (jState && jupState) {
@@ -507,6 +581,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
               const ang = Math.atan2(uz, ux);
               craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
               usedHorizons = true;
+              node.inCalmMode = false;
             }
           }
         }
@@ -514,20 +589,36 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         if (!usedHorizons) {
           node.orbitGroup.rotation.set(node.baseRotX, 0, node.baseRotZ);
           const period = Math.max(1e-4, asset.orbitalPeriodDays ?? 10);
+          const realAng = node.phaseOffsetRad + (simDays / period) * Math.PI * 2;
+          let ang = realAng;
+
+          if (useCalmFastOrbit) {
+            if (!node.inCalmMode) {
+              node.calmAngleRad = realAng;
+              node.inCalmMode = true;
+            } else if (clampedDt > 0 && Math.abs(simSpeedDaysPerSec) > 1e-6) {
+              const dir = simSpeedDaysPerSec < 0 ? -1 : 1;
+              node.calmAngleRad += dir * (clampedDt / CALM_FAST_CRAFT_LAP_SECONDS) * Math.PI * 2;
+            }
+            ang = node.calmAngleRad;
+            usedCalmFastPace = true;
+          } else {
+            node.inCalmMode = false;
+            node.calmAngleRad = realAng;
+          }
+
           if (asset.hostType === 'heliocentric') {
             // Kepler Space Telescope: true 372.5-day Earth-trailing heliocentric orbit driven solely by simDays
             node.orbitGroup.position.set(0, 0, 0);
             const orbitR = host.orbitRadiusScene * 1.035;
             node.orbitLine.scale.setScalar(orbitR);
-            const ang = node.phaseOffsetRad + (simDays / period) * Math.PI * 2;
             craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
             node.craftPivot.position.set(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR);
           } else {
-            // Planet / star orbiters: pure simDays orbital phase using real NASA periods (zero elapsedSec drift)
+            // Planet / star orbiters: real NASA period when slowed/paused, calm readable marker when lapping >1/10s
             node.orbitGroup.position.copy(host.position);
             const orbitR = host.visualRadius * (asset.orbitRadiusFactor ?? 1.6);
             node.orbitLine.scale.setScalar(orbitR);
-            const ang = node.phaseOffsetRad + (simDays / period) * Math.PI * 2;
             craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
             const ecc =
               asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.26 : 0.0;
@@ -538,6 +629,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
 
         // Compute host-relative world offset directly from local pivot + orbitGroup rotation (avoids float shake)
         node.orbitGroup.updateMatrixWorld();
+        node.currentOrbitRadiusScene = Math.abs(node.orbitLine.scale.x);
         node.hostPos.copy(node.orbitGroup.position);
         node.relPos.copy(node.craftPivot.position).applyQuaternion(node.orbitGroup.quaternion);
         node.worldPos.addVectors(node.hostPos, node.relPos);
@@ -590,12 +682,26 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         const s = asset.sceneScale * distFactor;
         node.craftPivot.scale.setScalar(s);
 
-        // Animate directional orbital pulse & highlight when focused (frozen on pause / reduced motion)
+        // Animate directional orbital pulse & highlight when focused (frozen on pause / reduced motion; calm when fast-orbiting)
         const nearBoost = THREE.MathUtils.clamp(1.2 - camDist / 72, 0.22, 1.0);
-        node.orbitMat.uniforms.uOpacity.value = isSelected ? 0.85 : 0.16 + nearBoost * 0.38;
+        node.orbitMat.uniforms.uOpacity.value = isSelected
+          ? usedCalmFastPace
+            ? 0.68
+            : 0.85
+          : usedCalmFastPace
+            ? 0.14 + nearBoost * 0.28
+            : 0.16 + nearBoost * 0.38;
         node.orbitMat.uniforms.uCraftPhase.value = craftPhase01;
-        node.orbitMat.uniforms.uTime.value = reducedMotion ? 0 : simDays * 0.25;
-        node.orbitMat.uniforms.uAnimStrength.value = reducedMotion ? 0.0 : 1.0;
+        node.orbitMat.uniforms.uTime.value = reducedMotion
+          ? 0
+          : usedCalmFastPace
+            ? node.calmAngleRad * 0.25
+            : simDays * 0.25;
+        node.orbitMat.uniforms.uAnimStrength.value = reducedMotion
+          ? 0.0
+          : usedCalmFastPace
+            ? 0.45
+            : 1.0;
 
         // Fade beacon glow sprite to 0 when camera is within ~8x model radius so it never obscures the spacecraft
         const modelWorldRadius = CRAFT_TARGET_RADIUS * s;

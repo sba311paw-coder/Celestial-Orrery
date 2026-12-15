@@ -85,52 +85,49 @@ const LENS_FLARE_FRAGMENT_SHADER = /* glsl */ `
 
     // 1. Primary soft corona veil around star disc (keeps photosphere center crisp)
     float innerGuard = smoothstep(0.018 * uScaleFactor, 0.085 * uScaleFactor, dist);
-    float wideGlow = exp(-dist * (3.6 / mix(0.45, 1.15, uScaleFactor))) * 0.24;
-    float coreHalo = exp(-dist * (11.5 / mix(0.4, 1.05, uScaleFactor))) * 0.34 * uStarFocusDim;
+    float wideGlow = exp(-dist * (5.2 / mix(0.45, 0.95, uScaleFactor))) * 0.16;
+    float coreHalo = exp(-dist * (13.0 / mix(0.4, 0.95, uScaleFactor))) * 0.28 * uStarFocusDim;
 
-    // 2. 6-point + 12-point aperture diffraction starburst rotating with camera angle
+    // 2. Subtle compact aperture diffraction starburst (kept short so rays never cover belt or planets)
     float ang = atan(d.y, d.x) + uAngleRoll;
-    float spike6 = pow(abs(cos(ang * 3.0)), 26.0);
-    float spike12 = pow(abs(cos(ang * 6.0 + 0.2618)), 48.0);
-    float rayReach = mix(0.42, 1.18, uScaleFactor) * (0.72 + 0.48 * dirBoost);
-    float rayFalloff = exp(-dist * (5.2 / rayReach));
-    float starburst = (spike6 * 0.62 + spike12 * 0.28) * rayFalloff * innerGuard * uStarFocusDim * uDiffractionGain;
+    float spike6 = pow(abs(cos(ang * 3.0)), 32.0);
+    float spike12 = pow(abs(cos(ang * 6.0 + 0.2618)), 56.0);
+    float rayReach = mix(0.24, 0.56, uScaleFactor) * (0.72 + 0.32 * dirBoost);
+    float rayFalloff = exp(-dist * (8.6 / rayReach));
+    float starburst = (spike6 * 0.28 + spike12 * 0.12) * rayFalloff * innerGuard * uStarFocusDim * uDiffractionGain;
 
-    // 3. Anamorphic horizontal optical streak (reduced when HDR post-processing pass handles it)
-    float streakX = exp(-abs(d.x) * (1.65 / (0.55 + 0.65 * uScaleFactor * dirBoost)));
-    float streakY = exp(-abs(d.y) * (44.0 / (0.65 + 0.35 * uScaleFactor)));
-    float streakCore = exp(-abs(d.y) * 140.0) * exp(-abs(d.x) * 3.4);
-    float anamorphic = (streakX * streakY * 0.42 + streakCore * 0.35) * uEclipticFactor * dirBoost * uStarFocusDim * uAnamorphicScale;
+    // 3. Restrained horizontal optical streak
+    float streakX = exp(-abs(d.x) * (3.6 / (0.45 + 0.45 * uScaleFactor * dirBoost)));
+    float streakY = exp(-abs(d.y) * (58.0 / (0.65 + 0.35 * uScaleFactor)));
+    float streakCore = exp(-abs(d.y) * 160.0) * exp(-abs(d.x) * 6.2);
+    float anamorphic = (streakX * streakY * 0.15 + streakCore * 0.14) * uEclipticFactor * dirBoost * uStarFocusDim * uAnamorphicScale;
 
-    // 4. Subtle chromatic iris halo ring
-    float ringR = 0.28 * (0.62 + 0.42 * uScaleFactor);
-    float ringBand = exp(-pow((dist - ringR) / 0.022, 2.0)) * 0.11 * dirBoost * (0.35 + 0.65 * offCenterAmt);
+    // 4. Very faint chromatic iris halo ring
+    float ringR = 0.22 * (0.62 + 0.35 * uScaleFactor);
+    float ringBand = exp(-pow((dist - ringR) / 0.02, 2.0)) * 0.035 * dirBoost * (0.35 + 0.65 * offCenterAmt);
     float ringR_ch = exp(-pow((dist - ringR * 1.03) / 0.018, 2.0));
     float ringB_ch = exp(-pow((dist - ringR * 0.96) / 0.018, 2.0));
-    vec3 chromaRingCol = vec3(ringR_ch * 1.0, ringBand * 6.5, ringB_ch * 1.15) * 0.085 * dirBoost * (0.25 + 0.75 * offCenterAmt) * uGhostGain;
+    vec3 chromaRingCol = vec3(ringR_ch * 1.0, ringBand * 6.5, ringB_ch * 1.15) * 0.022 * dirBoost * (0.25 + 0.75 * offCenterAmt) * uGhostGain;
 
-    // 5. Multi-coated optical lens ghosts projected along axis across screen center
+    // 5. Very subtle restrained optical lens ghosts (kept dim and small so hexagons never wash over planets/belt)
     vec2 axis = -sunP;
-    float ghostVis = offCenterAmt * (0.38 + 0.62 * dirBoost) * uEclipticFactor * uGhostGain;
+    float ghostVis = offCenterAmt * (0.32 + 0.52 * dirBoost) * uEclipticFactor * uGhostGain * 0.22;
     vec3 ghosts = vec3(0.0);
 
-    if (ghostVis > 0.01) {
-      ghosts += vec3(0.38, 0.72, 1.0) * softCircleGhost(p, sunP + axis * -0.28, 0.055 * (0.6 + 0.4 * uScaleFactor)) * 0.14;
+    if (ghostVis > 0.005) {
+      ghosts += vec3(0.38, 0.72, 1.0) * softCircleGhost(p, sunP + axis * -0.24, 0.036 * (0.6 + 0.4 * uScaleFactor)) * 0.08;
 
-      float g2r = softHexGhost(p, sunP + axis * 0.44, 0.072, 0.24);
-      float g2g = softHexGhost(p, sunP + axis * 0.46, 0.074, 0.24);
-      float g2b = softHexGhost(p, sunP + axis * 0.48, 0.076, 0.24);
-      ghosts += vec3(g2r * uCoronaColor.r * 1.1, g2g * 0.78, g2b * 0.45) * 0.12;
+      float g2r = softHexGhost(p, sunP + axis * 0.40, 0.044, 0.32);
+      float g2g = softHexGhost(p, sunP + axis * 0.415, 0.045, 0.32);
+      float g2b = softHexGhost(p, sunP + axis * 0.43, 0.046, 0.32);
+      ghosts += vec3(g2r * uCoronaColor.r * 1.05, g2g * 0.78, g2b * 0.48) * 0.065;
 
-      ghosts += vec3(0.28, 0.85, 0.98) * softCircleGhost(p, sunP + axis * 0.74, 0.032) * 0.16;
+      ghosts += vec3(0.28, 0.85, 0.98) * softCircleGhost(p, sunP + axis * 0.68, 0.022) * 0.08;
 
-      float g4r = softHexGhost(p, sunP + axis * 1.12, 0.125, 0.30);
-      float g4g = softHexGhost(p, sunP + axis * 1.14, 0.127, 0.30);
-      float g4b = softHexGhost(p, sunP + axis * 1.16, 0.129, 0.30);
-      ghosts += vec3(g4r * 0.95, g4g * 0.74, g4b * 0.42) * 0.085;
-
-      ghosts += vec3(0.32, 0.95, 0.78) * softCircleGhost(p, sunP + axis * 1.46, 0.046) * 0.11;
-      ghosts += vec3(0.45, 0.62, 1.0) * softHexGhost(p, sunP + axis * 1.78, 0.16, 0.35) * 0.055;
+      float g4r = softHexGhost(p, sunP + axis * 0.96, 0.068, 0.38);
+      float g4g = softHexGhost(p, sunP + axis * 0.975, 0.069, 0.38);
+      float g4b = softHexGhost(p, sunP + axis * 0.99, 0.070, 0.38);
+      ghosts += vec3(g4r * 0.95, g4g * 0.74, g4b * 0.44) * 0.04;
     }
 
     vec3 streakTint = mix(uCoreColor, vec3(0.55, 0.86, 1.0), 0.48);

@@ -9,6 +9,7 @@
  */
 
 import * as THREE from 'three';
+import { applyTriplanarRegolithToMaterial } from './asteroidBeltSystem';
 import {
   buildCustomOrbitCurvePoints,
   computeCustomBodyState,
@@ -18,7 +19,7 @@ import {
   CustomSmallBodyDraft,
   createCustomBodyFromDraft,
 } from '../data/customSmallBodies';
-import { StarSystemData } from '../data/systems';
+import { computeKeplerianState, StarSystemData } from '../data/systems';
 import {
   appendOrbitalTrailPoint,
   createOrbitalTrail,
@@ -33,6 +34,143 @@ import {
   createSelectionBracketMarker,
   updateCornerBracketMesh,
 } from './selectionBracketMarker';
+
+export interface BodyObstacleSphere {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+}
+
+export interface SmallBodyScaleClampResult {
+  /** Effective visual bounding radius in scene units (strictly < nearest surface clearance when outside obstacle) */
+  effectiveRadius: number;
+  /** Uniform scale multiplier relative to baseBoundingRadius (0 when true position sits inside enlarged planet sphere) */
+  scaleFactor: number;
+  /** True when close enough to a planet/moon that the rock reads as a small point of light */
+  usePointOfLight: boolean;
+  /** Minimum distance from small body center to any obstacle sphere surface (negative if inside enlarged visual sphere) */
+  nearestSurfaceClearance: number;
+}
+
+/**
+ * Pure, deterministic proximity clamp so an enlarged small body NEVER overlaps or sits inside
+ * any planet or moon sphere, while keeping the body at its true orbital position.
+ *
+ * - Outside all planets/moons: smoothly shrinks inside `shrinkZone` down to a small rock or
+ *   point of light, and hard-caps `effectiveRadius <= surfaceClearance * 0.42` so the rock
+ *   sphere strictly never touches or penetrates any planet/moon sphere.
+ * - If the body's true orbital position in compressed orrery coordinates falls inside a planet's
+ *   enlarged visual sphere (`surfaceClearance <= 0`), returns `effectiveRadius = 0` so the
+ *   enlarged mesh never pokes out of or sits inside the planet.
+ */
+export function computeClampedSmallBodyScale(params: {
+  bodyPos: { x: number; y: number; z: number };
+  baseBoundingRadius: number;
+  obstacles: ReadonlyArray<BodyObstacleSphere>;
+}): SmallBodyScaleClampResult {
+  const baseR = Math.max(1e-4, params.baseBoundingRadius);
+  if (!params.obstacles || params.obstacles.length === 0) {
+    return {
+      effectiveRadius: baseR,
+      scaleFactor: 1,
+      usePointOfLight: false,
+      nearestSurfaceClearance: Number.POSITIVE_INFINITY,
+    };
+  }
+
+  let minClearance = Number.POSITIVE_INFINITY;
+  let nearestObsRadius = 1.0;
+  for (let i = 0; i < params.obstacles.length; i++) {
+    const obs = params.obstacles[i];
+    const dist = Math.hypot(
+      params.bodyPos.x - obs.x,
+      params.bodyPos.y - obs.y,
+      params.bodyPos.z - obs.z
+    );
+    const clearance = dist - obs.radius;
+    if (clearance < minClearance) {
+      minClearance = clearance;
+      nearestObsRadius = obs.radius;
+    }
+  }
+
+  if (minClearance <= 0) {
+    return {
+      effectiveRadius: 0,
+      scaleFactor: 0,
+      usePointOfLight: false,
+      nearestSurfaceClearance: minClearance,
+    };
+  }
+
+  // Hard upper bound leaves >58% clear gap between small-body sphere and planet/moon surface
+  const maxSafeRadius = minClearance * 0.42;
+
+  // Smooth shrink zone around planets & moons so close-approach asteroids shrink gracefully
+  const shrinkZone = Math.max(nearestObsRadius * 5.0, baseR * 8.0, 2.5);
+  const t = Math.max(0, Math.min(1, minClearance / shrinkZone));
+  const smoothT = t * t * (3 - 2 * t);
+  const minRockRadius = Math.min(baseR, 0.026);
+  const proximityTarget = minRockRadius + (baseR - minRockRadius) * smoothT;
+
+  const effectiveRadius = Math.max(0, Math.min(baseR, proximityTarget, maxSafeRadius));
+  const scaleFactor = effectiveRadius / baseR;
+  const usePointOfLight = effectiveRadius > 0 && effectiveRadius < 0.055;
+
+  return {
+    effectiveRadius,
+    scaleFactor,
+    usePointOfLight,
+    nearestSurfaceClearance: minClearance,
+  };
+}
+
+/**
+ * Evaluates all planet and moon obstacle spheres for a StarSystemData at `simDays`
+ * (used both by unit tests and as a fallback when live world-position obstacles are omitted).
+ */
+export function collectSystemBodyObstacles(
+  system: StarSystemData,
+  simDays: number
+): BodyObstacleSphere[] {
+  const obstacles: BodyObstacleSphere[] = [];
+
+  for (let i = 0; i < system.planets.length; i++) {
+    const planet = system.planets[i];
+    const pState = computeKeplerianState(planet, simDays, system.starMassSolar);
+    obstacles.push({
+      id: planet.id,
+      x: pState.x,
+      y: pState.y,
+      z: pState.z,
+      radius: planet.visualRadius,
+    });
+
+    if (planet.moons && planet.moons.length > 0) {
+      for (let m = 0; m < planet.moons.length; m++) {
+        const moon = planet.moons[m];
+        const periodDays = Math.max(0.05, moon.orbitalPeriodDays);
+        const angle = (simDays / periodDays) * Math.PI * 2 + m * 1.3;
+        const incRad = THREE.MathUtils.degToRad(moon.inclinationDeg);
+        const localX = Math.cos(angle) * moon.orbitRadiusScene;
+        const localZ = Math.sin(angle) * moon.orbitRadiusScene;
+        const rotX = localX * Math.cos(incRad);
+        const rotY = localX * Math.sin(incRad);
+        obstacles.push({
+          id: `${planet.id}:${moon.id}`,
+          x: pState.x + rotX,
+          y: pState.y + rotY,
+          z: pState.z + localZ,
+          radius: moon.radiusScene,
+        });
+      }
+    }
+  }
+
+  return obstacles;
+}
 
 export interface CustomSmallBodiesUpdateParams {
   system: StarSystemData;
@@ -54,12 +192,15 @@ export interface CustomSmallBodiesUpdateParams {
   depthFar: number;
   /** True in Smooth mode or XR on phones: uses icosahedron detail 2 instead of detail 4 */
   lowDetailMode?: boolean;
+  /** Live world-space planet & moon spheres used to prevent any enlarged small body from overlapping a planet or moon */
+  obstacles?: ReadonlyArray<BodyObstacleSphere>;
 }
 
 export interface BuiltCustomSmallBodiesOverlay {
   root: THREE.Group;
   update: (params: CustomSmallBodiesUpdateParams) => void;
   getBodyPosition: (id: string, out: THREE.Vector3) => boolean;
+  getEffectiveRadius: (id: string) => number;
   getSnapshots: () => Record<string, CustomBodyLiveState>;
   resetTrails: () => void;
   dispose: () => void;
@@ -112,7 +253,12 @@ function hashStringToSeed(str: string): number {
   return (h >>> 0) / 4294967295;
 }
 
-function createComaTexture(): THREE.CanvasTexture {
+function createComaTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
   const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -135,6 +281,33 @@ function createComaTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createPointOfLightTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([248, 246, 240, 255]), 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const c = size / 2;
+    const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+    grad.addColorStop(0.0, 'rgba(248, 246, 240, 1.0)');
+    grad.addColorStop(0.28, 'rgba(220, 218, 212, 0.72)');
+    grad.addColorStop(0.65, 'rgba(180, 178, 172, 0.16)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export interface AsteroidSurfaceShading {
   taxonomy: 'C-type' | 'S-type' | 'M-type' | 'unknown';
   colorHex: string;
@@ -142,18 +315,23 @@ export interface AsteroidSurfaceShading {
   metalness: number;
 }
 
-function rgbToHex(r: number, g: number, b: number): string {
-  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
-  return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+function linearRgbToHex(r: number, g: number, b: number): string {
+  const c = new THREE.Color().setRGB(
+    Math.max(0.01, Math.min(1, r)),
+    Math.max(0.01, Math.min(1, g)),
+    Math.max(0.01, Math.min(1, b))
+  );
+  return `#${c.getHexString()}`;
 }
 
 /**
  * Maps real asteroid geometric albedo and/or taxonomic spectral type (from SBDB)
- * to realistic rock reflectance colors:
- * - C-type / dark carbonaceous (albedo ~0.03-0.10): dark grey-brown
- * - S-type / stony silicate (albedo ~0.15-0.30): lighter neutral grey
- * - M-type / metallic: medium cool grey with slight metallic sheen
- * - Unknown: dark neutral grey (never green, tan, or pastel)
+ * to realistic linear rock reflectance colors:
+ * - C-type / dark carbonaceous (albedo 0.04–0.08): charcoal grey to dark brown
+ * - S-type / stony silicate (albedo 0.15–0.25): muted grey-tan
+ * - M-type / metallic (albedo 0.10–0.18): dark grey with faint blue tint
+ * - Vesta (V-type exception): ~0.40 basaltic grey
+ * - Unknown: dark matte charcoal grey
  */
 export function resolveAsteroidAlbedoColor(params: {
   albedo?: number | null;
@@ -167,68 +345,67 @@ export function resolveAsteroidAlbedoColor(params: {
       : null;
   const nameLower = (params.name ?? '').toLowerCase();
 
+  const isVesta = nameLower.includes('vesta') || spec.startsWith('V');
   const isCTypeSpec = /^[CBGFDPT]/.test(spec);
-  const isSTypeSpec = /^[SQVAKLR]/.test(spec);
+  const isSTypeSpec = /^[SQAKLR]/.test(spec);
   const isMTypeSpec = /^[MEX]/.test(spec) || nameLower.includes('kleopatra');
 
-  if (isMTypeSpec) {
-    const t = albedo !== null ? Math.max(0, Math.min(1, (albedo - 0.1) / 0.2)) : 0.5;
-    const base = 118 + t * 24;
+  if (isVesta) {
+    const a = albedo !== null ? Math.max(0.32, Math.min(0.42, albedo)) : 0.4;
     return {
-      taxonomy: 'M-type',
-      colorHex: rgbToHex(base * 0.98, base * 1.0, base * 1.03),
-      roughness: 0.56,
-      metalness: 0.48,
+      taxonomy: 'S-type',
+      colorHex: linearRgbToHex(a * 1.01, a, a * 0.98),
+      roughness: 0.94,
+      metalness: 0.02,
     };
   }
 
-  if (isCTypeSpec || (albedo !== null && albedo <= 0.11 && !isSTypeSpec)) {
-    const a = albedo !== null ? Math.max(0.03, Math.min(0.11, albedo)) : 0.055;
-    const t = (a - 0.03) / 0.08;
-    // Dark grey-brown carbonaceous regolith (#36322f .. #4f4a45)
-    const r = 54 + t * 25;
-    const g = 50 + t * 24;
-    const b = 47 + t * 22;
+  if (isMTypeSpec) {
+    const a = albedo !== null ? Math.max(0.1, Math.min(0.18, albedo)) : 0.14;
+    return {
+      taxonomy: 'M-type',
+      colorHex: linearRgbToHex(a * 0.95, a * 0.99, a * 1.05),
+      roughness: 0.92,
+      metalness: 0.04,
+    };
+  }
+
+  if (isCTypeSpec || (albedo !== null && albedo <= 0.1 && !isSTypeSpec)) {
+    const a = albedo !== null ? Math.max(0.04, Math.min(0.08, albedo)) : 0.058;
     return {
       taxonomy: 'C-type',
-      colorHex: rgbToHex(r, g, b),
-      roughness: 0.94,
-      metalness: 0.06,
+      colorHex: linearRgbToHex(a * 1.05, a * 0.99, a * 0.93),
+      roughness: 0.96,
+      metalness: 0.0,
     };
   }
 
   if (isSTypeSpec || (albedo !== null && albedo >= 0.14)) {
-    const a = albedo !== null ? Math.max(0.14, Math.min(0.32, albedo)) : 0.21;
-    const t = (a - 0.14) / 0.18;
-    // Lighter neutral stony grey (#7a7875 .. #9b9995)
-    const r = 122 + t * 33;
-    const g = 120 + t * 33;
-    const b = 117 + t * 32;
+    const a = albedo !== null ? Math.max(0.15, Math.min(0.25, albedo)) : 0.2;
     return {
       taxonomy: 'S-type',
-      colorHex: rgbToHex(r, g, b),
-      roughness: 0.87,
-      metalness: 0.11,
+      colorHex: linearRgbToHex(a * 1.03, a * 0.99, a * 0.95),
+      roughness: 0.95,
+      metalness: 0.0,
     };
   }
 
   if (albedo !== null) {
-    const t = Math.max(0, Math.min(1, (albedo - 0.11) / 0.03));
-    const v = 84 + t * 28;
+    const a = Math.max(0.05, Math.min(0.18, albedo));
     return {
       taxonomy: 'unknown',
-      colorHex: rgbToHex(v + 2, v, v - 2),
-      roughness: 0.91,
-      metalness: 0.08,
+      colorHex: linearRgbToHex(a * 1.02, a, a * 0.97),
+      roughness: 0.95,
+      metalness: 0.0,
     };
   }
 
-  // Unknown spectral type & albedo: dark neutral grey
+  // Unknown spectral type & albedo: dark matte neutral charcoal (~0.07 albedo)
   return {
     taxonomy: 'unknown',
-    colorHex: '#52504e',
-    roughness: 0.92,
-    metalness: 0.08,
+    colorHex: linearRgbToHex(0.072, 0.07, 0.068),
+    roughness: 0.96,
+    metalness: 0.0,
   };
 }
 
@@ -400,6 +577,10 @@ interface BuiltCustomBodyNode {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   nucleusPivot: THREE.Group;
+  pointSprite: THREE.Sprite;
+  pointMat: THREE.SpriteMaterial;
+  baseBoundingRadius: number;
+  effectiveRadius: number;
   orbitLine: THREE.Line;
   orbitPosAttr: THREE.BufferAttribute;
   orbitMat: THREE.LineBasicMaterial;
@@ -462,6 +643,7 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
   root.name = 'custom-small-bodies-overlay';
 
   const comaTexture = createComaTexture();
+  const pointTexture = createPointOfLightTexture();
   const nodes = new Map<string, BuiltCustomBodyNode>();
   const snapshots: Record<string, CustomBodyLiveState> = {};
   let overlayDisposed = false;
@@ -539,17 +721,17 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
     dropLine.frustumCulled = false;
     nodeRoot.add(dropLine);
 
-    // 3. Periapsis (q) and Apoapsis (Q) diamond markers
-    const pipGeo = new THREE.OctahedronGeometry(0.26, 0);
+    // 3. Periapsis (q) and Apoapsis (Q) diamond markers (small so they never read as rocks)
+    const pipGeo = new THREE.OctahedronGeometry(0.14, 0);
     const periMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(body.colorHex),
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.78,
     });
     const apoMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(body.colorHex),
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.42,
     });
     const periapsisPip = new THREE.Mesh(pipGeo, periMat);
     const apoapsisPip = new THREE.Mesh(pipGeo.clone(), apoMat);
@@ -569,6 +751,8 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       1.48
     );
 
+    let baseBoundingRadius = 0.28 * visualScale;
+
     if (body.bodyType === 'asteroid') {
       const shading = resolveAsteroidAlbedoColor({
         albedo: body.albedo,
@@ -578,17 +762,21 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
 
       // Smooth cratered irregular asteroid mesh (detail 4 desktop / detail 2 Smooth or XR phone)
       const mainGeo = createSmoothCrateredAsteroidGeometry(
-        0.5 * visualScale,
+        0.28 * visualScale,
         body.id,
         detailLevel
       );
+      baseBoundingRadius = mainGeo.boundingSphere?.radius ?? 0.34 * visualScale;
       const mainMat = new THREE.MeshStandardMaterial({
         color: new THREE.Color(shading.colorHex),
         roughness: shading.roughness,
         metalness: shading.metalness,
+        envMapIntensity: 0.12,
         flatShading: false,
       });
+      applyTriplanarRegolithToMaterial(mainMat, 2.6, 0.88);
       const mainMesh = new THREE.Mesh(mainGeo, mainMat);
+      mainMesh.userData.isAsteroidRockMesh = true;
       nucleusPivot.add(mainMesh);
 
       // If this asteroid matches a verified NASA 3D shape model (Bennu, Kleopatra, Toutatis .stl;
@@ -598,7 +786,8 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
         const bodyId = body.id;
         const shapeUrls = resolveAsteroidShapeUrls(nasaShape);
         void loadNormalizedAsteroidShapeGeometry(shapeUrls).then((shapeGeo) => {
-          if (!shapeGeo || overlayDisposed || !nodes.has(bodyId)) {
+          const liveNode = nodes.get(bodyId);
+          if (!shapeGeo || overlayDisposed || !liveNode) {
             shapeGeo?.dispose();
             return;
           }
@@ -611,36 +800,65 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
             color: new THREE.Color(shapeShading.colorHex),
             roughness: shapeShading.roughness,
             metalness: shapeShading.metalness,
+            envMapIntensity: 0.12,
             flatShading: false,
           });
+          applyTriplanarRegolithToMaterial(shapeMat, 2.2, 0.85);
           const shapeMesh = new THREE.Mesh(shapeGeo, shapeMat);
+          shapeMesh.userData.isAsteroidRockMesh = true;
           shapeMesh.castShadow = true;
           shapeMesh.receiveShadow = true;
-          shapeMesh.scale.setScalar(0.62 * visualScale);
+          const shapeScale = 0.36 * visualScale;
+          shapeMesh.scale.setScalar(shapeScale);
+          shapeGeo.computeBoundingSphere();
+          const shapeBound = (shapeGeo.boundingSphere?.radius ?? 1) * shapeScale;
+          liveNode.baseBoundingRadius = Math.max(0.05, shapeBound);
           mainMesh.visible = false;
           nucleusPivot.add(shapeMesh);
         });
       }
     } else {
-      // Dark porous carbonaceous comet nucleus (smooth irregular cratered shape)
+      // Dark porous carbonaceous comet nucleus (smooth irregular cratered shape + triplanar regolith)
+      const nucShading = resolveAsteroidAlbedoColor({
+        albedo: body.albedo ?? 0.045,
+        spectralType: body.spectralType ?? 'C',
+        name: body.name,
+      });
       const nucGeo = createSmoothCrateredAsteroidGeometry(
-        0.36 * visualScale,
+        0.24 * visualScale,
         body.id,
         detailLevel
       );
+      baseBoundingRadius = nucGeo.boundingSphere?.radius ?? 0.28 * visualScale;
       const nucMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#3a3b3e'),
-        roughness: 0.94,
-        metalness: 0.06,
+        color: new THREE.Color(nucShading.colorHex),
+        roughness: nucShading.roughness,
+        metalness: nucShading.metalness,
+        envMapIntensity: 0.1,
         flatShading: false,
       });
+      applyTriplanarRegolithToMaterial(nucMat, 2.8, 0.9);
       const nucMesh = new THREE.Mesh(nucGeo, nucMat);
+      nucMesh.userData.isAsteroidRockMesh = true;
       nucleusPivot.add(nucMesh);
     }
 
+    // Subtle neutral point-of-light sprite shown when a close-approach rock shrinks near a planet
+    const pointMat = new THREE.SpriteMaterial({
+      map: pointTexture,
+      color: new THREE.Color('#e7e5e0'),
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      depthTest: true,
+    });
+    const pointSprite = new THREE.Sprite(pointMat);
+    pointSprite.visible = false;
+    bodyGroup.add(pointSprite);
+
     // Shared corner-bracket selection marker
     const focusBracket = createSelectionBracketMarker({
-      baseRadius: 1.05 * visualScale,
+      baseRadius: Math.max(0.32, baseBoundingRadius * 1.9),
       name: `custom-body-selection-brackets-${body.id}`,
       renderOrder: 18,
     });
@@ -724,6 +942,10 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       root: nodeRoot,
       bodyGroup,
       nucleusPivot,
+      pointSprite,
+      pointMat,
+      baseBoundingRadius,
+      effectiveRadius: baseBoundingRadius,
       orbitLine,
       orbitPosAttr,
       orbitMat,
@@ -816,7 +1038,9 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       depthNear,
       depthFar,
       lowDetailMode = false,
+      obstacles,
     } = params;
+    const activeObstacles = obstacles ?? collectSystemBodyObstacles(system, simDays);
     const detailLevel = lowDetailMode ? 2 : 4;
     if (selectedBodyId !== lastSelectedCustomId) {
       lastSelectedCustomId = selectedBodyId;
@@ -851,6 +1075,16 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       draftPeriPip.visible = false;
     }
 
+    // Helper to check if an apsis pip lies too close to any planet/moon sphere
+    const isPointClearOfObstacles = (pos: THREE.Vector3, margin: number): boolean => {
+      for (let oi = 0; oi < activeObstacles.length; oi++) {
+        const obs = activeObstacles[oi];
+        const dist = Math.hypot(pos.x - obs.x, pos.y - obs.y, pos.z - obs.z);
+        if (dist < obs.radius + margin) return false;
+      }
+      return true;
+    };
+
     // 2. Reconcile active bodies for this star system
     const activeIds = new Set<string>();
     for (let i = 0; i < bodies.length; i++) {
@@ -882,15 +1116,38 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       const state = computeCustomBodyState(body, system, simDays);
       snapshots[body.id] = state;
 
-      // Update body position & axial tumble
+      // Update body position (always at its true orbital position) & axial tumble
       node.bodyGroup.position.set(state.x, state.y, state.z);
       node.nucleusPivot.rotation.y += dt * node.spinSpeedRadPerSec;
       node.nucleusPivot.rotation.x += dt * node.spinSpeedRadPerSec * 0.42;
 
+      // Smoothly shrink enlarged small bodies near planets & moons so they never overlap or sit inside a world
+      const clamp = computeClampedSmallBodyScale({
+        bodyPos: state,
+        baseBoundingRadius: node.baseBoundingRadius,
+        obstacles: activeObstacles,
+      });
+      node.effectiveRadius = clamp.effectiveRadius;
+      if (clamp.scaleFactor <= 0.001) {
+        node.nucleusPivot.visible = false;
+        node.pointSprite.visible = false;
+      } else {
+        node.nucleusPivot.visible = true;
+        node.nucleusPivot.scale.setScalar(clamp.scaleFactor);
+        node.pointSprite.visible = clamp.usePointOfLight;
+        if (clamp.usePointOfLight) {
+          const spriteDiameter = Math.min(
+            clamp.nearestSurfaceClearance * 0.72,
+            Math.max(0.04, clamp.effectiveRadius * 2.2)
+          );
+          node.pointSprite.scale.setScalar(spriteDiameter);
+        }
+      }
+
       const isSelected = selectedBodyId === body.id;
       const isHovered = hoveredBodyId === body.id;
-      node.focusRing.visible = isSelected;
-      if (isSelected && camera) {
+      node.focusRing.visible = isSelected && clamp.scaleFactor > 0.001;
+      if (node.focusRing.visible && camera) {
         updateCornerBracketMesh(node.focusRing, {
           camera,
           elapsedSinceSelectSec: Math.max(0, elapsedSec - selectedCustomAtElapsedSec),
@@ -899,12 +1156,15 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
         });
       }
 
-      // Orbit curve & apsides visibility
+      // Orbit curve & apsides visibility (hide apsis diamonds if they fall inside/against a planet)
       node.orbitLine.visible = showOrbits || isSelected;
       node.orbitMat.opacity = isSelected ? 0.92 : 0.48;
-      node.periapsisPip.visible = isSelected || showOrbits;
+      node.periapsisPip.visible =
+        (isSelected || showOrbits) && isPointClearOfObstacles(node.periapsisPip.position, 0.25);
       node.apoapsisPip.visible =
-        Boolean(node.apoapsisPip.userData.hasApoapsis) && isSelected;
+        Boolean(node.apoapsisPip.userData.hasApoapsis) &&
+        isSelected &&
+        isPointClearOfObstacles(node.apoapsisPip.position, 0.25);
 
       // Ecliptic inclination vertical drop line
       const hasVerticalOffset = Math.abs(state.y) > 0.35;
@@ -945,12 +1205,14 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       }
       node.lastSimDays = simDays;
 
-      // Update comet coma + physically oriented anti-solar ion & dust tails
+      // Update comet coma + physically oriented anti-solar ion & dust tails (also scaled near planets)
       if (body.bodyType === 'comet' && node.comaSprite && node.comaMat) {
+        const proximityScale = clamp.scaleFactor;
         const act = state.cometActivity;
-        const comaSize = 1.15 + act * 3.1;
+        const comaSize = (1.15 + act * 3.1) * proximityScale;
+        node.comaSprite.visible = proximityScale > 0.02;
         node.comaSprite.scale.setScalar(comaSize);
-        node.comaMat.opacity = 0.28 + act * 0.68;
+        node.comaMat.opacity = (0.28 + act * 0.68) * Math.min(1, proximityScale * 1.4);
 
         // Anti-solar unit vector points radially away from the host star at origin
         _antiSunDir.set(state.x, state.y, state.z);
@@ -961,12 +1223,13 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
         }
 
         if (node.ionTailMesh && node.ionTailMat) {
-          const ionLen = 1.6 + act * 9.8;
-          const ionWidth = 0.65 + act * 0.85;
+          const ionLen = (1.6 + act * 9.8) * proximityScale;
+          const ionWidth = (0.65 + act * 0.85) * proximityScale;
           _tailQuat.setFromUnitVectors(_upAxis, _antiSunDir);
+          node.ionTailMesh.visible = proximityScale > 0.02;
           node.ionTailMesh.quaternion.copy(_tailQuat);
           node.ionTailMesh.scale.set(ionWidth, ionLen, ionWidth);
-          node.ionTailMat.uniforms.uOpacity.value = 0.14 + act * 0.64;
+          node.ionTailMat.uniforms.uOpacity.value = (0.14 + act * 0.64) * proximityScale;
           node.ionTailMat.uniforms.uTime.value = elapsedSec;
         }
 
@@ -982,12 +1245,13 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
           } else {
             _dustDir.copy(_antiSunDir);
           }
-          const dustLen = 1.1 + act * 6.8;
-          const dustWidth = 0.72 + act * 1.1;
+          const dustLen = (1.1 + act * 6.8) * proximityScale;
+          const dustWidth = (0.72 + act * 1.1) * proximityScale;
           _tailQuat.setFromUnitVectors(_upAxis, _dustDir);
+          node.dustTailMesh.visible = proximityScale > 0.02;
           node.dustTailMesh.quaternion.copy(_tailQuat);
           node.dustTailMesh.scale.set(dustWidth, dustLen, dustWidth);
-          node.dustTailMat.uniforms.uOpacity.value = 0.08 + act * 0.42;
+          node.dustTailMat.uniforms.uOpacity.value = (0.08 + act * 0.42) * proximityScale;
           node.dustTailMat.uniforms.uTime.value = elapsedSec;
         }
       }
@@ -1006,6 +1270,12 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
     if (!node || !node.root.visible) return false;
     out.copy(node.bodyGroup.position);
     return true;
+  }
+
+  function getEffectiveRadius(id: string): number {
+    const node = nodes.get(id);
+    if (!node || !node.root.visible) return 0;
+    return node.effectiveRadius;
   }
 
   function getSnapshots(): Record<string, CustomBodyLiveState> {
@@ -1030,12 +1300,14 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
     draftPeriGeo.dispose();
     draftPeriMat.dispose();
     comaTexture.dispose();
+    pointTexture.dispose();
   }
 
   return {
     root,
     update,
     getBodyPosition,
+    getEffectiveRadius,
     getSnapshots,
     resetTrails,
     dispose,

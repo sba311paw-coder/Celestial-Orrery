@@ -206,6 +206,53 @@ export interface HighSpeedStreakUpdateParams {
   timeSec: number;
 }
 
+export interface HighSpeedStreakTargetParams {
+  /** High-speed streaks are ONLY allowed during the Fast Forward event warp feature. */
+  fastForwardActive: boolean;
+  /** Suppress streaks in non-system views (Galaxy, Star Cluster, Real size, Interior dive). */
+  suppressed?: boolean;
+  /** Instantaneous simulation rate in days/sec during Fast Forward warp. */
+  absSpeedDaysPerSec: number;
+  /** Shortest planetary orbital period in the active system (days). */
+  minSystemPeriodDays: number;
+}
+
+export interface HighSpeedStreakTargetResult {
+  allowed: boolean;
+  targetStreak: number;
+  targetStress: number;
+}
+
+/**
+ * Pure policy rule for the high-speed orbital streak post-processing pass.
+ * Streaks MUST ONLY activate during Fast Forward warp — never after Restore speed
+ * or during ordinary simulation playback.
+ */
+export function computeHighSpeedStreakTargets(
+  params: HighSpeedStreakTargetParams
+): HighSpeedStreakTargetResult {
+  if (!params.fastForwardActive || params.suppressed) {
+    return { allowed: false, targetStreak: 0, targetStress: 0 };
+  }
+  const absSpeed = Math.abs(params.absSpeedDaysPerSec);
+  if (!Number.isFinite(absSpeed) || absSpeed <= 1e-3) {
+    return { allowed: false, targetStreak: 0, targetStress: 0 };
+  }
+  const revPerSec = absSpeed / Math.max(0.2, params.minSystemPeriodDays);
+  const sysSpeedNorm = THREE.MathUtils.smoothstep(revPerSec, 0.35, 3.2);
+  const absSpeedNorm = THREE.MathUtils.smoothstep(absSpeed, 35, 320);
+  const targetStreak = Math.max(sysSpeedNorm, absSpeedNorm * 0.85);
+  const targetStress =
+    absSpeed > 500
+      ? THREE.MathUtils.clamp(0.28 + 0.72 * THREE.MathUtils.smoothstep(absSpeed, 500, 700), 0, 1)
+      : 0;
+  return {
+    allowed: targetStreak > 0.004 || targetStress > 0.004,
+    targetStreak,
+    targetStress,
+  };
+}
+
 export interface BuiltHighSpeedStreakPass {
   pass: ShaderPass;
   update: (params: HighSpeedStreakUpdateParams) => void;

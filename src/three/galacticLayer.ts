@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import {
+  createAsteroidArchetypeGeometry,
+  sampleBeltRockAlbedoColor,
+} from './asteroidBeltSystem';
+import {
   buildCosmicWebSceneNodes,
   buildGalaxySceneNodes,
   COSMIC_WEB_DISTANCE_RINGS_MLY,
@@ -2235,7 +2239,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
 
     // Build clickable 3D astrophysical objects inside the galaxy!
     interiorObjects = getGalaxyInteriorObjects(galaxy);
-    const rockGeo = new THREE.DodecahedronGeometry(0.36, 0);
+    const rockGeo = createAsteroidArchetypeGeometry('lumpy-potato-a', 5, 0.34, 2);
     const dummy = new THREE.Object3D();
 
     for (let idx = 0; idx < interiorObjects.length; idx++) {
@@ -2286,19 +2290,19 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         objGroup.add(halo);
         interiorFadeMaterials.push({ mat: haloMat, baseOpacity: 0.88 });
       } else if (obj.category === 'asteroid-belt') {
-        // Real 3D instanced rocky asteroid / planetesimal ring so users see & click asteroids inside every galaxy!
+        // Real 3D instanced dark matte rocky planetesimal ring (authentic dark albedos, no glow)
         const rockCount = 96;
         const rockMat = new THREE.MeshStandardMaterial({
-          color: 0xd6d3d1,
-          roughness: 0.88,
-          metalness: 0.22,
-          emissive: mainCol,
-          emissiveIntensity: 0.25,
+          color: 0xffffff,
+          roughness: 0.96,
+          metalness: 0.0,
+          envMapIntensity: 0.1,
           transparent: true,
           opacity: 0,
         });
         const beltInst = new THREE.InstancedMesh(rockGeo.clone(), rockMat, rockCount);
         const bRng = createSeededRng(seededHashInt(obj.id));
+        const rockCol = new THREE.Color();
         for (let r = 0; r < rockCount; r++) {
           const ang = (r / rockCount) * Math.PI * 2 + bRng() * 0.25;
           const dist = 2.2 + bRng() * 3.6;
@@ -2308,8 +2312,12 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           dummy.scale.set(0.7 + bRng() * 0.9, 0.55 + bRng() * 0.8, 0.7 + bRng() * 0.9);
           dummy.updateMatrix();
           beltInst.setMatrixAt(r, dummy.matrix);
+          const sampled = sampleBeltRockAlbedoColor(bRng(), bRng(), bRng());
+          rockCol.setRGB(sampled.r, sampled.g, sampled.b);
+          beltInst.setColorAt(r, rockCol);
         }
         beltInst.instanceMatrix.needsUpdate = true;
+        if (beltInst.instanceColor) beltInst.instanceColor.needsUpdate = true;
         beltInst.rotation.x = 0.28;
         objGroup.add(beltInst);
         interiorFadeMaterials.push({ mat: rockMat, baseOpacity: 0.95 });

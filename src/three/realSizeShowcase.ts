@@ -2,23 +2,27 @@
  * True 1:1 "Real size" Spacecraft Showcase
  *
  * Displays any of the 9 NASA spacecraft at its true real-world size in meters
- * (e.g., Hubble 13.2 m, JWST 21.2 m, Juno 20.0 m, Kepler 4.7 m, Roman ~12.7 m)
- * inside its OWN dedicated THREE.Scene — completely isolated from the Solar System
- * orrery so planets, the Sun, orbits, belts, asteroids, and orrery labels never appear.
+ * (e.g., Hubble 13.2 m, JWST 21.2 m, Juno 20.0 m, Kepler 4.7 m, Parker ~3 m tall
+ * with its 2.3 m heat shield on top, Cassini 6.8 m tall, DSCOVR 1.8 m body,
+ * TESS 3.7 m span, Roman ~12.7 m tall) inside its OWN dedicated THREE.Scene —
+ * completely isolated from the Solar System orrery.
  *
  * Features:
- * - Faint starfield dome (disabled in AR passthrough so real room shows through).
- * - 1 m × 1 m floor grid for instant visual scale.
- * - 1.7 m human outline standing beside the craft on the floor, guaranteed never overlapping.
- * - Studio fill + warm Sun-direction key light so metallic foils and solar panels read clearly.
- * - Responsive camera framing that fits both craft and person with ~15% margin on
- *   both desktop (landscape) and phone (portrait).
+ * - Scales each spacecraft by its listed NASA reference dimension (not blindly
+ *   by the longest antenna or boom).
+ * - Orients upright craft (+Y up), rests floor-standing craft flush at y = 0,
+ *   and supports boom-underslung craft (Parker, Cassini) on a plain display stand
+ *   from y = 0 up to the solid body underside so nothing floats or sinks below the floor.
+ * - Places the 1.7 m human outline >= 1.0 m from the nearest craft part on the floor
+ *   and frames both with zero 2D screen-space overlap on desktop and phone portrait.
  */
 
 import * as THREE from 'three';
 import {
   NasaSpacecraftAsset,
   resolveNasaAssetUrls,
+  SpacecraftRealSizeMeasureAxis,
+  SpacecraftRealSizeSpec,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 
@@ -26,6 +30,15 @@ export interface RealSizeMeasurement {
   scaleFactor: number;
   boundingBox: THREE.Box3;
   measuredMaxDimMeters: number;
+  measuredReferenceMeters: number;
+  solidBodyMinY: number;
+}
+
+export interface RealSizeScaleOptions {
+  spec?: SpacecraftRealSizeSpec;
+  floorClearanceMeters?: number;
+  /** If true (default when spec is passed), applies spec.upRotationRad before measuring. */
+  applyUpRotation?: boolean;
 }
 
 export interface OrreryIsolationState {
@@ -58,6 +71,9 @@ export interface RealSizeCameraFramingParams {
   aspect: number;
   /** Target screen-edge margin fraction per side (default 0.15 = 15% margin). */
   marginFraction?: number;
+  /** Optional separate craft & human boxes used to guarantee zero 2D screen-space overlap. */
+  craftBox?: THREE.Box3;
+  humanBox?: THREE.Box3;
 }
 
 export interface RealSizeCameraFraming {
@@ -76,6 +92,7 @@ export interface BuiltRealSizeShowcase {
   spacecraftId: string;
   realSizeMeters: number;
   isSimplifiedShape: boolean;
+  usesStand: boolean;
   bannerText: string;
   /** Suggested orbit distance in meters for desktop/phone camera framing. */
   recommendedCameraDistanceMeters: number;
@@ -87,6 +104,8 @@ export interface BuiltRealSizeShowcase {
   getHumanBoundingBox: (out?: THREE.Box3) => THREE.Box3;
   /** Returns the union bounding box of spacecraft + 1.7 m human outline. */
   getCombinedBoundingBox: (out?: THREE.Box3) => THREE.Box3;
+  /** Returns the display stand's world-space bounding box, or null if craft rests on the floor. */
+  getStandBoundingBox: (out?: THREE.Box3) => THREE.Box3 | null;
   /** Toggles transparent background / hides stars & opaque floor disc for AR passthrough. */
   setArPassthrough: (enabled: boolean) => void;
   /** Shows or hides the in-world 3D banner (useful when desktop uses HTML banner). */
@@ -98,10 +117,11 @@ export interface BuiltRealSizeShowcase {
 /**
  * Formats the concise banner text shown in Real size view, e.g.:
  * "Real size: Hubble 13.2 m long · person 1.7 m"
- * "Real size: Roman ~12.7 m · person 1.7 m · Simplified shape"
+ * "Real size: Parker Solar ~3 m tall · person 1.7 m · on a stand"
+ * "Real size: Roman ~12.7 m tall · person 1.7 m · Simplified shape"
  */
 export function formatRealSizeBannerText(asset: NasaSpacecraftAsset): string {
-  const meters = asset.realSizeMeters ?? 4.0;
+  const meters = asset.realSizeSpec?.referenceMeters ?? asset.realSizeMeters ?? 4.0;
   const approxPrefix = asset.sizeApproximate ? '~' : '';
   const sizeNum = Number.isInteger(meters) ? `${meters}` : meters.toFixed(1);
 
@@ -126,41 +146,126 @@ export function formatRealSizeBannerText(asset: NasaSpacecraftAsset): string {
     sizePhrase = '~12.7 m tall';
   }
 
+  const standNote = asset.realSizeSpec?.usesStand ? ' · on a stand' : '';
   const simplifiedNote = asset.procedural || !asset.repoPath ? ' · Simplified shape' : '';
-  return `Real size: ${asset.shortLabel} ${sizePhrase} · person 1.7 m${simplifiedNote}`;
+  return `Real size: ${asset.shortLabel} ${sizePhrase} · person 1.7 m${standNote}${simplifiedNote}`;
 }
 
 /**
- * Pure scale computation: computes uniform scale factor to size a mesh whose largest
- * bounding-box dimension is `measuredMaxDim` to `targetRealSizeMeters`.
+ * Pure scale computation: computes uniform scale factor to size a mesh whose measured
+ * reference dimension is `measuredDim` to `targetRealSizeMeters`.
  */
 export function computeRealSizeScaleFactor(
-  measuredMaxDim: number,
+  measuredDim: number,
   targetRealSizeMeters: number
 ): number {
-  if (!Number.isFinite(measuredMaxDim) || measuredMaxDim <= 1e-6) return 1;
+  if (!Number.isFinite(measuredDim) || measuredDim <= 1e-6) return 1;
   if (!Number.isFinite(targetRealSizeMeters) || targetRealSizeMeters <= 0) return 1;
-  return targetRealSizeMeters / measuredMaxDim;
+  return targetRealSizeMeters / measuredDim;
+}
+
+function readBoxAxisSpan(box: THREE.Box3, axis: SpacecraftRealSizeMeasureAxis): number {
+  const sz = new THREE.Vector3();
+  box.getSize(sz);
+  if (axis === 'x') return sz.x;
+  if (axis === 'y') return sz.y;
+  if (axis === 'z') return sz.z;
+  if (axis === 'horizontalSpan') return Math.max(sz.x, sz.z);
+  return Math.max(sz.x, sz.y, sz.z);
 }
 
 /**
- * Uniformly scales `object` so its largest bounding-box axis matches `targetRealSizeMeters`,
- * and repositions its local bottom to `y = floorClearanceMeters`.
+ * Measures the world-space bounding box of ONLY the specified named mesh(es)' own
+ * geometries (never recursing into child booms or antennas parented under those nodes).
+ */
+export function measureNamedMeshesOwnBox(
+  root: THREE.Object3D,
+  partNames: ReadonlyArray<string>
+): THREE.Box3 | null {
+  if (partNames.length === 0) return null;
+  const wanted = new Set(partNames);
+  const combined = new THREE.Box3();
+  const meshBox = new THREE.Box3();
+  let found = false;
+
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    const directMatch = wanted.has(obj.name);
+    const parentPrimitiveMatch =
+      !directMatch &&
+      Boolean(
+        obj.parent &&
+          wanted.has(obj.parent.name) &&
+          (obj.name === '' || obj.name.startsWith(obj.parent.name))
+      );
+    if (!directMatch && !parentPrimitiveMatch) return;
+    if (!obj.geometry.boundingBox) {
+      obj.geometry.computeBoundingBox();
+    }
+    if (!obj.geometry.boundingBox) return;
+    meshBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+    combined.union(meshBox);
+    found = true;
+  });
+
+  return found && !combined.isEmpty() ? combined : null;
+}
+
+/**
+ * Orients (when `spec` is supplied) and uniformly scales `object` so its listed NASA
+ * reference dimension matches `targetRealSizeMeters` (or `spec.measurePartTargetMeters`
+ * when measuring a rigid sub-assembly), centers it horizontally at X=0, Z=0, and grounds
+ * its lowest vertex at `y = floorClearanceMeters` (default 0.0 for floor-standing craft,
+ * or 0.04 m for craft mounted on a plain display stand).
  */
 export function scaleObjectToRealSizeMeters(
   object: THREE.Object3D,
   targetRealSizeMeters: number,
-  floorClearanceMeters = 0.25
+  floorClearanceOrOptions: number | RealSizeScaleOptions = 0
 ): RealSizeMeasurement {
+  const opts: RealSizeScaleOptions =
+    typeof floorClearanceOrOptions === 'number'
+      ? { floorClearanceMeters: floorClearanceOrOptions }
+      : floorClearanceOrOptions;
+  const spec = opts.spec;
+  const applyUpRotation = opts.applyUpRotation ?? Boolean(spec);
+  const defaultClearance = spec?.usesStand ? 0.04 : 0.0;
+  const floorClearanceMeters = opts.floorClearanceMeters ?? defaultClearance;
+
   object.scale.setScalar(1);
   object.position.set(0, 0, 0);
+  if (spec && applyUpRotation) {
+    object.rotation.set(
+      spec.upRotationRad[0],
+      spec.upRotationRad[1],
+      spec.upRotationRad[2]
+    );
+  } else if (!spec) {
+    object.rotation.set(0, 0, 0);
+  }
   object.updateMatrixWorld(true);
 
-  const initialBox = new THREE.Box3().setFromObject(object);
-  const initialSize = new THREE.Vector3();
-  initialBox.getSize(initialSize);
-  const initialMaxDim = Math.max(initialSize.x, initialSize.y, initialSize.z);
-  const scaleFactor = computeRealSizeScaleFactor(initialMaxDim, targetRealSizeMeters);
+  const initialFullBox = new THREE.Box3().setFromObject(object);
+  const axis: SpacecraftRealSizeMeasureAxis = spec?.measureAxis ?? 'max';
+
+  let usedPartBox = false;
+  let initialMeasureBox = initialFullBox;
+  if (spec?.measurePartNames && spec.measurePartNames.length > 0) {
+    const partBox = measureNamedMeshesOwnBox(object, spec.measurePartNames);
+    if (partBox && readBoxAxisSpan(partBox, axis) > 1e-6) {
+      initialMeasureBox = partBox;
+      usedPartBox = true;
+    }
+  }
+
+  const rawMeasuredDim = readBoxAxisSpan(initialMeasureBox, axis);
+  const desiredDimMeters =
+    usedPartBox && spec?.measurePartTargetMeters
+      ? spec.measurePartTargetMeters
+      : spec?.referenceMeters ?? targetRealSizeMeters;
+
+  const scaleFactor = computeRealSizeScaleFactor(rawMeasuredDim, desiredDimMeters);
 
   object.scale.setScalar(scaleFactor);
   object.updateMatrixWorld(true);
@@ -169,7 +274,7 @@ export function scaleObjectToRealSizeMeters(
   const center = new THREE.Vector3();
   scaledBox.getCenter(center);
 
-  // Center horizontally at X=0, Z=0 and rest cleanly above the floor at y = floorClearanceMeters
+  // Center horizontally at X=0, Z=0 and ground min.y at y = floorClearanceMeters (0 for floor craft)
   object.position.set(
     -center.x,
     floorClearanceMeters - scaledBox.min.y,
@@ -182,24 +287,82 @@ export function scaleObjectToRealSizeMeters(
   finalBox.getSize(finalSize);
   const measuredMaxDimMeters = Math.max(finalSize.x, finalSize.y, finalSize.z);
 
+  let measuredReferenceMeters = readBoxAxisSpan(finalBox, axis);
+  if (usedPartBox && spec?.measurePartNames) {
+    const finalPartBox = measureNamedMeshesOwnBox(object, spec.measurePartNames);
+    if (finalPartBox) {
+      measuredReferenceMeters = readBoxAxisSpan(finalPartBox, axis);
+    }
+  }
+
+  // Locate solid body underside so display stands support the bus rather than thin booms
+  let solidBodyMinY = finalBox.min.y;
+  if (spec?.usesStand) {
+    let resolved = false;
+    if (spec.solidBodyPartNames && spec.solidBodyPartNames.length > 0) {
+      const solidBox = measureNamedMeshesOwnBox(object, spec.solidBodyPartNames);
+      if (solidBox && solidBox.min.y > finalBox.min.y + 0.08) {
+        solidBodyMinY = solidBox.min.y;
+        resolved = true;
+      }
+    }
+    if (!resolved) {
+      const frac = THREE.MathUtils.clamp(spec.standSupportHeightFraction ?? 0.35, 0.12, 0.65);
+      solidBodyMinY = finalBox.min.y + finalSize.y * frac;
+    }
+  }
+
   return {
     scaleFactor,
     boundingBox: finalBox,
     measuredMaxDimMeters,
+    measuredReferenceMeters,
+    solidBodyMinY,
   };
+}
+
+/**
+ * Projects all 8 corners of `box` through `cam` and returns its 2D screen NDC X/Y bounds.
+ */
+export function projectBoxToNdcBounds(
+  box: THREE.Box3,
+  cam: THREE.PerspectiveCamera
+): { minX: number; maxX: number; minY: number; maxY: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const corner = new THREE.Vector3();
+  for (let ix = 0; ix < 2; ix++) {
+    const cx = ix === 0 ? box.min.x : box.max.x;
+    for (let iy = 0; iy < 2; iy++) {
+      const cy = iy === 0 ? box.min.y : box.max.y;
+      for (let iz = 0; iz < 2; iz++) {
+        const cz = iz === 0 ? box.min.z : box.max.z;
+        corner.set(cx, cy, cz).project(cam);
+        if (corner.x < minX) minX = corner.x;
+        if (corner.x > maxX) maxX = corner.x;
+        if (corner.y < minY) minY = corner.y;
+        if (corner.y > maxY) maxY = corner.y;
+      }
+    }
+  }
+  return { minX, maxX, minY, maxY };
 }
 
 /**
  * Computes exact camera position and orbit target so all 8 corners of `combinedBox`
  * (spacecraft + 1.7 m person) fit cleanly inside the viewport with ~15% margin on
- * both desktop (landscape) and phone (portrait), looking slightly down from a
- * human-scale side vantage point.
+ * both desktop (landscape) and phone (portrait), while guaranteeing the person
+ * stands visibly beside the spacecraft with zero 2D screen-space overlap.
  */
 export function computeRealSizeCameraFraming({
   combinedBox,
   fovDeg,
   aspect,
   marginFraction = 0.15,
+  craftBox,
+  humanBox,
 }: RealSizeCameraFramingParams): RealSizeCameraFraming {
   const safeAspect = Number.isFinite(aspect) && aspect > 0.1 ? aspect : 16 / 9;
   const safeFovDeg = THREE.MathUtils.clamp(Number.isFinite(fovDeg) ? fovDeg : 48, 20, 95);
@@ -211,56 +374,100 @@ export function computeRealSizeCameraFraming({
   combinedBox.getSize(size);
   const maxSpan = Math.max(2.0, size.x, size.y, size.z);
 
-  // Side-three-quarter angle looking slightly down from near human eye height
-  const azimuthRad = THREE.MathUtils.degToRad(20);
-  const elevationRad = THREE.MathUtils.degToRad(13);
-  const viewDir = new THREE.Vector3(
-    Math.sin(azimuthRad) * Math.cos(elevationRad),
-    Math.sin(elevationRad),
-    Math.cos(azimuthRad) * Math.cos(elevationRad)
-  ).normalize();
-
-  const worldUp = new THREE.Vector3(0, 1, 0);
-  const rightAxis = new THREE.Vector3().crossVectors(worldUp, viewDir).normalize();
-  const upAxis = new THREE.Vector3().crossVectors(viewDir, rightAxis).normalize();
-
   const vHalfTan = Math.tan(THREE.MathUtils.degToRad(safeFovDeg * 0.5));
   const hHalfTan = vHalfTan * safeAspect;
-  // Require projected corners to stay within (1 - 2 * marginFraction) of the half-extents?
-  // Note: NDC spans [-1, +1] (total 2.0), so 15% margin on each edge means |ndc| <= 1 - 2*0.15 = 0.70,
-  // or 15% of half-height (~0.85 NDC) when margin is measured per half. Using (1 - margin * 1.4)
-  // gives a generous ~14–16% margin on both edges while keeping craft large and detailed.
   const usableFraction = Math.max(0.55, 1 - clampedMargin * 1.45);
   const effV = vHalfTan * usableFraction;
   const effH = hHalfTan * usableFraction;
 
-  // Test all 8 corners of the combined bounding box in camera basis
-  let requiredDist = 3.2;
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const rightAxis = new THREE.Vector3();
+  const upAxis = new THREE.Vector3();
+  const viewDir = new THREE.Vector3();
   const corner = new THREE.Vector3();
   const rel = new THREE.Vector3();
-  for (let ix = 0; ix < 2; ix++) {
-    const cx = ix === 0 ? combinedBox.min.x : combinedBox.max.x;
-    for (let iy = 0; iy < 2; iy++) {
-      const cy = iy === 0 ? combinedBox.min.y : combinedBox.max.y;
-      for (let iz = 0; iz < 2; iz++) {
-        const cz = iz === 0 ? combinedBox.min.z : combinedBox.max.z;
-        corner.set(cx, cy, cz);
-        rel.subVectors(corner, target);
-        const xCam = Math.abs(rel.dot(rightAxis));
-        const yCam = Math.abs(rel.dot(upAxis));
-        // Positive zTowardCam means corner is closer to camera than `target`
-        const zTowardCam = rel.dot(viewDir);
-        const dH = xCam / Math.max(1e-4, effH) + zTowardCam;
-        const dV = yCam / Math.max(1e-4, effV) + zTowardCam;
-        requiredDist = Math.max(requiredDist, dH, dV);
+
+  const solveForAngles = (azDeg: number, elDeg: number): THREE.Vector3 => {
+    const az = THREE.MathUtils.degToRad(azDeg);
+    const el = THREE.MathUtils.degToRad(elDeg);
+    viewDir
+      .set(
+        Math.sin(az) * Math.cos(el),
+        Math.sin(el),
+        Math.cos(az) * Math.cos(el)
+      )
+      .normalize();
+
+    rightAxis.crossVectors(worldUp, viewDir).normalize();
+    upAxis.crossVectors(viewDir, rightAxis).normalize();
+
+    let requiredDist = 3.2;
+    for (let ix = 0; ix < 2; ix++) {
+      const cx = ix === 0 ? combinedBox.min.x : combinedBox.max.x;
+      for (let iy = 0; iy < 2; iy++) {
+        const cy = iy === 0 ? combinedBox.min.y : combinedBox.max.y;
+        for (let iz = 0; iz < 2; iz++) {
+          const cz = iz === 0 ? combinedBox.min.z : combinedBox.max.z;
+          corner.set(cx, cy, cz);
+          rel.subVectors(corner, target);
+          const xCam = Math.abs(rel.dot(rightAxis));
+          const yCam = Math.abs(rel.dot(upAxis));
+          const zTowardCam = rel.dot(viewDir);
+          const dH = xCam / Math.max(1e-4, effH) + zTowardCam;
+          const dV = yCam / Math.max(1e-4, effV) + zTowardCam;
+          requiredDist = Math.max(requiredDist, dH, dV);
+        }
       }
     }
-  }
 
-  const position = target.clone().addScaledVector(viewDir, requiredDist);
-  // Keep camera at least near human eye height (1.65 m) looking slightly down
-  if (position.y < 1.65) {
-    position.y = 1.65;
+    const pos = target.clone().addScaledVector(viewDir, requiredDist);
+    // Keep camera at least near human eye height (1.65 m) looking slightly down
+    if (pos.y < 1.65) {
+      pos.y = 1.65;
+    }
+    return pos;
+  };
+
+  // Near-front elevation angle so deep craft never project sideways across the person
+  let position = solveForAngles(4, 10);
+
+  if (craftBox && humanBox) {
+    const testCam = new THREE.PerspectiveCamera(safeFovDeg, safeAspect, 0.05, 1000);
+    const candidateAzimuths = [4, 2, 0];
+    let separated = false;
+    for (const az of candidateAzimuths) {
+      const candPos = solveForAngles(az, 10);
+      testCam.position.copy(candPos);
+      testCam.lookAt(target);
+      testCam.updateMatrixWorld(true);
+      testCam.updateProjectionMatrix();
+      const hBounds = projectBoxToNdcBounds(humanBox, testCam);
+      const cBounds = projectBoxToNdcBounds(craftBox, testCam);
+      position = candPos;
+      if (hBounds.maxX < cBounds.minX - 0.01) {
+        separated = true;
+        break;
+      }
+    }
+    // If extreme craft depth causes perspective foreshortening overlap even at 0° azimuth,
+    // pull the camera slightly further back along the front view ray until cleanly separated.
+    if (!separated) {
+      const baseOffset = position.clone().sub(target);
+      for (const mult of [1.18, 1.38, 1.65, 2.0]) {
+        const candPos = target.clone().addScaledVector(baseOffset, mult);
+        if (candPos.y < 1.65) candPos.y = 1.65;
+        testCam.position.copy(candPos);
+        testCam.lookAt(target);
+        testCam.updateMatrixWorld(true);
+        testCam.updateProjectionMatrix();
+        const hBounds = projectBoxToNdcBounds(humanBox, testCam);
+        const cBounds = projectBoxToNdcBounds(craftBox, testCam);
+        position = candPos;
+        if (hBounds.maxX < cBounds.minX - 0.01) {
+          break;
+        }
+      }
+    }
   }
 
   const distance = position.distanceTo(target);
@@ -270,6 +477,69 @@ export function computeRealSizeCameraFraming({
     distance,
     minDistance: Math.max(1.2, maxSpan * 0.22),
     maxDistance: Math.max(24, distance * 4.2),
+  };
+}
+
+/**
+ * Builds a clean, plain matte dark museum display stand rising from y = 0.0
+ * up to `supportTopY` so boom-underslung spacecraft (Parker, Cassini) never float.
+ */
+function buildPlainDisplayStand(
+  supportTopY: number,
+  bodyWidthMeters: number
+): { group: THREE.Group; dispose: () => void } {
+  const group = new THREE.Group();
+  group.name = 'real-size-display-stand';
+
+  const safeTopY = Math.max(0.18, supportTopY);
+  const baseRadius = THREE.MathUtils.clamp(bodyWidthMeters * 0.28, 0.45, 0.95);
+  const baseHeight = 0.05;
+  const collarHeight = 0.06;
+  const collarRadius = THREE.MathUtils.clamp(bodyWidthMeters * 0.2, 0.26, 0.58);
+  const postRadius = THREE.MathUtils.clamp(bodyWidthMeters * 0.055, 0.065, 0.14);
+
+  const standMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.35,
+    roughness: 0.72,
+  });
+  const collarMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    metalness: 0.45,
+    roughness: 0.62,
+  });
+
+  const geometries: THREE.BufferGeometry[] = [];
+
+  // Circular base plate resting flush on floor y = 0.0
+  const baseGeo = new THREE.CylinderGeometry(baseRadius * 0.92, baseRadius, baseHeight, 28);
+  geometries.push(baseGeo);
+  const baseMesh = new THREE.Mesh(baseGeo, standMat);
+  baseMesh.position.y = baseHeight * 0.5;
+  group.add(baseMesh);
+
+  // Vertical support column
+  const postHeight = Math.max(0.08, safeTopY - baseHeight - collarHeight * 0.5);
+  const postGeo = new THREE.CylinderGeometry(postRadius * 0.9, postRadius, postHeight, 18);
+  geometries.push(postGeo);
+  const postMesh = new THREE.Mesh(postGeo, standMat);
+  postMesh.position.y = baseHeight + postHeight * 0.5;
+  group.add(postMesh);
+
+  // Top cradle collar meeting the solid spacecraft underside cleanly
+  const collarGeo = new THREE.CylinderGeometry(collarRadius, collarRadius * 0.76, collarHeight, 24);
+  geometries.push(collarGeo);
+  const collarMesh = new THREE.Mesh(collarGeo, collarMat);
+  collarMesh.position.y = safeTopY - collarHeight * 0.5;
+  group.add(collarMesh);
+
+  return {
+    group,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      standMat.dispose();
+      collarMat.dispose();
+    },
   };
 }
 
@@ -431,6 +701,7 @@ function createRealSizeBanner(
 /**
  * Procedural multi-part spacecraft shape used immediately while GLBs load
  * and permanently as the "Simplified shape" for spacecraft without a GLB (e.g. Roman).
+ * Built already upright (+Y up) in authentic proportions for each spacecraft.
  */
 function createProceduralRealSizeModel(asset: NasaSpacecraftAsset): THREE.Group {
   const g = new THREE.Group();
@@ -446,6 +717,11 @@ function createProceduralRealSizeModel(asset: NasaSpacecraftAsset): THREE.Group 
     metalness: 0.82,
     roughness: 0.28,
   });
+  const whiteShieldMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    metalness: 0.08,
+    roughness: 0.78,
+  });
   const panelMat = new THREE.MeshStandardMaterial({
     color: 0x1d4ed8,
     metalness: 0.35,
@@ -456,6 +732,56 @@ function createProceduralRealSizeModel(asset: NasaSpacecraftAsset): THREE.Group 
     metalness: 0.25,
     roughness: 0.55,
   });
+
+  if (asset.id === 'parker-solar-probe') {
+    // Upright Parker Solar Probe: white 2.3 m hexagonal TPS heat shield on top (+Y),
+    // 3.0 m bus stack beneath, cooling wings, and aft magnetometer boom hanging down.
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 0.12, 6), whiteShieldMat);
+    shield.name = 'heatShield_Mounting';
+    shield.position.set(0, 1.44, 0);
+    g.add(shield);
+
+    const bus = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 2.88, 6), goldFoilMat);
+    bus.name = 'BUS';
+    bus.position.set(0, -0.06, 0);
+    g.add(bus);
+
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.04, 0.55), panelMat);
+    wingL.position.set(-0.98, 0.35, 0);
+    g.add(wingL);
+
+    const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.04, 0.55), panelMat);
+    wingR.position.set(0.98, 0.35, 0);
+    g.add(wingR);
+
+    const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.9, 8), bodyMat);
+    boom.name = 'boom';
+    boom.position.set(0, -2.95, 0);
+    g.add(boom);
+    return g;
+  }
+
+  if (asset.id === 'cassini-huygens') {
+    // Upright Cassini-Huygens: white 4.0 m HGA dish on top (+Y), 6.8 m main stack, Huygens side probe
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 0.45, 0.55, 24), whiteShieldMat);
+    dish.name = 'Mesh #29-2';
+    dish.position.set(0, 3.1, 0);
+    g.add(dish);
+
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.85, 5.9, 12), goldFoilMat);
+    stack.position.set(0, -0.1, 0);
+    g.add(stack);
+
+    const huygens = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.5, 20), bodyMat);
+    huygens.rotation.z = Math.PI / 2;
+    huygens.position.set(1.25, 0.2, 0);
+    g.add(huygens);
+
+    const rpws = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.6, 8), bodyMat);
+    rpws.position.set(0, -4.3, 0);
+    g.add(rpws);
+    return g;
+  }
 
   if (asset.id === 'roman') {
     // Nancy Grace Roman Space Telescope simplified shape (~12.7 m tall, sunshield + optical barrel + bus)
@@ -483,7 +809,52 @@ function createProceduralRealSizeModel(asset: NasaSpacecraftAsset): THREE.Group 
     return g;
   }
 
-  // Generic crisp multi-part telescope/probe silhouette while GLB streams in
+  if (asset.id === 'jwst') {
+    // Upright JWST: 21.2 m diamond sunshield along Z, 6.5 m gold mirror on top (+Y)
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.45, 21.2), bodyMat);
+    shield.position.set(0, 0, 0);
+    g.add(shield);
+    const mirror = new THREE.Mesh(new THREE.CylinderGeometry(3.25, 3.25, 0.5, 6), goldFoilMat);
+    mirror.rotation.x = Math.PI / 2;
+    mirror.position.set(0, 4.4, -1.2);
+    g.add(mirror);
+    return g;
+  }
+
+  if (asset.id === 'juno') {
+    // Upright Juno: hexagonal body + three 9 m radial solar wings spanning 20 m
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 3.5, 6), goldFoilMat);
+    g.add(body);
+    for (let k = 0; k < 3; k++) {
+      const ang = (k * Math.PI * 2) / 3;
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(8.9, 0.14, 2.65), panelMat);
+      wing.position.set(Math.cos(ang) * 5.6, 0, Math.sin(ang) * 5.6);
+      wing.rotation.y = -ang;
+      g.add(wing);
+    }
+    return g;
+  }
+
+  if (asset.id === 'kepler') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 4.7, 14), bodyMat);
+    g.add(body);
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.8, 0.14), panelMat);
+    shield.position.set(0, -0.2, 1.35);
+    g.add(shield);
+    return g;
+  }
+
+  if (asset.id === 'tess' || asset.id === 'dscovr') {
+    const bodyH = asset.id === 'dscovr' ? 1.8 : 1.5;
+    const spanX = asset.id === 'dscovr' ? 4.9 : 3.7;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.65, bodyH, 8), goldFoilMat);
+    g.add(body);
+    const wings = new THREE.Mesh(new THREE.BoxGeometry(spanX, 0.06, 0.7), panelMat);
+    g.add(wings);
+    return g;
+  }
+
+  // Hubble / generic crisp multi-part telescope silhouette (horizontal barrel)
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 1.0, 18), bodyMat);
   barrel.rotation.z = Math.PI / 2;
   g.add(barrel);
@@ -516,7 +887,6 @@ function buildShowcaseStarDome(smoothMode: boolean): {
   const colors = new Float32Array(count * 3);
   const radius = 240;
 
-  // Deterministic pseudo-random stars (no flicker or drift)
   let seed = 133791;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -595,12 +965,14 @@ export function buildRealSizeShowcase(
   showcaseScene.add(root);
 
   let disposed = false;
-  const targetMeters = Math.max(0.5, asset.realSizeMeters ?? 4.0);
+  const spec = asset.realSizeSpec;
+  const targetMeters = Math.max(0.5, spec?.referenceMeters ?? asset.realSizeMeters ?? 4.0);
   const isSimplifiedShape = Boolean(asset.procedural || !asset.repoPath);
+  const usesStand = Boolean(spec?.usesStand);
   const bannerText = formatRealSizeBannerText(asset);
 
   // 1 m × 1 m floor grid sized as an even integer of meters so every square is exactly 1 m
-  const gridSizeMeters = Math.max(12, Math.ceil((targetMeters + 10) / 2) * 2);
+  const gridSizeMeters = Math.max(14, Math.ceil((targetMeters + 12) / 2) * 2);
   const floorGrid = new THREE.GridHelper(
     gridSizeMeters,
     gridSizeMeters,
@@ -640,11 +1012,34 @@ export function buildRealSizeShowcase(
   craftHolder.name = 'real-size-craft-holder';
   root.add(craftHolder);
 
+  const standHolder = new THREE.Group();
+  standHolder.name = 'real-size-stand-holder';
+  root.add(standHolder);
+  let activeStand: { group: THREE.Group; dispose: () => void } | null = null;
+
+  const rebuildStandForMeasurement = (measurement: RealSizeMeasurement) => {
+    if (activeStand) {
+      standHolder.remove(activeStand.group);
+      activeStand.dispose();
+      activeStand = null;
+    }
+    if (!usesStand) return;
+    const sz = new THREE.Vector3();
+    measurement.boundingBox.getSize(sz);
+    const bodyWidth = Math.max(1.2, Math.min(sz.x, sz.z));
+    activeStand = buildPlainDisplayStand(measurement.solidBodyMinY, bodyWidth);
+    standHolder.add(activeStand.group);
+  };
+
   const placeholder = createProceduralRealSizeModel(asset);
   craftHolder.add(placeholder);
-  const floorClearance = targetMeters <= 3.5 ? 0.15 : 0.28;
   let activeCraftObj: THREE.Object3D = placeholder;
-  const initialMeasure = scaleObjectToRealSizeMeters(placeholder, targetMeters, floorClearance);
+  // Procedural placeholders are authored already upright (+Y up), so do not double-rotate them
+  const initialMeasure = scaleObjectToRealSizeMeters(placeholder, targetMeters, {
+    spec,
+    applyUpRotation: false,
+  });
+  rebuildStandForMeasurement(initialMeasure);
 
   let loadedModel: THREE.Group | null = null;
   const focusTargetLocal = new THREE.Vector3();
@@ -677,12 +1072,28 @@ export function buildRealSizeShowcase(
   const getCombinedBoundingBox = (out = new THREE.Box3()): THREE.Box3 => {
     const cBox = getCraftBoundingBox(new THREE.Box3());
     const hBox = getHumanBoundingBox(new THREE.Box3());
-    return out.copy(cBox).union(hBox);
+    out.copy(cBox).union(hBox);
+    if (activeStand) {
+      out.union(new THREE.Box3().setFromObject(activeStand.group));
+    }
+    return out;
+  };
+
+  const getStandBoundingBox = (out = new THREE.Box3()): THREE.Box3 | null => {
+    if (!activeStand) return null;
+    root.updateMatrixWorld(true);
+    return out.setFromObject(activeStand.group);
   };
 
   const placeHumanAndBanner = (craftBox: THREE.Box3) => {
-    const gapMeters = Math.max(0.85, Math.min(2.2, targetMeters * 0.1));
-    // Guarantee human's rightmost edge (max.x) sits strictly to the left of craftBox.min.x by gapMeters
+    const craftSize = new THREE.Vector3();
+    craftBox.getSize(craftSize);
+    // Guarantee >= 1.2 m clear separation (and scale up for deep craft like Juno/JWST so
+    // perspective foreshortening never projects a front-left craft corner across the person)
+    const gapMeters = Math.max(
+      1.2,
+      Math.min(4.2, craftSize.x * 0.12 + craftSize.z * 0.22 + 0.85)
+    );
     const humanX = craftBox.min.x - gapMeters - humanHalfWidth - humanCenterOffsetX;
     human.group.position.set(humanX, 0, 0);
     human.group.updateMatrixWorld(true);
@@ -713,7 +1124,7 @@ export function buildRealSizeShowcase(
   rimFillLight.position.set(-(targetMeters + 4), targetMeters * 0.7 + 2, -(targetMeters + 3));
   root.add(rimFillLight);
 
-  // Load real NASA GLB model on demand and scale to exact realSizeMeters
+  // Load real NASA GLB model on demand, orient upright, scale by listed reference dimension, and ground
   if (asset.repoPath && !asset.procedural && typeof window !== 'undefined') {
     const urls = resolveNasaAssetUrls(asset.repoPath);
     void loadNormalizedGlbModel(urls, { targetRadius: 1 })
@@ -726,7 +1137,11 @@ export function buildRealSizeShowcase(
         placeholder.visible = false;
         craftHolder.add(model);
         activeCraftObj = model;
-        const measured = scaleObjectToRealSizeMeters(model, targetMeters, floorClearance);
+        const measured = scaleObjectToRealSizeMeters(model, targetMeters, {
+          spec,
+          applyUpRotation: true,
+        });
+        rebuildStandForMeasurement(measured);
         placeHumanAndBanner(measured.boundingBox);
         opts.onBoundsUpdated?.(getCombinedBoundingBox(new THREE.Box3()));
       })
@@ -737,6 +1152,8 @@ export function buildRealSizeShowcase(
 
   const initialFraming = computeRealSizeCameraFraming({
     combinedBox: getCombinedBoundingBox(new THREE.Box3()),
+    craftBox: getCraftBoundingBox(new THREE.Box3()),
+    humanBox: getHumanBoundingBox(new THREE.Box3()),
     fovDeg: 48,
     aspect: 16 / 9,
   });
@@ -747,12 +1164,14 @@ export function buildRealSizeShowcase(
     spacecraftId: asset.id,
     realSizeMeters: targetMeters,
     isSimplifiedShape,
+    usesStand,
     bannerText,
     recommendedCameraDistanceMeters: initialFraming.distance,
     focusTargetLocal,
     getCraftBoundingBox,
     getHumanBoundingBox,
     getCombinedBoundingBox,
+    getStandBoundingBox,
     setArPassthrough: (enabled: boolean) => {
       showcaseScene.background = enabled ? null : opaqueBgColor;
       starDome.points.visible = !enabled;
@@ -773,6 +1192,10 @@ export function buildRealSizeShowcase(
       }
       floorDiscGeo.dispose();
       floorDiscMat.dispose();
+      if (activeStand) {
+        activeStand.dispose();
+        activeStand = null;
+      }
       human.dispose();
       banner.dispose();
       disposeClonedModelTree(placeholder, true);

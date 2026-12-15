@@ -16,6 +16,7 @@ import {
   selectGravityAssistTargets,
 } from '../data/gravityAssist';
 import { StarSystemData } from '../data/systems';
+import { applyFlatGuideBehindPlanetsMaterial, FLAT_GUIDE_RENDER_ORDER } from './celestialModels';
 
 export interface GravityAssistWorldAnchor {
   telemetry: GravityAssistTelemetry;
@@ -31,6 +32,7 @@ export interface BuiltGravityAssistOverlay {
     planetPositions: Map<string, THREE.Vector3>;
     planetVelocities: Map<string, THREE.Vector3>;
     elapsedSec: number;
+    closeUpFade?: number;
   }) => GravityAssistWorldAnchor[];
   dispose: () => void;
 }
@@ -101,7 +103,7 @@ function buildSlingshotRig(
     blending: THREE.AdditiveBlending,
   });
   const incomingMesh = new THREE.Mesh(incomingGeo, incomingMat);
-  incomingMesh.renderOrder = 18;
+  incomingMesh.renderOrder = FLAT_GUIDE_RENDER_ORDER + 4;
   group.add(incomingMesh);
   geometries.push(incomingGeo);
   materials.push(incomingMat);
@@ -118,7 +120,7 @@ function buildSlingshotRig(
     blending: THREE.AdditiveBlending,
   });
   const outgoingMesh = new THREE.Mesh(outgoingGeo, outgoingMat);
-  outgoingMesh.renderOrder = 19;
+  outgoingMesh.renderOrder = FLAT_GUIDE_RENDER_ORDER + 4;
   group.add(outgoingMesh);
   geometries.push(outgoingGeo);
   materials.push(outgoingMat);
@@ -138,7 +140,7 @@ function buildSlingshotRig(
   const exitCone = new THREE.Mesh(exitConeGeo, exitConeMat);
   exitCone.position.copy(exitEnd);
   exitCone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), exitDir);
-  exitCone.renderOrder = 20;
+  exitCone.renderOrder = FLAT_GUIDE_RENDER_ORDER + 5;
   group.add(exitCone);
   geometries.push(exitConeGeo);
   materials.push(exitConeMat);
@@ -160,14 +162,17 @@ function buildSlingshotRig(
   const periapsisRing = new THREE.Mesh(ringGeo, ringMat);
   periapsisRing.position.copy(periapsisLocalPos);
   periapsisRing.rotation.x = -Math.PI * 0.5;
-  periapsisRing.renderOrder = 20;
+  periapsisRing.renderOrder = FLAT_GUIDE_RENDER_ORDER + 5;
   group.add(periapsisRing);
   geometries.push(ringGeo);
   materials.push(ringMat);
 
-  // Radial guide from planet center to periapsis
+  // Radial guide from just outside the planet surface to periapsis (never inside planet)
+  const tetherStart = periapsisLocalPos
+    .clone()
+    .setLength(Math.min(periapsisLocalPos.length() * 0.95, planetVisualRadius * 1.06));
   const tetherGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(0, 0, 0),
+    tetherStart,
     periapsisLocalPos,
   ]);
   const tetherMat = new THREE.LineBasicMaterial({
@@ -177,6 +182,7 @@ function buildSlingshotRig(
     depthWrite: false,
   });
   const tetherLine = new THREE.Line(tetherGeo, tetherMat);
+  tetherLine.renderOrder = FLAT_GUIDE_RENDER_ORDER + 4;
   group.add(tetherLine);
   geometries.push(tetherGeo);
   materials.push(tetherMat);
@@ -197,6 +203,7 @@ function buildSlingshotRig(
   });
   const captureRing = new THREE.Mesh(captureRingGeo, captureRingMat);
   captureRing.rotation.x = -Math.PI * 0.5;
+  captureRing.renderOrder = FLAT_GUIDE_RENDER_ORDER + 4;
   group.add(captureRing);
   geometries.push(captureRingGeo);
   materials.push(captureRingMat);
@@ -218,7 +225,7 @@ function buildSlingshotRig(
   const shaftMesh = new THREE.Mesh(shaftGeo, shaftMat);
   shaftMesh.rotation.x = Math.PI * 0.5;
   shaftMesh.position.set(arrowStart.x, arrowStart.y, arrowStart.z + boostLen * 0.5);
-  shaftMesh.renderOrder = 20;
+  shaftMesh.renderOrder = FLAT_GUIDE_RENDER_ORDER + 5;
   group.add(shaftMesh);
   geometries.push(shaftGeo);
   materials.push(shaftMat);
@@ -234,7 +241,7 @@ function buildSlingshotRig(
   const arrowHead = new THREE.Mesh(arrowHeadGeo, arrowHeadMat);
   arrowHead.rotation.x = Math.PI * 0.5;
   arrowHead.position.set(arrowStart.x, arrowStart.y, arrowStart.z + boostLen + tubeRadius * 3.5);
-  arrowHead.renderOrder = 21;
+  arrowHead.renderOrder = FLAT_GUIDE_RENDER_ORDER + 6;
   group.add(arrowHead);
   geometries.push(arrowHeadGeo);
   materials.push(arrowHeadMat);
@@ -248,7 +255,7 @@ function buildSlingshotRig(
     depthWrite: false,
   });
   const probeBeacon = new THREE.Mesh(probeGeo, probeMat);
-  probeBeacon.renderOrder = 22;
+  probeBeacon.renderOrder = FLAT_GUIDE_RENDER_ORDER + 7;
   group.add(probeBeacon);
   geometries.push(probeGeo);
   materials.push(probeMat);
@@ -262,10 +269,16 @@ function buildSlingshotRig(
     blending: THREE.AdditiveBlending,
   });
   const probeHalo = new THREE.Mesh(haloGeo, haloMat);
-  probeHalo.renderOrder = 21;
+  probeHalo.renderOrder = FLAT_GUIDE_RENDER_ORDER + 6;
   group.add(probeHalo);
   geometries.push(haloGeo);
   materials.push(haloMat);
+
+  for (let m = 0; m < materials.length; m++) {
+    const mat = materials[m];
+    applyFlatGuideBehindPlanetsMaterial(mat);
+    mat.userData.baseOpacity = mat.opacity;
+  }
 
   return {
     planetId: telemetry.planetId,
@@ -314,7 +327,7 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
   });
   const transferLine = new THREE.Line(lineGeo, lineMat);
   transferLine.frustumCulled = false;
-  transferLine.renderOrder = 17;
+  transferLine.renderOrder = FLAT_GUIDE_RENDER_ORDER + 4;
   pathGroup.add(transferLine);
 
   // Subtle elevated shadow/ribbon echo line for visual thickness in deep space
@@ -334,7 +347,7 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
   });
   const transferRibbon = new THREE.Line(ribbonGeo, ribbonMat);
   transferRibbon.frustumCulled = false;
-  transferRibbon.renderOrder = 16;
+  transferRibbon.renderOrder = FLAT_GUIDE_RENDER_ORDER + 4;
   pathGroup.add(transferRibbon);
 
   // Streaming energy pulses flowing along the full interplanetary gravity assist path
@@ -359,7 +372,7 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
   });
   const pulsePoints = new THREE.Points(pulseGeo, pulseMat);
   pulsePoints.frustumCulled = false;
-  pulsePoints.renderOrder = 21;
+  pulsePoints.renderOrder = FLAT_GUIDE_RENDER_ORDER + 6;
   pathGroup.add(pulsePoints);
 
   // Interplanetary Escape Arrowhead Cone at end of final boosted tail
@@ -372,7 +385,7 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
     blending: THREE.AdditiveBlending,
   });
   const pathExitCone = new THREE.Mesh(pathExitConeGeo, pathExitConeMat);
-  pathExitCone.renderOrder = 22;
+  pathExitCone.renderOrder = FLAT_GUIDE_RENDER_ORDER + 6;
   pathExitCone.visible = false;
   pathGroup.add(pathExitCone);
 
@@ -385,7 +398,7 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
     depthWrite: false,
   });
   const craftBeacon = new THREE.Mesh(craftGeo, craftMat);
-  craftBeacon.renderOrder = 23;
+  craftBeacon.renderOrder = FLAT_GUIDE_RENDER_ORDER + 7;
   craftBeacon.visible = false;
   pathGroup.add(craftBeacon);
 
@@ -398,7 +411,7 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
     blending: THREE.AdditiveBlending,
   });
   const craftHalo = new THREE.Mesh(craftHaloGeo, craftHaloMat);
-  craftHalo.renderOrder = 22;
+  craftHalo.renderOrder = FLAT_GUIDE_RENDER_ORDER + 6;
   craftHalo.visible = false;
   pathGroup.add(craftHalo);
 
@@ -418,10 +431,24 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
     const ring = new THREE.Mesh(waypointRingGeo, mat);
     ring.rotation.x = -Math.PI * 0.5;
     ring.visible = false;
-    ring.renderOrder = 18;
+    ring.renderOrder = FLAT_GUIDE_RENDER_ORDER + 5;
     pathGroup.add(ring);
     waypointRings.push(ring);
     waypointMaterials.push(mat);
+  }
+
+  const pathMaterials: THREE.Material[] = [
+    lineMat,
+    ribbonMat,
+    pulseMat,
+    pathExitConeMat,
+    craftMat,
+    craftHaloMat,
+    ...waypointMaterials,
+  ];
+  for (let m = 0; m < pathMaterials.length; m++) {
+    applyFlatGuideBehindPlanetsMaterial(pathMaterials[m]);
+    pathMaterials[m].userData.baseOpacity = pathMaterials[m].opacity;
   }
 
   const cachedPaths = getGravityAssistPathsForSystem(system);
@@ -440,7 +467,27 @@ export function buildGravityAssistOverlay(system: StarSystemData): BuiltGravityA
     planetPositions,
     planetVelocities,
     elapsedSec,
+    closeUpFade = 1,
   }) => {
+    const clampedFade = Math.max(0, Math.min(1, closeUpFade));
+    for (let m = 0; m < pathMaterials.length; m++) {
+      const mat = pathMaterials[m];
+      const baseOp = typeof mat.userData.baseOpacity === 'number' ? mat.userData.baseOpacity : 1;
+      mat.opacity = baseOp * clampedFade;
+    }
+    rigs.forEach((rig) => {
+      for (let m = 0; m < rig.materials.length; m++) {
+        const mat = rig.materials[m];
+        const baseOp = typeof mat.userData.baseOpacity === 'number' ? mat.userData.baseOpacity : 1;
+        mat.opacity = baseOp * clampedFade;
+      }
+    });
+    if (clampedFade <= 0.004) {
+      root.visible = false;
+      anchors.length = 0;
+      return anchors;
+    }
+    root.visible = true;
     // ── A. Update Multi-Planet Curved Interplanetary Gravity Assist Path ───────
     const activePath =
       (selectedPathId ? cachedPaths.find((p) => p.id === selectedPathId) : null) ??

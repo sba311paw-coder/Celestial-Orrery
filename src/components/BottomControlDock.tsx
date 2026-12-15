@@ -206,7 +206,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleOrbitSnap,
   autoAnimateTransitions = false,
   onToggleAutoAnimateTransitions,
-  eclipseAutoSlow = true,
+  eclipseAutoSlow = false,
   onToggleEclipseAutoSlow,
   eclipseDilatedSpeed = null,
   spacecraftSpeedOverride = null,
@@ -2375,21 +2375,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               >
                 Eclipse {Math.abs(eclipseDilatedSpeed).toFixed(2)} d/s
               </span>
-            )}
-
-            {spacecraftSpeedOverride && (
-              <button
-                type="button"
-                onClick={onRestoreSpacecraftSpeed}
-                title={`Restore previous simulation speed (${formatTimeScale(spacecraftSpeedOverride.previousTimeScaleDaysPerSec)})`}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] font-medium text-cyan-100 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
-              >
-                <span>{formatSpacecraftSlowChipText(spacecraftSpeedOverride)}</span>
-                <span className="text-cyan-300/70" aria-hidden="true">·</span>
-                <span className="underline underline-offset-2 text-cyan-200 font-semibold">
-                  Restore speed
-                </span>
-              </button>
             )}
 
             <button

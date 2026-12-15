@@ -27,6 +27,9 @@ export const DEFAULT_TIME_SCALE_SMOOTH_TIME_SEC = 0.22;
 /** Slightly brisker smooth time (seconds) for gentle coast-to-stop when pausing */
 export const PAUSE_COAST_SMOOTH_TIME_SEC = 0.13;
 
+/** Gentle ~1-second perceptual ease smooth time (seconds) when restoring speed after spacecraft slowdown */
+export const SPACECRAFT_RESTORE_SMOOTH_TIME_SEC = 0.45;
+
 export interface TimeScaleEaserState {
   /** Current eased simulation speed (days/sec, signed) */
   currentSpeed: number;

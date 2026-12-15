@@ -147,6 +147,9 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
                   ? `${asteroid.diameterKm.toFixed(0)} km`
                   : `${asteroid.diameterKm.toFixed(2)} km`}
             </div>
+            <div className="text-[9px] text-slate-400 mt-0.5">
+              Enlarged in scene for visibility
+            </div>
           </div>
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
             <div className="text-[9.5px] text-slate-500">Semi-Major Axis</div>

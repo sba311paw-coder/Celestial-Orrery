@@ -39,7 +39,8 @@ export type XrInfoPanelActionResult =
   | { type: 'prev-layer' }
   | { type: 'next-layer' }
   | { type: 'real-size'; entityKey: string }
-  | { type: 'exit-real-size' };
+  | { type: 'exit-real-size' }
+  | { type: 'restore-speed' };
 
 export interface BuiltXrInfoPanel {
   root: THREE.Group;
@@ -316,7 +317,7 @@ export function buildXrInfoPanel(): BuiltXrInfoPanel {
     side: THREE.DoubleSide,
   });
   const buttonHitMeshes: THREE.Mesh[] = [];
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 7; i += 1) {
     const m = new THREE.Mesh(hitGeo, hitMat);
     m.visible = false;
     m.position.z = 0.004;
@@ -416,6 +417,7 @@ export function buildXrInfoPanel(): BuiltXrInfoPanel {
     const goInside = hasAction('go-inside');
     const realSize = hasAction('real-size');
     const exitRealSize = hasAction('exit-real-size');
+    const restoreSpeed = hasAction('restore-speed');
 
     if (goInside) {
       btns.push({
@@ -438,14 +440,37 @@ export function buildXrInfoPanel(): BuiltXrInfoPanel {
         accent: exitRealSize.accentHex ?? '#10b981',
       });
     } else if (realSize) {
+      const realSizeW = restoreSpeed ? 210 : 240;
+      const realSizeX = CANVAS_W - 36 - realSizeW;
+      if (restoreSpeed) {
+        btns.push({
+          id: 'restore-speed',
+          label: restoreSpeed.label,
+          x: realSizeX - 246,
+          y: bottomY,
+          w: 232,
+          h: btnH,
+          accent: restoreSpeed.accentHex ?? '#22d3ee',
+        });
+      }
       btns.push({
         id: 'real-size',
         label: realSize.label,
+        x: realSizeX,
+        y: bottomY,
+        w: realSizeW,
+        h: btnH,
+        accent: realSize.accentHex ?? '#38bdf8',
+      });
+    } else if (restoreSpeed) {
+      btns.push({
+        id: 'restore-speed',
+        label: restoreSpeed.label,
         x: CANVAS_W - 276,
         y: bottomY,
         w: 240,
         h: btnH,
-        accent: realSize.accentHex ?? '#38bdf8',
+        accent: restoreSpeed.accentHex ?? '#22d3ee',
       });
     }
 
@@ -618,12 +643,13 @@ export function buildXrInfoPanel(): BuiltXrInfoPanel {
     ctx.lineTo(CANVAS_W - 36, CANVAS_H - 134);
     ctx.stroke();
 
-    // Page indicator in bottom middle
+    // Page indicator in bottom middle (shifts left when Restore speed button occupies center-right)
     if (card.category !== 'interior-layer' && pages.length > 1) {
+      const hasRestore = card.actions.some((a) => a.id === 'restore-speed');
       ctx.fillStyle = '#cbd5e1';
       ctx.font = '600 28px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${pageIndex + 1} / ${pages.length}`, 540, CANVAS_H - 84);
+      ctx.fillText(`${pageIndex + 1} / ${pages.length}`, hasRestore ? 430 : 540, CANVAS_H - 84);
       ctx.textAlign = 'left';
     }
 
@@ -798,6 +824,9 @@ export function buildXrInfoPanel(): BuiltXrInfoPanel {
       }
       if (buttonId === 'exit-real-size') {
         return { type: 'exit-real-size' };
+      }
+      if (buttonId === 'restore-speed') {
+        return { type: 'restore-speed' };
       }
       if (buttonId === 'prev-page') {
         if (pageIndex > 0) {

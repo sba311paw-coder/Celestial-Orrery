@@ -41,6 +41,7 @@ export type InfoCardActionId =
   | 'next-layer'
   | 'real-size'
   | 'exit-real-size'
+  | 'restore-speed'
   | 'prev-page'
   | 'next-page';
 
@@ -82,13 +83,21 @@ export interface FormattedInfoCard {
 
 export function formatSpacecraftInfoCard(
   asset: NasaSpacecraftAsset,
-  options?: { inRealSize?: boolean }
+  options?: {
+    inRealSize?: boolean;
+    timeSlowedNotice?: string | null;
+    followNotice?: string | null;
+  }
 ): FormattedInfoCard {
   const inRealSize = Boolean(options?.inRealSize);
+  const timeSlowedNotice = !inRealSize ? (options?.timeSlowedNotice ?? null) : null;
+  const followNotice = !inRealSize && !timeSlowedNotice ? (options?.followNotice ?? null) : null;
   const modelCredit =
     asset.modelSourceLabel ?? (asset.procedural ? 'Simplified 3D model' : 'NASA 3D Resources (public domain)');
 
   const facts: FormattedInfoCardFact[] = [
+    ...(timeSlowedNotice ? [{ label: 'Playback', value: timeSlowedNotice }] : []),
+    ...(followNotice ? [{ label: 'Camera', value: followNotice }] : []),
     { label: 'Operator', value: asset.operator ?? 'NASA' },
     { label: 'Launched', value: asset.launch ?? 'Historic mission' },
     { label: 'Where it is', value: asset.location ?? asset.orbitDescription },
@@ -141,6 +150,9 @@ export function formatSpacecraftInfoCard(
   }
 
   const actions: FormattedInfoCardAction[] = [];
+  if (timeSlowedNotice) {
+    actions.push({ id: 'restore-speed', label: 'Restore speed', accentHex: '#22d3ee' });
+  }
   if (asset.realSizeMeters && asset.realSizeMeters > 0) {
     actions.push(
       inRealSize
@@ -151,7 +163,7 @@ export function formatSpacecraftInfoCard(
   actions.push({ id: 'close', label: 'Close', accentHex: '#94a3b8' });
 
   return {
-    entityKey: `spacecraft:${asset.id}:${inRealSize ? 'real' : 'orbit'}`,
+    entityKey: `spacecraft:${asset.id}:${inRealSize ? 'real' : 'orbit'}:${timeSlowedNotice ? 'slow' : followNotice ? 'parent' : 'norm'}`,
     category: 'spacecraft',
     title: asset.name,
     subtitle: asset.kind ?? (asset.procedural ? 'Spacecraft' : 'NASA Spacecraft'),

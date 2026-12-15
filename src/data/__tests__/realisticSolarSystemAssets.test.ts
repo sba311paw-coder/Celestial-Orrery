@@ -362,17 +362,19 @@ describe('Realistic asteroid albedo shading, smooth cratered geometry, and singl
     lowGeo.dispose();
   });
 
-  it('renders the Main Asteroid Belt in a single smooth-shaded InstancedMesh draw call', () => {
+  it('renders the Main Asteroid Belt across 8-12 smooth-shaded InstancedMesh shape batches', () => {
     const belt = buildAsteroidBelt(26.8, 32.5, 550);
     expect(belt.mesh).toBeInstanceOf(THREE.InstancedMesh);
     expect(belt.mesh.isInstancedMesh).toBe(true);
-    expect(belt.mesh.count).toBe(550);
+    expect(belt.rockMeshes.length).toBeGreaterThanOrEqual(8);
+    expect(belt.rockMeshes.length).toBeLessThanOrEqual(12);
+    const totalRocks = belt.rockMeshes.reduce((sum, m) => sum + m.count, 0);
+    expect(totalRocks).toBe(550);
     expect(belt.mesh.instanceColor).not.toBeNull();
 
     const mat = belt.mesh.material as THREE.MeshStandardMaterial;
     expect(mat.flatShading).toBe(false);
 
-    belt.mesh.geometry.dispose();
-    mat.dispose();
+    belt.dispose();
   });
 });

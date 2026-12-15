@@ -43,6 +43,75 @@ import {
   createSmoothVectorGlowMaterial,
 } from './vectorFlowShaders';
 import { createSelectionBracketMarker } from './selectionBracketMarker';
+import {
+  buildRealisticAsteroidBelt,
+  type BuiltAsteroidBelt,
+} from './asteroidBeltSystem';
+
+export type { BuiltAsteroidBelt };
+
+export const PLANET_SURFACE_RENDER_ORDER = 2;
+export const FLAT_GUIDE_RENDER_ORDER = -10;
+export const PLANET_STENCIL_REF = 1;
+
+/**
+ * Configures an opaque planet or moon surface material to mark its screen footprint in the
+ * hardware stencil buffer so flat analytical guides (habitable zone disk, ecliptic grid,
+ * gravity-assist rings) never tint, cut through, or show over any planet or moon.
+ */
+export function applyPlanetStencilWrite(material: THREE.Material): void {
+  material.stencilWrite = true;
+  material.stencilRef = PLANET_STENCIL_REF;
+  material.stencilFunc = THREE.AlwaysStencilFunc;
+  material.stencilFail = THREE.KeepStencilOp;
+  material.stencilZFail = THREE.KeepStencilOp;
+  material.stencilZPass = THREE.ReplaceStencilOp;
+}
+
+/**
+ * Configures a transparent flat guide material (habitable zone disk, discovery rings,
+ * ecliptic grid, gravity-assist paths) so it tests against the planet stencil mask and
+ * never draws over or tints any planet or moon pixel.
+ */
+export function applyFlatGuideBehindPlanetsMaterial(material: THREE.Material): void {
+  material.stencilWrite = true;
+  material.stencilRef = PLANET_STENCIL_REF;
+  material.stencilFunc = THREE.NotEqualStencilFunc;
+  material.stencilFail = THREE.KeepStencilOp;
+  material.stencilZFail = THREE.KeepStencilOp;
+  material.stencilZPass = THREE.KeepStencilOp;
+  material.depthWrite = false;
+  material.depthTest = true;
+}
+
+/**
+ * Smoothly fades flat analytical guides out to 0 when the camera (or XR head position)
+ * zooms within a few planet/moon radii of any world, preventing sheets or rings from
+ * cluttering or washing across close-up planetary views.
+ */
+export function computeFlatGuideCloseUpFade(
+  cameraPos: { x: number; y: number; z: number },
+  obstacles: ReadonlyArray<{ x: number; y: number; z: number; radius: number }>,
+  fadeZeroRadii = 2.8,
+  fadeFullRadii = 7.5
+): number {
+  if (!obstacles || obstacles.length === 0) return 1;
+  let minDistInRadii = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    const r = Math.max(0.05, obs.radius);
+    const d = Math.hypot(cameraPos.x - obs.x, cameraPos.y - obs.y, cameraPos.z - obs.z);
+    const ratio = d / r;
+    if (ratio < minDistInRadii) {
+      minDistInRadii = ratio;
+    }
+  }
+  if (minDistInRadii <= fadeZeroRadii) return 0;
+  if (minDistInRadii >= fadeFullRadii) return 1;
+  const span = Math.max(1e-4, fadeFullRadii - fadeZeroRadii);
+  const t = (minDistInRadii - fadeZeroRadii) / span;
+  return t * t * (3 - 2 * t);
+}
 
 export interface OrbitalTrail {
   line: THREE.Line;
@@ -392,16 +461,7 @@ export interface BuiltStar {
   rayProxy: THREE.Mesh;
 }
 
-export interface BuiltAsteroidBelt {
-  mesh: THREE.InstancedMesh;
-  angles: Float32Array;
-  radii: Float32Array;
-  heights: Float32Array;
-  speeds: Float32Array;
-  scales: Float32Array;
-  rotations: Float32Array;
-  count: number;
-}
+// BuiltAsteroidBelt is re-exported from ./asteroidBeltSystem
 
 /**
  * Remaps RingGeometry UVs from planar to radial (u: 0 inner -> 1 outer, v: angle).
@@ -939,8 +999,10 @@ export function buildPlanetGroup(
   const oblateY =
     body.textureType === 'saturn' ? 0.902 : body.textureType === 'jupiter' ? 0.935 : 1.0;
 
+  applyPlanetStencilWrite(surfaceMat);
   const surfaceMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), surfaceMat);
   surfaceMesh.scale.y = oblateY;
+  surfaceMesh.renderOrder = PLANET_SURFACE_RENDER_ORDER;
   surfaceMesh.castShadow = !isSoftwareGl;
   surfaceMesh.receiveShadow = !isSoftwareGl;
   tiltGroup.add(surfaceMesh);
@@ -966,6 +1028,7 @@ export function buildPlanetGroup(
     });
     cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.018, 48, 36), cloudMat);
     cloudMesh.scale.y = oblateY;
+    cloudMesh.renderOrder = PLANET_SURFACE_RENDER_ORDER + 1;
     tiltGroup.add(cloudMesh);
   }
 
@@ -1081,6 +1144,7 @@ export function buildPlanetGroup(
       atmoMat
     );
     atmosphereMesh.scale.y = oblateY;
+    atmosphereMesh.renderOrder = PLANET_SURFACE_RENDER_ORDER + 2;
     tiltGroup.add(atmosphereMesh);
   }
 
@@ -1166,6 +1230,7 @@ export function buildPlanetGroup(
     ringMat.customProgramCacheKey = () => `planetary-ring-shadow-bilateral-${body.id}`;
 
     ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.renderOrder = PLANET_SURFACE_RENDER_ORDER;
     ringMesh.receiveShadow = !isSoftwareGl;
     tiltGroup.add(ringMesh);
   }
@@ -1266,10 +1331,12 @@ export function buildPlanetGroup(
       };
       mMat.customProgramCacheKey = () => 'moon-ray-shadow';
 
+      applyPlanetStencilWrite(mMat);
       const mMesh = new THREE.Mesh(
         new THREE.SphereGeometry(mSpec.radiusScene, 28, 22),
         mMat
       );
+      mMesh.renderOrder = PLANET_SURFACE_RENDER_ORDER;
       mMesh.castShadow = !isSoftwareGl;
       mMesh.receiveShadow = !isSoftwareGl;
       mMesh.position.x = mSpec.orbitRadiusScene;
@@ -1932,12 +1999,15 @@ export function buildOrreryDialGroup(
     opacity: 0.78,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   });
+  applyFlatGuideBehindPlanetsMaterial(plateMat);
   const plate = new THREE.Mesh(plateGeo, plateMat);
   plate.position.y = -0.05;
+  plate.renderOrder = FLAT_GUIDE_RENDER_ORDER - 1;
   dialGroup.add(plate);
+  dialGroup.userData.plateMat = plateMat;
 
   // 2. Brushed Titanium-Brass Outer Bezel Ring
   const bezelGeo = new THREE.TorusGeometry(outerR * 0.962, 0.24, 16, 128);
@@ -1971,7 +2041,7 @@ export function buildOrreryDialGroup(
     dialGroup.add(bracket);
   }
 
-  // 4. Habitable Zone Annulus
+  // 4. Habitable Zone Annulus (drawn behind planets & moons via stencil + negative renderOrder)
   const [hzIn, hzOut] = system.habitableZoneScene;
   const hzGeo = new THREE.RingGeometry(hzIn, hzOut, 128, 2);
   applyRadialRingUVs(hzGeo, hzIn, hzOut);
@@ -1980,14 +2050,16 @@ export function buildOrreryDialGroup(
     map: textures.getHabitableZoneTexture(),
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.58,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   });
+  applyFlatGuideBehindPlanetsMaterial(hzMat);
   const hzMesh = new THREE.Mesh(hzGeo, hzMat);
   hzMesh.position.y = -0.02;
+  hzMesh.renderOrder = FLAT_GUIDE_RENDER_ORDER;
 
   // 5. Discovery Mode Luminous Habitable Zone Boundary Rings
   const hzDiscoveryGroup = new THREE.Group();
@@ -2005,10 +2077,13 @@ export function buildOrreryDialGroup(
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
+  applyFlatGuideBehindPlanetsMaterial(hzEdgeMat);
   const innerEdgeMesh = new THREE.Mesh(innerEdgeGeo, hzEdgeMat);
   const outerEdgeMesh = new THREE.Mesh(outerEdgeGeo, hzEdgeMat);
   innerEdgeMesh.position.y = 0.02;
   outerEdgeMesh.position.y = 0.02;
+  innerEdgeMesh.renderOrder = FLAT_GUIDE_RENDER_ORDER + 1;
+  outerEdgeMesh.renderOrder = FLAT_GUIDE_RENDER_ORDER + 1;
   hzDiscoveryGroup.add(innerEdgeMesh, outerEdgeMesh);
   hzDiscoveryGroup.userData.edgeMat = hzEdgeMat;
   hzDiscoveryGroup.visible = false;
@@ -2016,104 +2091,13 @@ export function buildOrreryDialGroup(
   return { dialGroup, hzMesh, hzDiscoveryGroup };
 }
 
-function createSharedBeltRockGeometry(baseRadius = 0.18): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(baseRadius, 2);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i);
-    const vy = pos.getY(i);
-    const vz = pos.getZ(i);
-    const r = Math.hypot(vx, vy, vz) || 1;
-    const nx = vx / r;
-    const ny = vy / r;
-    const nz = vz / r;
-    // 3-octave smooth deterministic rock lobes + minor crater dip
-    const n1 = Math.sin(nx * 2.7 + 0.8) * Math.cos(ny * 2.4 - 0.5) * Math.cos(nz * 2.6 + 0.3);
-    const n2 = Math.sin(nx * 5.6 - nz * 4.9 + 1.4) * Math.cos(ny * 5.1 + 0.7);
-    const n3 = Math.cos((nx + ny - nz) * 8.4 + 2.1);
-    const radial = 1.0 + n1 * 0.2 + n2 * 0.09 + n3 * 0.04;
-    pos.setXYZ(i, vx * 1.14 * radial, vy * 0.84 * radial, vz * 0.96 * radial);
-  }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
-  return geo;
-}
-
 export function buildAsteroidBelt(
   innerR: number,
   outerR: number,
-  count: number
+  count: number,
+  options?: { smoothMode?: boolean }
 ): BuiltAsteroidBelt {
-  const geo = createSharedBeltRockGeometry(0.18);
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.92,
-    metalness: 0.1,
-    flatShading: false,
-  });
-
-  const mesh = new THREE.InstancedMesh(geo, mat, count);
-  mesh.frustumCulled = false;
-
-  const angles = new Float32Array(count);
-  const radii = new Float32Array(count);
-  const heights = new Float32Array(count);
-  const speeds = new Float32Array(count);
-  const scales = new Float32Array(count * 3);
-  const rotations = new Float32Array(count * 3);
-
-  const dummy = new THREE.Object3D();
-  const c = new THREE.Color();
-
-  for (let i = 0; i < count; i++) {
-    const r = innerR + Math.random() * (outerR - innerR);
-    const ang = Math.random() * Math.PI * 2;
-    const h = (Math.random() - 0.5) * 1.4;
-    const sx = 0.65 + Math.random() * 0.9;
-    const sy = 0.55 + Math.random() * 0.75;
-    const sz = 0.65 + Math.random() * 0.9;
-
-    angles[i] = ang;
-    radii[i] = r;
-    heights[i] = h;
-    // Inner asteroids orbit slightly faster (Kepler's 3rd law feel)
-    speeds[i] = 0.00055 * Math.pow(innerR / r, 1.5);
-
-    scales[i * 3] = sx;
-    scales[i * 3 + 1] = sy;
-    scales[i * 3 + 2] = sz;
-
-    rotations[i * 3] = Math.random() * Math.PI * 2;
-    rotations[i * 3 + 1] = Math.random() * Math.PI * 2;
-    rotations[i * 3 + 2] = Math.random() * Math.PI * 2;
-
-    dummy.position.set(Math.cos(ang) * r, h, Math.sin(ang) * r);
-    dummy.rotation.set(rotations[i * 3], rotations[i * 3 + 1], rotations[i * 3 + 2]);
-    dummy.scale.set(sx, sy, sz);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-
-    // Realistic Main Belt albedo distribution: ~72% dark grey-brown C-type, ~23% lighter grey S-type, ~5% M-type
-    const pick = Math.random();
-    if (pick < 0.72) {
-      const v = 0.22 + Math.random() * 0.1;
-      c.setRGB(v * 1.05, v * 0.98, v * 0.92);
-    } else if (pick < 0.95) {
-      const v = 0.48 + Math.random() * 0.14;
-      c.setRGB(v * 1.01, v, v * 0.98);
-    } else {
-      const v = 0.52 + Math.random() * 0.1;
-      c.setRGB(v * 0.98, v, v * 1.03);
-    }
-    mesh.setColorAt(i, c);
-  }
-
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.computeBoundingSphere();
-
-  return { mesh, angles, radii, heights, speeds, scales, rotations, count };
+  return buildRealisticAsteroidBelt(innerR, outerR, count, options);
 }
 
 export function buildStarfield(count = 2600): THREE.InstancedMesh {
@@ -3921,6 +3905,7 @@ export function buildEclipticGridGroup(system: StarSystemData): THREE.Group {
       uBaseColor: { value: new THREE.Color(0x0ea5e9) },
       uLineColor: { value: new THREE.Color(0x38bdf8) },
       uCardinalColor: { value: new THREE.Color(0x7dd3fc) },
+      uOpacity: { value: 1.0 },
     },
     vertexShader: `
       varying vec2 vLocalXZ;
@@ -3936,6 +3921,7 @@ export function buildEclipticGridGroup(system: StarSystemData): THREE.Group {
       uniform vec3 uBaseColor;
       uniform vec3 uLineColor;
       uniform vec3 uCardinalColor;
+      uniform float uOpacity;
       varying vec2 vLocalXZ;
 
       void main() {
@@ -3980,7 +3966,7 @@ export function buildEclipticGridGroup(system: StarSystemData): THREE.Group {
         float minorAlpha = max(minorRing * 0.14, spokeLine * 0.11) * radialEnv;
         float majorAlpha = max(majorRing * 0.24, cardLine * 0.28) * radialEnv;
 
-        float totalAlpha = clamp(fillAlpha + minorAlpha + majorAlpha, 0.0, 0.42);
+        float totalAlpha = clamp(fillAlpha + minorAlpha + majorAlpha, 0.0, 0.42) * clamp(uOpacity, 0.0, 1.0);
         vec3 col = mix(uBaseColor, uLineColor, clamp(minorAlpha * 3.2, 0.0, 1.0));
         col = mix(col, uCardinalColor, clamp(majorAlpha * 2.6, 0.0, 1.0));
 
@@ -3991,12 +3977,13 @@ export function buildEclipticGridGroup(system: StarSystemData): THREE.Group {
     depthWrite: false,
     side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   });
+  applyFlatGuideBehindPlanetsMaterial(discMat);
 
   const discMesh = new THREE.Mesh(discGeo, discMat);
-  discMesh.renderOrder = 1;
+  discMesh.renderOrder = FLAT_GUIDE_RENDER_ORDER + 2;
   group.add(discMesh);
 
   // Subtle crisp outer rim perimeter ring on y = 0
@@ -4013,9 +4000,13 @@ export function buildEclipticGridGroup(system: StarSystemData): THREE.Group {
     opacity: 0.22,
     depthWrite: false,
   });
+  applyFlatGuideBehindPlanetsMaterial(rimMat);
   const rimLoop = new THREE.LineLoop(rimGeo, rimMat);
-  rimLoop.renderOrder = 2;
+  rimLoop.renderOrder = FLAT_GUIDE_RENDER_ORDER + 3;
   group.add(rimLoop);
+
+  group.userData.discMat = discMat;
+  group.userData.rimMat = rimMat;
 
   return group;
 }

@@ -95,6 +95,55 @@ export function saveTelemetryCardCollapsedPreference(
   }
 }
 
+export const ALBEDO_BANNER_COLLAPSED_STORAGE_KEY =
+  'celestial-orrery-albedo-banner-collapsed-v1';
+
+/**
+ * Loads the persisted collapsed preference for the "Real Planetary Albedo Maps" top banner.
+ * Defaults to `true` (compact collapsed chip) for first-time visitors so the initial view
+ * stays tidy and unobstructed.
+ */
+export function loadAlbedoBannerCollapsedPreference(
+  storage?: Pick<Storage, 'getItem'> | null
+): boolean {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return true;
+  try {
+    const raw = target.getItem(ALBEDO_BANNER_COLLAPSED_STORAGE_KEY);
+    if (raw === 'false' || raw === '0') return false;
+    if (raw === 'true' || raw === '1') return true;
+  } catch {
+    // Ignore storage access errors and keep clean default
+  }
+  return true;
+}
+
+/**
+ * Saves the user's last "Real Planetary Albedo Maps" banner collapsed/expanded choice.
+ */
+export function saveAlbedoBannerCollapsedPreference(
+  collapsed: boolean,
+  storage?: Pick<Storage, 'setItem'> | null
+): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return;
+  try {
+    target.setItem(ALBEDO_BANNER_COLLAPSED_STORAGE_KEY, collapsed ? 'true' : 'false');
+  } catch {
+    // Ignore storage quota or restriction errors
+  }
+}
+
 export type SkyBackgroundMode = 'real-photo' | 'simple-stars';
 
 export const SKY_BACKGROUND_STORAGE_KEY = 'celestial-orrery-sky-background-v1';

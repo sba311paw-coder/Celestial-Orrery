@@ -179,7 +179,7 @@ export const StellarLensFlareShader = {
 
         vec3 tintAnchor = uStarCount > 0 ? uStarCoreColors[0] : vec3(1.0, 0.96, 0.88);
         vec3 opticalTint = mix(tintAnchor, vec3(0.46, 0.8, 1.0), 0.48);
-        totalFlare += hdrStreak * opticalTint * uHdrConvGain * 0.54;
+        totalFlare += hdrStreak * opticalTint * uHdrConvGain * 0.24;
       }
 
       // 2. Per-star dynamic lens flares driven by Yerkes luminosity class & camera angle
@@ -213,98 +213,83 @@ export const StellarLensFlareShader = {
         float dist = length(delta);
 
         float dirBoost = mix(0.36, 1.0, pow(clamp(alignment, 0.0, 1.0), 1.45));
-        float reach = mix(0.24, 1.28, clamp(flareScale * 0.68, 0.0, 1.0)) * (0.72 + 0.42 * dirBoost);
+        float reach = mix(0.18, 0.62, clamp(flareScale * 0.62, 0.0, 1.0)) * (0.72 + 0.34 * dirBoost);
 
         // 2a. Soft spectral corona veil (preserves crisp photosphere center)
         float innerGuard = smoothstep(0.012 * flareScale, 0.055 * flareScale, dist);
-        float wideGlow = exp(-dist * (4.4 / max(0.22, reach))) * 0.16 * (0.55 + 0.45 * dirBoost);
-        float tightHalo = exp(-dist * (14.5 / max(0.2, flareScale))) * 0.22;
+        float wideGlow = exp(-dist * (5.6 / max(0.22, reach))) * 0.12 * (0.55 + 0.45 * dirBoost);
+        float tightHalo = exp(-dist * (15.5 / max(0.2, flareScale))) * 0.2;
 
-        // 2b. Camera-angle rotating aperture diffraction starburst (6-point primary + 12-point secondary)
+        // 2b. Compact aperture diffraction starburst (short rays so belt and planets stay clear)
         float ang = atan(delta.y, delta.x) + angleRoll;
-        float spike6 = pow(abs(cos(ang * 3.0)), 28.0);
-        float spike12 = pow(abs(cos(ang * 6.0 + 0.2618)), 52.0);
-        // Subtle 4-point cross boost for luminous giants/supergiants (diffWeight > 1.15)
+        float spike6 = pow(abs(cos(ang * 3.0)), 32.0);
+        float spike12 = pow(abs(cos(ang * 6.0 + 0.2618)), 58.0);
         float giantCrossAmt = smoothstep(1.1, 1.65, diffWeight);
-        float spike4 = pow(abs(cos(ang * 2.0 + 0.7854)), 40.0) * giantCrossAmt * 0.55;
-        float rayFalloff = exp(-dist * (5.6 / max(0.2, reach)));
+        float spike4 = pow(abs(cos(ang * 2.0 + 0.7854)), 46.0) * giantCrossAmt * 0.32;
+        float rayFalloff = exp(-dist * (8.4 / max(0.18, reach)));
         float starburst =
-          (spike6 * 0.56 + spike12 * 0.26 + spike4) *
+          (spike6 * 0.26 + spike12 * 0.11 + spike4) *
           rayFalloff *
           innerGuard *
           diffWeight;
 
-        // 2c. Anamorphic cinema optical streak & chromatic dispersion wings
-        float streakReach = reach * (0.85 + 0.35 * eclipticFactor);
-        float coreLineY = exp(-abs(delta.y) * (155.0 / mix(0.7, 1.38, clamp(flareScale, 0.3, 1.5))));
-        float coreLineX = exp(-abs(delta.x) * (3.1 / max(0.2, streakReach)));
-        float wideWashY = exp(-abs(delta.y) * (38.0 / mix(0.65, 1.45, clamp(flareScale, 0.3, 1.5))));
-        float wideWashX = exp(-abs(delta.x) * (1.5 / max(0.2, streakReach)));
-        float ripple = 0.93 + 0.07 * sin(abs(delta.x) * 44.0 - uTime * 0.75 + float(s) * 1.7);
+        // 2c. Restrained horizontal optical streak
+        float streakReach = reach * (0.68 + 0.25 * eclipticFactor);
+        float coreLineY = exp(-abs(delta.y) * (175.0 / mix(0.7, 1.25, clamp(flareScale, 0.3, 1.5))));
+        float coreLineX = exp(-abs(delta.x) * (5.2 / max(0.18, streakReach)));
+        float wideWashY = exp(-abs(delta.y) * (56.0 / mix(0.65, 1.25, clamp(flareScale, 0.3, 1.5))));
+        float wideWashX = exp(-abs(delta.x) * (3.2 / max(0.18, streakReach)));
+        float ripple = 0.94 + 0.06 * sin(abs(delta.x) * 44.0 - uTime * 0.75 + float(s) * 1.7);
 
         float wingDist = max(0.0, abs(delta.x) - 0.032 * flareScale);
-        float wingBand = exp(-wingDist * (2.5 / max(0.2, streakReach))) * exp(-abs(delta.y) * 58.0);
-        float warmCore = exp(-abs(delta.x) * (7.2 / max(0.2, streakReach))) * exp(-abs(delta.y) * 118.0);
+        float wingBand = exp(-wingDist * (4.4 / max(0.18, streakReach))) * exp(-abs(delta.y) * 76.0);
+        float warmCore = exp(-abs(delta.x) * (9.5 / max(0.18, streakReach))) * exp(-abs(delta.y) * 138.0);
 
         vec3 coreTint = mix(coreCol, vec3(1.0), 0.42);
         vec3 wingTint = mix(flareCol, vec3(0.34, 0.78, 1.0), 0.58);
 
         vec3 anamorphic =
-          (coreTint * (coreLineX * coreLineY * 0.54 + warmCore * 0.38) +
-            wingTint * (wideWashX * wideWashY * 0.32 + wingBand * 0.2) * ripple) *
+          (coreTint * (coreLineX * coreLineY * 0.22 + warmCore * 0.16) +
+            wingTint * (wideWashX * wideWashY * 0.11 + wingBand * 0.08) * ripple) *
           anamWeight;
 
-        // 2d. Chromatic optical iris halo ring (prominent on bright giants/supergiants & off-axis primary)
+        // 2d. Very faint chromatic optical iris halo ring
         vec3 chromaRing = vec3(0.0);
         if (ghostWeight > 0.02 || isPrimary > 0.5) {
-          float ringR = 0.24 * (0.58 + 0.44 * clamp(flareScale, 0.3, 1.5));
-          float disp = 0.032 * chromaDisp;
+          float ringR = 0.20 * (0.58 + 0.38 * clamp(flareScale, 0.3, 1.5));
+          float disp = 0.028 * chromaDisp;
           float rCh = exp(-pow((dist - ringR * (1.0 + disp)) / 0.017, 2.0));
           float gCh = exp(-pow((dist - ringR) / 0.019, 2.0));
           float bCh = exp(-pow((dist - ringR * (1.0 - disp)) / 0.017, 2.0));
-          float ringMask = (isPrimary > 0.5 ? (0.28 + 0.72 * ghostWeight) : ghostWeight * 0.65) * dirBoost;
-          chromaRing = vec3(rCh * 1.05, gCh * 0.88, bCh * 1.15) * mix(flareCol, vec3(1.0), 0.45) * 0.095 * ringMask;
+          float ringMask = (isPrimary > 0.5 ? (0.24 + 0.65 * ghostWeight) : ghostWeight * 0.5) * dirBoost;
+          chromaRing = vec3(rCh * 1.05, gCh * 0.88, bCh * 1.15) * mix(flareCol, vec3(1.0), 0.45) * 0.024 * ringMask;
         }
 
-        // 2e. Multi-coated internal optical lens ghosts projected across optical center
+        // 2e. Subtle, dim internal optical lens ghosts (keeps belt and planets unobstructed in wide view)
         vec3 ghosts = vec3(0.0);
         if (ghostWeight > 0.015 && (isPrimary > 0.5 || s <= 2)) {
           vec2 starP = (starUv * 2.0 - 1.0) * vec2(uAspect, 1.0);
           vec2 axis = -starP;
-          float gScale = isPrimary > 0.5 ? 1.0 : 0.62;
-          float dispStep = 0.018 * chromaDisp;
+          float gScale = isPrimary > 0.5 ? 0.72 : 0.48;
+          float dispStep = 0.014 * chromaDisp;
 
-          // Ghost 1: tight cool reflection behind star
-          ghosts += vec3(0.38, 0.74, 1.0) * softCircleGhost(screenP, starP + axis * -0.26, 0.048 * gScale) * 0.13;
+          ghosts += vec3(0.38, 0.74, 1.0) * softCircleGhost(screenP, starP + axis * -0.24, 0.036 * gScale) * 0.07;
 
-          // Ghost 2: hexagonal dispersed aperture bounce
-          float g2r = softHexGhost(screenP, starP + axis * (0.45 - dispStep), 0.068 * gScale, 0.24);
-          float g2g = softHexGhost(screenP, starP + axis * 0.45, 0.07 * gScale, 0.24);
-          float g2b = softHexGhost(screenP, starP + axis * (0.45 + dispStep), 0.072 * gScale, 0.24);
-          ghosts += vec3(g2r * flareCol.r * 1.15, g2g * 0.82, g2b * 0.52) * 0.125;
+          float g2r = softHexGhost(screenP, starP + axis * (0.42 - dispStep), 0.048 * gScale, 0.32);
+          float g2g = softHexGhost(screenP, starP + axis * 0.42, 0.050 * gScale, 0.32);
+          float g2b = softHexGhost(screenP, starP + axis * (0.42 + dispStep), 0.052 * gScale, 0.32);
+          ghosts += vec3(g2r * flareCol.r * 1.05, g2g * 0.80, g2b * 0.52) * 0.065;
 
-          // Ghost 3: crisp teal-cyan lens element pinpoint
-          ghosts += vec3(0.28, 0.86, 0.98) * softCircleGhost(screenP, starP + axis * 0.74, 0.03 * gScale) * 0.155;
+          ghosts += vec3(0.28, 0.86, 0.98) * softCircleGhost(screenP, starP + axis * 0.68, 0.022 * gScale) * 0.08;
 
           if (isPrimary > 0.5) {
-            // Ghost 4: wide hexagonal mid-lens bounce
-            float g4r = softHexGhost(screenP, starP + axis * (1.13 - dispStep), 0.122, 0.30);
-            float g4g = softHexGhost(screenP, starP + axis * 1.13, 0.125, 0.30);
-            float g4b = softHexGhost(screenP, starP + axis * (1.13 + dispStep), 0.128, 0.30);
-            ghosts += vec3(g4r * 0.96, g4g * 0.76, g4b * 0.46) * 0.085;
-
-            // Ghost 5: mirrored subtle anamorphic ghost bar opposite star
-            vec2 mirrorUv = vec2(1.0 - starUv.x, 1.0 - starUv.y);
-            vec2 mDelta = (vUv - mirrorUv) * vec2(uAspect, 1.0);
-            float mBar = exp(-abs(mDelta.x) * 5.0) * exp(-abs(mDelta.y) * 76.0);
-            ghosts += vec3(0.34, 0.78, 1.0) * mBar * 0.14 * anamWeight;
-
-            // Ghost 6: distant emerald-cyan & outer violet optical reflections
-            ghosts += vec3(0.34, 0.94, 0.78) * softCircleGhost(screenP, starP + axis * 1.48, 0.044) * 0.1;
-            ghosts += vec3(0.48, 0.64, 1.0) * softHexGhost(screenP, starP + axis * 1.78, 0.155, 0.34) * 0.055;
+            float g4r = softHexGhost(screenP, starP + axis * (1.02 - dispStep), 0.078, 0.36);
+            float g4g = softHexGhost(screenP, starP + axis * 1.02, 0.080, 0.36);
+            float g4b = softHexGhost(screenP, starP + axis * (1.02 + dispStep), 0.082, 0.36);
+            ghosts += vec3(g4r * 0.94, g4g * 0.74, g4b * 0.46) * 0.038;
           }
 
-          ghosts *= ghostWeight * gScale;
+          ghosts *= ghostWeight * gScale * 0.22;
         }
 
         vec3 starContribution =

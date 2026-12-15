@@ -122,7 +122,12 @@ import {
 } from './data/infoCardFormatter';
 import type { XrInfoPanelActionResult } from './three/xrInfoPanel';
 import {
+  evaluateSpacecraftFollowState,
   focusSpacecraftAction,
+  formatSpacecraftSlowChipText,
+  resolveRestoreSpacecraftSpeed,
+  shouldShowSpacecraftParentFollowChip,
+  shouldShowSpacecraftSlowChip,
   type SpacecraftFocusSource,
   type SpacecraftSpeedOverride,
 } from './three/spacecraftPicking';
@@ -581,6 +586,7 @@ export default function App() {
   const [realSizeSpacecraftId, setRealSizeSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
   const [nasaSpacecraftFocusSignal, setNasaSpacecraftFocusSignal] = useState<number>(0);
+  const [spacecraftRestoreSignal, setSpacecraftRestoreSignal] = useState<number>(0);
   const [spacecraftSpeedOverride, setSpacecraftSpeedOverride] =
     useState<SpacecraftSpeedOverride | null>(null);
   const spacecraftSpeedOverrideRef = useRef<SpacecraftSpeedOverride | null>(null);
@@ -593,10 +599,12 @@ export default function App() {
 
   const restoreSpacecraftSpeedIfNeeded = useCallback(() => {
     const active = spacecraftSpeedOverrideRef.current;
-    if (!active) return;
+    const restoredSpeed = resolveRestoreSpacecraftSpeed(active);
+    if (restoredSpeed === null) return;
     spacecraftSpeedOverrideRef.current = null;
     setSpacecraftSpeedOverride(null);
-    setTimeScaleDaysPerSec(active.previousTimeScaleDaysPerSec);
+    setSpacecraftRestoreSignal((n) => n + 1);
+    setTimeScaleDaysPerSec(restoredSpeed);
   }, []);
 
   const handleManualTimeScaleChange = useCallback(
@@ -742,10 +750,16 @@ export default function App() {
     if (zenMode) setToolsMenuOpen(false);
   }, [zenMode]);
 
-  const handleSetSlowMoSpeed = useCallback((absDaysPerSec: number) => {
-    setTimeScaleDaysPerSec((prev) => (prev < 0 ? -Math.abs(absDaysPerSec) : Math.abs(absDaysPerSec)));
-    setIsPlaying(true);
-  }, []);
+  const handleSetSlowMoSpeed = useCallback(
+    (absDaysPerSec: number) => {
+      clearSpacecraftSpeedOverride();
+      setTimeScaleDaysPerSec((prev) =>
+        prev < 0 ? -Math.abs(absDaysPerSec) : Math.abs(absDaysPerSec)
+      );
+      setIsPlaying(true);
+    },
+    [clearSpacecraftSpeedOverride]
+  );
   const [resonanceChainFilterMode, setResonanceChainFilterMode] =
     useState<ResonanceChainFilterMode>('all');
   const [selectedResonanceChainLinkId, setSelectedResonanceChainLinkId] = useState<string | null>(
@@ -869,7 +883,7 @@ export default function App() {
   const [galaxyScreenPos, setGalaxyScreenPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [galaxyPositionMode, setGalaxyPositionMode] = useState<boolean>(false);
   const [cameraViewMode, setCameraViewMode] = useState<CameraViewMode>('system-follow');
-  const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(true);
+  const [eclipseAutoSlow, setEclipseAutoSlow] = useState<boolean>(false);
   const [cameraViewSignal, setCameraViewSignal] = useState<number>(0);
   const [overviewSignal, setOverviewSignal] = useState<number>(0);
   const [focusSignal, setFocusSignal] = useState<number>(0);
@@ -1002,8 +1016,19 @@ export default function App() {
       !displaySettings.starClusterView &&
       NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId]
     ) {
+      const activeSlowNotice =
+        spacecraftSpeedOverride && spacecraftSpeedOverride.craftId === selectedNasaSpacecraftId
+          ? formatSpacecraftSlowChipText(spacecraftSpeedOverride)
+          : null;
+      const xrFollowEval = evaluateSpacecraftFollowState({
+        craftId: selectedNasaSpacecraftId,
+        timeScaleDaysPerSec,
+        isPlaying,
+      });
       return formatSpacecraftInfoCard(NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId], {
         inRealSize: realSizeSpacecraftId === selectedNasaSpacecraftId,
+        timeSlowedNotice: activeSlowNotice,
+        followNotice: !activeSlowNotice ? (xrFollowEval?.noteText ?? null) : null,
       });
     }
     if (displaySettings.galaxyView) {
@@ -1051,6 +1076,7 @@ export default function App() {
     activeJourneyLayer,
     selectedNasaSpacecraftId,
     realSizeSpacecraftId,
+    spacecraftSpeedOverride,
     activeSystem,
     displaySettings.galaxyView,
     displaySettings.starClusterView,
@@ -1060,6 +1086,8 @@ export default function App() {
     selectedCosmicWebId,
     focusedBodyId,
     focusedMoonId,
+    timeScaleDaysPerSec,
+    isPlaying,
   ]);
 
   const handleXrInfoPanelAction = useCallback(
@@ -1107,6 +1135,10 @@ export default function App() {
       }
       if (action.type === 'exit-real-size') {
         setRealSizeSpacecraftId(null);
+        return;
+      }
+      if (action.type === 'restore-speed') {
+        restoreSpacecraftSpeedIfNeeded();
       }
     },
     [
@@ -1116,6 +1148,7 @@ export default function App() {
       handleStartInteriorJourney,
       activeInteriorProfile,
       selectedNasaSpacecraftId,
+      restoreSpacecraftSpeedIfNeeded,
     ]
   );
 
@@ -4762,6 +4795,8 @@ export default function App() {
         selectedNasaSpacecraftId={selectedNasaSpacecraftId}
         realSizeSpacecraftId={realSizeSpacecraftId}
         nasaSpacecraftFocusSignal={nasaSpacecraftFocusSignal}
+        spacecraftRestoreSignal={spacecraftRestoreSignal}
+        fastForwardActive={Boolean(activeFastForward)}
         onSelectNasaSpacecraft={handleSelectNasaSpacecraft}
         customSmallBodies={customSmallBodies}
         customBodyDraftPreview={customBodiesOpen ? customBodyDraftPreview : null}
@@ -5896,6 +5931,73 @@ export default function App() {
             </div>
           );
         })()}
+
+      {/* Always-visible Spacecraft Time-Slowdown / Parent-Planet Follow Chip (stays visible even when Controls dock is collapsed) */}
+      {(() => {
+        const showSlowChip =
+          shouldShowSpacecraftSlowChip({
+            override: spacecraftSpeedOverride,
+            selectedSpacecraftId: selectedNasaSpacecraftId,
+            inRealSize: Boolean(realSizeSpacecraftId),
+            zenMode,
+            dockCollapsed,
+          }) && Boolean(spacecraftSpeedOverride);
+        if (showSlowChip && spacecraftSpeedOverride) {
+          return (
+            <div
+              role="status"
+              data-testid="spacecraft-time-slow-chip"
+              aria-label={formatSpacecraftSlowChipText(spacecraftSpeedOverride)}
+              className="pointer-events-auto fixed top-[132px] min-[1420px]:top-[94px] left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-xl border border-amber-400/55 bg-[#070d1b]/95 text-amber-100 shadow-2xl"
+            >
+              <span className="text-[11px] sm:text-xs font-medium text-amber-100/95 leading-snug text-center">
+                {formatSpacecraftSlowChipText(spacecraftSpeedOverride)}
+              </span>
+              <span className="text-amber-300/60 hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={restoreSpacecraftSpeedIfNeeded}
+                className="min-h-[36px] sm:min-h-[32px] px-2.5 py-1 rounded-md border border-amber-300/65 bg-amber-500/20 hover:bg-amber-500/35 text-[11px] sm:text-xs font-semibold text-amber-50 transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
+                title={`Restore simulation speed to ${spacecraftSpeedOverride.previousTimeScaleDaysPerSec.toFixed(1)} d/s`}
+              >
+                Restore speed
+              </button>
+            </div>
+          );
+        }
+
+        const followEval = evaluateSpacecraftFollowState({
+          craftId: selectedNasaSpacecraftId,
+          timeScaleDaysPerSec,
+          isPlaying,
+        });
+        if (
+          shouldShowSpacecraftParentFollowChip({
+            override: spacecraftSpeedOverride,
+            followEval,
+            selectedSpacecraftId: selectedNasaSpacecraftId,
+            inRealSize: Boolean(realSizeSpacecraftId),
+            zenMode,
+          }) &&
+          followEval?.noteText
+        ) {
+          return (
+            <div
+              role="status"
+              data-testid="spacecraft-parent-follow-chip"
+              aria-label={followEval.noteText}
+              className="pointer-events-auto fixed top-[132px] min-[1420px]:top-[94px] left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-xl border border-cyan-400/45 bg-[#070d1b]/95 text-cyan-100 shadow-2xl"
+            >
+              <span className="text-[11px] sm:text-xs font-medium text-cyan-100/95 leading-snug text-center">
+                {followEval.noteText}
+              </span>
+            </div>
+          );
+        }
+        return null;
+      })()}
 
       {/* Orbital Telemetry Card (Top-Left, Collapsible — hidden during Real size showcase) */}
       {!realSizeSpacecraftId && (

@@ -45,6 +45,37 @@ export type SpacecraftStatusKind =
   | 'ended'
   | 'unconfirmed';
 
+export type SpacecraftRealSizeDimension = 'height' | 'length' | 'span' | 'bodyHeight';
+
+export type SpacecraftRealSizeMeasureAxis = 'x' | 'y' | 'z' | 'max' | 'horizontalSpan';
+
+export interface SpacecraftRealSizeSpec {
+  /** Which physical dimension is the NASA reference measurement. */
+  readonly referenceDimension: SpacecraftRealSizeDimension;
+  /** Short plain-language dimension label (e.g. "height (bus + heat shield)", "solar array span"). */
+  readonly referenceLabel: string;
+  /** Published NASA/mission reference value in meters. */
+  readonly referenceMeters: number;
+  /** Authoritative agency/mission source for the reference dimension. */
+  readonly referenceSource: string;
+  /** Euler XYZ rotation in radians applied to the raw GLB so it stands upright (+Y up). */
+  readonly upRotationRad: readonly [number, number, number];
+  /** Plain-language upright direction note for reports and tests. */
+  readonly upDirectionLabel: string;
+  /** Axis measured on the oriented model to compute the true scale factor. */
+  readonly measureAxis: SpacecraftRealSizeMeasureAxis;
+  /** Optional named mesh(es) measured instead of global bounds so thin booms do not shrink the craft. */
+  readonly measurePartNames?: ReadonlyArray<string>;
+  /** Optional target meters for `measurePartNames` when scaling from a known rigid sub-assembly. */
+  readonly measurePartTargetMeters?: number;
+  /** True when thin booms/antennas extend below the solid body so the craft sits on a plain display stand. */
+  readonly usesStand: boolean;
+  /** Optional named mesh(es) identifying the solid body base for positioning the display stand top. */
+  readonly solidBodyPartNames?: ReadonlyArray<string>;
+  /** Fallback fractional height from overall min.y to solid body bottom when `usesStand` is true. */
+  readonly standSupportHeightFraction?: number;
+}
+
 export interface NasaSpacecraftAsset {
   id: NasaSpacecraftId;
   name: string;
@@ -72,8 +103,10 @@ export interface NasaSpacecraftAsset {
   location?: string;
   /** Human-readable physical size summary (marks approx. where approximate) */
   size?: string;
-  /** Longest deployed dimension in meters, used for 1:1 Real size view */
+  /** Primary reference dimension in meters, used for 1:1 Real size view */
   realSizeMeters?: number;
+  /** Structured NASA reference dimension, upright orientation, and display stand spec for 1:1 Real size view */
+  realSizeSpec?: SpacecraftRealSizeSpec;
   /** True when realSizeMeters / size is approximate */
   sizeApproximate?: boolean;
   /** Key science instruments carried by the spacecraft */
@@ -229,6 +262,16 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: 'Interstellar space, more than 140 AU beyond the Sun',
     size: '3.7 m dish; ~13 m magnetometer boom (approx.)',
     realSizeMeters: 13.0,
+    realSizeSpec: {
+      referenceDimension: 'span',
+      referenceLabel: 'magnetometer boom span',
+      referenceMeters: 13.0,
+      referenceSource: 'NASA JPL',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (native GLB)',
+      measureAxis: 'max',
+      usesStand: false,
+    },
     sizeApproximate: true,
     instruments: [
       'Cosmic Ray Subsystem',
@@ -267,6 +310,16 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: 'Sun–Earth L2 point, about 1.5 million km from Earth',
     size: '21.2 × 14.2 m five-layer sunshield (tennis-court size); 6.5 m gold-coated mirror (18 segments)',
     realSizeMeters: 21.2,
+    realSizeSpec: {
+      referenceDimension: 'length',
+      referenceLabel: 'sunshield length',
+      referenceMeters: 21.2,
+      referenceSource: 'NASA / ESA / CSA',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (mirror above sunshield; native GLB)',
+      measureAxis: 'z',
+      usesStand: false,
+    },
     instruments: [
       'NIRCam',
       'NIRSpec',
@@ -312,6 +365,16 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: 'Sun–Earth L2 point, about 1.5 million km from Earth',
     size: '~12.7 m tall × 4 m wide (approx., deployed sunshield and solar panels); 2.4 m mirror',
     realSizeMeters: 12.7,
+    realSizeSpec: {
+      referenceDimension: 'height',
+      referenceLabel: 'height',
+      referenceMeters: 12.7,
+      referenceSource: 'NASA Goddard',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (upright telescope; procedural)',
+      measureAxis: 'y',
+      usesStand: false,
+    },
     sizeApproximate: true,
     instruments: [
       '300-megapixel Wide Field Instrument (~100× Hubble’s view)',
@@ -348,8 +411,18 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     operator: 'NOAA with NASA and the US Air Force',
     launch: '11 February 2015 on SpaceX Falcon 9',
     location: 'Sun–Earth L1 point, about 1.5 million km toward the Sun',
-    size: '~1.8 m main body (approx.)',
+    size: '~1.8 m main body; ~5.0 m solar array span (approx.)',
     realSizeMeters: 1.8,
+    realSizeSpec: {
+      referenceDimension: 'bodyHeight',
+      referenceLabel: 'body height',
+      referenceMeters: 1.8,
+      referenceSource: 'NOAA / NASA',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (upright bus; native GLB)',
+      measureAxis: 'y',
+      usesStand: false,
+    },
     sizeApproximate: true,
     instruments: [
       'PlasMag solar-wind magnetometer & Faraday cup',
@@ -387,6 +460,19 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: 'Sun-grazing orbit shaped by seven Venus flybys',
     size: '~3 m tall with a 2.3 m wide, 11.4 cm thick carbon-composite heat shield (approx.)',
     realSizeMeters: 3.0,
+    realSizeSpec: {
+      referenceDimension: 'height',
+      referenceLabel: 'height (bus + heat shield)',
+      referenceMeters: 3.0,
+      referenceSource: 'NASA / Johns Hopkins APL',
+      upRotationRad: [Math.PI / 2, 0, 0],
+      upDirectionLabel: '+Y (heat shield on top; +90° X from -Z)',
+      measureAxis: 'y',
+      measurePartNames: ['BUS'],
+      usesStand: true,
+      solidBodyPartNames: ['BUS'],
+      standSupportHeightFraction: 0.52,
+    },
     sizeApproximate: true,
     instruments: ['FIELDS', 'IS☉IS', 'SWEAP', 'WISPR'],
     whatItDoes:
@@ -423,6 +509,16 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: 'Low Earth orbit ~515 km up (slowly sinking), 28.5° tilt, one lap every ~95 minutes',
     size: '13.2 m long; 2.4 m main mirror',
     realSizeMeters: 13.2,
+    realSizeSpec: {
+      referenceDimension: 'length',
+      referenceLabel: 'length',
+      referenceMeters: 13.2,
+      referenceSource: 'NASA / ESA',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (barrel horizontal on side; native GLB)',
+      measureAxis: 'max',
+      usesStand: false,
+    },
     instruments: [
       'Wide Field Camera 3',
       'Advanced Camera for Surveys',
@@ -466,6 +562,16 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: '13.7-day high Earth orbit in a 2:1 step with the Moon',
     size: '~3.7 m across with solar panels (approx.)',
     realSizeMeters: 3.7,
+    realSizeSpec: {
+      referenceDimension: 'span',
+      referenceLabel: 'solar array span',
+      referenceMeters: 3.7,
+      referenceSource: 'NASA / MIT',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (cameras on top; native GLB)',
+      measureAxis: 'x',
+      usesStand: false,
+    },
     sizeApproximate: true,
     instruments: ['Four wide-field cameras (each 24° × 24°)'],
     whatItDoes:
@@ -501,6 +607,16 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: 'Earth-trailing orbit around the Sun',
     size: '4.7 m tall; 0.95 m mirror',
     realSizeMeters: 4.7,
+    realSizeSpec: {
+      referenceDimension: 'height',
+      referenceLabel: 'height',
+      referenceMeters: 4.7,
+      referenceSource: 'NASA Ames',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (aperture on top; native GLB)',
+      measureAxis: 'y',
+      usesStand: false,
+    },
     instruments: ['Photometer camera with 42 CCD chips'],
     whatItDoes:
       'Stared steadily at one patch of sky in Cygnus and Lyra — and later scanned along the ecliptic in the K2 mission (2014–2018) — to catch planets crossing in front of stars.',
@@ -536,6 +652,16 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     location: 'Polar orbit around Jupiter',
     size: '~20 m across its three solar arrays (approx.)',
     realSizeMeters: 20.0,
+    realSizeSpec: {
+      referenceDimension: 'span',
+      referenceLabel: 'solar array span',
+      referenceMeters: 20.0,
+      referenceSource: 'NASA JPL',
+      upRotationRad: [0, 0, 0],
+      upDirectionLabel: '+Y (antenna on top; native GLB)',
+      measureAxis: 'horizontalSpan',
+      usesStand: false,
+    },
     sizeApproximate: true,
     instruments: [
       'Microwave Radiometer',
@@ -576,8 +702,21 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
     operator: 'NASA with ESA and the Italian Space Agency (ASI)',
     launch: '15 October 1997 on Titan IVB/Centaur (reached Saturn 1 July 2004)',
     location: 'Historic Saturn mission; ended in Saturn’s atmosphere',
-    size: '6.8 m tall',
+    size: '6.8 m tall; 4.0 m high-gain antenna dish',
     realSizeMeters: 6.8,
+    realSizeSpec: {
+      referenceDimension: 'height',
+      referenceLabel: 'height (main stack; 4.0 m dish)',
+      referenceMeters: 6.8,
+      referenceSource: 'NASA JPL / ESA / ASI',
+      upRotationRad: [-Math.PI / 2, 0, 0],
+      upDirectionLabel: '+Y (4.0 m HGA dish on top; -90° X from +Z)',
+      measureAxis: 'x',
+      measurePartNames: ['Mesh #29-2'],
+      measurePartTargetMeters: 4.0,
+      usesStand: true,
+      standSupportHeightFraction: 0.33,
+    },
     instruments: [
       'Imaging Science Subsystem cameras',
       'VIMS & CIRS spectrometers',
