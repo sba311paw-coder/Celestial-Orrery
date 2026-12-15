@@ -12,8 +12,7 @@ export type InteriorArchetype =
 
 export type InteriorConfidence = 'measured' | 'inferred' | 'model';
 
-export const INTERIOR_MODEL_DISCLAIMER =
-  'Interior view is a scientific model, not a photograph.';
+
 
 export interface PlanetaryInteriorLayer {
   id: string;
@@ -113,17 +112,19 @@ interface InteriorSpecResult {
   templates: RawLayerTemplate[];
 }
 
-export const PROFILED_SOLAR_MOON_IDS = new Set<string>([
-  'moon',
-  'io',
-  'europa',
-  'ganymede',
-  'callisto',
-  'enceladus',
-  'titan',
-  'titania',
-  'triton',
-]);
+import {
+  hasInteriorProfileForMoon,
+  hasInteriorProfileForPlanet,
+  INTERIOR_MODEL_DISCLAIMER,
+  PROFILED_SOLAR_MOON_IDS,
+} from './planetaryInteriorIds';
+
+export {
+  hasInteriorProfileForMoon,
+  hasInteriorProfileForPlanet,
+  INTERIOR_MODEL_DISCLAIMER,
+  PROFILED_SOLAR_MOON_IDS,
+};
 
 export const NAMED_SOLAR_SYSTEM_INTERIOR_IDS = new Set<string>([
   'mercury',
@@ -2613,22 +2614,7 @@ const PROFILED_MOON_METADATA: Record<string, MoonPhysicalMetadata> = {
   },
 };
 
-/**
- * Returns true when a planet (non-star) has a scientific interior model.
- */
-export function hasInteriorProfileForPlanet(
-  body: CelestialBodyData | null | undefined
-): boolean {
-  return Boolean(body && body.kind !== 'star');
-}
 
-/**
- * Returns true when a natural satellite has a published scientific interior model
- * (tiny irregular rubble-pile moons like Phobos and Deimos return false).
- */
-export function hasInteriorProfileForMoon(moonId: string | null | undefined): boolean {
-  return Boolean(moonId && PROFILED_SOLAR_MOON_IDS.has(moonId));
-}
 
 /**
  * Builds a CelestialBodyData representation for any profiled natural satellite

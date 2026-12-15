@@ -73,7 +73,7 @@ import {
 } from '../data/planetaryAlbedoMaps';
 import { LiveBodyTelemetry } from './OrreryViewport';
 import { RealSpaceAudioPlayer } from './RealSpaceAudioPlayer';
-import { copyShareText } from './ShareQrModal';
+import { copyShareText } from '../utils/shareClipboard';
 import {
   loadTelemetryCardCollapsedPreference,
   saveTelemetryCardCollapsedPreference,

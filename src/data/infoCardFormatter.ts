@@ -8,11 +8,13 @@
 
 import { NasaSpacecraftAsset } from './nasa3dResources';
 import {
-  INTERIOR_MODEL_DISCLAIMER,
-  PlanetaryInteriorLayer,
-  PlanetaryInteriorProfile,
   hasInteriorProfileForMoon,
   hasInteriorProfileForPlanet,
+  INTERIOR_MODEL_DISCLAIMER,
+} from './planetaryInteriorIds';
+import type {
+  PlanetaryInteriorLayer,
+  PlanetaryInteriorProfile,
 } from './planetaryInteriors';
 import { CelestialBodyData, MoonSpec } from './systems';
 import {

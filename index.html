@@ -23,9 +23,77 @@
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <style>
+      #boot-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        background: radial-gradient(circle at 50% 42%, #0e1629 0%, #05070d 72%);
+        color: #f1f5f9;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        text-align: center;
+        transition: opacity 280ms ease;
+      }
+      #boot-loader.is-hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #boot-loader h1 {
+        margin: 0;
+        font-size: clamp(1.35rem, 3.6vw, 1.85rem);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: #f8fafc;
+      }
+      #boot-loader p {
+        margin: 0;
+        max-width: 34rem;
+        font-size: clamp(0.875rem, 2.2vw, 0.98rem);
+        line-height: 1.5;
+        color: #cbd5e1;
+      }
+      #boot-loader .boot-bar {
+        width: min(260px, 72vw);
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.18);
+        overflow: hidden;
+        margin-top: 6px;
+      }
+      #boot-loader .boot-bar-fill {
+        width: 42%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #38bdf8, #818cf8);
+        animation: boot-slide 1.15s ease-in-out infinite;
+      }
+      @keyframes boot-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(260%); }
+      }
+    </style>
   </head>
   <body class="bg-[#05070d] text-slate-100 antialiased overflow-hidden select-none">
+    <div id="boot-loader" role="status" aria-live="polite" aria-label="Loading Celestial Orrery">
+      <h1>Celestial Orrery</h1>
+      <p>A moving model of the sky: watch the planets go round the Sun, then travel to the stars and galaxies.</p>
+      <div class="boot-bar" aria-hidden="true"><div class="boot-bar-fill"></div></div>
+    </div>
     <div id="root"></div>
     <script type="module" crossorigin src="/src/main.tsx"></script>
   </body>

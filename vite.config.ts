@@ -8,8 +8,14 @@ import {defineConfig} from 'vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   return {
+    define:
+      command === 'build'
+        ? {
+            'process.env.NODE_ENV': JSON.stringify('production'),
+          }
+        : undefined,
     plugins: [
       react(),
       tailwindcss(),
@@ -56,20 +62,25 @@ export default defineConfig(() => {
             '/icons/icon-512.png',
             '/icons/icon-512-maskable.png',
           ];
-          const assetsDir = path.join(distDir, 'assets');
-          if (fs.existsSync(assetsDir)) {
-            const entries = fs.readdirSync(assetsDir, {withFileTypes: true});
-            for (const entry of entries) {
-              if (entry.isFile() && /\.(?:js|css)$/i.test(entry.name)) {
-                precacheUrls.push(`/assets/${entry.name}`);
-              }
+          const indexPath = path.join(distDir, 'index.html');
+          const indexHtml = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : '';
+          // Only precache the core entry JS/CSS referenced directly by dist/index.html.
+          // Optional lazy-loaded chunks are runtime-cached on first use by public/sw.js.
+          const coreAssetPattern = /(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/gi;
+          const seenCoreAssets = new Set<string>(precacheUrls);
+          let assetMatch: RegExpExecArray | null = coreAssetPattern.exec(indexHtml);
+          while (assetMatch !== null) {
+            const url = assetMatch[1];
+            if (!seenCoreAssets.has(url)) {
+              seenCoreAssets.add(url);
+              precacheUrls.push(url);
             }
+            assetMatch = coreAssetPattern.exec(indexHtml);
           }
           precacheUrls.sort();
           const hasher = crypto.createHash('sha256');
-          const indexPath = path.join(distDir, 'index.html');
-          if (fs.existsSync(indexPath)) {
-            hasher.update(fs.readFileSync(indexPath));
+          if (indexHtml.length > 0) {
+            hasher.update(indexHtml);
           }
           const offlinePath = path.join(distDir, 'offline.html');
           if (fs.existsSync(offlinePath)) {
@@ -89,6 +100,26 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-three',
+                test: /[\\/]node_modules[\\/]three[\\/]build[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+                priority: 15,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
