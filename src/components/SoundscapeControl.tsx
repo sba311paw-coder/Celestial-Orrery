@@ -87,7 +87,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
         ) : (
           <VolumeX className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
         )}
-        <span className="hidden xl:inline whitespace-nowrap">Soundscape</span>
+        <span className="hidden 2xl:inline whitespace-nowrap">Soundscape</span>
         {isAudible && (
           <span className="font-mono-tabular text-[10px] text-teal-200/95">
             {activeLayerCount}/{SOUNDSCAPE_LAYERS.length}

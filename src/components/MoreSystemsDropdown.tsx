@@ -22,6 +22,88 @@ export interface MoreSystemsMenuPosition {
   maxHeight: number;
 }
 
+export interface TopBarOverflowItem {
+  id: string;
+  label: string;
+  title?: string;
+  active?: boolean;
+  activeClass?: string;
+  badge?: string;
+  icon?: React.ReactNode;
+  onSelect: () => void;
+}
+
+export const DEFAULT_TOP_BAR_OVERFLOW_ORDER = [
+  'archive',
+  'voyage',
+  'voyager',
+  'solar',
+  'galaxy',
+] as const;
+
+/**
+ * Determines which top-bar navigation items do not fit alongside "More systems"
+ * at non-phone widths so they can move cleanly into the "More systems" menu
+ * instead of clipping mid-label.
+ */
+export function computeTopBarOverflowIds({
+  stripAvailableWidth,
+  itemWidths,
+  moreSystemsWidth,
+  gapPx = 4,
+  overflowOrder = DEFAULT_TOP_BAR_OVERFLOW_ORDER,
+}: {
+  stripAvailableWidth: number;
+  itemWidths: ReadonlyArray<{ id: string; width: number }>;
+  moreSystemsWidth: number;
+  gapPx?: number;
+  overflowOrder?: readonly string[];
+}): string[] {
+  if (!Number.isFinite(stripAvailableWidth) || stripAvailableWidth <= 0) {
+    return [];
+  }
+
+  const widthMap = new Map<string, number>();
+  for (const item of itemWidths) {
+    widthMap.set(item.id, Math.max(0, item.width));
+  }
+
+  const visibleIds = new Set(itemWidths.map((item) => item.id));
+  const computeUsedWidth = () => {
+    let total = Math.max(0, moreSystemsWidth);
+    let visibleCount = 0;
+    for (const item of itemWidths) {
+      if (visibleIds.has(item.id)) {
+        total += widthMap.get(item.id) ?? 0;
+        visibleCount += 1;
+      }
+    }
+    total += visibleCount * Math.max(0, gapPx);
+    return total;
+  };
+
+  if (computeUsedWidth() <= stripAvailableWidth + 0.5) {
+    return [];
+  }
+
+  const candidateOrder = [
+    ...overflowOrder.filter((id) => visibleIds.has(id)),
+    ...itemWidths
+      .map((item) => item.id)
+      .reverse()
+      .filter((id) => !overflowOrder.includes(id)),
+  ];
+
+  for (const id of candidateOrder) {
+    if (computeUsedWidth() <= stripAvailableWidth + 0.5) {
+      break;
+    }
+    visibleIds.delete(id);
+  }
+
+  return itemWidths.filter((item) => !visibleIds.has(item.id)).map((item) => item.id);
+}
+
 /**
  * Computes fixed viewport coordinates for the portaled "More systems" menu directly below
  * its trigger button while clamping width, horizontal bounds, and vertical height inside the viewport.
@@ -109,6 +191,7 @@ export interface MoreSystemsDropdownProps {
   discoveryMode: boolean;
   discoveryMatchCounts: ReadonlyMap<string, number>;
   onSelectSystem: (systemId: string) => void;
+  overflowActions?: TopBarOverflowItem[];
   initialOpen?: boolean;
 }
 
@@ -122,6 +205,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
   discoveryMode,
   discoveryMatchCounts,
   onSelectSystem,
+  overflowActions = [],
   initialOpen = false,
 }) => {
   const [open, setOpen] = useState(initialOpen);
@@ -278,14 +362,17 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
 
   const triggerLabel = isActiveInMenu && activeSystem ? activeSystem.shortLabel : 'More systems';
   const hasSearchFilter = searchQuery.trim().length > 0;
+  const hasActiveOverflow = overflowActions.some((item) => Boolean(item.active));
 
   const triggerClass = isActiveInMenu
     ? discoveryMode && activeMatches > 0
       ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/75'
       : 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-    : open
-      ? 'bg-slate-800/85 text-white border border-slate-600/80'
-      : 'text-slate-300 border border-transparent hover:text-white hover:bg-slate-800/70';
+    : hasActiveOverflow
+      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+      : open
+        ? 'bg-slate-800/85 text-white border border-slate-600/80'
+        : 'text-slate-300 border border-transparent hover:text-white hover:bg-slate-800/70';
 
   const menuElement = open ? (
     <div
@@ -316,6 +403,52 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
         style={menuPos ? { maxHeight: `${Math.max(100, menuPos.maxHeight - 36)}px` } : undefined}
         className="max-h-72 overflow-y-auto orrery-scroll p-1.5 space-y-0.5"
       >
+        {overflowActions.length > 0 && (
+          <div
+            role="group"
+            aria-label="Additional navigation views"
+            className="mb-1.5 pb-1.5 border-b border-slate-800/90 space-y-0.5"
+          >
+            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Views &amp; Navigation
+            </div>
+            {overflowActions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  item.onSelect();
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
+                title={item.title ?? item.label}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors cursor-pointer ${
+                  item.active
+                    ? item.activeClass ??
+                      'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
+                    : 'text-slate-200 border border-transparent hover:bg-slate-800/80 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {item.badge && (
+                    <span className="font-mono-tabular text-[10px] text-slate-400">
+                      {item.badge}
+                    </span>
+                  )}
+                  {item.active && (
+                    <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {systems.length === 0 ? (
           <div className="px-2.5 py-4 text-center text-xs text-slate-400">
             No systems match “{searchQuery.trim()}”.

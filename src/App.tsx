@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeftRight,
@@ -107,7 +107,11 @@ import {
 } from './data/horizonsEphemeris';
 import { LiveEclipsePanel } from './components/LiveEclipsePanel';
 import { CloseApproachesPanel } from './components/CloseApproachesPanel';
-import { MoreSystemsDropdown } from './components/MoreSystemsDropdown';
+import {
+  computeTopBarOverflowIds,
+  MoreSystemsDropdown,
+  TopBarOverflowItem,
+} from './components/MoreSystemsDropdown';
 import { NasaSpacecraftInspectorCard } from './components/NasaSpacecraftInspectorCard';
 import {
   formatBlackHoleInfoCard,
@@ -717,6 +721,32 @@ export default function App() {
   >(undefined);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
   const toolsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const topHeaderRef = useRef<HTMLElement | null>(null);
+  const topBrandRef = useRef<HTMLDivElement | null>(null);
+  const topRightZoneRef = useRef<HTMLDivElement | null>(null);
+  const navBarRef = useRef<HTMLElement | null>(null);
+  const navDividerRef = useRef<HTMLDivElement | null>(null);
+  const navStripRef = useRef<HTMLDivElement | null>(null);
+  const navMoreWrapRef = useRef<HTMLDivElement | null>(null);
+  const navItemElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const navItemWidthCacheRef = useRef<Record<string, number>>({
+    galaxy: 74,
+    solar: 122,
+    voyager: 118,
+    voyage: 146,
+    archive: 80,
+  });
+  const [overflowNavIds, setOverflowNavIds] = useState<string[]>([]);
+
+  const registerNavItemRef = useCallback(
+    (id: string) => (el: HTMLButtonElement | null) => {
+      navItemElRefs.current[id] = el;
+      if (el && el.offsetWidth > 0) {
+        navItemWidthCacheRef.current[id] = el.offsetWidth;
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (!toolsMenuOpen) return;
@@ -781,6 +811,8 @@ export default function App() {
   }, [focusedBodyId, focusedMoonId, activeSystemId]);
   const [discoveryMode, setDiscoveryMode] = useState<boolean>(false);
   const activeToolsCount =
+    (displaySettings.starClusterView ? 1 : 0) +
+    (stringTheoryViewOpen ? 1 : 0) +
     (discoveryMode ? 1 : 0) +
     (scaleComparisonOpen ? 1 : 0) +
     (lagrangePotentialOpen ? 1 : 0) +
@@ -797,6 +829,73 @@ export default function App() {
     (notesOpen ? 1 : 0) +
     (glossaryOpen ? 1 : 0) +
     (exportModalOpen ? 1 : 0);
+
+  const recomputeTopNavOverflow = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const vw = window.innerWidth;
+    // Phones (< 640px) keep their existing scrollable horizontal navigation bar
+    if (vw < 640) {
+      setOverflowNavIds((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+
+    const navOrderedIds = ['galaxy', 'solar', 'voyager', 'voyage', 'archive'] as const;
+    for (const id of navOrderedIds) {
+      const el = navItemElRefs.current[id];
+      if (el && el.offsetWidth > 0) {
+        navItemWidthCacheRef.current[id] = el.offsetWidth;
+      }
+    }
+
+    const headerEl = topHeaderRef.current;
+    const navEl = navBarRef.current;
+    if (!headerEl || !navEl) return;
+
+    const headerStyle = window.getComputedStyle(headerEl);
+    const headerPadX =
+      (parseFloat(headerStyle.paddingLeft) || 0) + (parseFloat(headerStyle.paddingRight) || 0);
+    const headerGap = parseFloat(headerStyle.columnGap || headerStyle.gap) || 8;
+    const isSingleRow = vw >= 1420;
+    const brandW = topBrandRef.current?.offsetWidth ?? 112;
+    const rightW = topRightZoneRef.current?.offsetWidth ?? 400;
+
+    const maxNavWidth = isSingleRow
+      ? Math.max(0, headerEl.clientWidth - headerPadX - brandW - rightW - headerGap * 2)
+      : Math.max(0, headerEl.clientWidth - headerPadX);
+
+    const navStyle = window.getComputedStyle(navEl);
+    const navChrome =
+      (parseFloat(navStyle.paddingLeft) || 0) +
+      (parseFloat(navStyle.paddingRight) || 0) +
+      (parseFloat(navStyle.borderLeftWidth) || 0) +
+      (parseFloat(navStyle.borderRightWidth) || 0);
+    const navGap = parseFloat(navStyle.columnGap || navStyle.gap) || 6;
+    const searchW = searchBoxRef.current?.offsetWidth ?? 132;
+    const dividerW = navDividerRef.current?.offsetWidth ?? 1;
+    const stripAvailableWidth = Math.max(
+      0,
+      maxNavWidth - navChrome - searchW - dividerW - navGap * 2 - 2
+    );
+
+    const stripGap = navStripRef.current
+      ? parseFloat(window.getComputedStyle(navStripRef.current).columnGap || '2') || 2
+      : 2;
+    const moreSystemsWidth = navMoreWrapRef.current?.offsetWidth ?? 118;
+
+    const next = computeTopBarOverflowIds({
+      stripAvailableWidth,
+      itemWidths: navOrderedIds.map((id) => ({
+        id,
+        width: navItemWidthCacheRef.current[id] ?? 100,
+      })),
+      moreSystemsWidth,
+      gapPx: stripGap,
+    });
+
+    setOverflowNavIds((prev) =>
+      prev.length === next.length && prev.every((id, idx) => id === next[idx]) ? prev : next
+    );
+  }, []);
 
   useEffect(() => {
     saveCustomSmallBodies(customSmallBodies);
@@ -951,6 +1050,40 @@ export default function App() {
     () => allStarSystems.find((s) => s.id === activeSystemId) ?? STAR_SYSTEMS[0],
     [activeSystemId, allStarSystems]
   );
+
+  useLayoutEffect(() => {
+    recomputeTopNavOverflow();
+  }, [
+    recomputeTopNavOverflow,
+    activeSystem.id,
+    discoveryMode,
+    displaySettings.galaxyView,
+    celestialVoyageActive,
+    activeToolsCount,
+    screenshotSaved,
+    zenMode,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => recomputeTopNavOverflow();
+    window.addEventListener('resize', onResize);
+
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => recomputeTopNavOverflow())
+        : null;
+    if (observer) {
+      if (topHeaderRef.current) observer.observe(topHeaderRef.current);
+      if (topRightZoneRef.current) observer.observe(topRightZoneRef.current);
+      if (navMoreWrapRef.current) observer.observe(navMoreWrapRef.current);
+    }
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      observer?.disconnect();
+    };
+  }, [recomputeTopNavOverflow]);
 
   const activeInteriorTarget = useMemo(
     () => resolveInteriorTarget(activeSystem, focusedBodyId, focusedMoonId),
@@ -4922,11 +5055,17 @@ export default function App() {
       </div>
 
       {/* Top Navigation & System Switcher Ribbon */}
-      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top">
+      <header
+        ref={topHeaderRef}
+        className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-4 2xl:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top"
+      >
         {/* Top Row Wrapper on Mobile/Tablet/1280px (transparent via min-[1420px]:contents on Wide Desktop) */}
         <div className="flex items-center justify-between gap-2 min-w-0 min-[1420px]:contents">
           {/* Zone 1: Brand Wordmark */}
-          <div className="pointer-events-auto flex items-center shrink-0 min-[1420px]:order-1">
+          <div
+            ref={topBrandRef}
+            className="pointer-events-auto flex items-center shrink-0 min-[1420px]:order-1"
+          >
             <button
               type="button"
               onClick={handleResetOverview}
@@ -4936,45 +5075,17 @@ export default function App() {
             </button>
           </div>
 
-          {/* Zone 3: Epoch Clock, Scale Views (Star Cluster / Galaxy), Observatory Tools Menu & Zen */}
-          <div className="pointer-events-auto relative flex items-center gap-1.5 shrink-0 min-[1420px]:order-3">
+          {/* Zone 3: Screenshot, Share, Soundscape, Voice, Observatory Tools Menu & Zen */}
+          <div
+            ref={topRightZoneRef}
+            className="pointer-events-auto relative flex items-center gap-1.5 shrink-0 min-[1420px]:order-3"
+          >
             <div
               aria-hidden={zenMode}
               className={`flex items-center gap-1.5 shrink-0 zen-hud-layer ${
                 zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
               }`}
             >
-              <button
-                type="button"
-                aria-pressed={displaySettings.starClusterView}
-                onClick={handleToggleStarClusterView}
-                title="Toggle Star Cluster View navigational neighboring stars (\)"
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
-                  displaySettings.starClusterView
-                    ? 'border-indigo-400/65 bg-indigo-500/22 text-indigo-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/95 text-indigo-300 hover:text-indigo-200 hover:border-indigo-500/45'
-                }`}
-              >
-                <Network className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden 2xl:inline">Star Cluster</span>
-                <span className="2xl:hidden">Cluster</span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={stringTheoryViewOpen}
-                onClick={() => setStringTheoryViewOpen((o) => !o)}
-                title="Open interactive 3D String Theory & Calabi–Yau visualization"
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
-                  stringTheoryViewOpen
-                    ? 'border-violet-400/65 bg-violet-500/22 text-violet-100'
-                    : 'border-slate-800/90 bg-[#0a0f1c]/95 text-violet-300 hover:text-violet-200 hover:border-violet-500/45'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden 2xl:inline">String Theory</span>
-                <span className="2xl:hidden">String 3D</span>
-              </button>
 
               <button
                 type="button"
@@ -5009,7 +5120,7 @@ export default function App() {
                 }`}
               >
                 <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="hidden xl:inline">Share QR</span>
+                <span className="hidden 2xl:inline">Share QR</span>
               </button>
 
               <SoundscapeControl
@@ -5468,16 +5579,44 @@ export default function App() {
 
                   <button
                     type="button"
-                    role="menuitem"
+                    role="menuitemcheckbox"
+                    aria-checked={displaySettings.starClusterView}
                     onClick={() => {
-                      setStringTheoryViewOpen(true);
+                      handleToggleStarClusterView();
                       setToolsMenuOpen(false);
                     }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                    title="Toggle Star Cluster View navigational neighboring stars (\)"
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                      displaySettings.starClusterView
+                        ? 'bg-indigo-500/20 text-indigo-100 border border-indigo-400/50'
+                        : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Network className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Star Cluster</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-indigo-300/90">\</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={stringTheoryViewOpen}
+                    onClick={() => {
+                      setStringTheoryViewOpen((o) => !o);
+                      setToolsMenuOpen(false);
+                    }}
+                    title="Open interactive 3D String Theory & Calabi–Yau visualization"
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                      stringTheoryViewOpen
+                        ? 'bg-violet-500/20 text-violet-100 border border-violet-400/50'
+                        : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+                    }`}
                   >
                     <span className="flex items-center gap-2">
                       <Layers className="w-3.5 h-3.5 text-violet-400" />
-                      <span>3D String Theory View</span>
+                      <span>String Theory</span>
                     </span>
                     <span className="font-mono-tabular text-[10px] text-violet-300/90">3D</span>
                   </button>
@@ -5646,6 +5785,7 @@ export default function App() {
 
         {/* Zone 2: Star System Switcher Ribbon with Name & Spectral Class Filter */}
         <nav
+          ref={navBarRef}
           aria-label="Star Systems"
           aria-hidden={zenMode}
           className={`pointer-events-auto flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 w-full sm:w-fit sm:max-w-full min-[1420px]:w-auto min-[1420px]:max-w-none min-[1420px]:order-2 min-w-0 overflow-hidden zen-hud-layer ${
@@ -5735,7 +5875,7 @@ export default function App() {
             )}
           </div>
 
-          <div className="h-4 w-px bg-slate-800/90 shrink-0" aria-hidden="true" />
+          <div ref={navDividerRef} className="h-4 w-px bg-slate-800/90 shrink-0" aria-hidden="true" />
 
           {/* Top Bar Strip: Galaxy, Sol System, Voyager 1 & 2, A Celestial Voyage, More systems, + Archive */}
           {(() => {
@@ -5772,118 +5912,205 @@ export default function App() {
             const isActiveInMoreMenu =
               activeSystem.id !== 'solar' && !displaySettings.galaxyView && !celestialVoyageActive;
             const importedIdSet = new Set(importedSystems.map((s) => s.id));
+            const overflowSet = new Set(overflowNavIds);
+            const overflowActions: TopBarOverflowItem[] = [];
+
+            if (overflowSet.has('galaxy')) {
+              overflowActions.push({
+                id: 'galaxy',
+                label: 'Galaxy',
+                title: 'Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\\)',
+                active: displaySettings.galaxyView && !celestialVoyageActive,
+                activeClass: 'bg-violet-500/25 text-violet-100 border border-violet-400/70',
+                icon: <Orbit className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />,
+                onSelect: () => {
+                  setCelestialVoyageActive(false);
+                  handleToggleGalaxyView();
+                },
+              });
+            }
+            if (overflowSet.has('solar')) {
+              overflowActions.push({
+                id: 'solar',
+                label: solarSystem.shortLabel,
+                title: `${solarSystem.name} · ${solarSystem.star.spectralOrClass}`,
+                active: isSolarSelected,
+                badge: solarSpectralCode,
+                onSelect: () => {
+                  setCelestialVoyageActive(false);
+                  handleSelectSystem(solarSystem.id);
+                },
+              });
+            }
+            if (overflowSet.has('voyager')) {
+              overflowActions.push({
+                id: 'voyager',
+                label: 'Voyager 1 & 2',
+                title: 'Live NASA/JPL Voyager 1 & 2 Interstellar Trajectories & Telemetry',
+                active: displaySettings.showVoyagerTrajectories && !celestialVoyageActive,
+                activeClass: 'bg-amber-500/22 text-amber-100 border border-amber-400/65',
+                icon: <Rocket className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />,
+                onSelect: () => {
+                  setCelestialVoyageActive(false);
+                  handleToggleVoyagerTracker();
+                },
+              });
+            }
+            if (overflowSet.has('voyage')) {
+              overflowActions.push({
+                id: 'voyage',
+                label: 'A Celestial Voyage',
+                title:
+                  'Start a guided journey from Earth across the Milky Way and neighboring galaxies',
+                active: celestialVoyageActive,
+                activeClass: 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/75',
+                icon: <Compass className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />,
+                onSelect: handleToggleCelestialVoyage,
+              });
+            }
+            if (overflowSet.has('archive')) {
+              overflowActions.push({
+                id: 'archive',
+                label: 'Archive',
+                title:
+                  'Search and import any confirmed planetary system from the live NASA Exoplanet Archive (TAP)',
+                icon: <Plus className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />,
+                onSelect: () => setExoplanetArchiveOpen(true),
+              });
+            }
 
             return (
-              <div className="flex items-center gap-0.5 xl:gap-1 overflow-x-auto orrery-nav-scroll-hidden min-w-0 flex-1">
-                <button
-                  type="button"
-                  aria-pressed={displaySettings.galaxyView && !celestialVoyageActive}
-                  onClick={() => {
-                    setCelestialVoyageActive(false);
-                    handleToggleGalaxyView();
-                  }}
-                  title="Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\)"
-                  className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
-                    displaySettings.galaxyView && !celestialVoyageActive
-                      ? 'bg-violet-500/25 text-violet-100 border border-violet-400/70'
-                      : 'text-violet-300 border border-transparent hover:text-violet-100 hover:bg-violet-500/15 hover:border-violet-500/40'
-                  }`}
-                >
-                  <Orbit className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Galaxy</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCelestialVoyageActive(false);
-                    handleSelectSystem(solarSystem.id);
-                  }}
-                  title={
-                    discoveryMode
-                      ? solarHasMatches
-                        ? `${solarSystem.name} (${solarSystem.star.spectralOrClass}): ${solarMatchCount} habitable-zone candidate${solarMatchCount === 1 ? '' : 's'} matching filter`
-                        : `${solarSystem.name} (${solarSystem.star.spectralOrClass}): no candidates match current Discovery filter`
-                      : `${solarSystem.name} · ${solarSystem.star.spectralOrClass}`
-                  }
-                  className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${solarBtnClass}`}
-                >
-                  <span>{solarSystem.shortLabel}</span>
-                  <span
-                    className={`font-mono-tabular text-[10px] font-normal ${
-                      isSolarSelected ? 'text-cyan-300/90' : solarSpectralColorClass
+              <div
+                ref={navStripRef}
+                className="flex items-center gap-0.5 xl:gap-1 max-sm:overflow-x-auto sm:overflow-visible orrery-nav-scroll-hidden min-w-0 flex-1"
+              >
+                {!overflowSet.has('galaxy') && (
+                  <button
+                    ref={registerNavItemRef('galaxy')}
+                    type="button"
+                    aria-pressed={displaySettings.galaxyView && !celestialVoyageActive}
+                    onClick={() => {
+                      setCelestialVoyageActive(false);
+                      handleToggleGalaxyView();
+                    }}
+                    title="Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\)"
+                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
+                      displaySettings.galaxyView && !celestialVoyageActive
+                        ? 'bg-violet-500/25 text-violet-100 border border-violet-400/70'
+                        : 'text-violet-300 border border-transparent hover:text-violet-100 hover:bg-violet-500/15 hover:border-violet-500/40'
                     }`}
                   >
-                    {solarSpectralCode}
-                  </span>
-                  {discoveryMode && (
+                    <Orbit className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Galaxy</span>
+                  </button>
+                )}
+
+                {!overflowSet.has('solar') && (
+                  <button
+                    ref={registerNavItemRef('solar')}
+                    type="button"
+                    onClick={() => {
+                      setCelestialVoyageActive(false);
+                      handleSelectSystem(solarSystem.id);
+                    }}
+                    title={
+                      discoveryMode
+                        ? solarHasMatches
+                          ? `${solarSystem.name} (${solarSystem.star.spectralOrClass}): ${solarMatchCount} habitable-zone candidate${solarMatchCount === 1 ? '' : 's'} matching filter`
+                          : `${solarSystem.name} (${solarSystem.star.spectralOrClass}): no candidates match current Discovery filter`
+                        : `${solarSystem.name} · ${solarSystem.star.spectralOrClass}`
+                    }
+                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${solarBtnClass}`}
+                  >
+                    <span>{solarSystem.shortLabel}</span>
                     <span
-                      className={`font-mono-tabular text-[10px] ${
-                        solarHasMatches ? 'text-emerald-300' : 'text-slate-500'
+                      className={`font-mono-tabular text-[10px] font-normal ${
+                        isSolarSelected ? 'text-cyan-300/90' : solarSpectralColorClass
                       }`}
                     >
-                      · {solarMatchCount}
+                      {solarSpectralCode}
                     </span>
-                  )}
-                </button>
+                    {discoveryMode && (
+                      <span
+                        className={`font-mono-tabular text-[10px] ${
+                          solarHasMatches ? 'text-emerald-300' : 'text-slate-500'
+                        }`}
+                      >
+                        · {solarMatchCount}
+                      </span>
+                    )}
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  aria-pressed={displaySettings.showVoyagerTrajectories && !celestialVoyageActive}
-                  onClick={() => {
-                    setCelestialVoyageActive(false);
-                    handleToggleVoyagerTracker();
-                  }}
-                  title="Live NASA/JPL Voyager 1 & 2 Interstellar Trajectories & Telemetry"
-                  className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                    displaySettings.showVoyagerTrajectories && !celestialVoyageActive
-                      ? 'bg-amber-500/22 text-amber-100 border border-amber-400/65'
-                      : 'text-amber-300 border border-transparent hover:text-amber-100 hover:bg-amber-500/15 hover:border-amber-500/40'
-                  }`}
-                >
-                  <Rocket className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Voyager 1 &amp; 2</span>
-                </button>
+                {!overflowSet.has('voyager') && (
+                  <button
+                    ref={registerNavItemRef('voyager')}
+                    type="button"
+                    aria-pressed={displaySettings.showVoyagerTrajectories && !celestialVoyageActive}
+                    onClick={() => {
+                      setCelestialVoyageActive(false);
+                      handleToggleVoyagerTracker();
+                    }}
+                    title="Live NASA/JPL Voyager 1 & 2 Interstellar Trajectories & Telemetry"
+                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                      displaySettings.showVoyagerTrajectories && !celestialVoyageActive
+                        ? 'bg-amber-500/22 text-amber-100 border border-amber-400/65'
+                        : 'text-amber-300 border border-transparent hover:text-amber-100 hover:bg-amber-500/15 hover:border-amber-500/40'
+                    }`}
+                  >
+                    <Rocket className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Voyager 1 &amp; 2</span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  aria-pressed={celestialVoyageActive}
-                  onClick={handleToggleCelestialVoyage}
-                  title="Start a guided journey from Earth across the Milky Way and neighboring galaxies"
-                  className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                    celestialVoyageActive
-                      ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/75'
-                      : 'text-cyan-300 border border-transparent hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-500/40'
-                  }`}
-                >
-                  <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>A Celestial Voyage</span>
-                </button>
+                {!overflowSet.has('voyage') && (
+                  <button
+                    ref={registerNavItemRef('voyage')}
+                    type="button"
+                    aria-pressed={celestialVoyageActive}
+                    onClick={handleToggleCelestialVoyage}
+                    title="Start a guided journey from Earth across the Milky Way and neighboring galaxies"
+                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                      celestialVoyageActive
+                        ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/75'
+                        : 'text-cyan-300 border border-transparent hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-500/40'
+                    }`}
+                  >
+                    <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>A Celestial Voyage</span>
+                  </button>
+                )}
 
-                <MoreSystemsDropdown
-                  systems={moreSystems}
-                  activeSystemId={activeSystem.id}
-                  isActiveInMenu={isActiveInMoreMenu}
-                  activeSystem={isActiveInMoreMenu ? activeSystem : null}
-                  importedSystemIds={importedIdSet}
-                  searchQuery={systemSearchQuery}
-                  discoveryMode={discoveryMode}
-                  discoveryMatchCounts={discoveryMatchCounts}
-                  onSelectSystem={(sysId) => {
-                    setCelestialVoyageActive(false);
-                    handleSelectSystem(sysId);
-                  }}
-                />
+                <div ref={navMoreWrapRef} className="shrink-0">
+                  <MoreSystemsDropdown
+                    systems={moreSystems}
+                    activeSystemId={activeSystem.id}
+                    isActiveInMenu={isActiveInMoreMenu}
+                    activeSystem={isActiveInMoreMenu ? activeSystem : null}
+                    importedSystemIds={importedIdSet}
+                    searchQuery={systemSearchQuery}
+                    discoveryMode={discoveryMode}
+                    discoveryMatchCounts={discoveryMatchCounts}
+                    overflowActions={overflowActions}
+                    onSelectSystem={(sysId) => {
+                      setCelestialVoyageActive(false);
+                      handleSelectSystem(sysId);
+                    }}
+                  />
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setExoplanetArchiveOpen(true)}
-                  title="Search and import any confirmed planetary system from the live NASA Exoplanet Archive (TAP)"
-                  className="flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 border border-dashed border-cyan-500/45 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-400/70 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
-                  <span>Archive</span>
-                </button>
+                {!overflowSet.has('archive') && (
+                  <button
+                    ref={registerNavItemRef('archive')}
+                    type="button"
+                    onClick={() => setExoplanetArchiveOpen(true)}
+                    title="Search and import any confirmed planetary system from the live NASA Exoplanet Archive (TAP)"
+                    className="flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 border border-dashed border-cyan-500/45 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-400/70 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Archive</span>
+                  </button>
+                )}
               </div>
             );
           })()}
