@@ -55,8 +55,10 @@ export interface OrreryIsolationState {
 export function computeOrreryIsolationState(params: {
   realSizeActive: boolean;
   interiorDiveActive: boolean;
+  surfaceWalkActive?: boolean;
 }): OrreryIsolationState {
-  const isolated = params.realSizeActive || params.interiorDiveActive;
+  const isolated =
+    params.realSizeActive || params.interiorDiveActive || Boolean(params.surfaceWalkActive);
   return {
     renderOrreryScene: !isolated,
     showOrreryLabels: !isolated,

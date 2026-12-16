@@ -3,7 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type {
+  SurfaceBodyId,
+  SurfaceWalkCommandBridge,
+  SurfaceWalkTelemetry,
+} from './surface/surfaceTypes';
 import {
   Activity,
   ArrowLeftRight,
@@ -136,6 +150,10 @@ import {
   type SpacecraftSpeedOverride,
 } from './three/spacecraftPicking';
 import { OfflineBanner } from './components/OfflineBanner';
+
+const SurfaceWalkHud = lazy(() =>
+  import('./components/SurfaceWalkHud').then((m) => ({ default: m.SurfaceWalkHud }))
+);
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   getMoreSystemsList,
@@ -802,9 +820,26 @@ export default function App() {
     null
   );
   const [interiorJourneyStep, setInteriorJourneyStep] = useState<number | null>(null);
+  const [surfaceWalkBodyId, setSurfaceWalkBodyId] = useState<SurfaceBodyId | null>(null);
+  const [surfaceWalkTelemetry, setSurfaceWalkTelemetry] = useState<SurfaceWalkTelemetry | null>(
+    null
+  );
+  const surfaceWalkCommandRef = useRef<SurfaceWalkCommandBridge | null>(null);
+  const handleStartSurfaceWalk = useCallback(() => {
+    setInteriorJourneyStep(null);
+    setHighlightedInteriorLayerId(null);
+    setSurfaceWalkTelemetry(null);
+    setSurfaceWalkBodyId('moon');
+  }, []);
+  const handleExitSurfaceWalk = useCallback(() => {
+    setSurfaceWalkBodyId(null);
+    setSurfaceWalkTelemetry(null);
+  }, []);
   useEffect(() => {
     setInteriorJourneyStep(null);
     setHighlightedInteriorLayerId(null);
+    setSurfaceWalkBodyId(null);
+    setSurfaceWalkTelemetry(null);
     setDisplaySettings((prev) =>
       prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
     );
@@ -4589,6 +4624,12 @@ export default function App() {
           setScaleComparisonOpen(false);
         } else if (lagrangePotentialOpen) {
           setLagrangePotentialOpen(false);
+        } else if (surfaceWalkBodyId) {
+          if (surfaceWalkCommandRef.current) {
+            surfaceWalkCommandRef.current.requestBackToOrbit();
+          } else {
+            handleExitSurfaceWalk();
+          }
         } else if (realSizeSpacecraftId) {
           setRealSizeSpacecraftId(null);
         } else if (interiorJourneyStep !== null) {
@@ -4900,6 +4941,8 @@ export default function App() {
     allStarSystems,
     realSizeSpacecraftId,
     interiorJourneyStep,
+    surfaceWalkBodyId,
+    handleExitSurfaceWalk,
     handleExitInteriorJourney,
   ]);
 
@@ -5002,6 +5045,10 @@ export default function App() {
         interiorJourneyStep={interiorJourneyStep}
         interiorJourneyDepthFrac={interiorJourneyDepthFrac}
         xrInfoCard={activeXrInfoCard}
+        surfaceWalkBodyId={surfaceWalkBodyId}
+        surfaceWalkCommandRef={surfaceWalkCommandRef}
+        onSurfaceWalkTelemetry={setSurfaceWalkTelemetry}
+        onExitSurfaceWalk={handleExitSurfaceWalk}
         onXrInfoPanelAction={handleXrInfoPanelAction}
         onLagrangeThresholdEntries={handleLagrangeThresholdEntries}
         onOpenLagrangePotentialSurface={(pointId) => {
@@ -5098,6 +5145,7 @@ export default function App() {
       </div>
 
       {/* Top Navigation & System Switcher Ribbon */}
+      {!surfaceWalkBodyId && (
       <header
         ref={topHeaderRef}
         className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-4 2xl:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top"
@@ -6159,8 +6207,10 @@ export default function App() {
           })()}
         </nav>
       </header>
+      )}
 
       {/* Navigation History Breadcrumb Bar (Directly Below Top Header) */}
+      {!surfaceWalkBodyId && (
       <div
         aria-hidden={zenMode}
         className={`pointer-events-none fixed top-[92px] min-[1420px]:top-[54px] left-3 right-3 sm:left-6 sm:right-6 z-20 flex items-center zen-hud-layer ${
@@ -6175,6 +6225,7 @@ export default function App() {
           onClearHistory={handleClearNavigationHistory}
         />
       </div>
+      )}
 
       {/* Real size Spacecraft Showcase Top-Center Banner */}
       {realSizeSpacecraftId &&
@@ -6269,8 +6320,8 @@ export default function App() {
         return null;
       })()}
 
-      {/* Orbital Telemetry Card (Top-Left, Collapsible — hidden during Real size showcase) */}
-      {!realSizeSpacecraftId && (
+      {/* Orbital Telemetry Card (Top-Left, Collapsible — hidden during Real size showcase or Surface walk) */}
+      {!realSizeSpacecraftId && !surfaceWalkBodyId && (
       <div
         aria-hidden={zenMode}
         className={`pointer-events-none fixed top-[132px] min-[1420px]:top-[94px] left-3 sm:left-6 z-20 zen-hud-layer ${
@@ -6327,6 +6378,7 @@ export default function App() {
           onStartInteriorJourney={handleStartInteriorJourney}
           onExitInteriorJourney={handleExitInteriorJourney}
           isInteriorJourneyActive={interiorJourneyStep !== null}
+          onStartSurfaceWalk={handleStartSurfaceWalk}
           shareUrl={telemetryShareUrl}
           onOpenShareQr={handleOpenOrbitPathShareQr}
           usingHorizonsPositions={usingHorizonsPositions}
@@ -6788,7 +6840,8 @@ export default function App() {
               show={
                 Boolean(focusedPlanetWithMoons) &&
                 interiorJourneyStep === null &&
-                !realSizeSpacecraftId
+                !realSizeSpacecraftId &&
+                !surfaceWalkBodyId
               }
               direction="right"
               collapseOnExit
@@ -6813,6 +6866,7 @@ export default function App() {
       })()}
 
       {/* Unified Collapsible Bottom Control Dock */}
+      {!surfaceWalkBodyId && (
       <div
         aria-hidden={zenMode}
         className={`pointer-events-none fixed inset-0 z-30 zen-hud-layer ${
@@ -6871,8 +6925,10 @@ export default function App() {
           horizonsRangeLabel={horizonsRangeLabel}
         />
       </div>
+      )}
 
       {/* Persistent Bottom Orbital Events Timeline Ticker */}
+      {!surfaceWalkBodyId && (
       <div
         aria-hidden={zenMode}
         className={`pointer-events-none fixed inset-0 z-40 zen-hud-layer ${
@@ -6923,6 +6979,34 @@ export default function App() {
           }}
         />
       </div>
+      )}
+
+      {/* Lazy-Loaded Lunar Descent & Surface Walk HUD */}
+      <Suspense fallback={null}>
+        {surfaceWalkBodyId && (
+          <SurfaceWalkHud
+            telemetry={surfaceWalkTelemetry}
+            onSkipToSurface={() => surfaceWalkCommandRef.current?.skipToSurface()}
+            onBounce={() => surfaceWalkCommandRef.current?.triggerBounce()}
+            onToggleStars={() => {
+              const next = surfaceWalkCommandRef.current?.toggleStars();
+              if (typeof next === 'boolean') {
+                setSurfaceWalkTelemetry((prev) =>
+                  prev ? { ...prev, starsVisible: next } : prev
+                );
+              }
+            }}
+            onBackToOrbit={() => {
+              if (surfaceWalkCommandRef.current) {
+                surfaceWalkCommandRef.current.requestBackToOrbit();
+              } else {
+                handleExitSurfaceWalk();
+              }
+            }}
+            onTouchMove={(x, y) => surfaceWalkCommandRef.current?.setTouchMoveVector(x, y)}
+          />
+        )}
+      </Suspense>
 
       {/* Fast Forward Event Floating Planner Panel */}
       {!zenMode && (

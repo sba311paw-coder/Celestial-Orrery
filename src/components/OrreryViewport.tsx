@@ -6,6 +6,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { lazyFeature } from '../utils/lazyFeature';
+import type {
+  SurfaceBodyId,
+  SurfaceWalkCommandBridge,
+  SurfaceWalkTelemetry,
+} from '../surface/surfaceTypes';
+import type { MoonSurfaceExperienceHandle } from '../three/surfaceWalk/moonSurfaceScene';
 import {
   applyXrThumbstickLocomotion,
   buildArPlacementReticle,
@@ -703,6 +710,10 @@ export interface OrreryViewportProps {
   onXrMenuAction?: (
     action: Exclude<XrMenuActionId, 'toggle-menu' | 'reset-view' | 'exit'>
   ) => void;
+  surfaceWalkBodyId?: SurfaceBodyId | null;
+  surfaceWalkCommandRef?: React.MutableRefObject<SurfaceWalkCommandBridge | null>;
+  onSurfaceWalkTelemetry?: (snapshot: SurfaceWalkTelemetry) => void;
+  onExitSurfaceWalk?: () => void;
 }
 
 // Pre-allocated scratch math helpers (Zero GC inside render loop)
@@ -958,6 +969,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   interiorJourneyStep = null,
   interiorJourneyDepthFrac = null,
   xrInfoCard = null,
+  surfaceWalkBodyId = null,
+  surfaceWalkCommandRef,
+  onSurfaceWalkTelemetry,
+  onExitSurfaceWalk,
   onXrInfoPanelAction,
   onXrMenuAction,
 }) => {
@@ -1348,6 +1363,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     xrInfoCard,
     onXrInfoPanelAction,
     onXrMenuAction,
+    surfaceWalkBodyId,
+    surfaceWalkCommandRef,
+    onSurfaceWalkTelemetry,
+    onExitSurfaceWalk,
   });
   propsRef.current = {
     system,
@@ -1427,6 +1446,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     xrInfoCard,
     onXrInfoPanelAction,
     onXrMenuAction,
+    surfaceWalkBodyId,
+    surfaceWalkCommandRef,
+    onSurfaceWalkTelemetry,
+    onExitSurfaceWalk,
   };
 
   // Trigger flags read by the animation loop
@@ -2182,6 +2205,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const _rsHitPos = new THREE.Vector3();
     const _rsBoxScratch = new THREE.Box3();
     const _rsSizeScratch = new THREE.Vector3();
+
+    const loadMoonSurfaceModule = lazyFeature(
+      () => import('../three/surfaceWalk/moonSurfaceScene')
+    );
+    let activeSurfaceWalk: MoonSurfaceExperienceHandle | null = null;
+    let activeSurfaceWalkId: SurfaceBodyId | null = null;
+    let surfaceWalkLoading = false;
+    let hasSavedPreSurfaceCam = false;
+    const savedPreSurfaceCamPos = new THREE.Vector3();
+    const savedPreSurfaceCamQuat = new THREE.Quaternion();
+    const savedPreSurfaceTarget = new THREE.Vector3();
+    let savedPreSurfaceNear = 0.2;
+    let savedPreSurfaceFar = 4200;
+    let savedPreSurfaceFov = 46;
+    let savedPreSurfaceEnableControls = true;
+    let hasSavedPreSurfaceXr = false;
+    const savedPreSurfaceXrPos = new THREE.Vector3();
+    const savedPreSurfaceXrRot = new THREE.Euler();
+    const savedPreSurfaceXrScale = new THREE.Vector3(1, 1, 1);
 
     // Spatial AR hit-test surface reticle (attached to xrRig so local space = real-world meters)
     const arReticle: BuiltArPlacementReticle = buildArPlacementReticle();
@@ -5103,6 +5145,146 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         simDaysRef.current += dt * stepSpeed;
       }
       const simDays = simDaysRef.current;
+
+      // Lazy-loaded isolated Moon landing & surface walk (pauses solar system updates & bloom)
+      const curSurfaceWalkId = propsRef.current.surfaceWalkBodyId ?? null;
+      if (curSurfaceWalkId && !activeSurfaceWalk && !surfaceWalkLoading) {
+        surfaceWalkLoading = true;
+        activeSurfaceWalkId = curSurfaceWalkId;
+        if (!hasSavedPreSurfaceCam) {
+          savedPreSurfaceCamPos.copy(camera.position);
+          savedPreSurfaceCamQuat.copy(camera.quaternion);
+          savedPreSurfaceTarget.copy(controls.target);
+          savedPreSurfaceNear = camera.near;
+          savedPreSurfaceFar = camera.far;
+          savedPreSurfaceFov = camera.fov;
+          savedPreSurfaceEnableControls = controls.enabled;
+          hasSavedPreSurfaceCam = true;
+        }
+        if (isXrPresenting && !hasSavedPreSurfaceXr) {
+          savedPreSurfaceXrPos.copy(xrRig.position);
+          savedPreSurfaceXrRot.copy(xrRig.rotation);
+          savedPreSurfaceXrScale.copy(xrRig.scale);
+          hasSavedPreSurfaceXr = true;
+        }
+        controls.enabled = false;
+        cancelCameraFlight(cameraFlightRef.current);
+
+        void loadMoonSurfaceModule
+          .load()
+          .then((mod) => {
+            surfaceWalkLoading = false;
+            if (disposed || propsRef.current.surfaceWalkBodyId !== curSurfaceWalkId) {
+              return;
+            }
+            const exp = mod.createMoonSurfaceExperience({
+              system: curSys,
+              simDays: simDaysRef.current,
+              camera,
+              domElement: renderer.domElement,
+              maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+              isSoftwareGl,
+              environmentTexture: scene.environment,
+              onTelemetry: (snap) => {
+                propsRef.current.onSurfaceWalkTelemetry?.(snap);
+              },
+              onCompleteExit: () => {
+                propsRef.current.onExitSurfaceWalk?.();
+              },
+            });
+            activeSurfaceWalk = exp;
+            if (propsRef.current.surfaceWalkCommandRef) {
+              propsRef.current.surfaceWalkCommandRef.current = exp.commands;
+            }
+            if (renderer.xr.isPresenting) {
+              exp.scene.add(xrRig);
+            }
+          })
+          .catch(() => {
+            surfaceWalkLoading = false;
+            activeSurfaceWalkId = null;
+            controls.enabled = savedPreSurfaceEnableControls;
+            propsRef.current.onExitSurfaceWalk?.();
+          });
+      } else if (!curSurfaceWalkId && (activeSurfaceWalk || activeSurfaceWalkId)) {
+        activeSurfaceWalkId = null;
+        surfaceWalkLoading = false;
+        if (propsRef.current.surfaceWalkCommandRef) {
+          propsRef.current.surfaceWalkCommandRef.current = null;
+        }
+        if (activeSurfaceWalk) {
+          if (xrRig.parent === activeSurfaceWalk.scene) {
+            scene.add(xrRig);
+          }
+          activeSurfaceWalk.dispose();
+          activeSurfaceWalk = null;
+        }
+        if (hasSavedPreSurfaceCam) {
+          camera.fov = savedPreSurfaceFov;
+          camera.near = savedPreSurfaceNear;
+          camera.far = savedPreSurfaceFar;
+          camera.updateProjectionMatrix();
+          camera.position.copy(savedPreSurfaceCamPos);
+          camera.quaternion.copy(savedPreSurfaceCamQuat);
+          controls.target.copy(savedPreSurfaceTarget);
+          controls.enabled = savedPreSurfaceEnableControls;
+          controls.update();
+          hasSavedPreSurfaceCam = false;
+        } else {
+          controls.enabled = true;
+        }
+        if (isXrPresenting && hasSavedPreSurfaceXr) {
+          xrRig.position.copy(savedPreSurfaceXrPos);
+          xrRig.rotation.copy(savedPreSurfaceXrRot);
+          xrRig.scale.copy(savedPreSurfaceXrScale);
+          hasSavedPreSurfaceXr = false;
+        }
+      }
+
+      if (activeSurfaceWalk) {
+        if (isXrPresenting) {
+          if (xrRig.parent !== activeSurfaceWalk.scene) {
+            activeSurfaceWalk.scene.add(xrRig);
+          }
+          xrSpatialMenu.root.visible = false;
+          xrInfoPanel.root.visible = false;
+          xrCraftDirectionArrow.hide();
+          arReticle.root.visible = false;
+          if (activeXrSession) {
+            const rayVis = computeXrControllerRayVisibility(
+              activeXrSession.inputSources,
+              XR_CONTROLLER_SLOT_COUNT
+            );
+            for (let i = 0; i < xrRays.length; i++) {
+              xrRays[i].root.visible = Boolean(rayVis[i]);
+            }
+          }
+        }
+        activeSurfaceWalk.updateFrame({
+          dtSec: dt,
+          simDays,
+          system: curSys,
+          isXrPresenting,
+          xrSession: activeXrSession,
+          xrRig,
+          xrCamera: isXrPresenting ? renderer.xr.getCamera() : null,
+        });
+        if (!isXrPresenting) {
+          renderer.setRenderTarget(null);
+        }
+        renderer.render(activeSurfaceWalk.scene, camera);
+        if (labelsLayerRef.current) {
+          labelsLayerRef.current.style.visibility = 'hidden';
+        }
+        if (!isXrPresenting) {
+          if (isSoftwareGl) {
+            afterDraw(tick);
+          } else {
+            frameId = requestAnimationFrame(tick);
+          }
+        }
+        return;
+      }
 
       // Global scene lighting environment preset & dynamic ray-traced shadow controls
       const lightTargets = resolveLightingRigTargets(
@@ -10306,12 +10488,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const isolationState = computeOrreryIsolationState({
         realSizeActive: Boolean(activeRealSizeShowcase),
         interiorDiveActive: Boolean(activeInteriorDive),
+        surfaceWalkActive: Boolean(activeSurfaceWalk),
       });
-      const activeIsolatedScene = activeRealSizeShowcase
-        ? activeRealSizeShowcase.scene
-        : activeInteriorDive
-          ? activeInteriorDive.scene
-          : null;
+      const activeIsolatedScene = activeSurfaceWalk
+        ? activeSurfaceWalk.scene
+        : activeRealSizeShowcase
+          ? activeRealSizeShowcase.scene
+          : activeInteriorDive
+            ? activeInteriorDive.scene
+            : null;
 
       // Isolate close-up followed spacecraft to render post-bloom/flare so solar bloom
       // never washes out fine metallic/solar-array detail while leaving distant Sun optics untouched.
@@ -13129,6 +13314,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
+      // During Moon surface walk, check 3D XR "Back to orbit" button
+      if (activeSurfaceWalk) {
+        const hitAction = activeSurfaceWalk.raycastXrAction(xrRaycaster.ray);
+        if (hitAction === 'back-to-orbit') {
+          propsRef.current.onExitSurfaceWalk?.();
+        }
+        return;
+      }
+
       // During Real size showcase or Planet/Moon interior dive, only XR menu and info panel are interactive
       if (activeRealSizeShowcase || activeInteriorDive) {
         return;
@@ -13844,11 +14038,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const captureCompositedPng = (): { dataUrl: string; aspectRatio: number } | null => {
       if (disposed) return null;
-      const captureScene = activeRealSizeShowcase
-        ? activeRealSizeShowcase.scene
-        : activeInteriorDive
-          ? activeInteriorDive.scene
-          : null;
+      const captureScene = activeSurfaceWalk
+        ? activeSurfaceWalk.scene
+        : activeRealSizeShowcase
+          ? activeRealSizeShowcase.scene
+          : activeInteriorDive
+            ? activeInteriorDive.scene
+            : null;
       if (captureScene) {
         renderer.setRenderTarget(null);
         renderer.render(captureScene, camera);
@@ -13950,6 +14146,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       xrComfortFade.dispose();
       if (xrRig.parent !== scene) {
         scene.add(xrRig);
+      }
+      if (activeSurfaceWalk) {
+        activeSurfaceWalk.dispose();
+        activeSurfaceWalk = null;
       }
       if (activeInteriorDive) {
         activeInteriorDive.dispose();
