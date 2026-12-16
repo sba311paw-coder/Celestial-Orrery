@@ -405,9 +405,12 @@ import {
 } from '../data/vrEnvironments';
 import { CELESTIAL_SPHERE_MARKERS } from '../data/celestialCoordinates';
 import {
+  type CalmPlanetSpinState,
   computeMoonLocalRotationRad,
   computeSiderealRotationRad,
+  createCalmPlanetSpinState,
   getMoonSiderealRotationHours,
+  stepCalmPlanetSpin,
 } from '../three/rotationCycleOverlay';
 import {
   DEFAULT_STAR_CLUSTER_OPTIONS,
@@ -718,6 +721,7 @@ const _quatA = new THREE.Quaternion();
 const _trailDepthRange: TrailDepthDecayRange = { near: 15, far: 180 };
 const _velDir = { x: 0, y: 0, z: 0 };
 const _velTip = new THREE.Vector3();
+const _planetCalmSpinStates = new WeakMap<THREE.Object3D, CalmPlanetSpinState>();
 const _xrCamWorldPos = new THREE.Vector3();
 const _xrRayOrigin = new THREE.Vector3();
 const _xrRayDir = new THREE.Vector3();
@@ -5716,16 +5720,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           appendOrbitalTrailPoint(bp.trail, kState.x, kState.y, kState.z);
         }
 
-        // Actual sidereal axial spin physics (evaluated at effective retarded epoch when Light Delay is active)
-        const spinRad = computeSiderealRotationRad(effectiveSimDays, bp.data.rotationPeriodHours);
-        bp.surfaceMesh.rotation.y = spinRad;
-        if (bp.cloudMesh) {
-          bp.cloudMesh.rotation.y = computeSiderealRotationRad(
-            effectiveSimDays,
-            bp.data.rotationPeriodHours / 1.04
-          );
+        // Sidereal axial spin (capped calmly close up at ~1 turn/20 s; exact when paused, slow, or far away)
+        let calmSpinState = _planetCalmSpinStates.get(bp.root);
+        if (!calmSpinState) {
+          calmSpinState = createCalmPlanetSpinState();
+          _planetCalmSpinStates.set(bp.root, calmSpinState);
         }
-        bp.rotationOverlay.update(kState.x, kState.y, kState.z, spinRad, rotationVis);
+        const calmSpin = stepCalmPlanetSpin(calmSpinState, {
+          effectiveSimDays,
+          rotationPeriodHours: bp.data.rotationPeriodHours,
+          dt,
+          isPlaying: playing,
+          cameraDistanceScene: _camWorldPos.distanceTo(bp.root.position),
+          planetVisualRadiusScene: bp.data.visualRadius,
+        });
+        bp.surfaceMesh.rotation.y = calmSpin.surfaceRad;
+        if (bp.cloudMesh) {
+          bp.cloudMesh.rotation.y = calmSpin.cloudRad;
+        }
+        bp.rotationOverlay.update(kState.x, kState.y, kState.z, calmSpin.surfaceRad, rotationVis);
 
         // Moons, sidereal moon spin, world-space moon trails & eclipse detector
         const moonOccSlots = bp.planetShadowUniforms.uMoonOccluders.value;

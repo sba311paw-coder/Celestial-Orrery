@@ -83,6 +83,230 @@ export function computeMoonLocalRotationRad(
   return frac * Math.PI * 2;
 }
 
+export const CALM_PLANET_SPIN_PERIOD_SEC = 20;
+export const CALM_PLANET_SPIN_MAX_RAD_PER_SEC = (Math.PI * 2) / CALM_PLANET_SPIN_PERIOD_SEC;
+export const CALM_SPIN_CLOSE_NEAR_MULT = 10;
+export const CALM_SPIN_CLOSE_FAR_MULT = 18;
+export const CALM_SPIN_MIN_NEAR_DIST = 6.0;
+export const CALM_SPIN_MIN_FAR_DIST = 11.0;
+
+export interface CalmPlanetSpinState {
+  initialized: boolean;
+  lastEffectiveSimDays: number;
+  displayedSurfaceRad: number;
+  displayedCloudRad: number;
+}
+
+export function createCalmPlanetSpinState(): CalmPlanetSpinState {
+  return {
+    initialized: false,
+    lastEffectiveSimDays: 0,
+    displayedSurfaceRad: 0,
+    displayedCloudRad: 0,
+  };
+}
+
+function wrapAngleZeroToTwoPi(rad: number): number {
+  const twoPi = Math.PI * 2;
+  const mod = rad % twoPi;
+  return mod < 0 ? mod + twoPi : mod;
+}
+
+function shortestSignedAngleDiffRad(targetRad: number, currentRad: number): number {
+  const twoPi = Math.PI * 2;
+  let diff = (targetRad - currentRad) % twoPi;
+  if (diff > Math.PI) diff -= twoPi;
+  if (diff < -Math.PI) diff += twoPi;
+  return diff;
+}
+
+/**
+ * Smoothly blends between 1.0 (close up to planet) and 0.0 (far away) using planet
+ * visual radius so the close-up spin cap activates/deactivates with zero sudden jump.
+ */
+export function computeCloseUpSpinBlend(
+  cameraDistanceScene: number,
+  planetVisualRadiusScene: number
+): number {
+  if (!Number.isFinite(cameraDistanceScene) || cameraDistanceScene < 0) return 0;
+  const safeR = Math.max(0.25, Number.isFinite(planetVisualRadiusScene) ? planetVisualRadiusScene : 1);
+  const nearDist = Math.max(CALM_SPIN_MIN_NEAR_DIST, safeR * CALM_SPIN_CLOSE_NEAR_MULT);
+  const farDist = Math.max(CALM_SPIN_MIN_FAR_DIST, safeR * CALM_SPIN_CLOSE_FAR_MULT);
+  if (cameraDistanceScene >= farDist) return 0;
+  if (cameraDistanceScene <= nearDist) return 1;
+  const t = (farDist - cameraDistanceScene) / (farDist - nearDist);
+  return t * t * (3 - 2 * t);
+}
+
+function stepSingleCalmSpinAngle(params: {
+  prevRad: number;
+  deltaSimDays: number;
+  effectiveSimDays: number;
+  rotationPeriodHours: number;
+  dt: number;
+  isPlaying: boolean;
+  closeBlend: number;
+  maxCalmRadPerSec: number;
+}): number {
+  const {
+    prevRad,
+    deltaSimDays,
+    effectiveSimDays,
+    rotationPeriodHours,
+    dt,
+    isPlaying,
+    closeBlend,
+    maxCalmRadPerSec,
+  } = params;
+  const trueAngle = computeSiderealRotationRad(effectiveSimDays, rotationPeriodHours);
+  if (
+    !isPlaying ||
+    !Number.isFinite(dt) ||
+    dt <= 0 ||
+    !Number.isFinite(rotationPeriodHours) ||
+    Math.abs(rotationPeriodHours) < 1e-4
+  ) {
+    return trueAngle;
+  }
+
+  const twoPi = Math.PI * 2;
+  const trueStepRad = ((deltaSimDays * 24) / rotationPeriodHours) * twoPi;
+  const calmMaxStep = maxCalmRadPerSec * dt;
+  const absTrueStep = Math.abs(trueStepRad);
+  const effectiveMaxStep =
+    closeBlend >= 1
+      ? calmMaxStep
+      : closeBlend <= 0
+        ? absTrueStep
+        : absTrueStep + (calmMaxStep - absTrueStep) * closeBlend;
+  const stepMag = Math.min(absTrueStep, effectiveMaxStep);
+  const clampedStep = Math.sign(trueStepRad) * stepMag;
+  let next = wrapAngleZeroToTwoPi(prevRad + clampedStep);
+
+  const phaseError = shortestSignedAngleDiffRad(trueAngle, next);
+  if (closeBlend <= 0) {
+    if (Math.abs(phaseError) <= 1e-3) {
+      return trueAngle;
+    }
+    const catchUpAlpha = Math.min(1, 1 - Math.exp(-8 * dt));
+    return wrapAngleZeroToTwoPi(next + phaseError * catchUpAlpha);
+  }
+
+  if (closeBlend < 1) {
+    const zoomOutPull = (1 - closeBlend) * Math.min(1, 1 - Math.exp(-6 * dt));
+    next = wrapAngleZeroToTwoPi(next + phaseError * zoomOutPull);
+  }
+
+  const spareBudget = Math.max(0, calmMaxStep - Math.abs(clampedStep));
+  if (spareBudget > 0) {
+    const remainingErr = shortestSignedAngleDiffRad(trueAngle, next);
+    if (Math.abs(remainingErr) <= spareBudget) {
+      next = trueAngle;
+    } else {
+      next = wrapAngleZeroToTwoPi(next + Math.sign(remainingErr) * spareBudget);
+    }
+  }
+
+  return next;
+}
+
+export interface StepCalmPlanetSpinParams {
+  effectiveSimDays: number;
+  rotationPeriodHours: number;
+  dt: number;
+  isPlaying: boolean;
+  cameraDistanceScene: number;
+  planetVisualRadiusScene: number;
+}
+
+export interface StepCalmPlanetSpinResult {
+  surfaceRad: number;
+  cloudRad: number;
+  closeBlend: number;
+  isCapped: boolean;
+}
+
+/**
+ * Advances a planet's visible surface (and night-lights) and cloud rotation angles.
+ * Close up, spin never exceeds ~1 turn every 20 s regardless of time speed, while paused
+ * or slow speeds show exact sidereal angles and far-away planets remain unaffected.
+ */
+export function stepCalmPlanetSpin(
+  state: CalmPlanetSpinState,
+  params: StepCalmPlanetSpinParams
+): StepCalmPlanetSpinResult {
+  const {
+    effectiveSimDays,
+    rotationPeriodHours,
+    dt,
+    isPlaying,
+    cameraDistanceScene,
+    planetVisualRadiusScene,
+  } = params;
+  const closeBlend = computeCloseUpSpinBlend(cameraDistanceScene, planetVisualRadiusScene);
+  const cloudPeriodHours = rotationPeriodHours / 1.04;
+  const trueSurfaceRad = computeSiderealRotationRad(effectiveSimDays, rotationPeriodHours);
+  const trueCloudRad = computeSiderealRotationRad(effectiveSimDays, cloudPeriodHours);
+
+  if (
+    !state.initialized ||
+    !isPlaying ||
+    !Number.isFinite(dt) ||
+    dt <= 0 ||
+    !Number.isFinite(rotationPeriodHours) ||
+    Math.abs(rotationPeriodHours) < 1e-4
+  ) {
+    state.initialized = true;
+    state.lastEffectiveSimDays = effectiveSimDays;
+    state.displayedSurfaceRad = trueSurfaceRad;
+    state.displayedCloudRad = trueCloudRad;
+    return {
+      surfaceRad: trueSurfaceRad,
+      cloudRad: trueCloudRad,
+      closeBlend,
+      isCapped: false,
+    };
+  }
+
+  const deltaSimDays = effectiveSimDays - state.lastEffectiveSimDays;
+  const surfaceRad = stepSingleCalmSpinAngle({
+    prevRad: state.displayedSurfaceRad,
+    deltaSimDays,
+    effectiveSimDays,
+    rotationPeriodHours,
+    dt,
+    isPlaying,
+    closeBlend,
+    maxCalmRadPerSec: CALM_PLANET_SPIN_MAX_RAD_PER_SEC,
+  });
+  const cloudRad = stepSingleCalmSpinAngle({
+    prevRad: state.displayedCloudRad,
+    deltaSimDays,
+    effectiveSimDays,
+    rotationPeriodHours: cloudPeriodHours,
+    dt,
+    isPlaying,
+    closeBlend,
+    maxCalmRadPerSec: CALM_PLANET_SPIN_MAX_RAD_PER_SEC * 1.04,
+  });
+
+  const trueSurfaceStep = Math.abs(
+    ((deltaSimDays * 24) / rotationPeriodHours) * Math.PI * 2
+  );
+  const isCapped = closeBlend > 0 && trueSurfaceStep > CALM_PLANET_SPIN_MAX_RAD_PER_SEC * dt;
+
+  state.lastEffectiveSimDays = effectiveSimDays;
+  state.displayedSurfaceRad = surfaceRad;
+  state.displayedCloudRad = cloudRad;
+
+  return {
+    surfaceRad,
+    cloudRad,
+    closeBlend,
+    isCapped,
+  };
+}
+
 /**
  * Builds the 3D Day/Night Terminator & Sidereal Spin Frame overlay for a planet:
  * - `sunLockedGroup`: attaches to `planet.root` (orients +Z toward host star for exact day/night terminator, nightside hemisphere veil & subsolar noon beacon).
