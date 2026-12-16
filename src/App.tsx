@@ -18,6 +18,7 @@ import type {
   SurfaceWalkCommandBridge,
   SurfaceWalkTelemetry,
 } from './surface/surfaceTypes';
+import { isGlobalShortcutPausedDuringSurfaceWalk } from './surface/surfaceWalkKeys';
 import {
   Activity,
   ArrowLeftRight,
@@ -4642,6 +4643,10 @@ export default function App() {
         return;
       }
 
+      if (isGlobalShortcutPausedDuringSurfaceWalk(surfaceWalkBodyId, e.key)) {
+        return;
+      }
+
       if (e.key === '?') {
         e.preventDefault();
         setExportModalOpen(false);
@@ -6993,6 +6998,14 @@ export default function App() {
               if (typeof next === 'boolean') {
                 setSurfaceWalkTelemetry((prev) =>
                   prev ? { ...prev, starsVisible: next } : prev
+                );
+              }
+            }}
+            onToggleApollo11Light={() => {
+              const next = surfaceWalkCommandRef.current?.toggleApollo11Light();
+              if (typeof next === 'boolean') {
+                setSurfaceWalkTelemetry((prev) =>
+                  prev ? { ...prev, apollo11LightActive: next } : prev
                 );
               }
             }}

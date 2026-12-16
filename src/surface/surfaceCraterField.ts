@@ -23,6 +23,17 @@ export interface SurfaceTerrainField {
   craters: readonly LunarCraterSpec[];
   groundHeightAt: (x: number, z: number) => number;
   localReliefAt: (x: number, z: number) => number;
+  /** Returns 0..1 darkening weight for fresh crater bowls & ejecta aprons. */
+  craterDarkeningAt: (x: number, z: number) => number;
+  /** Evaluates ground height restricted to craters overlapping a rectangular box (fast detail rebuild). */
+  collectCratersInBox: (
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    out: LunarCraterSpec[]
+  ) => void;
+  groundHeightWithSubsetAt: (x: number, z: number, subset: readonly LunarCraterSpec[]) => number;
   groundNormalAt: (x: number, z: number, out?: { x: number; y: number; z: number }) => {
     x: number;
     y: number;
@@ -42,7 +53,7 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
-/** Smooth 2D value-noise helper for natural mare micro-undulations. */
+/** Smooth 2D value-noise helper for natural non-periodic mare undulations. */
 function hash2(ix: number, iz: number): number {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -69,47 +80,48 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 
 /**
  * Generates craters following a lunar mare cumulative power-law SFD N(>D) ∝ D^(-beta),
- * plus notable Apollo 11 Tranquility Base landmarks (West Crater & Little West Crater
- * inspired rim features at authentic scale/distance).
+ * plus historic Apollo 11 Tranquility Base craters placed from mission maps:
+ * - Little West Crater (~33 m wide, ~60 m east of LM)
+ * - West Crater (~190 m wide, ~400 m east of LM)
  */
 export function generateLunarCraterCatalog(patchHalfExtentM: number): LunarCraterSpec[] {
   const rng = createSeededRng(19690720);
   const craters: LunarCraterSpec[] = [];
 
-  // Historic Apollo 11 context craters:
-  // "Little West Crater" ~55 m East of LM (~30 m diameter, 4-5 m deep, inspiring Armstrong's final hover)
-  craters.push({
-    x: 52,
-    z: 8,
+  // Historic Apollo 11 landmarks (+X is East, -Z is North):
+  // Little West Crater: ~33 m wide (radius 16.5 m), ~60 m east of LM
+  const littleWest: LunarCraterSpec = {
+    x: 60,
+    z: 0,
     radiusM: 16.5,
-    depthM: 3.1,
-    rimHeightM: 0.72,
+    depthM: 3.6,
+    rimHeightM: 0.86,
     rimWidthM: 6.5,
     floorFlatness: 0.22,
-  });
-  // "Double Crater" / medium mare crater West-Southwest
-  craters.push({
+  };
+  // West Crater: ~190 m wide (radius 95 m), ~400 m east of LM
+  const westCrater: LunarCraterSpec = {
+    x: 400,
+    z: 0,
+    radiusM: 95.0,
+    depthM: 18.0,
+    rimHeightM: 3.6,
+    rimWidthM: 30.0,
+    floorFlatness: 0.26,
+  };
+  // Double / medium mare crater West-Southwest
+  const doubleCrater: LunarCraterSpec = {
     x: -95,
     z: 42,
     radiusM: 22.0,
-    depthM: 3.9,
-    rimHeightM: 0.9,
+    depthM: 4.1,
+    rimHeightM: 0.94,
     rimWidthM: 8.5,
-    floorFlatness: 0.25,
-  });
-  // "West Crater" boulder-strewn crater ~450 m East
-  craters.push({
-    x: 420,
-    z: -35,
-    radiusM: 92.0,
-    depthM: 14.5,
-    rimHeightM: 3.1,
-    rimWidthM: 30.0,
-    floorFlatness: 0.28,
-  });
+    floorFlatness: 0.24,
+  };
 
-  // Power-law population tiers so inner foot-level resolution has crisp small craters
-  // while mid & outer rings carry realistic larger mare craters to the horizon.
+  craters.push(littleWest, westCrater, doubleCrater);
+
   const addPowerLawTier = (
     count: number,
     minRadiusM: number,
@@ -120,29 +132,33 @@ export function generateLunarCraterCatalog(patchHalfExtentM: number): LunarCrate
   ) => {
     const rMinRatio = Math.pow(minRadiusM / maxRadiusM, beta);
     for (let i = 0; i < count; i++) {
-      // Inverse CDF of truncated power law
       const u = rng();
       const radiusM = minRadiusM * Math.pow(1 - u * (1 - rMinRatio), -1 / beta);
       const angle = rng() * Math.PI * 2;
-      // Uniform-by-area distribution in annulus [minDistM, maxDistM]
       const distSq =
         minDistM * minDistM + rng() * (maxDistM * maxDistM - minDistM * minDistM);
       const dist = Math.sqrt(distSq);
       const x = Math.cos(angle) * dist;
       const z = Math.sin(angle) * dist;
 
-      // Keep a gentle clear landing pad within 7.5 m of LM origin (0,0) and around Flag/EASEP
-      const minClear = radiusM + 7.5;
-      if (dist < minClear) continue;
-      // Keep Flag (~ -8, -5) and EASEP (~ -15, 11) walkable without deep pits
-      if (Math.hypot(x + 8, z + 5) < radiusM + 2.5) continue;
-      if (Math.hypot(x + 15, z - 11) < radiusM + 3.0) continue;
+      // Keep landing pad clear within 7.5 m of LM origin, plus Flag, EASEP, & astronaut spawn
+      if (dist < radiusM + 7.5) continue;
+      if (Math.hypot(x + 6.8, z + 4.2) < radiusM + 2.4) continue;
+      if (Math.hypot(x + 15.0, z - 11.2) < radiusM + 3.2) continue;
+      if (Math.hypot(x, z - 11.5) < radiusM + 2.2) continue;
 
-      // Fresh lunar simple-crater depth/diameter ~ 0.16..0.20, slightly degraded by age
-      const freshness = 0.55 + rng() * 0.45;
-      const depthM = radiusM * 0.34 * freshness;
-      const rimHeightM = radiusM * 0.072 * freshness;
-      const rimWidthM = Math.max(1.2, radiusM * 0.48);
+      // Preserve Little West (~60 m E) and West Crater (~400 m E) shapes cleanly
+      if (radiusM > 2.5 && Math.hypot(x - littleWest.x, z - littleWest.z) < radiusM + littleWest.radiusM * 0.92) {
+        continue;
+      }
+      if (radiusM > 8.0 && Math.hypot(x - westCrater.x, z - westCrater.z) < radiusM + westCrater.radiusM * 0.85) {
+        continue;
+      }
+
+      const freshness = 0.62 + rng() * 0.38;
+      const depthM = radiusM * 0.36 * freshness;
+      const rimHeightM = radiusM * 0.078 * freshness;
+      const rimWidthM = Math.max(1.1, radiusM * 0.46);
 
       craters.push({
         x,
@@ -151,24 +167,21 @@ export function generateLunarCraterCatalog(patchHalfExtentM: number): LunarCrate
         depthM,
         rimHeightM,
         rimWidthM,
-        floorFlatness: 0.15 + rng() * 0.2,
+        floorFlatness: 0.14 + rng() * 0.2,
       });
     }
   };
 
-  // Near-field dense small craters (0.7 m - 6 m radius within 260 m)
-  addPowerLawTier(115, 0.75, 6.2, 260, 8.5, 2.15);
-  // Mid-field craters (4 m - 36 m radius within 1,100 m)
-  addPowerLawTier(95, 4.2, 36.0, 1100, 34, 2.1);
-  // Far-field large mare craters visible near and on the horizon (22 m - 185 m radius)
-  addPowerLawTier(65, 22.0, 185.0, Math.max(1500, patchHalfExtentM - 150), 220, 2.05);
+  // Near-field dense small craters (0.75 m - 6.5 m radius within 180 m -> sharp 1.5 m - 13 m craters!)
+  addPowerLawTier(150, 0.75, 6.5, 180, 8.5, 2.05);
+  // Mid-field 5 m - 22 m radius craters (10 m - 44 m diameter) around 32 - 480 m
+  addPowerLawTier(75, 5.0, 22.0, 480, 32, 2.05);
+  // Outer horizon mare craters (22 m - 185 m radius)
+  addPowerLawTier(65, 22.0, 185.0, Math.max(1500, patchHalfExtentM - 150), 240, 2.05);
 
   return craters;
 }
 
-/**
- * Evaluates a single crater's signed height contribution at squared radial distance rSq.
- */
 function evalCraterHeight(crater: LunarCraterSpec, dx: number, dz: number): number {
   const outerBound = crater.radiusM + crater.rimWidthM * 1.65;
   const distSq = dx * dx + dz * dz;
@@ -178,17 +191,33 @@ function evalCraterHeight(crater: LunarCraterSpec, dx: number, dz: number): numb
   const normR = r / crater.radiusM;
 
   if (normR < 1.0) {
-    // Bowl profile with slight flat floor
     const t = Math.max(0, (normR - crater.floorFlatness) / (1 - crater.floorFlatness));
     const bowl = -crater.depthM * (1 - t * t);
-    // Smooth transition into raised rim right at normR -> 1
-    const rimBlend = smoothstep(0.76, 1.0, normR) * crater.rimHeightM;
+    const rimBlend = smoothstep(0.75, 1.0, normR) * crater.rimHeightM;
     return bowl + rimBlend;
   }
 
-  // Ejecta rim apron decaying exponentially outside radiusM
   const rimDist = (r - crater.radiusM) / crater.rimWidthM;
   return crater.rimHeightM * Math.exp(-rimDist * rimDist * 2.2);
+}
+
+/**
+ * Evaluates gentle non-periodic Mare Tranquillitatis topographic swells (no striped grid pattern).
+ */
+function evalMareSwell(x: number, z: number): number {
+  // Rotated coordinates avoid axis-aligned grid artifacts
+  const rx1 = x * 0.866 - z * 0.5;
+  const rz1 = x * 0.5 + z * 0.866;
+  const rx2 = x * 0.643 + z * 0.766;
+  const rz2 = -x * 0.766 + z * 0.643;
+  const swell =
+    (smoothNoise2(rx1 * 0.0031 + 11.3, rz1 * 0.0031 - 4.7) - 0.5) * 2.5 +
+    (smoothNoise2(rx2 * 0.015 - 3.1, rz2 * 0.015 + 7.4) - 0.5) * 0.48 +
+    (smoothNoise2(rx1 * 0.062 + 2.9, rz2 * 0.062 - 1.8) - 0.5) * 0.1;
+
+  const distFromOrigin = Math.hypot(x, z);
+  const padWeight = smoothstep(3.2, 8.5, distFromOrigin);
+  return swell * (0.25 + 0.75 * padWeight);
 }
 
 /**
@@ -201,13 +230,12 @@ export function createLunarTerrainField(
 ): SurfaceTerrainField {
   const craters = generateLunarCraterCatalog(patchHalfExtentM);
 
-  // Spatial bounding grid speeds up `groundHeightAt` dramatically during mesh build & walking
   const innerRadiusCutoff = 30;
   const localCraters: LunarCraterSpec[] = [];
   const distantCraters: LunarCraterSpec[] = [];
   for (let i = 0; i < craters.length; i++) {
     const c = craters[i];
-    if (c.radiusM <= innerRadiusCutoff && Math.hypot(c.x, c.z) < 400) {
+    if (c.radiusM <= innerRadiusCutoff && Math.hypot(c.x, c.z) < 520) {
       localCraters.push(c);
     } else {
       distantCraters.push(c);
@@ -217,18 +245,9 @@ export function createLunarTerrainField(
   const invTwoR = 1 / (2 * Math.max(1000, bodyRadiusM));
 
   const localReliefAt = (x: number, z: number): number => {
-    // Broad Mare Tranquillitatis basaltic swells + subtle micro-relief
-    const swell =
-      (smoothNoise2(x * 0.0032 + 11.3, z * 0.0032 - 4.7) - 0.5) * 2.6 +
-      (smoothNoise2(x * 0.018 - 3.1, z * 0.018 + 7.4) - 0.5) * 0.55 +
-      (smoothNoise2(x * 0.14 + 2.9, z * 0.14 - 1.8) - 0.5) * 0.09;
-
-    // Gentle landing pad flattening within 5.5 m of LM origin so all 4 footpads touch cleanly
+    let h = evalMareSwell(x, z);
     const distFromOrigin = Math.hypot(x, z);
-    const padWeight = smoothstep(3.2, 8.5, distFromOrigin);
-    let h = swell * (0.25 + 0.75 * padWeight);
-
-    if (distFromOrigin < 460) {
+    if (distFromOrigin < 560) {
       for (let i = 0; i < localCraters.length; i++) {
         const c = localCraters[i];
         h += evalCraterHeight(c, x - c.x, z - c.z);
@@ -242,10 +261,64 @@ export function createLunarTerrainField(
   };
 
   const groundHeightAt = (x: number, z: number): number => {
-    const relief = localReliefAt(x, z);
-    // Real lunar spherical curvature drop-off: -(x^2 + z^2) / (2 * R_moon)
-    const curvatureDrop = -(x * x + z * z) * invTwoR;
-    return relief + curvatureDrop;
+    return localReliefAt(x, z) - (x * x + z * z) * invTwoR;
+  };
+
+  const collectCratersInBox = (
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    out: LunarCraterSpec[]
+  ) => {
+    out.length = 0;
+    for (let i = 0; i < craters.length; i++) {
+      const c = craters[i];
+      const pad = c.radiusM + c.rimWidthM * 1.7;
+      if (
+        c.x + pad >= minX &&
+        c.x - pad <= maxX &&
+        c.z + pad >= minZ &&
+        c.z - pad <= maxZ
+      ) {
+        out.push(c);
+      }
+    }
+  };
+
+  const groundHeightWithSubsetAt = (
+    x: number,
+    z: number,
+    subset: readonly LunarCraterSpec[]
+  ): number => {
+    let h = evalMareSwell(x, z);
+    for (let i = 0; i < subset.length; i++) {
+      const c = subset[i];
+      h += evalCraterHeight(c, x - c.x, z - c.z);
+    }
+    return h - (x * x + z * z) * invTwoR;
+  };
+
+  const craterDarkeningAt = (x: number, z: number): number => {
+    let dark = 0;
+    for (let i = 0; i < craters.length; i++) {
+      const c = craters[i];
+      const maxR = c.radiusM + c.rimWidthM * 1.25;
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= maxR * maxR) continue;
+      const r = Math.sqrt(dSq);
+      const norm = r / c.radiusM;
+      const rimRatio = (r - c.radiusM) / Math.max(0.8, c.rimWidthM);
+      // Bowls slightly darker & fresh rim ejecta noticeably darker than undisturbed mare dust
+      const w =
+        norm < 1.0
+          ? 0.24 * (1 - norm * 0.55)
+          : 0.28 * Math.exp(-rimRatio * rimRatio * 2.4);
+      if (w > dark) dark = w;
+    }
+    return Math.min(0.35, dark);
   };
 
   const groundNormalAt = (
@@ -273,6 +346,9 @@ export function createLunarTerrainField(
     craters,
     groundHeightAt,
     localReliefAt,
+    craterDarkeningAt,
+    collectCratersInBox,
+    groundHeightWithSubsetAt,
     groundNormalAt,
   };
 }

@@ -42,6 +42,8 @@ export interface SurfaceSiteSpec {
   globalMapUrl: string;
   /** Attribution & provenance line rendered in the surface HUD. */
   attributionLine: string;
+  /** Additional crater placement attribution shown alongside main terrain provenance. */
+  craterAttributionLine?: string;
 }
 
 export interface SurfaceWalkTelemetry {
@@ -50,6 +52,7 @@ export interface SurfaceWalkTelemetry {
   coordinatesLabel: string;
   landingDateLabel: string;
   attributionLine: string;
+  craterAttributionLine?: string;
   phase: 'descending' | 'surface' | 'ascending';
   /** Current altitude above local ground in meters (0 when walking on surface). */
   altitudeM: number;
@@ -71,6 +74,10 @@ export interface SurfaceWalkTelemetry {
   isAirborne: boolean;
   /** Current stars toggle visibility in sky. */
   starsVisible: boolean;
+  /** True when the user switched on the fixed ~10 deg Apollo 11 morning sun override. */
+  apollo11LightActive: boolean;
+  /** True when true simulation epoch puts Tranquility Base in lunar night. */
+  isLunarNight: boolean;
 }
 
 export interface SurfaceWalkControlsInput {
@@ -83,6 +90,7 @@ export interface SurfaceWalkCommandBridge {
   skipToSurface: () => void;
   triggerBounce: () => void;
   toggleStars: () => boolean;
+  toggleApollo11Light: () => boolean;
   requestBackToOrbit: () => void;
   setTouchMoveVector: (x: number, y: number) => void;
   addLookDelta: (dxPx: number, dyPx: number) => void;

@@ -4,7 +4,11 @@ import {
   computeLunarSurfaceSkyState,
   LunarSurfaceSkyState,
 } from '../../surface/surfaceAstronomy';
-import { createLunarTerrainField, SurfaceTerrainField } from '../../surface/surfaceCraterField';
+import {
+  createLunarTerrainField,
+  LunarCraterSpec,
+  SurfaceTerrainField,
+} from '../../surface/surfaceCraterField';
 import {
   AstronautLocomotionState,
   createInitialAstronautState,
@@ -21,8 +25,19 @@ import {
   SurfaceWalkCommandBridge,
   SurfaceWalkTelemetry,
 } from '../../surface/surfaceTypes';
+import { isSurfaceWalkMovementCode } from '../../surface/surfaceWalkKeys';
 import { Apollo11HardwareHandle, buildApollo11SiteHardware } from './apollo11Hardware';
 import { buildLunarSkyDome, LunarSkyDomeHandle } from './lunarSkyDome';
+
+export const SHADOW_HALF_EXTENT_M = 150;
+export const APOLLO11_SUN_ELEVATION_DEG = 10;
+
+export interface DetailLayerParams {
+  halfExtentM: number;
+  coreHalfExtentM: number;
+  segments: number;
+  stepM: number;
+}
 
 export interface MoonSurfaceExperienceOptions {
   system: StarSystemData;
@@ -50,78 +65,186 @@ export interface MoonSurfaceExperienceHandle {
   }) => void;
   raycastXrAction: (ray: THREE.Ray) => 'back-to-orbit' | 'bounce' | null;
   getCameraSnapshotForDebug?: () => { x: number; y: number; z: number; phase: string };
+  getGroundDebugSnapshot?: () => {
+    detailCenterX: number;
+    detailCenterZ: number;
+    detailStepM: number;
+    shadowHalfExtentM: number;
+    apollo11LightActive: boolean;
+    terrainCastShadow: boolean;
+    detailCastShadow: boolean;
+    sunLightColorHex: number;
+    soilMaterialColorHex: number;
+  };
   dispose: () => void;
 }
 
-/** Smoothly warps normalized [-1, 1] grid coordinate to [-halfExtent, +halfExtent] with ~1.3 m spacing at center. */
+/**
+ * Returns the fixed Apollo 11 EVA lighting direction: ~10 deg above the eastern horizon
+ * (+X East, slight -Z North matching 20 July 1969 morning azimuth ~84 deg).
+ */
+export function computeApollo11SunDirLocal(): { x: number; y: number; z: number } {
+  const elevRad = (APOLLO11_SUN_ELEVATION_DEG * Math.PI) / 180;
+  const cosEl = Math.cos(elevRad);
+  const azRad = (84 * Math.PI) / 180;
+  const x = cosEl * Math.sin(azRad);
+  const y = Math.sin(elevRad);
+  const z = -cosEl * Math.cos(azRad);
+  const len = Math.hypot(x, y, z) || 1;
+  return { x: x / len, y: y / len, z: z / len };
+}
+
+/**
+ * Computes walker-centered fine detail terrain grid dimensions (<= 1.0 m vertex spacing).
+ * Scales down gracefully on software / weak GPUs while preserving crisp ~1 m craters.
+ */
+export function computeDetailLayerParams(isSoftwareGl: boolean): DetailLayerParams {
+  if (isSoftwareGl) {
+    const halfExtentM = 76;
+    const segments = 152;
+    return {
+      halfExtentM,
+      coreHalfExtentM: 64,
+      segments,
+      stepM: (halfExtentM * 2) / segments,
+    };
+  }
+  const halfExtentM = 150;
+  const segments = 312;
+  return {
+    halfExtentM,
+    coreHalfExtentM: 132,
+    segments,
+    stepM: (halfExtentM * 2) / segments,
+  };
+}
+
+/** Smoothly warps normalized [-1, 1] grid coordinate to [-halfExtent, +halfExtent] for horizon continuity. */
 function warpTerrainCoord(u: number, halfExtentM: number): number {
-  const linearShare = 155 / halfExtentM;
+  const linearShare = 175 / halfExtentM;
   const polyShare = 1 - linearShare;
   const u2 = u * u;
   return halfExtentM * (linearShare * u + polyShare * u * u2 * u2);
 }
 
-/** Creates high-detail tiled lunar regolith albedo + micro-bump textures (albedo ~0.12 linear). */
-function createRegolithTextures(maxAnisotropy: number): {
-  albedoMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
-  const size = 256;
-  const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = size;
-  albedoCanvas.height = size;
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
+interface RegolithShaderUniforms {
+  uSunDirWorld: { value: THREE.Vector3 };
+  uDetailBounds: { value: THREE.Vector4 };
+  uDetailActive: { value: number };
+}
 
-  const aCtx = albedoCanvas.getContext('2d');
-  const bCtx = bumpCanvas.getContext('2d');
-  if (aCtx && bCtx) {
-    const aImg = aCtx.createImageData(size, size);
-    const bImg = bCtx.createImageData(size, size);
-    let s = 196907;
-    const nextRand = () => {
-      s = (s * 1664525 + 1013904223) >>> 0;
-      return s / 4294967296;
-    };
-    for (let i = 0; i < size * size; i++) {
-      const grain = nextRand();
-      const fineSpeck = nextRand() > 0.96 ? (nextRand() - 0.5) * 32 : 0;
-      // Albedo ~0.12 linear corresponds to ~#61646a sRGB (~97-106 / 255) before directional lighting
-      const baseGrey = Math.max(58, Math.min(148, Math.round(92 + (grain - 0.5) * 26 + fineSpeck)));
-      const bumpVal = Math.max(0, Math.min(255, Math.round(128 + (grain - 0.5) * 150 + fineSpeck * 1.4)));
-      const idx = i * 4;
-      aImg.data[idx] = baseGrey;
-      aImg.data[idx + 1] = baseGrey + 1;
-      aImg.data[idx + 2] = baseGrey + 3;
-      aImg.data[idx + 3] = 255;
+/**
+ * Augments a neutral-warm lunar MeshStandardMaterial with seamless world-space multi-scale
+ * regolith micro-texture (zero UV tiling/ripples), micro-normal slope grain, and
+ * lunar sunward/cross-sun brightness response (no flat uniform shade).
+ */
+function applyLunarRegolithShader(
+  mat: THREE.MeshStandardMaterial,
+  uniforms: RegolithShaderUniforms,
+  isCoarseLayer: boolean
+): void {
+  mat.customProgramCacheKey = () => (isCoarseLayer ? 'lunar-regolith-coarse-v1' : 'lunar-regolith-fine-v1');
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSunDirWorld = uniforms.uSunDirWorld;
+    shader.uniforms.uDetailBounds = uniforms.uDetailBounds;
+    shader.uniforms.uDetailActive = uniforms.uDetailActive;
 
-      bImg.data[idx] = bumpVal;
-      bImg.data[idx + 1] = bumpVal;
-      bImg.data[idx + 2] = bumpVal;
-      bImg.data[idx + 3] = 255;
-    }
-    aCtx.putImageData(aImg, 0, 0);
-    bCtx.putImageData(bImg, 0, 0);
-  }
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vSoilWorldPos;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `vec4 soilWorldPos4 = modelMatrix * vec4( transformed, 1.0 );
+vSoilWorldPos = soilWorldPos4.xyz;
+#include <project_vertex>`
+      );
 
-  const albedoMap = new THREE.CanvasTexture(albedoCanvas);
-  albedoMap.colorSpace = THREE.SRGBColorSpace;
-  albedoMap.wrapS = THREE.RepeatWrapping;
-  albedoMap.wrapT = THREE.RepeatWrapping;
-  albedoMap.repeat.set(220, 220);
-  albedoMap.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
-  albedoMap.needsUpdate = true;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform vec3 uSunDirWorld;
+uniform vec4 uDetailBounds;
+uniform float uDetailActive;
+varying vec3 vSoilWorldPos;
 
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.wrapS = THREE.RepeatWrapping;
-  bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(220, 220);
-  bumpMap.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
-  bumpMap.needsUpdate = true;
+float soilHash( vec2 p ) {
+  vec3 p3 = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) );
+  p3 += dot( p3, p3.yzx + 33.33 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
 
-  return { albedoMap, bumpMap };
+float soilNoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  float a = soilHash( i );
+  float b = soilHash( i + vec2( 1.0, 0.0 ) );
+  float c = soilHash( i + vec2( 0.0, 1.0 ) );
+  float d = soilHash( i + vec2( 1.0, 1.0 ) );
+  return mix( mix( a, b, u.x ), mix( c, d, u.x ), u.y );
+}
+
+float soilMicroRelief( vec2 xz, float camDist ) {
+  // Rotated multi-scale octaves prevent axis-aligned stripes or repeating waves
+  vec2 p1 = vec2( xz.x * 0.866 - xz.y * 0.500, xz.x * 0.500 + xz.y * 0.866 );
+  vec2 p2 = vec2( xz.x * 0.643 + xz.y * 0.766, -xz.x * 0.766 + xz.y * 0.643 );
+  float broad = soilNoise( p1 * 0.14 ) - 0.5;
+  float clods = soilNoise( p2 * 0.92 ) - 0.5;
+  float pitBase = soilNoise( p1 * 3.15 + 7.3 );
+  float pits = -pow( max( 0.0, 0.42 - pitBase ) * 2.38, 1.7 ) * 0.75;
+  float gritFade = smoothstep( 42.0, 3.0, camDist );
+  float grit = ( soilNoise( p2 * 13.7 - 4.1 ) - 0.5 ) * gritFade;
+  float nearFade = smoothstep( 170.0, 18.0, camDist );
+  return ( broad * 0.08 + clods * 0.045 + pits * 0.045 + grit * 0.022 ) * nearFade;
+}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+${
+  isCoarseLayer
+    ? `if ( uDetailActive > 0.5 ) {
+  float dBox = max( abs( vSoilWorldPos.x - uDetailBounds.x ), abs( vSoilWorldPos.z - uDetailBounds.y ) );
+  if ( dBox < uDetailBounds.z ) discard;
+}`
+    : ''
+}
+float soilCamDist = length( vSoilWorldPos - cameraPosition );
+vec2 soilRotA = vec2( vSoilWorldPos.x * 0.866 - vSoilWorldPos.z * 0.5, vSoilWorldPos.x * 0.5 + vSoilWorldPos.z * 0.866 );
+vec2 soilRotB = vec2( vSoilWorldPos.x * 0.643 + vSoilWorldPos.z * 0.766, -vSoilWorldPos.x * 0.766 + vSoilWorldPos.z * 0.643 );
+float soilPatch = soilNoise( soilRotA * 0.14 );
+float soilClod = soilNoise( soilRotB * 0.95 );
+float soilPits = soilNoise( soilRotA * 3.2 + 5.1 );
+float soilGrit = soilNoise( soilRotB * 14.5 ) * smoothstep( 36.0, 2.5, soilCamDist );
+float soilSpeck = step( 0.88, soilHash( floor( vSoilWorldPos.xz * 7.5 ) ) ) * smoothstep( 24.0, 2.0, soilCamDist );
+float soilTone = 0.84 + soilPatch * 0.16 + ( soilClod - 0.5 ) * 0.14 + ( soilPits - 0.5 ) * 0.12 + ( soilGrit - 0.25 ) * 0.11 - soilSpeck * 0.10;
+diffuseColor.rgb *= clamp( soilTone, 0.68, 1.18 );`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+float bumpEps = clamp( soilCamDist * 0.008, 0.018, 0.24 );
+float hC = soilMicroRelief( vSoilWorldPos.xz, soilCamDist );
+float hX = soilMicroRelief( vSoilWorldPos.xz + vec2( bumpEps, 0.0 ), soilCamDist );
+float hZ = soilMicroRelief( vSoilWorldPos.xz + vec2( 0.0, bumpEps ), soilCamDist );
+vec3 microSlopeWorld = vec3( ( hC - hX ) / bumpEps, 0.0, ( hC - hZ ) / bumpEps );
+vec3 microSlopeView = ( viewMatrix * vec4( microSlopeWorld, 0.0 ) ).xyz;
+normal = normalize( normal + microSlopeView * 0.85 );`
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+vec3 camToSurf = normalize( vSoilWorldPos - cameraPosition );
+float sunViewAlign = dot( camToSurf, normalize( uSunDirWorld ) );
+// Lunar dust brightness: brighter looking toward or across the Sun than away from it
+float lunarPhaseGain = mix( 0.82, 1.26, smoothstep( -0.85, 0.9, sunViewAlign ) );
+reflectedLight.directDiffuse *= lunarPhaseGain;`
+      );
+  };
 }
 
 /** Builds a crisp 3D spatial "Back to orbit" button inside XR rig space for headset ray/pinch exit. */
@@ -163,7 +286,6 @@ function buildXrBackToOrbitButton(maxAnisotropy: number): {
   hitMesh.userData = { surfaceXrAction: 'back-to-orbit' };
   group.add(hitMesh);
 
-  // Comfortable wrist/lower-left HUD position at 1:1 scale
   group.position.set(-0.34, 1.02, -1.15);
   group.rotation.set(-0.32, 0.22, 0);
 
@@ -178,17 +300,51 @@ function buildXrBackToOrbitButton(maxAnisotropy: number): {
   };
 }
 
+/** Computes fresh crater ejecta/bowl darkening from a local crater subset (zero allocations). */
+function evalSubsetCraterDarkening(
+  x: number,
+  z: number,
+  subset: readonly LunarCraterSpec[]
+): number {
+  let dark = 0;
+  for (let i = 0; i < subset.length; i++) {
+    const c = subset[i];
+    const maxR = c.radiusM + c.rimWidthM * 1.25;
+    const dx = x - c.x;
+    const dz = z - c.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq >= maxR * maxR) continue;
+    const r = Math.sqrt(dSq);
+    const norm = r / c.radiusM;
+    const rimRatio = (r - c.radiusM) / Math.max(0.8, c.rimWidthM);
+    const w =
+      norm < 1.0
+        ? 0.24 * (1 - norm * 0.55)
+        : 0.28 * Math.exp(-rimRatio * rimRatio * 2.4);
+    if (w > dark) dark = w;
+  }
+  return Math.min(0.35, dark);
+}
+
 /**
  * Creates the full lazy-loaded Moon Landing & Surface Walk 3D experience.
- * Reusable pattern: takes site configuration from `SURFACE_SITES['moon']`,
- * builds orbital descent globe + 6.4 km cratered horizon patch + Apollo 11 site +
- * airless sky + Earth phase sphere + 1.62 m/s^2 locomotion + WebXR 'local-floor' rig.
+ * Reusable two-layer ground & lighting module designed for Moon first and Mars/Venus/Titan next.
  */
 export function createMoonSurfaceExperience(
   options: MoonSurfaceExperienceOptions
 ): MoonSurfaceExperienceHandle {
   const site = getSurfaceSiteSpec('moon');
   const enableShadows = !options.isSoftwareGl;
+
+  // Ensure keyboard controls work immediately without requiring a canvas click first
+  const prevTabIndex = options.domElement.getAttribute?.('tabindex') ?? null;
+  if (options.domElement.tabIndex === undefined || options.domElement.tabIndex < 0) {
+    options.domElement.tabIndex = 0;
+  }
+  const focusSurfaceCanvas = () => {
+    options.domElement.focus?.({ preventScroll: true });
+  };
+  focusSurfaceCanvas();
 
   const scene = new THREE.Scene();
   scene.name = 'LunarSurfaceWalkScene';
@@ -197,100 +353,292 @@ export function createMoonSurfaceExperience(
   scene.fog = null;
   if (options.environmentTexture) {
     scene.environment = options.environmentTexture;
-    scene.environmentIntensity = 0.22;
+    scene.environmentIntensity = 0.2;
   }
 
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // 1. Terrain Field & 6.4 km Watertight Radial-Warped Mesh
+  // Shared uniforms for procedural world-space regolith shader + coarse hole cutout
+  const detailParams = computeDetailLayerParams(options.isSoftwareGl);
+  const regolithUniforms: RegolithShaderUniforms = {
+    uSunDirWorld: { value: new THREE.Vector3(0.98, 0.17, -0.1) },
+    uDetailBounds: {
+      value: new THREE.Vector4(0, 0, detailParams.coreHalfExtentM, detailParams.halfExtentM),
+    },
+    uDetailActive: { value: 0 },
+  };
+
+  // 1A. Coarse Horizon Terrain Layer (6.4 km spherical-curvature patch)
   const halfExtentM = site.patchSizeM * 0.5;
   const terrain: SurfaceTerrainField = createLunarTerrainField(site.bodyRadiusM, halfExtentM);
-  const segments = options.isSoftwareGl ? 150 : 220;
-  const terrainGeo = new THREE.BufferGeometry();
-  const vertCountPerSide = segments + 1;
-  const positions = new Float32Array(vertCountPerSide * vertCountPerSide * 3);
-  const uvs = new Float32Array(vertCountPerSide * vertCountPerSide * 2);
-  const colors = new Float32Array(vertCountPerSide * vertCountPerSide * 3);
-  const indices = new Uint32Array(segments * segments * 6);
+  const coarseSegments = options.isSoftwareGl ? 92 : 128;
+  const coarseGeo = new THREE.BufferGeometry();
+  const cVertPerSide = coarseSegments + 1;
+  const cPositions = new Float32Array(cVertPerSide * cVertPerSide * 3);
+  const cColors = new Float32Array(cVertPerSide * cVertPerSide * 3);
+  const cIndices = new Uint32Array(coarseSegments * coarseSegments * 6);
 
   let vi = 0;
-  let ui = 0;
-  for (let iz = 0; iz <= segments; iz++) {
-    const vz = (iz / segments) * 2 - 1;
+  for (let iz = 0; iz <= coarseSegments; iz++) {
+    const vz = (iz / coarseSegments) * 2 - 1;
     const wz = warpTerrainCoord(vz, halfExtentM);
-    for (let ix = 0; ix <= segments; ix++) {
-      const ux = (ix / segments) * 2 - 1;
+    for (let ix = 0; ix <= coarseSegments; ix++) {
+      const ux = (ix / coarseSegments) * 2 - 1;
       const wx = warpTerrainCoord(ux, halfExtentM);
       const wy = terrain.groundHeightAt(wx, wz);
 
-      positions[vi] = wx;
-      positions[vi + 1] = wy;
-      positions[vi + 2] = wz;
+      cPositions[vi] = wx;
+      cPositions[vi + 1] = wy;
+      cPositions[vi + 2] = wz;
 
-      // Subtle regolith shading: crater interiors slightly cooler/darker, rims slightly brighter
+      // Neutral-to-slightly-warm mare grey with darker/rougher soil near fresh craters
       const relief = terrain.localReliefAt(wx, wz);
-      const shade = THREE.MathUtils.clamp(0.92 + relief * 0.035, 0.72, 1.12);
-      colors[vi] = shade;
-      colors[vi + 1] = shade;
-      colors[vi + 2] = shade * 1.01;
+      const dark = terrain.craterDarkeningAt(wx, wz);
+      const shade = THREE.MathUtils.clamp(0.97 - dark * 0.55 + relief * 0.025, 0.6, 1.08);
+      cColors[vi] = shade * 1.015;
+      cColors[vi + 1] = shade * 0.995;
+      cColors[vi + 2] = shade * 0.96;
       vi += 3;
-
-      uvs[ui] = wx / site.patchSizeM + 0.5;
-      uvs[ui + 1] = wz / site.patchSizeM + 0.5;
-      ui += 2;
     }
   }
 
   let ii = 0;
-  for (let iz = 0; iz < segments; iz++) {
-    for (let ix = 0; ix < segments; ix++) {
-      const a = iz * vertCountPerSide + ix;
+  for (let iz = 0; iz < coarseSegments; iz++) {
+    for (let ix = 0; ix < coarseSegments; ix++) {
+      const a = iz * cVertPerSide + ix;
       const b = a + 1;
-      const c = (iz + 1) * vertCountPerSide + ix;
+      const c = (iz + 1) * cVertPerSide + ix;
       const d = c + 1;
-      indices[ii++] = a;
-      indices[ii++] = c;
-      indices[ii++] = b;
-      indices[ii++] = b;
-      indices[ii++] = c;
-      indices[ii++] = d;
+      cIndices[ii++] = a;
+      cIndices[ii++] = c;
+      cIndices[ii++] = b;
+      cIndices[ii++] = b;
+      cIndices[ii++] = c;
+      cIndices[ii++] = d;
     }
   }
-  terrainGeo.setIndex(new THREE.BufferAttribute(indices, 1));
-  terrainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  terrainGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  terrainGeo.computeVertexNormals();
-  disposables.push(terrainGeo);
+  coarseGeo.setIndex(new THREE.BufferAttribute(cIndices, 1));
+  coarseGeo.setAttribute('position', new THREE.BufferAttribute(cPositions, 3));
+  coarseGeo.setAttribute('color', new THREE.BufferAttribute(cColors, 3));
+  coarseGeo.computeVertexNormals();
+  disposables.push(coarseGeo);
 
-  const { albedoMap: regolithAlbedo, bumpMap: regolithBump } = createRegolithTextures(
-    options.maxAnisotropy
-  );
-  disposables.push(regolithAlbedo, regolithBump);
-
+  // Albedo ~0.12 neutral-warm lunar mare grey (#6b6862 sRGB), zero studio environment blue tint
   const terrainMat = new THREE.MeshStandardMaterial({
-    map: regolithAlbedo,
-    bumpMap: regolithBump,
-    bumpScale: 0.045,
+    color: 0x6b6862,
     vertexColors: true,
-    roughness: 0.95,
-    metalness: 0.02,
-    envMapIntensity: 0.08,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.0,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
     transparent: true,
     opacity: 0,
   });
+  applyLunarRegolithShader(terrainMat, regolithUniforms, true);
   disposables.push(terrainMat);
 
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  // Depth material discards the coarse terrain inside detail core so coarse chords never shadow bowls
+  const coarseDepthMat = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+  });
+  coarseDepthMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDetailBounds = regolithUniforms.uDetailBounds;
+    shader.uniforms.uDetailActive = regolithUniforms.uDetailActive;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vDepthWorldPos;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `vec4 dWp = modelMatrix * vec4( transformed, 1.0 );
+vDepthWorldPos = dWp.xyz;
+#include <project_vertex>`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform vec4 uDetailBounds;
+uniform float uDetailActive;
+varying vec3 vDepthWorldPos;`
+      )
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+if ( uDetailActive > 0.5 ) {
+  float dBox = max( abs( vDepthWorldPos.x - uDetailBounds.x ), abs( vDepthWorldPos.z - uDetailBounds.y ) );
+  if ( dBox < uDetailBounds.z ) discard;
+}`
+      );
+  };
+  disposables.push(coarseDepthMat);
+
+  const terrainMesh = new THREE.Mesh(coarseGeo, terrainMat);
+  terrainMesh.customDepthMaterial = coarseDepthMat;
   terrainMesh.receiveShadow = enableShadows;
-  terrainMesh.castShadow = false;
+  terrainMesh.castShadow = enableShadows;
   terrainMesh.visible = false;
   scene.add(terrainMesh);
 
-  // 2. Scattered Lunar Rocks (InstancedMesh)
+  // 1B. Walker-Centered Fine Detail Terrain Layer (<= 1 m spacing, reused typed buffers)
+  const dSegs = detailParams.segments;
+  const dVertPerSide = dSegs + 1;
+  const dVertCount = dVertPerSide * dVertPerSide;
+  const dPositions = new Float32Array(dVertCount * 3);
+  const dNormals = new Float32Array(dVertCount * 3);
+  const dColors = new Float32Array(dVertCount * 3);
+  const dIndices = new Uint32Array(dSegs * dSegs * 6);
+
+  let dii = 0;
+  for (let iz = 0; iz < dSegs; iz++) {
+    for (let ix = 0; ix < dSegs; ix++) {
+      const a = iz * dVertPerSide + ix;
+      const b = a + 1;
+      const c = (iz + 1) * dVertPerSide + ix;
+      const d = c + 1;
+      dIndices[dii++] = a;
+      dIndices[dii++] = c;
+      dIndices[dii++] = b;
+      dIndices[dii++] = b;
+      dIndices[dii++] = c;
+      dIndices[dii++] = d;
+    }
+  }
+
+  const detailGeo = new THREE.BufferGeometry();
+  detailGeo.setIndex(new THREE.BufferAttribute(dIndices, 1));
+  const detailPosAttr = new THREE.BufferAttribute(dPositions, 3);
+  detailPosAttr.setUsage(THREE.DynamicDrawUsage);
+  const detailNormAttr = new THREE.BufferAttribute(dNormals, 3);
+  detailNormAttr.setUsage(THREE.DynamicDrawUsage);
+  const detailColAttr = new THREE.BufferAttribute(dColors, 3);
+  detailColAttr.setUsage(THREE.DynamicDrawUsage);
+  detailGeo.setAttribute('position', detailPosAttr);
+  detailGeo.setAttribute('normal', detailNormAttr);
+  detailGeo.setAttribute('color', detailColAttr);
+  disposables.push(detailGeo);
+
+  const detailTerrainMat = new THREE.MeshStandardMaterial({
+    color: 0x6b6862,
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.0,
+  });
+  applyLunarRegolithShader(detailTerrainMat, regolithUniforms, false);
+  disposables.push(detailTerrainMat);
+
+  const detailTerrainMesh = new THREE.Mesh(detailGeo, detailTerrainMat);
+  detailTerrainMesh.receiveShadow = enableShadows;
+  detailTerrainMesh.castShadow = enableShadows;
+  detailTerrainMesh.visible = false;
+  detailTerrainMesh.frustumCulled = false;
+  scene.add(detailTerrainMesh);
+
+  let detailCenterX = Number.NaN;
+  let detailCenterZ = Number.NaN;
+  const detailCratersScratch: LunarCraterSpec[] = [];
+
+  const updateDetailPatchCenter = (walkerX: number, walkerZ: number) => {
+    const snappedX = Math.round(walkerX * 0.5) * 2;
+    const snappedZ = Math.round(walkerZ * 0.5) * 2;
+    if (
+      Number.isFinite(detailCenterX) &&
+      Math.abs(snappedX - detailCenterX) < 6 &&
+      Math.abs(snappedZ - detailCenterZ) < 6
+    ) {
+      return;
+    }
+    detailCenterX = snappedX;
+    detailCenterZ = snappedZ;
+    regolithUniforms.uDetailBounds.value.set(
+      snappedX,
+      snappedZ,
+      detailParams.coreHalfExtentM,
+      detailParams.halfExtentM
+    );
+
+    const half = detailParams.halfExtentM;
+    const core = detailParams.coreHalfExtentM;
+    const skirtSpan = Math.max(1, half - core);
+    const step = detailParams.stepM;
+    const invTwoStep = 1 / (2 * step);
+
+    terrain.collectCratersInBox(
+      snappedX - half - 40,
+      snappedX + half + 40,
+      snappedZ - half - 40,
+      snappedZ + half + 40,
+      detailCratersScratch
+    );
+
+    let pIdx = 0;
+    for (let iz = 0; iz <= dSegs; iz++) {
+      const localZ = -half + iz * step;
+      const wz = snappedZ + localZ;
+      const absZ = Math.abs(localZ);
+      for (let ix = 0; ix <= dSegs; ix++) {
+        const localX = -half + ix * step;
+        const wx = snappedX + localX;
+        const boxDist = Math.max(Math.abs(localX), absZ);
+
+        // Skirt tapers cleanly beneath coarse patch outside coreHalfExtentM so zero seam gaps appear
+        const skirtT = boxDist > core ? Math.min(1, (boxDist - core) / skirtSpan) : 0;
+        const wy =
+          terrain.groundHeightWithSubsetAt(wx, wz, detailCratersScratch) -
+          skirtT * skirtT * 0.55;
+
+        dPositions[pIdx] = wx;
+        dPositions[pIdx + 1] = wy;
+        dPositions[pIdx + 2] = wz;
+
+        const dark = evalSubsetCraterDarkening(wx, wz, detailCratersScratch);
+        const shade = THREE.MathUtils.clamp(0.97 - dark * 0.62 + wy * 0.015, 0.56, 1.08);
+        dColors[pIdx] = shade * 1.015;
+        dColors[pIdx + 1] = shade * 0.995;
+        dColors[pIdx + 2] = shade * 0.96;
+        pIdx += 3;
+      }
+    }
+
+    // Fast in-place finite-difference vertex normals across detail grid (zero allocation)
+    const stride = dVertPerSide * 3;
+    for (let iz = 0; iz <= dSegs; iz++) {
+      const izPrev = iz > 0 ? iz - 1 : 0;
+      const izNext = iz < dSegs ? iz + 1 : dSegs;
+      for (let ix = 0; ix <= dSegs; ix++) {
+        const ixPrev = ix > 0 ? ix - 1 : 0;
+        const ixNext = ix < dSegs ? ix + 1 : dSegs;
+        const base = (iz * dVertPerSide + ix) * 3;
+        const hL = dPositions[iz * stride + ixPrev * 3 + 1];
+        const hR = dPositions[iz * stride + ixNext * 3 + 1];
+        const hD = dPositions[izPrev * stride + ix * 3 + 1];
+        const hU = dPositions[izNext * stride + ix * 3 + 1];
+        const nx = (hL - hR) * invTwoStep;
+        const ny = 1;
+        const nz = (hD - hU) * invTwoStep;
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        dNormals[base] = nx / nLen;
+        dNormals[base + 1] = ny / nLen;
+        dNormals[base + 2] = nz / nLen;
+      }
+    }
+
+    detailPosAttr.needsUpdate = true;
+    detailNormAttr.needsUpdate = true;
+    detailColAttr.needsUpdate = true;
+    detailGeo.computeBoundingSphere();
+  };
+
+  updateDetailPatchCenter(0, 0);
+
+  // 2. Scattered Lunar Rocks (InstancedMesh, neutral basalt grey, zero blue tint)
   const rockCount = options.isSoftwareGl ? 240 : 480;
   const rockGeo = new THREE.DodecahedronGeometry(0.18, 0);
-  // Slightly perturb rock vertices once for angular basalt look
   const rPos = rockGeo.attributes.position;
   for (let i = 0; i < rPos.count; i++) {
     const px = rPos.getX(i);
@@ -303,10 +651,10 @@ export function createMoonSurfaceExperience(
   disposables.push(rockGeo);
 
   const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x5d6066,
+    color: 0x625f5a,
     roughness: 0.94,
-    metalness: 0.04,
-    envMapIntensity: 0.1,
+    metalness: 0.02,
+    envMapIntensity: 0.0,
   });
   disposables.push(rockMat);
 
@@ -380,18 +728,15 @@ export function createMoonSurfaceExperience(
     map: moonOrbitalTex,
     roughness: 0.94,
     metalness: 0.0,
-    envMapIntensity: 0.05,
+    envMapIntensity: 0.0,
     transparent: true,
     opacity: 1,
   });
   disposables.push(orbitalMoonMat);
 
-  // Wrap orbital sphere inside a pivot centered at (0, -R, 0) rotated so Tranquility Base
-  // (0.674°N, 23.473°E) sits cleanly at the top apex (0, 0, 0) underneath the descending craft.
   const orbitalPivot = new THREE.Group();
   orbitalPivot.position.set(0, -site.bodyRadiusM, 0);
   const orbitalMesh = new THREE.Mesh(orbitalMoonGeo, orbitalMoonMat);
-  // Standard Three.js SphereGeometry UV u=0.5 is +X; align lon=23.473E and lat=0.674N to +Y apex
   const latRad = (site.latDeg * Math.PI) / 180;
   const lonRad = (site.lonDeg * Math.PI) / 180;
   orbitalMesh.rotation.order = 'ZYX';
@@ -399,43 +744,48 @@ export function createMoonSurfaceExperience(
   orbitalPivot.add(orbitalMesh);
   scene.add(orbitalPivot);
 
-  // 6. Lighting: Crisp Sunlight + Hard Shadows + Subtle Ground Bounce / Night Earthshine
+  // 6. Lighting: Crisp Sunlight + Hard Shadows across +-150 m walker-following box
   const sunLight = new THREE.DirectionalLight(0xfffdf8, 3.25);
   sunLight.castShadow = enableShadows;
-  sunLight.shadow.mapSize.set(enableShadows ? 2048 : 512, enableShadows ? 2048 : 512);
+  sunLight.shadow.mapSize.set(
+    options.isSoftwareGl ? 1024 : 2048,
+    options.isSoftwareGl ? 1024 : 2048
+  );
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 260;
-  sunLight.shadow.camera.left = -45;
-  sunLight.shadow.camera.right = 45;
-  sunLight.shadow.camera.top = 45;
-  sunLight.shadow.camera.bottom = -45;
-  sunLight.shadow.bias = -0.00035;
-  sunLight.shadow.normalBias = 0.025;
+  sunLight.shadow.camera.far = 480;
+  sunLight.shadow.camera.left = -SHADOW_HALF_EXTENT_M;
+  sunLight.shadow.camera.right = SHADOW_HALF_EXTENT_M;
+  sunLight.shadow.camera.top = SHADOW_HALF_EXTENT_M;
+  sunLight.shadow.camera.bottom = -SHADOW_HALF_EXTENT_M;
+  sunLight.shadow.radius = 0;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.055;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Extremely subtle regolith self-bounce only (zero blue atmospheric ambient!)
-  const bounceLight = new THREE.HemisphereLight(0x000000, 0x1a1c21, 0.2);
+  // Subtle neutral-warm regolith self-bounce (blue-grey earthlight applied ONLY in lunar night)
+  const bounceLight = new THREE.HemisphereLight(0x282622, 0x1a1816, 0.22);
   scene.add(bounceLight);
 
   // 7. WebXR spatial "Back to orbit" button attached to xrRig when presenting
   const xrBackButton = buildXrBackToOrbitButton(options.maxAnisotropy);
   disposables.push(xrBackButton);
 
-  // 8. State machine: descending (40s from 110 km) -> surface -> ascending (quick ~1s lift)
+  // 8. State machine: descending -> surface -> ascending
   let phase: 'descending' | 'surface' | 'ascending' = 'descending';
   let descentElapsedSec = 0;
   let ascentElapsedSec = 0;
   let starsVisible = false;
+  let apollo11LightActive = false;
   let exitDispatched = false;
   const astronaut: AstronautLocomotionState = createInitialAstronautState(
     0,
     11.5,
-    0, // facing -Z (directly toward Lunar Module Eagle's ladder & porch!)
+    0, // facing -Z toward Lunar Module Eagle's porch & ladder
     -0.05
   );
 
-  // Input trackers (desktop keyboard + pointer drag + touch thumbstick)
+  // Input trackers
   const keysDown = new Set<string>();
   let jumpQueued = false;
   let touchMoveX = 0;
@@ -447,6 +797,7 @@ export function createMoonSurfaceExperience(
   let xrJumpHeld = false;
   let xrSnapTurnCooldown = 0;
   let lastTelemetryPushMs = 0;
+  let forceTelemetryPush = true;
 
   const applyLookDelta = (dxPx: number, dyPx: number) => {
     const sensitivity = 0.0032;
@@ -466,30 +817,33 @@ export function createMoonSurfaceExperience(
     ) {
       return;
     }
-    if (
-      ev.code === 'KeyW' ||
-      ev.code === 'KeyA' ||
-      ev.code === 'KeyS' ||
-      ev.code === 'KeyD' ||
-      ev.code === 'ArrowUp' ||
-      ev.code === 'ArrowDown' ||
-      ev.code === 'ArrowLeft' ||
-      ev.code === 'ArrowRight' ||
-      ev.code === 'Space'
-    ) {
+    if (isSurfaceWalkMovementCode(ev.code)) {
       keysDown.add(ev.code);
-      if (ev.code === 'Space') {
+      ev.preventDefault?.();
+      ev.stopPropagation?.();
+      ev.stopImmediatePropagation?.();
+      if (ev.code === 'Space' && !ev.repeat) {
         jumpQueued = true;
-        ev.preventDefault();
       }
     }
   };
 
   const onKeyUp = (ev: KeyboardEvent) => {
-    keysDown.delete(ev.code);
+    if (isSurfaceWalkMovementCode(ev.code)) {
+      keysDown.delete(ev.code);
+      ev.stopPropagation?.();
+      ev.stopImmediatePropagation?.();
+    } else {
+      keysDown.delete(ev.code);
+    }
+  };
+
+  const onWindowBlur = () => {
+    keysDown.clear();
   };
 
   const onPointerDown = (ev: PointerEvent) => {
+    focusSurfaceCanvas();
     if (ev.button !== 0 && ev.pointerType === 'mouse') return;
     isPointerDragging = true;
     activeDragPointerId = ev.pointerId;
@@ -515,8 +869,10 @@ export function createMoonSurfaceExperience(
     }
   };
 
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
+  // Register on window in capture phase so walk keys reach locomotion first and never trigger app shortcuts
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('keyup', onKeyUp, true);
+  window.addEventListener('blur', onWindowBlur);
   options.domElement.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
@@ -525,15 +881,19 @@ export function createMoonSurfaceExperience(
   const touchStartLanding = () => {
     if (phase === 'surface') return;
     phase = 'surface';
+    forceTelemetryPush = true;
     orbitalPivot.visible = false;
     terrainMesh.visible = true;
     terrainMat.transparent = false;
     terrainMat.opacity = 1;
+    detailTerrainMesh.visible = true;
+    regolithUniforms.uDetailActive.value = 1;
     rockInst.visible = true;
     hardware.root.visible = true;
     options.camera.near = 0.15;
     options.camera.far = 25_000;
     options.camera.updateProjectionMatrix();
+    focusSurfaceCanvas();
   };
 
   const commands: SurfaceWalkCommandBridge = {
@@ -544,15 +904,23 @@ export function createMoonSurfaceExperience(
       if (phase === 'surface') {
         jumpQueued = true;
       }
+      focusSurfaceCanvas();
     },
     toggleStars: () => {
       starsVisible = !starsVisible;
+      forceTelemetryPush = true;
+      focusSurfaceCanvas();
       return starsVisible;
+    },
+    toggleApollo11Light: () => {
+      apollo11LightActive = !apollo11LightActive;
+      forceTelemetryPush = true;
+      focusSurfaceCanvas();
+      return apollo11LightActive;
     },
     requestBackToOrbit: () => {
       if (phase === 'ascending' || exitDispatched) return;
       if (phase === 'descending') {
-        // Immediate return if still descending from orbit
         exitDispatched = true;
         options.onCompleteExit();
         return;
@@ -571,13 +939,55 @@ export function createMoonSurfaceExperience(
     },
   };
 
-  // Pre-allocated scratch vectors for tick loop (zero per-frame allocations)
+  // Pre-allocated scratch objects for zero-GC tick loop
   const _skyAnchor = new THREE.Vector3();
   const _xrFwd = new THREE.Vector3();
   const _xrRight = new THREE.Vector3();
   const _camEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   const _xrRaycaster = new THREE.Raycaster();
   const _worldUp = new THREE.Vector3(0, 1, 0);
+  const apollo11SunDir = computeApollo11SunDirLocal();
+  const _effectiveSkyState: LunarSurfaceSkyState = {
+    ...initialSky,
+    sunDirLocal: { ...initialSky.sunDirLocal },
+    earthDirLocal: { ...initialSky.earthDirLocal },
+    sunFromEarthDirLocal: { ...initialSky.sunFromEarthDirLocal },
+  };
+
+  const resolveEffectiveSkyState = (skyState: LunarSurfaceSkyState): {
+    effective: LunarSurfaceSkyState;
+    isLunarNight: boolean;
+  } => {
+    const isRealNight = skyState.sunElevationDeg <= 0.5;
+    _effectiveSkyState.earthDirLocal.x = skyState.earthDirLocal.x;
+    _effectiveSkyState.earthDirLocal.y = skyState.earthDirLocal.y;
+    _effectiveSkyState.earthDirLocal.z = skyState.earthDirLocal.z;
+    _effectiveSkyState.earthAngularDiameterDeg = skyState.earthAngularDiameterDeg;
+    _effectiveSkyState.moonLitFraction = skyState.moonLitFraction;
+    _effectiveSkyState.earthLitFraction = skyState.earthLitFraction;
+
+    if (apollo11LightActive) {
+      _effectiveSkyState.sunDirLocal.x = apollo11SunDir.x;
+      _effectiveSkyState.sunDirLocal.y = apollo11SunDir.y;
+      _effectiveSkyState.sunDirLocal.z = apollo11SunDir.z;
+      _effectiveSkyState.sunElevationDeg = APOLLO11_SUN_ELEVATION_DEG;
+      _effectiveSkyState.sunAzimuthDeg = 84;
+      _effectiveSkyState.sunFromEarthDirLocal.x = skyState.sunFromEarthDirLocal.x;
+      _effectiveSkyState.sunFromEarthDirLocal.y = skyState.sunFromEarthDirLocal.y;
+      _effectiveSkyState.sunFromEarthDirLocal.z = skyState.sunFromEarthDirLocal.z;
+      return { effective: _effectiveSkyState, isLunarNight: isRealNight };
+    }
+
+    _effectiveSkyState.sunDirLocal.x = skyState.sunDirLocal.x;
+    _effectiveSkyState.sunDirLocal.y = skyState.sunDirLocal.y;
+    _effectiveSkyState.sunDirLocal.z = skyState.sunDirLocal.z;
+    _effectiveSkyState.sunElevationDeg = skyState.sunElevationDeg;
+    _effectiveSkyState.sunAzimuthDeg = skyState.sunAzimuthDeg;
+    _effectiveSkyState.sunFromEarthDirLocal.x = skyState.sunFromEarthDirLocal.x;
+    _effectiveSkyState.sunFromEarthDirLocal.y = skyState.sunFromEarthDirLocal.y;
+    _effectiveSkyState.sunFromEarthDirLocal.z = skyState.sunFromEarthDirLocal.z;
+    return { effective: _effectiveSkyState, isLunarNight: isRealNight };
+  };
 
   const updateLightingAndSky = (
     skyState: LunarSurfaceSkyState,
@@ -585,35 +995,56 @@ export function createMoonSurfaceExperience(
     anchorY: number,
     anchorZ: number
   ) => {
-    const sunUp = skyState.sunElevationDeg > 0.5;
+    const { effective } = resolveEffectiveSkyState(skyState);
+    const sunUp = effective.sunElevationDeg > 0.5;
+    // Snap shadow anchor in 4 m texel steps to prevent shadow-edge shimmer while moving
+    const shadowAnchorX = Math.round(anchorX * 0.25) * 4;
+    const shadowAnchorZ = Math.round(anchorZ * 0.25) * 4;
+
     if (sunUp) {
       sunLight.color.setHex(0xfffdf8);
-      // Smoothly lift low-sun grazing intensity while preserving long dramatic shadows
-      const grazingBoost = skyState.sunElevationDeg < 6 ? 2.5 : 3.25;
+      const grazingBoost = effective.sunElevationDeg < 6 ? 2.85 : 3.35;
       sunLight.intensity = grazingBoost;
       sunLight.position.set(
-        anchorX + skyState.sunDirLocal.x * 110,
-        anchorY + Math.max(4, skyState.sunDirLocal.y * 110),
-        anchorZ + skyState.sunDirLocal.z * 110
+        shadowAnchorX + effective.sunDirLocal.x * 220,
+        anchorY + Math.max(8, effective.sunDirLocal.y * 220),
+        shadowAnchorZ + effective.sunDirLocal.z * 220
       );
+      regolithUniforms.uSunDirWorld.value.set(
+        effective.sunDirLocal.x,
+        effective.sunDirLocal.y,
+        effective.sunDirLocal.z
+      );
+      bounceLight.color.setHex(0x282622);
+      bounceLight.groundColor.setHex(0x1a1816);
       bounceLight.intensity = 0.22;
     } else {
-      // Lunar night at current simDays: honest cool Earthshine from Earth's sky direction
-      sunLight.color.setHex(0x9fbce8);
-      sunLight.intensity = 0.85 * Math.max(0.35, skyState.earthLitFraction);
+      // Lunar night only: faint blue-grey earthlight from Earth's sky direction
+      sunLight.color.setHex(0x8ea6cc);
+      sunLight.intensity = 0.72 * Math.max(0.35, effective.earthLitFraction);
       sunLight.position.set(
-        anchorX + skyState.earthDirLocal.x * 110,
-        anchorY + Math.max(18, skyState.earthDirLocal.y * 110),
-        anchorZ + skyState.earthDirLocal.z * 110
+        shadowAnchorX + effective.earthDirLocal.x * 220,
+        anchorY + Math.max(24, effective.earthDirLocal.y * 220),
+        shadowAnchorZ + effective.earthDirLocal.z * 220
       );
-      bounceLight.intensity = 0.34;
+      regolithUniforms.uSunDirWorld.value.set(
+        effective.earthDirLocal.x,
+        effective.earthDirLocal.y,
+        effective.earthDirLocal.z
+      );
+      bounceLight.color.setHex(0x253042);
+      bounceLight.groundColor.setHex(0x141820);
+      bounceLight.intensity = 0.26;
     }
-    sunLight.target.position.set(anchorX, anchorY, anchorZ);
+    sunLight.target.position.set(shadowAnchorX, anchorY, shadowAnchorZ);
     sunLight.target.updateMatrixWorld();
 
     _skyAnchor.set(anchorX, anchorY, anchorZ);
-    skyDome.update(skyState, _skyAnchor, starsVisible);
+    skyDome.update(effective, _skyAnchor, starsVisible);
   };
+
+  // Seed initial lighting immediately so inspection tests & frame 1 are consistent
+  updateLightingAndSky(initialSky, astronaut.x, terrain.groundHeightAt(astronaut.x, astronaut.z), astronaut.z);
 
   const updateFrame: MoonSurfaceExperienceHandle['updateFrame'] = ({
     dtSec,
@@ -633,7 +1064,6 @@ export function createMoonSurfaceExperience(
 
     if (phase === 'descending') {
       if (isXrPresenting) {
-        // In WebXR jump directly onto the surface at 1:1 scale to prevent motion sickness
         touchStartLanding();
       } else {
         descentElapsedSec += dt;
@@ -646,11 +1076,12 @@ export function createMoonSurfaceExperience(
         telemetryVerticalSpeedMs = sample.verticalSpeedMs;
         telemetryDescentProgress = sample.progress;
 
-        // Crossfade orbital Moon globe into local cratered terrain below 2,000 m
         if (sample.altitudeM > site.blendAltitudeM) {
           orbitalPivot.visible = true;
           orbitalMoonMat.opacity = 1;
           terrainMesh.visible = false;
+          detailTerrainMesh.visible = false;
+          regolithUniforms.uDetailActive.value = 0;
           rockInst.visible = false;
           hardware.root.visible = false;
         } else {
@@ -664,11 +1095,13 @@ export function createMoonSurfaceExperience(
           terrainMesh.visible = true;
           terrainMat.transparent = blendT > 0.01;
           terrainMat.opacity = 1 - blendT;
+          const showFine = blendT <= 0.01;
+          detailTerrainMesh.visible = showFine;
+          regolithUniforms.uDetailActive.value = showFine ? 1 : 0;
           rockInst.visible = blendT < 0.72;
           hardware.root.visible = blendT < 0.85;
         }
 
-        // Dynamic depth precision from 110 km orbit down to 1.7 m eye height
         const targetNear = THREE.MathUtils.clamp(sample.altitudeM * 0.02, 0.15, 320);
         const targetFar = sample.altitudeM > 2000 ? 4_200_000 : 25_000;
         if (
@@ -696,24 +1129,23 @@ export function createMoonSurfaceExperience(
     }
 
     if (phase === 'surface') {
-      // Ensure clean opaque surface rendering
       if (terrainMat.transparent) {
         terrainMat.transparent = false;
         terrainMat.opacity = 1;
       }
       terrainMesh.visible = true;
+      detailTerrainMesh.visible = true;
+      regolithUniforms.uDetailActive.value = 1;
       orbitalPivot.visible = false;
       rockInst.visible = true;
       hardware.root.visible = true;
 
       if (isXrPresenting) {
-        // Attach 3D "Back to orbit" button inside XR rig
         if (xrBackButton.group.parent !== xrRig) {
           xrRig.add(xrBackButton.group);
         }
         xrBackButton.group.visible = true;
 
-        // Read headset forward/right + WebXR controller thumbsticks
         let moveFwd = touchMoveY;
         let moveRight = touchMoveX;
         let jumpNow = jumpQueued;
@@ -743,7 +1175,6 @@ export function createMoonSurfaceExperience(
           }
         }
 
-        // Sync astronaut yaw with XR headset horizontal gaze for locomotion
         if (xrCamera) {
           xrCamera.getWorldDirection(_xrFwd);
           _xrFwd.y = 0;
@@ -765,8 +1196,8 @@ export function createMoonSurfaceExperience(
           lmCenter: hardware.lmCenter,
         });
 
+        updateDetailPatchCenter(astronaut.x, astronaut.z);
         const groundY = terrain.groundHeightAt(astronaut.x, astronaut.z);
-        // 'local-floor' puts physical floor at y=0, so user's real head height IS eye height above ground!
         xrRig.scale.set(1, 1, 1);
         xrRig.position.set(astronaut.x, groundY + astronaut.airborneOffsetM, astronaut.z);
         updateLightingAndSky(skyState, astronaut.x, groundY, astronaut.z);
@@ -794,6 +1225,7 @@ export function createMoonSurfaceExperience(
           lmCenter: hardware.lmCenter,
         });
 
+        updateDetailPatchCenter(astronaut.x, astronaut.z);
         const groundY = terrain.groundHeightAt(astronaut.x, astronaut.z);
         const eyeY = groundY + site.eyeHeightM + astronaut.airborneOffsetM;
         options.camera.position.set(astronaut.x, eyeY, astronaut.z);
@@ -832,27 +1264,31 @@ export function createMoonSurfaceExperience(
       }
     }
 
-    // Throttle React HUD telemetry updates to ~15 Hz to keep rendering buttery
+    const { effective, isLunarNight } = resolveEffectiveSkyState(skyState);
     const nowMs = performance.now();
-    if (nowMs - lastTelemetryPushMs >= 65 || phase === 'descending') {
+    if (forceTelemetryPush || nowMs - lastTelemetryPushMs >= 65 || phase === 'descending') {
       lastTelemetryPushMs = nowMs;
+      forceTelemetryPush = false;
       options.onTelemetry({
         siteId: site.id,
         siteLabel: site.siteName,
         coordinatesLabel: formatCoordinatesLabel(site.latDeg, site.lonDeg),
         landingDateLabel: site.landingDateLabel,
         attributionLine: site.attributionLine,
+        craterAttributionLine: site.craterAttributionLine,
         phase,
         altitudeM: telemetryAltitudeM,
         verticalSpeedMs: telemetryVerticalSpeedMs,
         descentProgress: telemetryDescentProgress,
         distanceWalkedM: astronaut.distanceWalkedM,
-        sunElevationDeg: skyState.sunElevationDeg,
-        sunAzimuthDeg: skyState.sunAzimuthDeg,
-        earthLitFraction: skyState.earthLitFraction,
-        moonLitFraction: skyState.moonLitFraction,
+        sunElevationDeg: effective.sunElevationDeg,
+        sunAzimuthDeg: effective.sunAzimuthDeg,
+        earthLitFraction: effective.earthLitFraction,
+        moonLitFraction: effective.moonLitFraction,
         isAirborne: !astronaut.grounded,
         starsVisible,
+        apollo11LightActive,
+        isLunarNight,
       });
     }
   };
@@ -869,12 +1305,18 @@ export function createMoonSurfaceExperience(
   };
 
   const dispose = () => {
-    window.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('keyup', onKeyUp, true);
+    window.removeEventListener('blur', onWindowBlur);
     options.domElement.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerUp);
+    if (prevTabIndex === null) {
+      options.domElement.removeAttribute?.('tabindex');
+    } else {
+      options.domElement.setAttribute?.('tabindex', prevTabIndex);
+    }
     if (xrBackButton.group.parent) {
       xrBackButton.group.parent.remove(xrBackButton.group);
     }
@@ -884,7 +1326,6 @@ export function createMoonSurfaceExperience(
     }
   };
 
-  // Silence unused lint on helper vectors reserved for XR frame orientation
   void _xrRight;
   void _worldUp;
 
@@ -898,6 +1339,17 @@ export function createMoonSurfaceExperience(
       y: terrain.groundHeightAt(astronaut.x, astronaut.z) + site.eyeHeightM + astronaut.airborneOffsetM,
       z: astronaut.z,
       phase,
+    }),
+    getGroundDebugSnapshot: () => ({
+      detailCenterX,
+      detailCenterZ,
+      detailStepM: detailParams.stepM,
+      shadowHalfExtentM: SHADOW_HALF_EXTENT_M,
+      apollo11LightActive,
+      terrainCastShadow: terrainMesh.castShadow,
+      detailCastShadow: detailTerrainMesh.castShadow,
+      sunLightColorHex: sunLight.color.getHex(),
+      soilMaterialColorHex: detailTerrainMat.color.getHex(),
     }),
     dispose,
   };

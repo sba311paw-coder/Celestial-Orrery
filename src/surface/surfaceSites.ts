@@ -3,6 +3,9 @@ import { SurfaceBodyId, SurfaceSiteSpec } from './surfaceTypes';
 export const TRANQUILITY_BASE_ATTRIBUTION =
   'Terrain shaped from measured crater statistics; Apollo 11 hardware placed from mission records.';
 
+export const TRANQUILITY_BASE_CRATERS_ATTRIBUTION =
+  'Little West and West craters placed from Apollo 11 maps.';
+
 export const TRANQUILITY_BASE_SITE: SurfaceSiteSpec = {
   id: 'moon',
   bodyName: 'Luna',
@@ -24,6 +27,7 @@ export const TRANQUILITY_BASE_SITE: SurfaceSiteSpec = {
   hasAtmosphere: false,
   globalMapUrl: '/nasa/maps/moon.jpg',
   attributionLine: TRANQUILITY_BASE_ATTRIBUTION,
+  craterAttributionLine: TRANQUILITY_BASE_CRATERS_ATTRIBUTION,
 };
 
 export const SURFACE_SITES: Readonly<Record<SurfaceBodyId, SurfaceSiteSpec>> = {
