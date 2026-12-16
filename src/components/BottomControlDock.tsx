@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
   BarChart3,
   Box,
   Check,
-  ChevronDown,
   ChevronUp,
   Compass,
   Download,
@@ -50,6 +49,13 @@ import {
   resolveCameraSpringParams,
   sampleCameraEasingSparkline,
 } from '../data/cameraEasing';
+import {
+  computeDockVisualTransform,
+  createDockSpringState,
+  DockSpringState,
+  stepDockSpring,
+} from '../data/dockSpring';
+import { prefersReducedMotionMedia } from '../data/overlayTransition';
 import { formatLightYears } from '../data/starClusterCatalog';
 import { HabitabilityTier } from '../data/habitability';
 import {
@@ -261,6 +267,136 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const [cameraSpringOpen, setCameraSpringOpen] = useState(false);
   const cameraSpringPopoverRef = useRef<HTMLDivElement | null>(null);
   const cameraSpringBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const dockClipRef = useRef<HTMLDivElement | null>(null);
+  const dockSpringWrapRef = useRef<HTMLDivElement | null>(null);
+  const dockTabRowRef = useRef<HTMLDivElement | null>(null);
+  const dockPanelRef = useRef<HTMLDivElement | null>(null);
+  const dockChevronRef = useRef<SVGSVGElement | null>(null);
+  const dockSpringStateRef = useRef<DockSpringState>(createDockSpringState(dockCollapsed));
+  const dockCollapsedRef = useRef<boolean>(dockCollapsed);
+  const dockReducedMotionRef = useRef<boolean>(prefersReducedMotionMedia());
+  dockCollapsedRef.current = dockCollapsed;
+
+  const applyDockSpringVisuals = useCallback((state: DockSpringState) => {
+    const springEl = dockSpringWrapRef.current;
+    const tabEl = dockTabRowRef.current;
+    const panelEl = dockPanelRef.current;
+    const clipEl = dockClipRef.current;
+    const chevronEl = dockChevronRef.current;
+    if (!springEl || !panelEl || !clipEl) return;
+
+    const totalHeight = springEl.offsetHeight;
+    const tabHeight = tabEl ? tabEl.offsetHeight : 26;
+    const collapsedOffsetPx = Math.max(0, totalHeight - tabHeight);
+
+    if (collapsedOffsetPx <= 0) {
+      if (chevronEl) {
+        chevronEl.style.transform = `rotate(${state.position >= 0.5 ? 180 : 0}deg)`;
+      }
+      return;
+    }
+
+    const visual = computeDockVisualTransform(
+      state.position,
+      collapsedOffsetPx,
+      state.settled
+    );
+
+    springEl.style.transform = `translate3d(0, ${visual.translateYPx.toFixed(2)}px, 0)`;
+    panelEl.style.transform = `scale(${visual.panelScale.toFixed(4)})`;
+    panelEl.style.opacity = visual.panelOpacity.toFixed(3);
+    panelEl.style.visibility = visual.panelHidden ? 'hidden' : 'visible';
+    clipEl.style.clipPath = visual.clipActive ? 'inset(-28px -32px 0px -32px)' : '';
+
+    if (chevronEl) {
+      chevronEl.style.transform = `rotate(${visual.chevronDeg.toFixed(1)}deg)`;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncMotionPref = () => {
+      dockReducedMotionRef.current = mq.matches;
+      if (mq.matches) {
+        dockSpringStateRef.current = stepDockSpring(
+          dockSpringStateRef.current,
+          dockCollapsedRef.current,
+          0,
+          true
+        );
+        applyDockSpringVisuals(dockSpringStateRef.current);
+      }
+    };
+    syncMotionPref();
+    mq.addEventListener('change', syncMotionPref);
+    return () => mq.removeEventListener('change', syncMotionPref);
+  }, [applyDockSpringVisuals]);
+
+  useLayoutEffect(() => {
+    applyDockSpringVisuals(dockSpringStateRef.current);
+  }, [applyDockSpringVisuals]);
+
+  useEffect(() => {
+    const springEl = dockSpringWrapRef.current;
+    if (!springEl || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      applyDockSpringVisuals(dockSpringStateRef.current);
+    });
+    observer.observe(springEl);
+    return () => observer.disconnect();
+  }, [applyDockSpringVisuals]);
+
+  useEffect(() => {
+    if (dockReducedMotionRef.current) {
+      dockSpringStateRef.current = stepDockSpring(
+        dockSpringStateRef.current,
+        dockCollapsed,
+        0,
+        true
+      );
+      applyDockSpringVisuals(dockSpringStateRef.current);
+      return;
+    }
+
+    const target: 0 | 1 = dockCollapsed ? 0 : 1;
+    if (dockSpringStateRef.current.settled && dockSpringStateRef.current.target === target) {
+      applyDockSpringVisuals(dockSpringStateRef.current);
+      return;
+    }
+
+    if (dockSpringStateRef.current.settled) {
+      dockSpringStateRef.current = {
+        ...dockSpringStateRef.current,
+        target,
+        settled: false,
+      };
+      applyDockSpringVisuals(dockSpringStateRef.current);
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    const tick = (now: number) => {
+      const dtSec = Math.max(0, (now - lastTime) / 1000);
+      lastTime = now;
+      const next = stepDockSpring(
+        dockSpringStateRef.current,
+        dockCollapsedRef.current,
+        dtSec,
+        dockReducedMotionRef.current
+      );
+      dockSpringStateRef.current = next;
+      applyDockSpringVisuals(next);
+      if (!next.settled) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [dockCollapsed, applyDockSpringVisuals]);
 
   useEffect(() => {
     if (dockCollapsed) {
@@ -2126,35 +2262,48 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         </div>
       )}
 
-      <div className="overflow-hidden">
       <div
+        ref={dockClipRef}
+        style={dockCollapsed ? { clipPath: 'inset(-28px -32px 0px -32px)' } : undefined}
+      >
+      <div
+        ref={dockSpringWrapRef}
+        data-dock-state={dockCollapsed ? 'collapsed' : 'expanded'}
         className={`pb-1.5 sm:pb-2 hud-dock-spring ${
           dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
         }`}
       >
       {/* Collapse / Expand Tab */}
-      <div className="flex justify-center">
+      <div ref={dockTabRowRef} className="flex justify-center">
         <button
           type="button"
           onClick={onToggleDockCollapsed}
+          aria-expanded={!dockCollapsed}
+          aria-controls="bottom-control-dock-panel"
           className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap hud-btn-interactive"
         >
-          {dockCollapsed ? (
-            <>
-              <ChevronUp className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Show Controls</span>
-            </>
-          ) : (
-            <>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              <span>Hide Controls</span>
-            </>
-          )}
+          <ChevronUp
+            ref={dockChevronRef}
+            aria-hidden="true"
+            style={{ transform: dockCollapsed ? 'rotate(0deg)' : 'rotate(180deg)' }}
+            className={`w-3.5 h-3.5 transition-colors duration-200 ${
+              dockCollapsed ? 'text-cyan-400' : 'text-slate-400'
+            }`}
+          />
+          <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>
         </button>
       </div>
 
       {/* Main Dock Container */}
-      <div className="pointer-events-auto rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel">
+      <div
+        ref={dockPanelRef}
+        id="bottom-control-dock-panel"
+        aria-hidden={dockCollapsed || undefined}
+        inert={dockCollapsed ? true : undefined}
+        className={`${
+          dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
+        } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
+      >
         {/* Row 1: Body Quick-Focus Strip + Camera View Selector */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto orrery-scroll pb-0.5 w-full sm:w-auto sm:flex-1 min-w-0">

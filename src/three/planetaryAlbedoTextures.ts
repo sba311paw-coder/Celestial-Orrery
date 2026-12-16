@@ -767,6 +767,10 @@ function downscaleTextureToCap(
   return configureAlbedoTexture(new THREE.CanvasTexture(canvas), maxAnisotropy, isColor);
 }
 
+export interface PlanetaryAlbedoTextureManagerOptions {
+  deferPhotoDownloads?: boolean;
+}
+
 export class PlanetaryAlbedoTextureManager {
   private bundles = new Map<string, AlbedoTextureBundle>();
   private fullResBackups = new Map<
@@ -775,6 +779,11 @@ export class PlanetaryAlbedoTextureManager {
   >();
   private activeWidthCap: number | null = null;
   private loadingIds = new Set<string>();
+  private deferPhotoDownloads: boolean;
+  private deferredPhotoQueue = new Map<
+    string,
+    { descriptor: PlanetaryAlbedoDescriptor; callbacks: Set<() => void> }
+  >();
   private sscAuxTextures = new Map<SscTextureKey, THREE.Texture>();
   private sscAuxRequested = new Set<SscTextureKey>();
   private sscPlanetUpgradeAttempted = new Set<string>();
@@ -784,10 +793,11 @@ export class PlanetaryAlbedoTextureManager {
   private deviceAnisotropyCap8: number;
   private version = 0;
 
-  constructor(maxAnisotropy: number) {
+  constructor(maxAnisotropy: number, options?: PlanetaryAlbedoTextureManagerOptions) {
     this.maxAnisotropy = computeSafePlanetAnisotropy(maxAnisotropy);
     const safeMax = Number.isFinite(maxAnisotropy) ? maxAnisotropy : 1;
     this.deviceAnisotropyCap8 = Math.max(1, Math.min(Math.floor(safeMax), 8));
+    this.deferPhotoDownloads = Boolean(options?.deferPhotoDownloads);
   }
 
   public getDeviceAnisotropyCap8(): number {
@@ -864,8 +874,17 @@ export class PlanetaryAlbedoTextureManager {
 
     const existing = this.bundles.get(bodyId);
     if (existing) {
-      if (descriptor.assetUrl && !existing.isPhotographicLoaded && !this.loadingIds.has(bodyId)) {
-        this.loadPhotographicAsset(bodyId, descriptor, onPhotographicReady);
+      if (
+        descriptor.assetUrl &&
+        !existing.isPhotographicLoaded &&
+        !this.loadingIds.has(bodyId) &&
+        typeof Image !== 'undefined'
+      ) {
+        if (this.deferPhotoDownloads) {
+          this.enqueueDeferredPhoto(bodyId, descriptor, onPhotographicReady);
+        } else {
+          this.loadPhotographicAsset(bodyId, descriptor, onPhotographicReady);
+        }
       }
       return existing;
     }
@@ -883,10 +902,73 @@ export class PlanetaryAlbedoTextureManager {
     this.bundles.set(bodyId, bundle);
 
     if (descriptor.assetUrl && typeof Image !== 'undefined') {
-      this.loadPhotographicAsset(bodyId, descriptor, onPhotographicReady);
+      if (this.deferPhotoDownloads) {
+        this.enqueueDeferredPhoto(bodyId, descriptor, onPhotographicReady);
+      } else {
+        this.loadPhotographicAsset(bodyId, descriptor, onPhotographicReady);
+      }
     }
 
     return bundle;
+  }
+
+  private enqueueDeferredPhoto(
+    bodyId: string,
+    descriptor: PlanetaryAlbedoDescriptor,
+    onPhotographicReady?: () => void
+  ): void {
+    if (this.disposed || this.loadingIds.has(bodyId)) return;
+    let entry = this.deferredPhotoQueue.get(bodyId);
+    if (!entry) {
+      entry = { descriptor, callbacks: new Set() };
+      this.deferredPhotoQueue.set(bodyId, entry);
+    }
+    if (onPhotographicReady) {
+      entry.callbacks.add(onPhotographicReady);
+    }
+  }
+
+  public releaseDeferredPhotoDownloads(
+    schedule?: (fn: () => void) => void
+  ): void {
+    if (this.disposed || this.deferredPhotoQueue.size === 0) return;
+
+    const pending = Array.from(this.deferredPhotoQueue.entries());
+    this.deferredPhotoQueue.clear();
+
+    const runSlice =
+      schedule ??
+      ((fn: () => void) => {
+        if (
+          typeof window !== 'undefined' &&
+          typeof (window as unknown as { requestIdleCallback?: (cb: () => void) => void })
+            .requestIdleCallback === 'function'
+        ) {
+          (
+            window as unknown as { requestIdleCallback: (cb: () => void) => void }
+          ).requestIdleCallback(fn);
+        } else {
+          setTimeout(fn, 0);
+        }
+      });
+
+    for (const [bodyId, entry] of pending) {
+      const callbacks = Array.from(entry.callbacks);
+      runSlice(() => {
+        if (this.disposed) return;
+        const bundle = this.bundles.get(bodyId);
+        if (bundle?.isPhotographicLoaded || this.loadingIds.has(bodyId)) return;
+        this.loadPhotographicAsset(
+          bodyId,
+          entry.descriptor,
+          callbacks.length > 0
+            ? () => {
+                for (const cb of callbacks) cb();
+              }
+            : undefined
+        );
+      });
+    }
   }
 
   private loadPhotographicAsset(
@@ -1123,6 +1205,7 @@ export class PlanetaryAlbedoTextureManager {
   public dispose(): void {
     this.disposed = true;
     this.loadingIds.clear();
+    this.deferredPhotoQueue.clear();
     this.sscAuxRequested.clear();
     this.sscPlanetUpgradeAttempted.clear();
     this.sscPlanetUpgradedIds.clear();

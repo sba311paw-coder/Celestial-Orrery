@@ -180,6 +180,7 @@ import {
   saveAlbedoBannerCollapsedPreference,
   StarsDisplayMode,
 } from '../utils/uiPreferences';
+import { failBootLoader, hideBootLoader } from '../utils/bootLoader';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -1998,12 +1999,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     })();
 
     // 2. Renderer setup (alpha enabled for transparent WebXR immersive-ar passthrough)
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      alpha: true,
-      stencil: true,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        alpha: true,
+        stencil: true,
+        powerPreference: 'high-performance',
+      });
+    } catch (err) {
+      failBootLoader();
+      throw err;
+    }
     renderer.setClearColor(0x05070d, 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -4694,6 +4701,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       controls.enableDamping = !isSoftwareGl;
       propsRef.current.onFastTravelComplete?.();
     }
+
+    let bootLoaderDismissed = false;
+    const dismissBootLoaderOnce = () => {
+      if (bootLoaderDismissed) return;
+      bootLoaderDismissed = true;
+      hideBootLoader();
+    };
 
     function tick() {
       if (disposed) return;
@@ -10182,6 +10196,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       } else {
         renderer.render(scene, camera);
       }
+      dismissBootLoaderOnce();
 
       // Hide every projected orrery HTML label immediately during Real size showcase or Interior dive
       if (labelsLayerRef.current) {
@@ -13671,6 +13686,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     if (isSoftwareGl) {
       renderer.render(scene, camera);
+      dismissBootLoaderOnce();
       afterDraw(tick);
     } else {
       frameId = requestAnimationFrame(tick);

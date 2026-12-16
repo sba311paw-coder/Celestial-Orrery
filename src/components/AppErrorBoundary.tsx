@@ -1,4 +1,5 @@
 import React from 'react';
+import { failBootLoader } from '../utils/bootLoader';
 
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
@@ -29,6 +30,7 @@ export class AppErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    failBootLoader();
     console.error('[CelestialOrrery] Uncaught render error:', error, info.componentStack);
   }
 
