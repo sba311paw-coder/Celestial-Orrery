@@ -235,7 +235,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
     <aside
       role="dialog"
       aria-label="Earth Close Approaches (NASA/JPL CNEOS)"
-      className="fixed top-[132px] min-[1420px]:top-[94px] right-3 sm:right-6 z-30 w-[calc(100vw-24px)] sm:w-[420px] max-h-[calc(100dvh-230px)] min-[1420px]:max-h-[calc(100vh-210px)] flex flex-col rounded-xl border border-slate-700/90 bg-[#080d1a]/96 backdrop-blur-md text-slate-100 shadow-2xl overflow-hidden hud-panel-glow"
+      className="fixed top-[132px] min-[1420px]:top-[94px] right-3 sm:right-6 z-30 w-[calc(100vw-24px)] sm:w-[420px] max-h-[calc(100dvh-230px)] min-[1420px]:max-h-[calc(100vh-210px)] flex flex-col rounded-xl border border-slate-700/90 bg-[#080d1a]/96 text-slate-100 shadow-2xl overflow-hidden hud-panel-glow"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#060a14] shrink-0">

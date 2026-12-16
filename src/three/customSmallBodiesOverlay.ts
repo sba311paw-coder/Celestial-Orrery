@@ -192,6 +192,8 @@ export interface CustomSmallBodiesUpdateParams {
   depthFar: number;
   /** True in Smooth mode or XR on phones: uses icosahedron detail 2 instead of detail 4 */
   lowDetailMode?: boolean;
+  /** True when camera is actively following the selected small body */
+  isSelectedFollowed?: boolean;
   /** Live world-space planet & moon spheres used to prevent any enlarged small body from overlapping a planet or moon */
   obstacles?: ReadonlyArray<BodyObstacleSphere>;
 }
@@ -1038,6 +1040,7 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
       depthNear,
       depthFar,
       lowDetailMode = false,
+      isSelectedFollowed = false,
       obstacles,
     } = params;
     const activeObstacles = obstacles ?? collectSystemBodyObstacles(system, simDays);
@@ -1153,6 +1156,8 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
           elapsedSinceSelectSec: Math.max(0, elapsedSec - selectedCustomAtElapsedSec),
           isHovered,
           isXr: isXrActive,
+          isFollowing: isSelectedFollowed,
+          dt,
         });
       }
 

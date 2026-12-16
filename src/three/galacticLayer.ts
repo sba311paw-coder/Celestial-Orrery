@@ -3796,6 +3796,8 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           hoverOnly: false,
           layerOpacity: clampedOpacity,
           isXr: isXrActive,
+          isFollowing: false,
+          dt,
           worldPosition: _selectedBracketPos,
         });
       }
@@ -3810,6 +3812,8 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
           hoverOnly: true,
           layerOpacity: clampedOpacity,
           isXr: isXrActive,
+          isFollowing: false,
+          dt,
           worldPosition: _hoverBracketPos,
         });
       }

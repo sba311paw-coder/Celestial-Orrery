@@ -147,6 +147,7 @@ export default defineConfig(({ command }) => {
         'three/addons/loaders/STLLoader.js',
         'three/addons/postprocessing/EffectComposer.js',
         'three/addons/postprocessing/OutputPass.js',
+        'three/addons/postprocessing/Pass.js',
         'three/addons/postprocessing/RenderPass.js',
         'three/addons/postprocessing/ShaderPass.js',
         'three/addons/postprocessing/UnrealBloomPass.js',

@@ -374,43 +374,33 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   margin-bottom: -10px;
 }
 
-/* Smooth slide-in animation and backdrop blur transition for TelemetryCard */
+/* Smooth slide-in animation for TelemetryCard (zero backdrop-filter over WebGL canvas) */
 @keyframes telemetry-card-slide-in {
   0% {
     opacity: 0;
     transform: translate3d(-26px, 0, 0) scale(0.985);
-    backdrop-filter: blur(0px) saturate(100%);
-    -webkit-backdrop-filter: blur(0px) saturate(100%);
   }
   100% {
     opacity: 1;
     transform: translate3d(var(--tc-tx, 0px), 0, 0) scale(var(--tc-scale, 1));
-    backdrop-filter: blur(var(--tc-blur, 18px)) saturate(var(--tc-sat, 145%));
-    -webkit-backdrop-filter: blur(var(--tc-blur, 18px)) saturate(var(--tc-sat, 145%));
   }
 }
 
 .telemetry-card-shell {
-  will-change: transform, opacity, backdrop-filter;
+  will-change: transform, opacity;
   transform-origin: top left;
 }
 
 .telemetry-card-expanded {
   --tc-tx: 0px;
   --tc-scale: 1;
-  --tc-blur: 18px;
-  --tc-sat: 145%;
-  background-color: rgba(10, 15, 28, 0.78);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  background-color: rgba(10, 15, 28, 0.90);
   transform: translate3d(0, 0, 0) scale(1);
   box-shadow:
     0 24px 48px -12px rgba(2, 6, 23, 0.78),
-    0 0 0 1px rgba(148, 163, 184, 0.06) inset;
+    0 0 0 1px rgba(148, 163, 184, 0.08) inset;
   transition:
     background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    backdrop-filter 340ms cubic-bezier(0.16, 1, 0.3, 1),
-    -webkit-backdrop-filter 340ms cubic-bezier(0.16, 1, 0.3, 1),
     transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 260ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -419,19 +409,13 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
 .telemetry-card-collapsed {
   --tc-tx: -4px;
   --tc-scale: 0.99;
-  --tc-blur: 6px;
-  --tc-sat: 110%;
-  background-color: rgba(10, 15, 28, 0.56);
-  backdrop-filter: blur(6px) saturate(110%);
-  -webkit-backdrop-filter: blur(6px) saturate(110%);
+  background-color: rgba(10, 15, 28, 0.84);
   transform: translate3d(-4px, 0, 0) scale(0.99);
   box-shadow:
     0 10px 24px -8px rgba(2, 6, 23, 0.55),
-    0 0 0 1px rgba(148, 163, 184, 0.04) inset;
+    0 0 0 1px rgba(148, 163, 184, 0.06) inset;
   transition:
     background-color 260ms cubic-bezier(0.4, 0, 0.2, 1),
-    backdrop-filter 280ms cubic-bezier(0.4, 0, 0.2, 1),
-    -webkit-backdrop-filter 280ms cubic-bezier(0.4, 0, 0.2, 1),
     transform 260ms cubic-bezier(0.4, 0, 0.2, 1),
     box-shadow 260ms cubic-bezier(0.4, 0, 0.2, 1),
     border-color 220ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -985,11 +969,28 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   animation: hud-edge-sheen-sweep 7.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-.hud-shimmer-panel::after,
-.telemetry-card-shell::after {
+.hud-shimmer-panel::after {
   content: '';
   position: absolute;
   inset: -12px;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: inherit;
+  background-image:
+    radial-gradient(1.2px 1.2px at 14% 24%, rgba(165, 243, 252, 0.55), transparent 65%),
+    radial-gradient(1px 1px at 42% 16%, rgba(196, 181, 253, 0.45), transparent 65%),
+    radial-gradient(1.3px 1.3px at 78% 32%, rgba(103, 232, 249, 0.5), transparent 65%),
+    radial-gradient(1px 1px at 26% 74%, rgba(125, 211, 252, 0.42), transparent 65%),
+    radial-gradient(1.2px 1.2px at 66% 82%, rgba(253, 230, 138, 0.36), transparent 65%),
+    radial-gradient(1px 1px at 88% 64%, rgba(165, 243, 252, 0.44), transparent 65%);
+  will-change: transform, opacity;
+  animation: hud-particle-shimmer-drift 9.5s ease-in-out infinite;
+}
+
+.telemetry-card-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   pointer-events: none;
   z-index: 0;
   border-radius: inherit;

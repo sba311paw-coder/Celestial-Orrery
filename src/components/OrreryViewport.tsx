@@ -549,6 +549,14 @@ import {
   createSelectionBracketMarker,
   updateCornerBracketMesh,
 } from '../three/selectionBracketMarker';
+import {
+  PostBloomSpacecraftPass,
+  shouldRenderSpacecraftPostBloom,
+} from '../three/postBloomSpacecraftPass';
+import {
+  computeEffectiveCanvasDpr,
+  shouldResizeViewport,
+} from '../three/viewportRenderGuard';
 import { isOptionalSscPlanetMapBody } from '../data/solarSystemScopeTextures';
 
 export type { CameraViewMode };
@@ -2015,10 +2023,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const initialDpr = computeEffectiveCanvasDpr(isSoftwareGl, window.devicePixelRatio);
+    renderer.setPixelRatio(initialDpr);
     renderer.shadowMap.enabled = !isSoftwareGl && propsRef.current.displaySettings.dynamicLighting;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    let lastResizeW = Math.max(1, container.clientWidth);
+    let lastResizeH = Math.max(1, container.clientHeight);
+    let lastResizeDpr = initialDpr;
+    renderer.setSize(lastResizeW, lastResizeH);
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType('local-floor');
     renderer.domElement.style.display = 'block';
@@ -2250,6 +2262,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let bloomPass: UnrealBloomPass | null = null;
     let stellarFlarePass: BuiltStellarLensFlarePass | null = null;
     let highSpeedStreaks: BuiltHighSpeedStreakPass | null = null;
+    let postBloomSpacecraftPass: PostBloomSpacecraftPass | null = null;
     let outputPass: OutputPass | null = null;
 
     if (!isSoftwareGl && canRenderHalfFloat) {
@@ -2277,6 +2290,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       highSpeedStreaks = buildHighSpeedStreakPass();
       composer.addPass(highSpeedStreaks.pass);
+
+      postBloomSpacecraftPass = new PostBloomSpacecraftPass(scene, camera);
+      composer.addPass(postBloomSpacecraftPass);
 
       outputPass = new OutputPass();
       composer.addPass(outputPass);
@@ -4458,12 +4474,29 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     let labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
 
-    // 8. Resize Handling (must skip while WebXR is presenting)
+    // 8. Resize Handling (must skip while WebXR is presenting or when size & DPR are unchanged)
     const onResize = () => {
-      if (!container || renderer.xr.isPresenting) return;
-      labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
+      if (!container) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
+      const dpr = computeEffectiveCanvasDpr(isSoftwareGl, window.devicePixelRatio);
+      if (
+        !shouldResizeViewport({
+          nextWidth: w,
+          nextHeight: h,
+          nextDpr: dpr,
+          prevWidth: lastResizeW,
+          prevHeight: lastResizeH,
+          prevDpr: lastResizeDpr,
+          isXrPresenting: renderer.xr.isPresenting,
+        })
+      ) {
+        return;
+      }
+      lastResizeW = w;
+      lastResizeH = h;
+      lastResizeDpr = dpr;
+      labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
       camera.aspect = w / h;
       if (
         hasGalaxyViewOffset &&
@@ -4481,9 +4514,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       } else {
         camera.updateProjectionMatrix();
       }
+      renderer.setPixelRatio(dpr);
       renderer.setSize(w, h);
       if (composer) {
-        composer.setPixelRatio(renderer.getPixelRatio());
+        composer.setPixelRatio(dpr);
         composer.setSize(w, h);
       }
       if (activeRealSizeShowcase && !realSizeUserOrbited) {
@@ -5320,11 +5354,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const isStarHovered =
             hoverCursorStateRef.current?.bodyId === builtStar.data.id &&
             !hoverCursorStateRef.current?.moonId;
+          const isStarFollowed =
+            !isXrPresenting &&
+            !curGalaxyView &&
+            !curStarClusterView &&
+            !cameraFlightRef.current.active &&
+            !cameraFlightRef.current.pendingInit &&
+            controls.target.length() <= Math.max(4.0, builtStar.data.visualRadius * 3.5);
           updateCornerBracketMesh(builtStar.focusRing, {
             camera: solarBracketCamera,
             elapsedSinceSelectSec: solarSelectionElapsedSec,
             isHovered: isStarHovered,
             isXr: isXrPresenting,
+            isFollowing: isStarFollowed,
+            dt,
           });
         }
 
@@ -5824,11 +5867,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             isBeingDragged ||
             (hoverCursorStateRef.current?.bodyId === bp.data.id &&
               !hoverCursorStateRef.current?.moonId);
+          const isPlanetFollowed =
+            isFocused &&
+            !curMoonFocus &&
+            !isBeingDragged &&
+            !isXrPresenting &&
+            !curGalaxyView &&
+            !curStarClusterView &&
+            !cameraFlightRef.current.active &&
+            !cameraFlightRef.current.pendingInit &&
+            controls.target.distanceTo(bp.root.position) <=
+              Math.max(3.5, bp.data.visualRadius * 4.5);
           updateCornerBracketMesh(bp.focusRing, {
             camera: planetBracketCam,
             elapsedSinceSelectSec: planetSelElapsedSec,
             isHovered: isPlanetHovered,
+            hoverOnly: isBeingDragged && !isFocused,
             isXr: isXrPresenting,
+            isFollowing: isPlanetFollowed,
+            dt,
           });
         }
         if (isFocused) {
@@ -5842,11 +5899,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               const isMoonHovered =
                 hoverCursorStateRef.current?.bodyId === bp.data.id &&
                 hoverCursorStateRef.current?.moonId === bm.spec.id;
+              bm.mesh.getWorldPosition(_vec3A);
+              const isMoonFollowed =
+                !isXrPresenting &&
+                !curGalaxyView &&
+                !curStarClusterView &&
+                !cameraFlightRef.current.active &&
+                !cameraFlightRef.current.pendingInit &&
+                controls.target.distanceTo(_vec3A) <= Math.max(2.5, bm.spec.radiusScene * 5.0);
               updateCornerBracketMesh(bm.focusRing, {
                 camera: planetBracketCam,
                 elapsedSinceSelectSec: planetSelElapsedSec,
                 isHovered: isMoonHovered,
                 isXr: isXrPresenting,
+                isFollowing: isMoonFollowed,
+                dt,
               });
             }
           }
@@ -6006,6 +6073,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (shouldResetTrails) {
           customSmallBodiesOverlay.resetTrails();
         }
+        const isSelectedCustomFollowed = Boolean(
+          curSelectedCustomBodyId &&
+            !curFocus &&
+            !isXrPresenting &&
+            !curGalaxyView &&
+            !curStarClusterView &&
+            !cameraFlightRef.current.active &&
+            !cameraFlightRef.current.pendingInit
+        );
         customSmallBodiesOverlay.update({
           system: curSys,
           bodies: activeCustomBodies,
@@ -6024,6 +6100,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           depthNear: _trailDepthRange.near,
           depthFar: _trailDepthRange.far,
           lowDetailMode: isXrPhoneOrSmooth,
+          isSelectedFollowed: isSelectedCustomFollowed,
           obstacles: smallBodyObstaclesScratch,
         });
       } else if (customSmallBodiesOverlay) {
@@ -7557,12 +7634,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             );
             const camToRock = camera.position.distanceTo(_beltAsteroidPos);
             const bracketRadius = Math.max(rockScale * 2.5, camToRock * 0.044);
+            const isBeltFollowed =
+              !curFocus &&
+              !isXrPresenting &&
+              !curGalaxyView &&
+              !curStarClusterView &&
+              !cameraFlightRef.current.active &&
+              !cameraFlightRef.current.pendingInit &&
+              controls.target.distanceTo(_beltAsteroidPos) <= 3.5;
             beltSelectionBrackets.updateFrame({
               camera: isXrPresenting ? renderer.xr.getCamera() : camera,
               radiusScene: bracketRadius,
               elapsedSinceSelectSec: Math.max(0, elapsed - lastBeltSelectedAtSec),
               isHovered: lastBeltHoverId === bIdx,
               isXr: isXrPresenting,
+              isFollowing: isBeltFollowed,
+              dt,
             });
 
             // Overlay authentic NASA 3D Resources (.glb / .stl) true-shape mesh for famous scanned Solar Belt asteroids
@@ -9540,6 +9627,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         starClusterLayer.setOriginSystem(curSys.id);
         starClusterLayer.update({
           elapsed,
+          dt,
           camera,
           selectedStarId: curSelectedClusterStarId,
           visibleStarIds: curClusterVisibleIds,
@@ -10189,11 +10277,87 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           ? activeInteriorDive.scene
           : null;
 
+      // Isolate close-up followed spacecraft to render post-bloom/flare so solar bloom
+      // never washes out fine metallic/solar-array detail while leaving distant Sun optics untouched.
+      if (
+        postBloomSpacecraftPass &&
+        composer &&
+        !isXrPresenting &&
+        !activeIsolatedScene &&
+        curSelectedNasaSpacecraftId &&
+        curSys.id === 'solar' &&
+        !curGalaxyView &&
+        !curStarClusterView
+      ) {
+        _spacecraftPickCandidates.length = 0;
+        nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        const targetCandidate = _spacecraftPickCandidates.find(
+          (c) => c.id === curSelectedNasaSpacecraftId
+        );
+        const postBloomFollowEval = evaluateSpacecraftFollowState({
+          craftId: curSelectedNasaSpacecraftId,
+          timeScaleDaysPerSec: speed,
+          isPlaying: playing,
+        });
+        const usePostBloomCraft = Boolean(
+          targetCandidate?.meshRoot &&
+            shouldRenderSpacecraftPostBloom({
+              selectedCraftId: curSelectedNasaSpacecraftId,
+              followMode: postBloomFollowEval?.followMode ?? null,
+              cameraDistanceScene: camera.position.distanceTo(targetCandidate.worldPos),
+              craftRadiusScene: targetCandidate.radiusScene,
+              isRealSizeActive: Boolean(activeRealSizeShowcase),
+              isInteriorDiveActive: Boolean(activeInteriorDive),
+              isXrPresenting,
+              isGalaxyView: curGalaxyView,
+              isStarClusterView: curStarClusterView,
+            })
+        );
+        if (usePostBloomCraft && targetCandidate?.meshRoot) {
+          const craftAsset = NASA_SPACECRAFT_ASSETS[curSelectedNasaSpacecraftId];
+          const occluders: THREE.Object3D[] = [];
+          if (builtStar?.photosphere) {
+            occluders.push(builtStar.photosphere);
+          }
+          const occHostId =
+            craftAsset?.hostId === 'sun-earth-lagrange' ? 'earth' : craftAsset?.hostId;
+          if (occHostId && occHostId !== 'sol') {
+            for (let pi = 0; pi < builtPlanets.length; pi++) {
+              const bp = builtPlanets[pi];
+              if (bp.data.id === occHostId || bp.data.id === 'earth') {
+                occluders.push(bp.surfaceMesh);
+                if (bp.ringMesh) occluders.push(bp.ringMesh);
+                for (let mi = 0; mi < bp.moons.length; mi++) {
+                  occluders.push(bp.moons[mi].mesh);
+                }
+              }
+            }
+          }
+          postBloomSpacecraftPass.setTarget({
+            craftMeshRoot: targetCandidate.meshRoot,
+            occluderMeshes: occluders,
+          });
+        } else {
+          postBloomSpacecraftPass.setTarget(null);
+        }
+      } else {
+        postBloomSpacecraftPass?.setTarget(null);
+      }
+
       if (activeIsolatedScene) {
+        if (!isXrPresenting) renderer.setRenderTarget(null);
         renderer.render(activeIsolatedScene, camera);
       } else if (composer && !isXrPresenting) {
-        composer.render();
+        postBloomSpacecraftPass?.prepareBeforeComposer();
+        try {
+          composer.render();
+        } finally {
+          postBloomSpacecraftPass?.restoreAfterComposer();
+          renderer.setRenderTarget(null);
+        }
       } else {
+        if (!isXrPresenting) renderer.setRenderTarget(null);
         renderer.render(scene, camera);
       }
       dismissBootLoaderOnce();
@@ -13650,10 +13814,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           ? activeInteriorDive.scene
           : null;
       if (captureScene) {
+        renderer.setRenderTarget(null);
         renderer.render(captureScene, camera);
       } else if (composer && !renderer.xr.isPresenting) {
-        composer.render();
+        postBloomSpacecraftPass?.prepareBeforeComposer();
+        try {
+          composer.render();
+        } finally {
+          postBloomSpacecraftPass?.restoreAfterComposer();
+          renderer.setRenderTarget(null);
+        }
       } else {
+        if (!renderer.xr.isPresenting) renderer.setRenderTarget(null);
         renderer.render(scene, camera);
       }
       const dataUrl = compositeWebGlAndLabelsToDataUrl(
@@ -13774,6 +13946,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       bloomPass?.dispose();
       stellarFlarePass?.dispose();
       highSpeedStreaks?.dispose();
+      postBloomSpacecraftPass?.dispose();
       outputPass?.dispose();
       composer?.dispose();
       warpField.dispose();

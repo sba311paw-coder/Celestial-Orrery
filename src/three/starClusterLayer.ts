@@ -13,6 +13,7 @@ import { createSelectionBracketMarker } from './selectionBracketMarker';
 
 export interface StarClusterFrameUpdate {
   elapsed: number;
+  dt?: number;
   camera: THREE.Camera;
   selectedStarId: string | null;
   visibleStarIds: Set<string> | null;
@@ -640,6 +641,7 @@ export function buildStarClusterLayer(initialOriginSystemId: string): BuiltStarC
     },
     update: ({
       elapsed,
+      dt = 0,
       camera,
       selectedStarId,
       visibleStarIds,
@@ -713,6 +715,8 @@ export function buildStarClusterLayer(initialOriginSystemId: string): BuiltStarC
           isHovered: false,
           isXr: Boolean(isXrActive),
           layerOpacity: clampedOpacity,
+          isFollowing: false,
+          dt,
         });
       } else {
         sightLine.visible = false;
