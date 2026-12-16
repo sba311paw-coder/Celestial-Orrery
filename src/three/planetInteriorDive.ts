@@ -425,3 +425,541 @@ export function buildPlanetInteriorDive(
     },
   };
 }
+
+// ============================================================================
+// Prompt 20f3d: Outside 3D Cut-Away Renderer for "Journey inside"
+// ============================================================================
+
+import {
+  buildCutawayShellGeometry,
+  buildQuarterAnnulusFaceGeometry,
+} from './planetInteriorCutaway';
+
+export interface JourneyCutawayCameraParams {
+  planetCenter: THREE.Vector3;
+  planetRadiusScene: number;
+  activeLayerIndex: number;
+  totalLayers: number;
+  viewDir?: THREE.Vector3;
+  out?: THREE.Vector3;
+}
+
+export interface BuiltPlanetInteriorCutawayJourney extends BuiltPlanetInteriorDive {
+  syncExteriorTexture: (
+    map: THREE.Texture | null,
+    bumpMap: THREE.Texture | null,
+    roughnessMap: THREE.Texture | null,
+    bumpScale: number,
+    roughness: number,
+    metalness: number
+  ) => void;
+}
+
+const _cutawayDefaultViewDir = new THREE.Vector3(0.62, 0.42, 0.66).normalize();
+const _cutawayDirScratch = new THREE.Vector3();
+
+/**
+ * Tight near/far clip planes for the outside cutaway camera (camera stays at 2.25..2.9 * R).
+ */
+export function computeJourneyCutawayCameraClipPlanes(planetRadiusScene: number): {
+  near: number;
+  far: number;
+} {
+  const safeR = Math.max(0.05, planetRadiusScene);
+  const near = Math.max(0.005, safeR * 0.04);
+  const far = Math.max(40, safeR * 80);
+  return { near, far };
+}
+
+/**
+ * Computes an outside camera position facing the open (+X, +Y, +Z) cutaway octant.
+ * Always keeps distance >= 2.25 * R so both the exterior surface and full layer stack
+ * remain cleanly readable on every step from crust to inner core.
+ */
+export function computeJourneyCutawayCameraPosition({
+  planetCenter,
+  planetRadiusScene,
+  activeLayerIndex,
+  totalLayers,
+  viewDir = _cutawayDefaultViewDir,
+  out = new THREE.Vector3(),
+}: JourneyCutawayCameraParams): THREE.Vector3 {
+  _cutawayDirScratch.copy(viewDir);
+  if (_cutawayDirScratch.lengthSq() < 1e-6) {
+    _cutawayDirScratch.copy(_cutawayDefaultViewDir);
+  } else {
+    _cutawayDirScratch.normalize();
+  }
+
+  const maxStep = Math.max(1, totalLayers - 1);
+  const t = Math.max(0, Math.min(1, activeLayerIndex / maxStep));
+  // Step 0 (crust): 2.85 R -> Step N-1 (inner core): 2.30 R (strictly outside 1.0 R)
+  const distMultiplier = 2.85 - 0.55 * t;
+  const dist = Math.max(0.18, planetRadiusScene * distMultiplier);
+  return out.copy(planetCenter).addScaledVector(_cutawayDirScratch, dist);
+}
+
+/**
+ * Creates a crisp 128x64 procedural sRGB band texture for a single concentric cutaway shell/face.
+ * Note: THREE.Color holds linear RGB; we convert back to sRGB before writing ImageData
+ * so SRGBColorSpace CanvasTexture does not double-darken muted colours like olive mantle.
+ */
+function createCutawayBandTexture(
+  layer: PlanetaryInteriorLayer,
+  isGasGiant: boolean,
+  isInnerCore: boolean
+): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const width = 128;
+  const height = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const img = ctx.createImageData(width, height);
+  const c1 = new THREE.Color(layer.colorHex).convertLinearToSRGB();
+  const c2 = new THREE.Color(layer.secondaryColorHex || layer.colorHex).convertLinearToSRGB();
+  const seed = (layer.outerFrac * 19.7 + layer.innerFrac * 7.3) % 10;
+
+  for (let py = 0; py < height; py++) {
+    const v = 1 - py / (height - 1);
+    for (let px = 0; px < width; px++) {
+      const u = px / (width - 1);
+      const r = Math.hypot(u, v);
+      const ang = Math.atan2(v, u);
+      const swirl =
+        Math.sin(r * (isGasGiant ? 28 : 22) + Math.cos(ang * 5 + seed) * 1.4 + seed) * 0.5 + 0.5;
+      const grain = Math.cos(ang * 14 - r * 18 + seed * 2.1) * 0.5 + 0.5;
+      const blend = 0.25 + 0.75 * (swirl * 0.65 + grain * 0.35);
+
+      let cr = c1.r * blend + c2.r * (1 - blend);
+      let cg = c1.g * blend + c2.g * (1 - blend);
+      let cb = c1.b * blend + c2.b * (1 - blend);
+
+      if (isInnerCore) {
+        // Gentle center warmth without clipping to flat white
+        const centerWarmth = Math.max(0, 1 - r * 0.7) * 0.18;
+        cr = Math.min(1, cr + centerWarmth * 0.5);
+        cg = Math.min(1, cg + centerWarmth * 0.45);
+        cb = Math.min(1, cb + centerWarmth * 0.25);
+      }
+
+      const idx = (py * width + px) * 4;
+      img.data[idx] = Math.round(Math.max(0, Math.min(1, cr)) * 255);
+      img.data[idx + 1] = Math.round(Math.max(0, Math.min(1, cg)) * 255);
+      img.data[idx + 2] = Math.round(Math.max(0, Math.min(1, cb)) * 255);
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildQuarterArcLine(
+  plane: 'xz' | 'xy' | 'yz',
+  radius: number,
+  colorHex: string,
+  segments = 48
+): { line: THREE.Line; mat: THREE.LineBasicMaterial } {
+  const pts: number[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 0.5;
+    const ca = Math.cos(a) * radius;
+    const sa = Math.sin(a) * radius;
+    if (plane === 'xz') pts.push(ca, 0, sa);
+    else if (plane === 'xy') pts.push(ca, sa, 0);
+    else pts.push(0, sa, ca);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(colorHex),
+    transparent: true,
+    opacity: 0.75,
+    depthWrite: false,
+  });
+  const line = new THREE.Line(geo, mat);
+  return { line, mat };
+}
+
+/**
+ * Builds the 3D cutaway Journey inside scene:
+ * - Isolated THREE.Scene with crisp 3-point lighting so external bodies never bleed through
+ * - 7/8ths spherical cutaway showing the live exterior planet/moon surface alongside the cut
+ * - Individual concentric shells + 3 orthogonal quarter-annulus cross-section faces (`xy`, `xz`, `yz`)
+ * - Active layer highlight rim + face accent; shallower layers above the active step are ghosted/clipped back
+ * - Soft, tightly localized inner-core halo (no full-screen yellow glare wash)
+ */
+export function buildPlanetInteriorCutawayJourney(
+  profile: PlanetaryInteriorProfile,
+  planetRadiusScene: number,
+  smoothMode: boolean,
+  sourceSurfaceMaterial?: THREE.MeshStandardMaterial | null
+): BuiltPlanetInteriorCutawayJourney {
+  const cutawayScene = new THREE.Scene();
+  cutawayScene.name = `planet-interior-cutaway-scene-${profile.planetId}`;
+  cutawayScene.background = new THREE.Color(0x050814);
+
+  const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.95);
+  const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.65);
+  const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
+  keyLight.position.set(14, 10, 15);
+  const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+  fillLight.position.set(-10, -4, 8);
+  cutawayScene.add(ambientLight, hemiLight, keyLight, fillLight);
+
+  const root = new THREE.Group();
+  root.name = `planet-interior-cutaway-${profile.planetId}`;
+  cutawayScene.add(root);
+
+  const isGasGiant = GAS_GIANT_IDS.has(profile.planetId);
+  const layersTopDown = getJourneyLayersSurfaceToCore(profile);
+  const disposables: Array<{ dispose: () => void }> = [];
+
+  const segW = smoothMode ? 40 : 64;
+  const segH = smoothMode ? 28 : 48;
+
+  interface CutawayEntry {
+    layer: PlanetaryInteriorLayer;
+    isOutermost: boolean;
+    isInnermost: boolean;
+    shellMesh: THREE.Mesh;
+    shellMat: THREE.MeshStandardMaterial;
+    faceMeshes: THREE.Mesh[];
+    faceMat: THREE.MeshStandardMaterial | null;
+    rimArcMat: THREE.LineBasicMaterial;
+    highlightGroup: THREE.Group;
+    highlightMat: THREE.MeshBasicMaterial;
+    highlightArcMat: THREE.LineBasicMaterial;
+    coreHaloMesh: THREE.Mesh | null;
+    coreHaloMat: THREE.MeshBasicMaterial | null;
+  }
+
+  const entries: CutawayEntry[] = layersTopDown.map((layer, index) => {
+    const isOutermost = index === 0;
+    const isInnermost = index === layersTopDown.length - 1;
+    const outerR = Math.max(0.012, planetRadiusScene * layer.outerFrac);
+    const rawInnerR = Math.max(0, planetRadiusScene * layer.innerFrac);
+    // Keep thin outer crusts (Moon 2.2% R, Earth 0.55% R) visually readable on cut edges
+    const minBandR = isOutermost ? planetRadiusScene * 0.025 : 0;
+    const faceInnerR = isInnermost
+      ? 0
+      : Math.max(0, Math.min(rawInnerR, outerR - minBandR));
+
+    const tex = isOutermost ? null : createCutawayBandTexture(layer, isGasGiant, isInnermost);
+    if (tex) disposables.push(tex);
+
+    const emissiveCap = Math.min(0.45, Math.max(0, layer.emissiveIntensity));
+    const shellGeo = isInnermost
+      ? new THREE.SphereGeometry(outerR, smoothMode ? 24 : 36, smoothMode ? 18 : 28)
+      : buildCutawayShellGeometry(outerR, segW, segH);
+    disposables.push(shellGeo);
+
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: isOutermost && sourceSurfaceMaterial?.map ? 0xffffff : new THREE.Color(layer.colorHex),
+      map: isOutermost ? sourceSurfaceMaterial?.map ?? null : tex,
+      bumpMap: isOutermost ? sourceSurfaceMaterial?.bumpMap ?? null : null,
+      bumpScale: isOutermost ? sourceSurfaceMaterial?.bumpScale ?? 0.02 : 0,
+      roughnessMap: isOutermost ? sourceSurfaceMaterial?.roughnessMap ?? null : null,
+      roughness: isOutermost
+        ? sourceSurfaceMaterial?.roughness ?? layer.roughness
+        : layer.roughness,
+      metalness: isOutermost
+        ? sourceSurfaceMaterial?.metalness ?? layer.metalness
+        : layer.metalness,
+      emissive: new THREE.Color(layer.emissiveHex || '#000000'),
+      emissiveIntensity: isOutermost ? 0 : emissiveCap * (isInnermost ? 0.85 : 0.45),
+      side: THREE.DoubleSide,
+    });
+    disposables.push(shellMat);
+
+    const shellMesh = new THREE.Mesh(shellGeo, shellMat);
+    shellMesh.name = `cutaway-layer-shell-${layer.id}`;
+    shellMesh.renderOrder = 10 + index;
+    root.add(shellMesh);
+
+    const faceMeshes: THREE.Mesh[] = [];
+    let faceMat: THREE.MeshStandardMaterial | null = null;
+    const planes: Array<'xy' | 'xz' | 'yz'> = ['xy', 'xz', 'yz'];
+
+    if (!isInnermost && outerR > faceInnerR + 1e-4) {
+      faceMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(tex ? 0xffffff : layer.colorHex),
+        map: tex,
+        roughness: Math.max(0.35, layer.roughness),
+        metalness: layer.metalness * 0.6,
+        emissive: new THREE.Color(layer.emissiveHex || '#000000'),
+        emissiveIntensity: emissiveCap * 0.55,
+        side: THREE.DoubleSide,
+      });
+      disposables.push(faceMat);
+
+      for (const plane of planes) {
+        const faceGeo = buildQuarterAnnulusFaceGeometry(
+          plane,
+          faceInnerR,
+          outerR,
+          isOutermost ? 6 : 14,
+          smoothMode ? 28 : 40
+        );
+        disposables.push(faceGeo);
+        const faceMesh = new THREE.Mesh(faceGeo, faceMat);
+        faceMesh.name = `cutaway-layer-face-${layer.id}-${plane}`;
+        // Slight offset on crust outer face to avoid z-fighting with mantle just inside
+        const eps = (layersTopDown.length - index) * 0.0002 * planetRadiusScene;
+        if (plane === 'xy') faceMesh.position.z = eps;
+        else if (plane === 'xz') faceMesh.position.y = eps;
+        else faceMesh.position.x = eps;
+        faceMesh.renderOrder = 14 + index;
+        root.add(faceMesh);
+        faceMeshes.push(faceMesh);
+      }
+    }
+
+    // Crisp boundary rim arcs on all 3 cut planes
+    const rimArcMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(isOutermost ? '#e2e8f0' : layer.secondaryColorHex || layer.colorHex),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    disposables.push(rimArcMat);
+    for (const plane of planes) {
+      const arc = buildQuarterArcLine(plane, outerR * 1.001, layer.colorHex, smoothMode ? 28 : 44);
+      arc.mat.dispose();
+      arc.line.material = rimArcMat;
+      disposables.push(arc.line.geometry);
+      root.add(arc.line);
+    }
+
+    // Active-layer highlight accent group (faces + bright rim arcs)
+    const highlightGroup = new THREE.Group();
+    highlightGroup.name = `cutaway-layer-highlight-${layer.id}`;
+    highlightGroup.visible = false;
+    root.add(highlightGroup);
+
+    const highlightMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(isOutermost ? '#e0f2fe' : layer.secondaryColorHex || '#fde68a'),
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    disposables.push(highlightMat);
+
+    const highlightArcMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color('#f8fafc'),
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    disposables.push(highlightArcMat);
+
+    for (const plane of planes) {
+      const hlArc = buildQuarterArcLine(plane, outerR * 1.004, '#f8fafc', smoothMode ? 28 : 44);
+      hlArc.mat.dispose();
+      hlArc.line.material = highlightArcMat;
+      disposables.push(hlArc.line.geometry);
+      hlArc.line.renderOrder = 42;
+      highlightGroup.add(hlArc.line);
+
+      if (!isInnermost && outerR > faceInnerR + 1e-4) {
+        const hlGeo = buildQuarterAnnulusFaceGeometry(plane, faceInnerR, outerR, 4, 28);
+        disposables.push(hlGeo);
+        const hlMesh = new THREE.Mesh(hlGeo, highlightMat);
+        const eps = planetRadiusScene * 0.0022;
+        if (plane === 'xy') hlMesh.position.z = eps;
+        else if (plane === 'xz') hlMesh.position.y = eps;
+        else hlMesh.position.x = eps;
+        hlMesh.renderOrder = 40;
+        highlightGroup.add(hlMesh);
+      }
+    }
+
+    // Tight localized halo ONLY on the innermost solid core (no screen-filling glare)
+    let coreHaloMesh: THREE.Mesh | null = null;
+    let coreHaloMat: THREE.MeshBasicMaterial | null = null;
+    if (isInnermost) {
+      const haloGeo = new THREE.SphereGeometry(outerR * 1.32, 24, 18);
+      disposables.push(haloGeo);
+      coreHaloMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(layer.secondaryColorHex || layer.colorHex),
+        transparent: true,
+        opacity: 0.18,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      disposables.push(coreHaloMat);
+      coreHaloMesh = new THREE.Mesh(haloGeo, coreHaloMat);
+      coreHaloMesh.name = `cutaway-core-halo-${layer.id}`;
+      coreHaloMesh.renderOrder = 30;
+      root.add(coreHaloMesh);
+    }
+
+    return {
+      layer,
+      isOutermost,
+      isInnermost,
+      shellMesh,
+      shellMat,
+      faceMeshes,
+      faceMat,
+      rimArcMat,
+      highlightGroup,
+      highlightMat,
+      highlightArcMat,
+      coreHaloMesh,
+      coreHaloMat,
+    };
+  });
+
+  return {
+    scene: cutawayScene,
+    root,
+    bodyId: profile.planetId,
+    planetRadiusScene,
+    layersTopDown,
+    syncExteriorTexture: (map, bumpMap, roughnessMap, bumpScale, roughness, metalness) => {
+      const outer = entries[0];
+      if (!outer) return;
+      if (outer.shellMat.map !== map) {
+        outer.shellMat.map = map;
+        outer.shellMat.color.setHex(map ? 0xffffff : new THREE.Color(outer.layer.colorHex).getHex());
+        outer.shellMat.needsUpdate = true;
+      }
+      if (outer.shellMat.bumpMap !== bumpMap) {
+        outer.shellMat.bumpMap = bumpMap;
+        outer.shellMat.needsUpdate = true;
+      }
+      if (outer.shellMat.roughnessMap !== roughnessMap) {
+        outer.shellMat.roughnessMap = roughnessMap;
+        outer.shellMat.needsUpdate = true;
+      }
+      outer.shellMat.bumpScale = bumpScale;
+      outer.shellMat.roughness = roughness;
+      outer.shellMat.metalness = metalness;
+    },
+    update: ({ planetCenter, activeLayerIndex, elapsedSec }) => {
+      root.position.copy(planetCenter);
+      const clampedIdx = Math.max(0, Math.min(entries.length - 1, activeLayerIndex));
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 4.2);
+
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        const isCurrent = i === clampedIdx;
+        const isAbove = i < clampedIdx;
+
+        // Highlight only the active step layer
+        e.highlightGroup.visible = isCurrent;
+        if (isCurrent) {
+          e.highlightMat.opacity = 0.24 + 0.14 * pulse;
+          e.highlightArcMat.opacity = 0.78 + 0.22 * pulse;
+        }
+
+        if (isAbove) {
+          // Shallower layers above the active step:
+          // Keep outermost surface faintly visible as translucent context, and clip back
+          // intermediate bulky domes while showing their cut cross-sections faintly.
+          if (e.isOutermost) {
+            e.shellMesh.visible = true;
+            if (!e.shellMat.transparent) {
+              e.shellMat.transparent = true;
+              e.shellMat.needsUpdate = true;
+            }
+            e.shellMat.opacity = 0.28;
+            e.shellMat.depthWrite = false;
+            e.shellMesh.renderOrder = 38;
+          } else {
+            e.shellMesh.visible = false;
+          }
+
+          if (e.faceMat) {
+            if (!e.faceMat.transparent) {
+              e.faceMat.transparent = true;
+              e.faceMat.needsUpdate = true;
+            }
+            e.faceMat.opacity = 0.28;
+            e.faceMat.depthWrite = false;
+          }
+          for (const fm of e.faceMeshes) {
+            fm.visible = true;
+            fm.renderOrder = 34 + i;
+          }
+          e.rimArcMat.opacity = 0.36;
+        } else if (isCurrent) {
+          // Current active layer: full solid visibility and crisp highlight
+          e.shellMesh.visible = true;
+          if (e.shellMat.transparent) {
+            e.shellMat.transparent = false;
+            e.shellMat.needsUpdate = true;
+          }
+          e.shellMat.opacity = 1;
+          e.shellMat.depthWrite = true;
+          e.shellMesh.renderOrder = 10 + i;
+
+          if (e.faceMat) {
+            if (e.faceMat.transparent) {
+              e.faceMat.transparent = false;
+              e.faceMat.needsUpdate = true;
+            }
+            e.faceMat.opacity = 1;
+            e.faceMat.depthWrite = true;
+          }
+          for (const fm of e.faceMeshes) {
+            fm.visible = true;
+            fm.renderOrder = 14 + i;
+          }
+          e.rimArcMat.opacity = 0.78;
+        } else {
+          // Deeper layers below the active step:
+          // Inner core sphere stays solidly visible in the cut; intermediate deep shells
+          // show via their cross-section wedge faces inside the open octant without overlap.
+          e.shellMesh.visible = e.isInnermost;
+          if (e.isInnermost) {
+            if (e.shellMat.transparent) {
+              e.shellMat.transparent = false;
+              e.shellMat.needsUpdate = true;
+            }
+            e.shellMat.opacity = 1;
+            e.shellMat.depthWrite = true;
+            e.shellMesh.renderOrder = 26;
+          }
+          if (e.faceMat) {
+            if (e.faceMat.transparent) {
+              e.faceMat.transparent = false;
+              e.faceMat.needsUpdate = true;
+            }
+            e.faceMat.opacity = 1;
+            e.faceMat.depthWrite = true;
+          }
+          for (const fm of e.faceMeshes) {
+            fm.visible = true;
+            fm.renderOrder = 14 + i;
+          }
+          e.rimArcMat.opacity = 0.44;
+        }
+
+        if (e.coreHaloMesh && e.coreHaloMat) {
+          e.coreHaloMesh.visible = true;
+          const haloScale = 1 + 0.04 * Math.sin(elapsedSec * 2.1);
+          e.coreHaloMesh.scale.setScalar(haloScale);
+          e.coreHaloMat.opacity = isCurrent ? 0.22 : 0.14;
+        }
+      }
+    },
+    dispose: () => {
+      for (const d of disposables) {
+        d.dispose();
+      }
+      cutawayScene.clear();
+    },
+  };
+}
+

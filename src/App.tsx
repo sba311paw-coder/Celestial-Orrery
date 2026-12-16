@@ -1681,9 +1681,18 @@ export default function App() {
       setFocusedMoonId(null);
       setFocusedParallaxStarId(null);
       setSelectedCustomBodyId(null);
-      if (displaySettings.galaxyView) {
-        setDisplaySettings((prev) => (prev.galaxyView ? { ...prev, galaxyView: false } : prev));
-        setOverviewSignal((n) => n + 1);
+      setRealSizeSpacecraftId(null);
+      setInteriorJourneyStep(null);
+      setHighlightedInteriorLayerId(null);
+      if (displaySettings.galaxyView || displaySettings.showPlanetInterior) {
+        setDisplaySettings((prev) =>
+          prev.galaxyView || prev.showPlanetInterior
+            ? { ...prev, galaxyView: false, showPlanetInterior: false }
+            : prev
+        );
+        if (displaySettings.galaxyView) {
+          setOverviewSignal((n) => n + 1);
+        }
       }
       setSelectedClusterStarId((prev) => {
         if (!prev) return null;
@@ -1771,10 +1780,15 @@ export default function App() {
     setFocusedParallaxStarId(null);
     setSelectedCustomBodyId(null);
     setSelectedNasaSpacecraftId(null);
+    setRealSizeSpacecraftId(null);
     setSelectedBeltAsteroid(null);
     setSelectedHygStar(null);
     setBeltAsteroidCloseUp(false);
+    setInteriorJourneyStep(null);
     setHighlightedInteriorLayerId(null);
+    setDisplaySettings((prev) =>
+      prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
+    );
     setFocusSignal((n) => n + 1);
   }, []);
 
@@ -2287,6 +2301,12 @@ export default function App() {
       setSystemSearchQuery('');
       setSearchActiveIndex(0);
       setCelestialVoyageActive(false);
+      setInteriorJourneyStep(null);
+      setHighlightedInteriorLayerId(null);
+      setRealSizeSpacecraftId(null);
+      setDisplaySettings((prev) =>
+        prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
+      );
 
       if (item.kind === 'spacecraft' && item.spacecraftId) {
         if (item.spacecraftId === 'voyager-1' || item.spacecraftId === 'voyager-2') {
@@ -2326,8 +2346,14 @@ export default function App() {
           handleSelectSystem(item.systemId, { instant: true });
         } else {
           setDisplaySettings((prev) =>
-            prev.galaxyView || prev.starClusterView || prev.parallaxView
-              ? { ...prev, galaxyView: false, starClusterView: false, parallaxView: false }
+            prev.galaxyView || prev.starClusterView || prev.parallaxView || prev.showPlanetInterior
+              ? {
+                  ...prev,
+                  galaxyView: false,
+                  starClusterView: false,
+                  parallaxView: false,
+                  showPlanetInterior: false,
+                }
               : prev
           );
         }
@@ -2336,12 +2362,19 @@ export default function App() {
       }
 
       if (item.kind === 'moon' && item.systemId && item.bodyId && item.moonId) {
+        setSelectedNasaSpacecraftId(null);
         if (item.systemId !== activeSystemId) {
           handleSelectSystem(item.systemId, { instant: true });
         } else {
           setDisplaySettings((prev) =>
-            prev.galaxyView || prev.starClusterView || prev.parallaxView
-              ? { ...prev, galaxyView: false, starClusterView: false, parallaxView: false }
+            prev.galaxyView || prev.starClusterView || prev.parallaxView || prev.showPlanetInterior
+              ? {
+                  ...prev,
+                  galaxyView: false,
+                  starClusterView: false,
+                  parallaxView: false,
+                  showPlanetInterior: false,
+                }
               : prev
           );
         }
@@ -3265,6 +3298,11 @@ export default function App() {
     setSelectedVoyagerId(null);
     setSelectedBeltAsteroid(null);
     setBeltAsteroidCloseUp(false);
+    setInteriorJourneyStep(null);
+    setHighlightedInteriorLayerId(null);
+    setDisplaySettings((prev) =>
+      prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
+    );
     setFocusSignal((n) => n + 1);
   }, []);
 
@@ -3287,6 +3325,11 @@ export default function App() {
     setSelectedCustomBodyId(null);
     setSelectedBeltAsteroid(null);
     setBeltAsteroidCloseUp(false);
+    setInteriorJourneyStep(null);
+    setHighlightedInteriorLayerId(null);
+    setDisplaySettings((prev) =>
+      prev.showPlanetInterior ? { ...prev, showPlanetInterior: false } : prev
+    );
     setOverviewSignal((n) => n + 1);
   }, []);
 

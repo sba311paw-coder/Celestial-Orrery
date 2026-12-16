@@ -438,11 +438,11 @@ import {
   BuiltPlanetInteriorCutaway,
 } from '../three/planetInteriorCutaway';
 import {
-  buildPlanetInteriorDive,
-  BuiltPlanetInteriorDive,
-  computeInteriorDiveCameraClipPlanes,
-  computeInteriorDiveCameraPosition,
+  buildPlanetInteriorCutawayJourney,
+  BuiltPlanetInteriorCutawayJourney,
   computeInteriorDiveLookTarget,
+  computeJourneyCutawayCameraClipPlanes,
+  computeJourneyCutawayCameraPosition,
 } from '../three/planetInteriorDive';
 import { resolveInteriorTarget } from '../data/planetaryInteriors';
 import {
@@ -2130,7 +2130,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const _occluderPool: Array<{ id: string; worldPos: THREE.Vector3; radiusScene: number }> = [];
 
     // Lazy-loaded true 3D interior dive & Real size spacecraft showcase state
-    let activeInteriorDive: BuiltPlanetInteriorDive | null = null;
+    let activeInteriorDive: BuiltPlanetInteriorCutawayJourney | null = null;
     let activeInteriorDiveSmooth = false;
     let lastInteriorDiveStep: number | null = null;
     let lastInteriorDiveBodyId: string | null = null;
@@ -2155,7 +2155,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const _prevDiveCenter = new THREE.Vector3();
     let hasPrevDiveCenter = false;
     const _diveDelta = new THREE.Vector3();
-    const _diveViewDir = new THREE.Vector3(0.45, 0.22, 0.86).normalize();
+    const _diveViewDir = new THREE.Vector3(0.62, 0.42, 0.66).normalize();
     const _diveCamGoal = new THREE.Vector3();
     const _diveLookGoal = new THREE.Vector3();
 
@@ -8017,10 +8017,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
             activeInteriorDive.dispose();
           }
-          activeInteriorDive = buildPlanetInteriorDive(
+          const srcSurfaceMat =
+            resolvedInterior.isMoon && diveBuiltMoon
+              ? (diveBuiltMoon.mesh.material as THREE.MeshStandardMaterial)
+              : (diveBuiltPlanet.surfaceMesh.material as THREE.MeshStandardMaterial);
+          activeInteriorDive = buildPlanetInteriorCutawayJourney(
             resolvedInterior.profile,
             diveRadius,
-            isXrSmoothMode
+            isXrSmoothMode,
+            srcSurfaceMat
           );
           activeInteriorDiveSmooth = isXrSmoothMode;
           hasPrevDiveCenter = false;
@@ -8033,6 +8038,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           } else if (!isXrPresenting && xrRig.parent === activeInteriorDive.scene) {
             scene.add(xrRig);
           }
+
+          const srcSurfaceMat =
+            resolvedInterior.isMoon && diveBuiltMoon
+              ? (diveBuiltMoon.mesh.material as THREE.MeshStandardMaterial)
+              : (diveBuiltPlanet.surfaceMesh.material as THREE.MeshStandardMaterial);
+          activeInteriorDive.syncExteriorTexture(
+            srcSurfaceMat.map ?? null,
+            srcSurfaceMat.bumpMap ?? null,
+            srcSurfaceMat.roughnessMap ?? null,
+            srcSurfaceMat.bumpScale ?? 0.02,
+            srcSurfaceMat.roughness ?? 0.85,
+            srcSurfaceMat.metalness ?? 0.04
+          );
 
           const layersTopDown = activeInteriorDive.layersTopDown;
           const clampedStep = Math.max(
@@ -8054,10 +8072,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           lastInteriorDiveBodyId = diveBodyId;
 
           if (activeLayer) {
-            computeInteriorDiveCameraPosition({
+            computeJourneyCutawayCameraPosition({
               planetCenter: _diveCenter,
               planetRadiusScene: diveRadius,
-              layer: activeLayer,
+              activeLayerIndex: clampedStep,
+              totalLayers: layersTopDown.length,
               viewDir: _diveViewDir,
               out: _diveCamGoal,
             });
@@ -8086,7 +8105,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }, 0.30);
               }
             } else {
-              const clipPlanes = computeInteriorDiveCameraClipPlanes(diveRadius);
+              const clipPlanes = computeJourneyCutawayCameraClipPlanes(diveRadius);
               if (
                 Math.abs(camera.near - clipPlanes.near) > 1e-5 ||
                 Math.abs(camera.far - clipPlanes.far) > 0.5
@@ -8095,10 +8114,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 camera.far = clipPlanes.far;
                 camera.updateProjectionMatrix();
               }
-              // Allow thin outer crusts (e.g. Earth 0.9977 R) without OrbitControls pulling
-              // the camera inward onto the deeper layer boundary.
-              controls.minDistance = Math.max(0.002, diveRadius * 0.015);
-              controls.maxDistance = diveRadius * 1.12;
+              // Keep the camera strictly outside the cutaway globe so user orbiting
+              // never enters inside a flat solid sphere wall.
+              controls.minDistance = Math.max(0.18, diveRadius * 1.45);
+              controls.maxDistance = Math.max(12, diveRadius * 9.5);
               controls.maxPolarAngle = Math.PI * 0.98;
 
               if (hasPrevDiveCenter) {
@@ -8206,13 +8225,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           camera.near = savedDiveNear;
           camera.far = savedDiveFar;
           camera.updateProjectionMatrix();
-          camera.position.copy(savedDiveCamPos);
-          camera.quaternion.copy(savedDiveCamQuat);
-          controls.target.copy(savedDiveTarget);
           controls.minDistance = savedDiveMinDist;
           controls.maxDistance = savedDiveMaxDist;
           controls.maxPolarAngle = savedDiveMaxPolar;
-          controls.update();
+          // If the user exited Journey inside by searching/selecting another body,
+          // let the new camera flight steer the camera rather than snapping back to the prior body.
+          if (!cameraFlightRef.current.active && !cameraFlightRef.current.pendingInit) {
+            camera.position.copy(savedDiveCamPos);
+            camera.quaternion.copy(savedDiveCamQuat);
+            controls.target.copy(savedDiveTarget);
+            controls.update();
+          }
           hasSavedPreDiveCam = false;
         }
       }

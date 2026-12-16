@@ -944,11 +944,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <TelemetryCardIcon color={activeBody.swatchColor} isStar={isStarBody} />
+            <TelemetryCardIcon
+              color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
+              isStar={selectedMoonSpec ? false : isStarBody}
+            />
             <h2 className="font-display text-base font-semibold text-white truncate">
-              {activeBody.name}
+              {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
             </h2>
-            {isApparentRetrograde && apparentMotion && (
+            {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
               <span
                 role="status"
                 title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
@@ -958,7 +961,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <span>Retrograde</span>
               </span>
             )}
-            {isApparentStationary && apparentMotion && (
+            {!selectedMoonSpec && isApparentStationary && apparentMotion && (
               <span
                 role="status"
                 title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
@@ -969,8 +972,12 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             )}
           </div>
           <div className="text-[11px] text-slate-400 truncate mt-0.5">
-            <span>{activeBody.spectralOrClass}</span>
-            {activeBody.inHabitableZone && (
+            <span>
+              {selectedMoonSpec
+                ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
+                : activeBody.spectralOrClass}
+            </span>
+            {!selectedMoonSpec && activeBody.inHabitableZone && (
               <>
                 <span aria-hidden="true"> · </span>
                 <span className="text-emerald-400 font-medium">Habitable Zone</span>

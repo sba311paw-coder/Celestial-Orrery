@@ -42,7 +42,7 @@ const _diagDir = new THREE.Vector3(1, 1, 1).normalize();
  * 90° octant cleanly removed (phi ∈ [PI/2, PI], theta ∈ [0, PI/2]), while preserving
  * exact equirectangular UVs matching Three.js's standard SphereGeometry.
  */
-function buildCutawayShellGeometry(
+export function buildCutawayShellGeometry(
   radius: number,
   widthSegments: number,
   heightSegments: number
@@ -178,7 +178,7 @@ function buildExtractedOctantCapGeometry(
  *   v = rNorm * sin(angle) ∈ [0..1]
  * so a single concentric procedural cross-section texture maps cleanly onto all 3 faces.
  */
-function buildQuarterAnnulusFaceGeometry(
+export function buildQuarterAnnulusFaceGeometry(
   plane: 'xz' | 'xy' | 'yz',
   innerR: number,
   outerR: number,
