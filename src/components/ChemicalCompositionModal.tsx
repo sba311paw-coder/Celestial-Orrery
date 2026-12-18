@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, FlaskConical, PieChart, X } from 'lucide-react';
+import { BarChart3, FlaskConical, PieChart } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   AtmosphericGasKey,
   computeAtmospherePieChartLayout,
@@ -44,18 +45,6 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
     setHoveredGasKey(null);
   }, [isOpen, body?.id, activeTab]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
-
   const targetBody = body ?? system.planets[0] ?? system.star;
   const selectableBodies = useMemo(() => [system.star, ...system.planets], [system]);
 
@@ -90,70 +79,56 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
     atmosphereProfile.dominantGas;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="chemical-composition-modal-title"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#020409]/85 p-3 sm:p-5"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-xl border border-cyan-500/40 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-5 py-3.5 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <FlaskConical className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
-                  style={{ backgroundColor: targetBody.swatchColor }}
-                />
-                <h2
-                  id="chemical-composition-modal-title"
-                  className="font-display text-sm sm:text-base font-semibold text-white truncate"
-                >
-                  {targetBody.name} — Chemical Composition
-                </h2>
-              </div>
-              <p className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
-                {system.name} · {targetBody.designation} ·{' '}
-                {activeTab === 'bulk' ? bulkProfile.basis : atmosphereProfile.basis}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {onSelectBodyInModal && (
-              <select
-                aria-label="Select celestial body composition"
-                value={targetBody.id}
-                onChange={(e) => {
-                  const found = selectableBodies.find((b) => b.id === e.target.value);
-                  if (found) onSelectBodyInModal(found);
-                }}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-[#060a14] text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60 max-w-[165px]"
-              >
-                {selectableBodies.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close chemical composition chart"
-              className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close chemical composition chart"
+      zIndexClass="z-[60]"
+      backdropClassName="bg-[#020409]/85"
+      desktopWidthClass="max-w-2xl"
+      desktopHeightClass="max-h-[90dvh]"
+      panelClassName="rounded-xl border border-cyan-500/40 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-4 sm:px-5 py-3.5 border-b border-slate-800 bg-[#0a0f1c]"
+      icon={<FlaskConical className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
+            style={{ backgroundColor: targetBody.swatchColor }}
+          />
+          <h2 className="font-display text-sm sm:text-base font-semibold text-white truncate">
+            {targetBody.name} — Chemical Composition
+          </h2>
         </div>
-
+      }
+      subtitle={
+        <p className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
+          {system.name} · {targetBody.designation} ·{' '}
+          {activeTab === 'bulk' ? bulkProfile.basis : atmosphereProfile.basis}
+        </p>
+      }
+      headerActions={
+        onSelectBodyInModal ? (
+          <select
+            aria-label="Select celestial body composition"
+            value={targetBody.id}
+            onChange={(e) => {
+              const found = selectableBodies.find((b) => b.id === e.target.value);
+              if (found) onSelectBodyInModal(found);
+            }}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-[#060a14] text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60 max-w-[165px]"
+          >
+            {selectableBodies.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        ) : undefined
+      }
+      bodyScrollable={false}
+      bodyClassName="flex flex-col overflow-hidden"
+    >
         {/* Segmented Modal Tab Bar: Bulk Interior vs. Atmosphere */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-[#070b14] shrink-0">
           <div
@@ -623,7 +598,6 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

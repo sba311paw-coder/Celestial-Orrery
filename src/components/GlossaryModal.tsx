@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookMarked, ExternalLink, Search, X } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   ASTRONOMY_GLOSSARY_ENTRIES,
   filterGlossaryEntries,
@@ -38,18 +39,6 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
     }
   }, [isOpen, initialTermId]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
   const filteredEntries = useMemo(
     () => filterGlossaryEntries(ASTRONOMY_GLOSSARY_ENTRIES, searchQuery, selectedCategory),
     [searchQuery, selectedCategory]
@@ -78,46 +67,32 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="astronomy-glossary-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#020409]/85 hud-modal-backdrop-enter"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close glossary"
+      zIndexClass="z-50"
+      backdropClassName="bg-[#020409]/85"
+      desktopWidthClass="max-w-5xl"
+      desktopHeightClass="lg:h-[86dvh] lg:max-h-[760px]"
+      panelClassName="rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl hud-modal-dialog-enter"
+      headerClassName="px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14]"
+      icon={<BookMarked className="w-5 h-5 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <h2 className="text-base sm:text-lg font-semibold text-white tracking-tight truncate">
+          Astronomy &amp; Astrophysics Glossary
+        </h2>
+      }
+      subtitle={
+        <p className="text-xs text-slate-400 truncate">
+          {ASTRONOMY_GLOSSARY_ENTRIES.length} reference terms · Scientific explanations &amp; NASA /
+          ESA / IAU / JPL documentation
+        </p>
+      }
+      bodyClassName="p-0 flex flex-col"
     >
-      <div className="w-full max-w-5xl h-[86dvh] max-h-[760px] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-modal-dialog-enter">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-800/90 bg-[#070b14]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BookMarked className="w-5 h-5 text-cyan-400 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2
-                id="astronomy-glossary-title"
-                className="text-base sm:text-lg font-semibold text-white tracking-tight truncate"
-              >
-                Astronomy &amp; Astrophysics Glossary
-              </h2>
-              <p className="text-xs text-slate-400 truncate">
-                {ASTRONOMY_GLOSSARY_ENTRIES.length} reference terms · Scientific explanations &amp;
-                NASA / ESA / IAU / JPL documentation
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close glossary"
-            className="p-2 rounded-lg border border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
         {/* Search & Category Filter Strip */}
-        <div className="px-5 py-3 border-b border-slate-800/90 bg-[#080c17] space-y-2.5">
+        <div className="px-5 py-3 border-b border-slate-800/90 bg-[#080c17] space-y-2.5 shrink-0">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-800 bg-slate-950/90 focus-within:border-cyan-400/70 focus-within:ring-1 focus-within:ring-cyan-400/30 flex-1">
               <Search className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
@@ -327,7 +302,6 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

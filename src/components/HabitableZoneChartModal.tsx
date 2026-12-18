@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as d3 from 'd3';
-import { Compass, Sparkles, X } from 'lucide-react';
+import { Compass, Sparkles } from 'lucide-react';
 import { STAR_SYSTEMS, getSpectralClassFromTemp } from '../data/systems';
+import { ModalFrame } from './ui/ModalFrame';
 
 interface HabitableZoneChartModalProps {
   isOpen: boolean;
@@ -118,18 +119,6 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
     x: number;
     y: number;
   } | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
 
   const allPlanets: ScatterPlanetDatum[] = useMemo(() => {
     const out: ScatterPlanetDatum[] = [];
@@ -370,42 +359,28 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="hz-chart-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-3 sm:p-6"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close habitable zone clustering chart"
+      desktopWidthClass="max-w-6xl"
+      desktopHeightClass="max-h-[92dvh]"
+      headerClassName="px-5 py-4 border-b border-slate-800 bg-[#0a0f1c]"
+      bodyScrollable={false}
+      bodyClassName="flex flex-col"
+      title={
+        <h2 className="font-display text-lg font-semibold text-white truncate">
+          Mass–Orbit Distribution &amp; Habitable Zone Clustering
+        </h2>
+      }
+      subtitle={
+        <p className="text-xs text-slate-400 mt-0.5 truncate">
+          Log–log scatter plot of planetary mass (M⊕) vs. semi-major axis across all {STAR_SYSTEMS.length} systems ({allPlanets.length} worlds)
+        </p>
+      }
     >
-      <div className="w-full max-w-6xl max-h-[92vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-800 shrink-0">
-          <div className="min-w-0">
-            <h2
-              id="hz-chart-modal-title"
-              className="font-display text-lg font-semibold text-white truncate"
-            >
-              Mass–Orbit Distribution & Habitable Zone Clustering
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5 truncate">
-              Log–log scatter plot of planetary mass (M⊕) vs. semi-major axis across all {STAR_SYSTEMS.length} systems ({allPlanets.length} worlds)
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close habitable zone clustering chart"
-            className="p-2 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Interactive Filter & Axis Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 border-b border-slate-800/90 bg-[#070b14] shrink-0">
+      {/* Interactive Filter & Axis Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 border-b border-slate-800/90 bg-[#070b14] shrink-0">
           {/* System Filter Tabs */}
           <div
             role="group"
@@ -1150,8 +1125,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
             </aside>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };
 

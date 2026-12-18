@@ -3110,9 +3110,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         </div>
 
         {/* Row 2: Time-Scale Playback & Layer Visibility Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
+        <div className="flex flex-wrap hud-short-dock-strip items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
           {/* Playback & Speed Group */}
-          <DockScrollRow className="flex items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
+          <DockScrollRow className="flex items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 shrink-0 pb-0.5 sm:pb-0">
             <button
               type="button"
               onClick={onTogglePlay}
@@ -3277,7 +3277,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           </DockScrollRow>
 
           {/* Layer Visibility Toggles */}
-          <DockScrollRow className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
+          <DockScrollRow className="flex flex-nowrap sm:flex-wrap hud-short-dock-strip items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 shrink-0 pb-0.5 sm:pb-0">
             {(
               [
                 { label: 'Orbits', shortcut: 'O', active: showOrbits, key: 'showOrbits' },

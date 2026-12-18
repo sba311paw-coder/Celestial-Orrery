@@ -3,6 +3,7 @@ export type HudLayoutMode = 'phone-sheet' | 'tablet-single' | 'desktop';
 export type HudSheetSnap = 'collapsed' | 'half' | 'full';
 
 export const HUD_PHONE_MAX_WIDTH = 639;
+export const HUD_SHORT_MAX_HEIGHT = 499;
 export const HUD_TABLET_MAX_WIDTH = 1023;
 export const HUD_DESKTOP_MIN_WIDTH = 1024;
 
@@ -11,23 +12,29 @@ export const HUD_PANEL_TRANSITION_MS = 200;
 
 export interface HudLayoutRule {
   widthPx: number;
+  heightPx?: number;
   mode: HudLayoutMode;
   useBottomSheet: boolean;
   singleExpandedPanel: boolean;
   desktopOffsetsPreserved: boolean;
 }
 
+export function isShortViewport(heightPx?: number): boolean {
+  return typeof heightPx === 'number' && Number.isFinite(heightPx) && heightPx > 0 && heightPx <= HUD_SHORT_MAX_HEIGHT;
+}
+
 /**
  * Pure responsive layout classification for HUD info panels:
- * - < 640 px: phone bottom sheet (one expanded panel inside sheet + title chips above)
- * - 640–1023 px: tablet left/right cards, single expanded panel at a time (other shrinks to chip)
- * - >= 1024 px: desktop left + right panel columns simultaneously
+ * - < 640 px wide OR < 500 px tall (sideways phones): phone bottom sheet (one expanded panel + title chips above)
+ * - 640–1023 px (and >= 500 px tall): tablet left/right cards, single expanded panel at a time
+ * - >= 1024 px (and >= 500 px tall): desktop left + right panel columns simultaneously
  */
-export function getHudLayout(widthPx: number): HudLayoutRule {
+export function getHudLayout(widthPx: number, heightPx?: number): HudLayoutRule {
   const safeWidth = Number.isFinite(widthPx) ? Math.max(0, widthPx) : HUD_DESKTOP_MIN_WIDTH;
-  if (safeWidth < 640) {
+  if (safeWidth < 640 || isShortViewport(heightPx)) {
     return {
       widthPx: safeWidth,
+      heightPx,
       mode: 'phone-sheet',
       useBottomSheet: true,
       singleExpandedPanel: true,
@@ -37,6 +44,7 @@ export function getHudLayout(widthPx: number): HudLayoutRule {
   if (safeWidth < HUD_DESKTOP_MIN_WIDTH) {
     return {
       widthPx: safeWidth,
+      heightPx,
       mode: 'tablet-single',
       useBottomSheet: false,
       singleExpandedPanel: true,
@@ -45,6 +53,7 @@ export function getHudLayout(widthPx: number): HudLayoutRule {
   }
   return {
     widthPx: safeWidth,
+    heightPx,
     mode: 'desktop',
     useBottomSheet: false,
     singleExpandedPanel: false,
@@ -67,11 +76,12 @@ export function computeHudSheetHeights(
   const safeViewport = Number.isFinite(viewportHeightPx) ? Math.max(240, viewportHeightPx) : 844;
   const safeTop = Number.isFinite(hudTopPx) ? Math.max(0, hudTopPx) : 128;
   const safeBottom = Number.isFinite(hudBottomPx) ? Math.max(0, hudBottomPx) : 68;
-  const freeHeight = Math.max(140, Math.round(safeViewport - safeTop - safeBottom));
+  const minFree = safeViewport < 500 ? 96 : 140;
+  const freeHeight = Math.max(minFree, Math.round(safeViewport - safeTop - safeBottom));
   const collapsed = Math.min(HUD_SHEET_COLLAPSED_HEIGHT_PX, freeHeight);
   const half = Math.min(
     freeHeight,
-    Math.max(collapsed + 72, Math.round(freeHeight * 0.5))
+    Math.max(collapsed + (safeViewport < 500 ? 44 : 72), Math.round(freeHeight * 0.5))
   );
   return {
     freeHeight,

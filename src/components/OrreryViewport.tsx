@@ -233,6 +233,8 @@ import {
   DeclutterLabelCandidate,
   declutterScreenLabels,
   getCachedLabelDimensions,
+  isScreenYInBarZone,
+  parseHudBarZonePx,
   ScreenKeepOutCircle,
 } from '../utils/labelDeclutter';
 import {
@@ -2057,6 +2059,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastResizeW = Math.max(1, container.clientWidth);
     let lastResizeH = Math.max(1, container.clientHeight);
     let lastResizeDpr = initialDpr;
+    let cachedHudTopPx = 128;
+    let cachedHudBottomPx = 68;
+    const syncHudBarZones = () => {
+      if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return;
+      const cs = getComputedStyle(document.documentElement);
+      cachedHudTopPx = parseHudBarZonePx(cs.getPropertyValue('--hud-top'), 128);
+      cachedHudBottomPx = parseHudBarZonePx(cs.getPropertyValue('--hud-bottom'), 68);
+    };
+    syncHudBarZones();
+    window.addEventListener('orrery:hud-metrics', syncHudBarZones);
     renderer.setSize(lastResizeW, lastResizeH);
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType('local-floor');
@@ -4542,6 +4554,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       lastResizeW = w;
       lastResizeH = h;
       lastResizeDpr = dpr;
+      syncHudBarZones();
       labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
       camera.aspect = w / h;
       if (
@@ -4642,7 +4655,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const sx = ((_projVec.x + 1) / 2) * width;
       const sy = ((-_projVec.y + 1) / 2) * height;
-      if (sx < -60 || sx > width + 60 || sy < 44 || sy > height - 44) {
+      if (
+        sx < -60 ||
+        sx > width + 60 ||
+        isScreenYInBarZone({
+          y: sy,
+          boxTop: sy - 22,
+          boxBottom: sy,
+          viewportHeight: height,
+          hudTopPx: cachedHudTopPx,
+          hudBottomPx: cachedHudBottomPx,
+        })
+      ) {
         el.style.opacity = '0';
         el.style.pointerEvents = 'none';
         return;
@@ -4678,7 +4702,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const sx = ((_projVec.x + 1) / 2) * width;
       const sy = ((-_projVec.y + 1) / 2) * height;
-      if (sx < 40 || sx > width - 40 || sy < 54 || sy > height - 60) {
+      if (
+        sx < 40 ||
+        sx > width - 40 ||
+        isScreenYInBarZone({
+          y: sy,
+          boxTop: sy - 11,
+          boxBottom: sy + 11,
+          viewportHeight: height,
+          hudTopPx: cachedHudTopPx,
+          hudBottomPx: cachedHudBottomPx,
+        })
+      ) {
         el.style.opacity = '0';
         return;
       }
@@ -8944,8 +8979,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   : 0.45;
             }
             if (pt.labelSprite) {
-              pt.labelSprite.visible = curShowL4L5Labels;
-              if (curShowL4L5Labels) {
+              let spriteVisible = curShowL4L5Labels;
+              if (spriteVisible && !renderer.xr.isPresenting) {
+                _projVec.copy(pt.position).project(camera);
+                if (_projVec.z >= -1 && _projVec.z <= 1) {
+                  const lsy = ((-_projVec.y + 1) / 2) * lastResizeH;
+                  if (
+                    isScreenYInBarZone({
+                      y: lsy,
+                      viewportHeight: lastResizeH,
+                      hudTopPx: cachedHudTopPx,
+                      hudBottomPx: cachedHudBottomPx,
+                    })
+                  ) {
+                    spriteVisible = false;
+                  }
+                }
+              }
+              pt.labelSprite.visible = spriteVisible;
+              if (spriteVisible) {
                 pt.labelSprite.position.copy(pt.position);
                 const dCam = Math.max(2, camera.position.distanceTo(pt.position));
                 const hWorld = dCam * 0.044;
@@ -10674,8 +10726,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               _projVec.z >= -1 &&
               sx >= -60 &&
               sx <= cw + 60 &&
-              sy >= 40 &&
-              sy <= ch - 40
+              sy >= -40 &&
+              sy <= ch + 40
             ) {
               const starOp = curDiscoveryMode && curFocus !== builtStar.data.id ? 0.72 : 1;
               pushSolarDeclutter(
@@ -10708,7 +10760,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             if (_projVec.z <= 1 && _projVec.z >= -1) {
               const sx = ((_projVec.x + 1) / 2) * cw;
               const sy = ((-_projVec.y + 1) / 2) * ch + (orreryLabelsVis ? 10 : 4);
-              if (sx >= 60 && sx <= cw - 60 && sy >= 56 && sy <= ch - 72) {
+              if (
+                sx >= 60 &&
+                sx <= cw - 60 &&
+                !isScreenYInBarZone({
+                  y: sy,
+                  boxTop: sy,
+                  boxBottom: sy + 24,
+                  viewportHeight: ch,
+                  hudTopPx: cachedHudTopPx,
+                  hudBottomPx: cachedHudBottomPx,
+                })
+              ) {
                 specEl.style.opacity = '1';
                 specEl.style.pointerEvents = 'auto';
                 specEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0%)`;
@@ -10746,8 +10809,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               _projVec.z >= -1 &&
               sx >= -60 &&
               sx <= cw + 60 &&
-              sy >= 40 &&
-              sy <= ch - 40
+              sy >= -40 &&
+              sy <= ch + 40
             ) {
               const distToCam = camera.position.distanceTo(p);
               pushSolarDeclutter(
@@ -10797,7 +10860,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
             const msx = ((_projVec.x + 1) / 2) * cw;
             const msy = ((-_projVec.y + 1) / 2) * ch;
-            if (msx < -40 || msx > cw + 40 || msy < 40 || msy > ch - 40) {
+            if (msx < -40 || msx > cw + 40 || msy < -40 || msy > ch + 40) {
               mEl.style.opacity = '0';
               mEl.style.pointerEvents = 'none';
               continue;
@@ -10837,7 +10900,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               if (_projVec.z >= -1 && _projVec.z <= 1) {
                 const rsx = ((_projVec.x + 1) / 2) * cw;
                 const rsy = ((-_projVec.y + 1) / 2) * ch + 10;
-                if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+                if (
+                  rsx >= 60 &&
+                  rsx <= cw - 60 &&
+                  !isScreenYInBarZone({
+                    y: rsy,
+                    boxTop: rsy,
+                    boxBottom: rsy + 24,
+                    viewportHeight: ch,
+                    hudTopPx: cachedHudTopPx,
+                    hudBottomPx: cachedHudBottomPx,
+                  })
+                ) {
                   const sidH = getMoonSiderealRotationHours(fm.spec);
                   const isSync =
                     Math.abs(Math.abs(sidH) - Math.abs(fm.spec.orbitalPeriodDays * 24)) < 1.0;
@@ -10860,7 +10934,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             if (_projVec.z >= -1 && _projVec.z <= 1) {
               const rsx = ((_projVec.x + 1) / 2) * cw;
               const rsy = ((-_projVec.y + 1) / 2) * ch + 10;
-              if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+              if (
+                rsx >= 60 &&
+                rsx <= cw - 60 &&
+                !isScreenYInBarZone({
+                  y: rsy,
+                  boxTop: rsy,
+                  boxBottom: rsy + 24,
+                  viewportHeight: ch,
+                  hudTopPx: cachedHudTopPx,
+                  hudBottomPx: cachedHudBottomPx,
+                })
+              ) {
                 const rotH = focusedPlanet.data.rotationPeriodHours;
                 const dirLabel = rotH < 0 ? 'Retrograde' : 'Prograde';
                 const absH = Math.abs(rotH);
@@ -10885,7 +10970,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             if (_projVec.z >= -1 && _projVec.z <= 1) {
               const rsx = ((_projVec.x + 1) / 2) * cw;
               const rsy = ((-_projVec.y + 1) / 2) * ch + (labelsVis ? 10 : 4);
-              if (rsx >= 60 && rsx <= cw - 60 && rsy >= 56 && rsy <= ch - 72) {
+              if (
+                rsx >= 60 &&
+                rsx <= cw - 60 &&
+                !isScreenYInBarZone({
+                  y: rsy,
+                  boxTop: rsy,
+                  boxBottom: rsy + 24,
+                  viewportHeight: ch,
+                  hudTopPx: cachedHudTopPx,
+                  hudBottomPx: cachedHudBottomPx,
+                })
+              ) {
                 const starH = builtStar.data.rotationPeriodHours;
                 if (rotationTextRef.current) {
                   rotationTextRef.current.textContent = `Sidereal ${(starH / 24).toFixed(2)} d (${starH.toFixed(1)} h) · Tilt ${builtStar.data.axialTiltDeg.toFixed(2)}°`;
@@ -10935,7 +11031,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         const sx = ((_projVec.x + 1) / 2) * cw;
         const sy = ((-_projVec.y + 1) / 2) * ch;
-        if (sx < -40 || sx > cw + 40 || sy < 40 || sy > ch - 40) {
+        if (sx < -40 || sx > cw + 40 || sy < -40 || sy > ch + 40) {
           lEl.style.opacity = '0';
           continue;
         }
@@ -10973,7 +11069,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         const sx = ((_projVec.x + 1) / 2) * cw;
         const sy = ((-_projVec.y + 1) / 2) * ch + 14;
-        if (sx < 24 || sx > cw - 24 || sy < 48 || sy > ch - 68) {
+        if (sx < 24 || sx > cw - 24 || sy < -40 || sy > ch + 40) {
           sEl.style.opacity = '0';
           sEl.style.pointerEvents = 'none';
           continue;
@@ -11046,7 +11142,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         const sx = ((_projVec.x + 1) / 2) * cw;
         const sy = ((-_projVec.y + 1) / 2) * ch;
-        if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+        if (sx < 36 || sx > cw - 36 || sy < -40 || sy > ch + 40) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
@@ -11171,7 +11267,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         const sx = ((_projVec.x + 1) / 2) * cw;
         const sy = ((-_projVec.y + 1) / 2) * ch;
-        if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+        if (sx < 36 || sx > cw - 36 || sy < -40 || sy > ch + 40) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
@@ -11228,7 +11324,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         const sx = ((_projVec.x + 1) / 2) * cw;
         const sy = ((-_projVec.y + 1) / 2) * ch;
-        if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+        if (sx < 36 || sx > cw - 36 || sy < -40 || sy > ch + 40) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
@@ -11280,7 +11376,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
         const sx = ((_projVec.x + 1) / 2) * cw;
         const sy = ((-_projVec.y + 1) / 2) * ch;
-        if (sx < 44 || sx > cw - 44 || sy < 52 || sy > ch - 76) {
+        if (sx < 44 || sx > cw - 44 || sy < -40 || sy > ch + 40) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
@@ -11333,7 +11429,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (_projVec.z <= 1 && _projVec.z >= -1) {
             const sx = ((_projVec.x + 1) / 2) * cw;
             const sy = ((-_projVec.y + 1) / 2) * ch;
-            if (sx >= 30 && sx <= cw - 30 && sy >= 48 && sy <= ch - 52) {
+            if (
+              sx >= 30 &&
+              sx <= cw - 30 &&
+              !isScreenYInBarZone({
+                y: sy,
+                boxTop: sy - 11,
+                boxBottom: sy + 11,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            ) {
               hillEl.style.opacity = '1';
               hillEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
               if (hillRadiusTextRef.current) {
@@ -11750,7 +11857,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (_projVec.z <= 1 && _projVec.z >= -1) {
             const sx = ((_projVec.x + 1) / 2) * cw;
             const sy = ((-_projVec.y + 1) / 2) * ch;
-            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+            if (
+              sx >= 30 &&
+              sx <= cw - 30 &&
+              !isScreenYInBarZone({
+                y: sy,
+                boxTop: sy - 22,
+                boxBottom: sy,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            ) {
               velEl.style.opacity = '1';
               velEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
@@ -11792,7 +11910,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             if (_projVec.z <= 1 && _projVec.z >= -1) {
               const sx = ((_projVec.x + 1) / 2) * cw;
               const sy = ((-_projVec.y + 1) / 2) * ch;
-              if (sx >= 28 && sx <= cw - 28 && sy >= 48 && sy <= ch - 60) {
+              if (
+                sx >= 28 &&
+                sx <= cw - 28 &&
+                !isScreenYInBarZone({
+                  y: sy,
+                  boxTop: sy - 20,
+                  boxBottom: sy,
+                  viewportHeight: ch,
+                  hudTopPx: cachedHudTopPx,
+                  hudBottomPx: cachedHudBottomPx,
+                })
+              ) {
                 el.style.opacity = '1';
                 el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
               } else {
@@ -11817,7 +11946,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (_projVec.z <= 1 && _projVec.z >= -1) {
             const sx = ((_projVec.x + 1) / 2) * cw;
             const sy = ((-_projVec.y + 1) / 2) * ch;
-            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+            if (
+              sx >= 30 &&
+              sx <= cw - 30 &&
+              !isScreenYInBarZone({
+                y: sy,
+                boxTop: sy - 22,
+                boxBottom: sy,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            ) {
               tidalStarEl.style.opacity = '1';
               tidalStarEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
@@ -11842,7 +11982,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (_projVec.z <= 1 && _projVec.z >= -1) {
             const sx = ((_projVec.x + 1) / 2) * cw;
             const sy = ((-_projVec.y + 1) / 2) * ch;
-            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+            if (
+              sx >= 30 &&
+              sx <= cw - 30 &&
+              !isScreenYInBarZone({
+                y: sy,
+                boxTop: sy - 22,
+                boxBottom: sy,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            ) {
               tidalMoonEl.style.opacity = '1';
               tidalMoonEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
@@ -11878,7 +12029,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (_projVec.z <= 1 && _projVec.z >= -1) {
             const sx = ((_projVec.x + 1) / 2) * cw;
             const sy = ((-_projVec.y + 1) / 2) * ch;
-            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+            if (
+              sx >= 30 &&
+              sx <= cw - 30 &&
+              !isScreenYInBarZone({
+                y: sy,
+                boxTop: sy - 22,
+                boxBottom: sy,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            ) {
               ghostThrustEl.style.opacity = '1';
               ghostThrustEl.style.borderColor = ghostThrustSnap.accentHex;
               ghostThrustEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
@@ -11913,7 +12075,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (_projVec.z <= 1 && _projVec.z >= -1) {
             const sx = ((_projVec.x + 1) / 2) * cw;
             const sy = ((-_projVec.y + 1) / 2) * ch;
-            if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+            if (
+              sx >= 30 &&
+              sx <= cw - 30 &&
+              !isScreenYInBarZone({
+                y: sy,
+                boxTop: sy - 22,
+                boxBottom: sy,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            ) {
               ghostFlybyEl.style.opacity = '1';
               ghostFlybyEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
@@ -11960,7 +12133,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (_projVec.z <= 1 && _projVec.z >= -1) {
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx >= 30 && sx <= cw - 30 && sy >= 44 && sy <= ch - 48) {
+          if (
+            sx >= 30 &&
+            sx <= cw - 30 &&
+            !isScreenYInBarZone({
+              y: sy,
+              boxTop: sy - 22,
+              boxBottom: sy,
+              viewportHeight: ch,
+              hudTopPx: cachedHudTopPx,
+              hudBottomPx: cachedHudBottomPx,
+            })
+          ) {
             el.style.opacity = '1';
             el.style.borderColor = alert.accentHex;
             el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
@@ -11986,7 +12170,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (_projVec.z <= 1 && _projVec.z >= -1) {
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx >= 28 && sx <= cw - 28 && sy >= 44 && sy <= ch - 48) {
+          if (
+            sx >= 28 &&
+            sx <= cw - 28 &&
+            !isScreenYInBarZone({
+              y: sy - 14,
+              boxTop: sy - 36,
+              boxBottom: sy - 14,
+              viewportHeight: ch,
+              hudTopPx: cachedHudTopPx,
+              hudBottomPx: cachedHudBottomPx,
+            })
+          ) {
             hEl.style.opacity = '1';
             hEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy - 14).toFixed(1)}px, 0) translate(-50%, -100%)`;
           } else {
@@ -12026,7 +12221,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 36 || sx > cw - 36 || sy < 52 || sy > ch - 68) {
+          if (sx < 36 || sx > cw - 36 || sy < -40 || sy > ch + 40) {
             if (zEl) zEl.style.opacity = '0';
             continue;
           }
@@ -12049,7 +12244,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
 
           if (zEl) {
-            if (!showZodiacLabelsNow) {
+            if (
+              !showZodiacLabelsNow ||
+              isScreenYInBarZone({
+                y: sy,
+                boxTop: sy - 22,
+                boxBottom: sy,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            ) {
               zEl.style.opacity = '0';
             } else {
               const edgeFade =
@@ -12099,7 +12304,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 32 || sx > cw - 48 || sy < 48 || sy > ch - 64) {
+          if (
+            sx < 32 ||
+            sx > cw - 48 ||
+            isScreenYInBarZone({
+              y: sy,
+              boxTop: sy - 10,
+              boxBottom: sy + 10,
+              viewportHeight: ch,
+              hudTopPx: cachedHudTopPx,
+              hudBottomPx: cachedHudBottomPx,
+            })
+          ) {
             sEl.style.opacity = '0';
             continue;
           }
@@ -12134,7 +12350,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 28 || sx > cw - 28 || sy < 48 || sy > ch - 64) {
+          if (
+            sx < 28 ||
+            sx > cw - 28 ||
+            isScreenYInBarZone({
+              y: sy,
+              boxTop: sy - 11,
+              boxBottom: sy + 11,
+              viewportHeight: ch,
+              hudTopPx: cachedHudTopPx,
+              hudBottomPx: cachedHudBottomPx,
+            })
+          ) {
             mEl.style.opacity = '0';
             continue;
           }
@@ -12180,7 +12407,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 42 || sx > cw - 42 || sy < 56 || sy > ch - 76) {
+          if (
+            sx < 42 ||
+            sx > cw - 42 ||
+            isScreenYInBarZone({
+              y: sy,
+              boxTop: sy - 24,
+              boxBottom: sy,
+              viewportHeight: ch,
+              hudTopPx: cachedHudTopPx,
+              hudBottomPx: cachedHudBottomPx,
+            })
+          ) {
             cEl.style.opacity = '0';
             cEl.style.pointerEvents = 'none';
             continue;
@@ -12369,13 +12607,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             // Place pinned Sgr A* landmark just outside the black shadow circle
             const ringSpots = buildOutsideCircleSpots(activeSgrAKeepOut, 74);
             const inBounds = ringSpots.filter(
-              (pt) => pt.x >= 44 && pt.x <= cw - 44 && pt.y >= 54 && pt.y <= ch - 68
+              (pt) =>
+                pt.x >= 44 &&
+                pt.x <= cw - 44 &&
+                !isScreenYInBarZone({
+                  y: pt.y,
+                  boxTop: pt.y - 24,
+                  boxBottom: pt.y,
+                  viewportHeight: ch,
+                  hudTopPx: cachedHudTopPx,
+                  hudBottomPx: cachedHudBottomPx,
+                })
             );
             const ordered = inBounds.length > 0 ? inBounds : ringSpots;
             sx = ordered[0].x;
             sy = ordered[0].y;
             landmarkFallbackPositions = ordered.slice(1);
-          } else if (sx < 40 || sx > cw - 40 || sy < 52 || sy > ch - 72) {
+          } else if (sx < 40 || sx > cw - 40 || sy < -40 || sy > ch + 40) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -12470,13 +12718,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             // Place pinned "Sagittarius A*" label cleanly outside the black shadow circle
             const ringSpots = buildOutsideCircleSpots(activeSgrAKeepOut, 74);
             const inBounds = ringSpots.filter(
-              (pt) => pt.x >= 44 && pt.x <= cw - 44 && pt.y >= 54 && pt.y <= ch - 68
+              (pt) =>
+                pt.x >= 44 &&
+                pt.x <= cw - 44 &&
+                !isScreenYInBarZone({
+                  y: pt.y,
+                  boxTop: pt.y - 24,
+                  boxBottom: pt.y,
+                  viewportHeight: ch,
+                  hudTopPx: cachedHudTopPx,
+                  hudBottomPx: cachedHudBottomPx,
+                })
             );
             const ordered = inBounds.length > 0 ? inBounds : ringSpots;
             sx = ordered[0].x;
             sy = ordered[0].y;
             bhFallbackPositions = ordered.slice(1);
-          } else if (sx < 38 || sx > cw - 38 || sy < 50 || sy > ch - 70) {
+          } else if (sx < 38 || sx > cw - 38 || sy < -40 || sy > ch + 40) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -12545,7 +12803,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             if (_projVec.z > 1 || _projVec.z < -1) continue;
             const csx = ((_projVec.x + 1) / 2) * cw;
             const csy = ((-_projVec.y + 1) / 2) * ch;
-            if (csx < 52 || csx > cw - 52 || csy < 56 || csy > ch - 76) continue;
+            if (
+              csx < 52 ||
+              csx > cw - 52 ||
+              isScreenYInBarZone({
+                y: csy,
+                boxTop: csy - 10,
+                boxBottom: csy + 10,
+                viewportHeight: ch,
+                hudTopPx: cachedHudTopPx,
+                hudBottomPx: cachedHudBottomPx,
+              })
+            )
+              continue;
             const distFromCenter = mwCenterOnScreen
               ? Math.hypot(csx - mwCenterSx, csy - mwCenterSy)
               : 999;
@@ -12637,7 +12907,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+          if (sx < 36 || sx > cw - 36 || sy < -40 || sy > ch + 40) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -12711,7 +12981,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 36 || sx > cw - 36 || sy < 48 || sy > ch - 68) {
+          if (sx < 36 || sx > cw - 36 || sy < -40 || sy > ch + 40) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -12782,7 +13052,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 38 || sx > cw - 38 || sy < 48 || sy > ch - 68) {
+          if (sx < 38 || sx > cw - 38 || sy < -40 || sy > ch + 40) {
             el.style.opacity = '0';
             el.style.pointerEvents = 'none';
             continue;
@@ -12832,6 +13102,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             keepOutCircles: galaxyKeepOutCircles.length > 0 ? galaxyKeepOutCircles : undefined,
             viewportWidth: cw,
             viewportHeight: ch,
+            hudTopPx: cachedHudTopPx,
+            hudBottomPx: cachedHudBottomPx,
+            hideInBarZone: true,
           });
           placements.forEach((p, id) => {
             const target = galaxyDeclutterTargets.get(id);
@@ -12841,6 +13114,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               if (target.interactive) {
                 target.el.style.pointerEvents = 'none';
               }
+              target.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${target.translateAnchor}`;
               return;
             }
             target.el.style.opacity = target.opacity;
@@ -12873,7 +13147,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 44 || sx > cw - 44 || sy < 52 || sy > ch - 68) {
+          if (sx < 44 || sx > cw - 44 || sy < -40 || sy > ch + 40) {
             rEl.style.opacity = '0';
             continue;
           }
@@ -12925,7 +13199,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 44 || sx > cw - 44 || sy < 56 || sy > ch - 72) {
+          if (sx < 44 || sx > cw - 44 || sy < -40 || sy > ch + 40) {
             mEl.style.opacity = '0';
             mEl.style.pointerEvents = 'none';
             continue;
@@ -12975,7 +13249,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 44 || sx > cw - 44 || sy < 56 || sy > ch - 72) {
+          if (sx < 44 || sx > cw - 44 || sy < -40 || sy > ch + 40) {
             cEl.style.opacity = '0';
             cEl.style.pointerEvents = 'none';
             continue;
@@ -13025,7 +13299,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
           const sx = ((_projVec.x + 1) / 2) * cw;
           const sy = ((-_projVec.y + 1) / 2) * ch;
-          if (sx < 44 || sx > cw - 44 || sy < 56 || sy > ch - 72) {
+          if (sx < 44 || sx > cw - 44 || sy < -40 || sy > ch + 40) {
             pEl.style.opacity = '0';
             pEl.style.pointerEvents = 'none';
             continue;
@@ -13076,6 +13350,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           paddingPx: 4,
           viewportWidth: cw,
           viewportHeight: ch,
+          hudTopPx: cachedHudTopPx,
+          hudBottomPx: cachedHudBottomPx,
+          hideInBarZone: true,
         });
         placements.forEach((p, id) => {
           const target = solarDeclutterTargets.get(id);
@@ -13085,6 +13362,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             if (target.interactive) {
               target.el.style.pointerEvents = 'none';
             }
+            target.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${target.translateAnchor}`;
             return;
           }
           target.el.style.opacity = target.opacity;
@@ -14171,6 +14449,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);
       controls.dispose();
@@ -14357,7 +14636,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 onSelectBody(body.id);
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium tracking-wide whitespace-nowrap transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${labelStyleClass}`}
+              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium tracking-wide whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${labelStyleClass}`}
             >
               <span
                 className="w-2 h-2 rounded-full shrink-0"
@@ -14456,7 +14735,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 if (onSelectMoon) onSelectMoon(parentBodyId, moon.id);
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
+              className={`absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
                 isMoonSelected
                   ? 'bg-[#0b1220]/95 text-sky-300 border border-sky-400/70'
                   : 'bg-[#070b14]/82 text-slate-300 border border-slate-700/60 hover:border-sky-400/60 hover:text-white'
@@ -14485,7 +14764,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 parallaxLabelRefs.current[star.id] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
                 isParallaxStarFocused
                   ? 'bg-[#0b1526]/95 border border-cyan-300/90 shadow-lg shadow-cyan-500/20'
                   : 'bg-[#070b14]/85 border border-cyan-500/35 hover:border-cyan-300/80 hover:bg-[#0b1526]/92'
@@ -14529,7 +14808,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }}
             title={pt.title}
             style={{ opacity: 0, left: 0, top: 0 }}
-            className={`pointer-events-none absolute flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-[10px] font-mono-tabular whitespace-nowrap border ${
+            className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-[10px] font-mono-tabular whitespace-nowrap border ${
               pt.stable
                 ? 'border-emerald-400/50 text-emerald-200'
                 : 'border-amber-400/45 text-amber-200'
@@ -14604,7 +14883,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               aria-label={`${pt.name} (${pt.stability === 'stable' ? 'Stable' : 'Unstable'})`}
               style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-              className={`absolute flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-[10px] font-mono-tabular whitespace-nowrap border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400 ${
+              className={`absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-[10px] font-mono-tabular whitespace-nowrap border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400 ${
                 isSelected
                   ? isStable
                     ? 'border-teal-300 text-teal-100 shadow-[0_0_10px_rgba(94,234,212,0.28)]'
@@ -14642,7 +14921,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             heliopauseLabelRefs.current['heliopause'] = el;
           }}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-sky-400/45 text-[10px] font-mono-tabular whitespace-nowrap text-sky-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-sky-400/45 text-[10px] font-mono-tabular whitespace-nowrap text-sky-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
           <span className="font-semibold">Heliopause</span>
@@ -14654,7 +14933,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             heliopauseLabelRefs.current['termination-shock'] = el;
           }}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-teal-400/45 text-[10px] font-mono-tabular whitespace-nowrap text-teal-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-teal-400/45 text-[10px] font-mono-tabular whitespace-nowrap text-teal-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0" />
           <span className="font-semibold">Term. Shock</span>
@@ -14692,7 +14971,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${vm.name} (${vm.constellation}, ${vm.eclipticLatDeg >= 0 ? '+' : ''}${vm.eclipticLatDeg}°) — Click to focus spacecraft`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap transition-colors cursor-pointer ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap cursor-pointer ${
                   isSelV
                     ? 'bg-[#1a1307]/95 border border-amber-300 text-amber-100'
                     : 'bg-[#070b14]/90 border border-amber-400/55 text-slate-100 hover:border-amber-300'
@@ -14751,7 +15030,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${craft.name} (${craft.orbitDescription}) — Click to open info card`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute flex items-center gap-1.5 min-h-[32px] min-w-[32px] px-2.5 py-1 rounded-md text-[11px] font-mono-tabular whitespace-nowrap transition-colors cursor-pointer touch-manipulation ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 min-h-[32px] min-w-[32px] px-2.5 py-1 rounded-md text-[11px] font-mono-tabular whitespace-nowrap cursor-pointer touch-manipulation ${
                   isSelCraft
                     ? 'bg-[#0b1930]/96 border border-sky-300 text-sky-100'
                     : 'bg-[#070b14]/92 border border-sky-400/50 text-slate-100 hover:border-sky-300'
@@ -14798,7 +15077,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   }}
                   title={`${cb.name} (${cb.bodyType === 'comet' ? 'Comet' : 'Asteroid'} · e=${cb.eccentricity.toFixed(3)}) — Click to focus`}
                   style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                  className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap cursor-pointer ${
                     isSelC
                       ? 'bg-[#081b2a]/95 border border-cyan-300 text-cyan-50'
                       : 'bg-[#070b14]/90 border border-slate-700/90 text-slate-100 hover:border-cyan-400/75'
@@ -14852,7 +15131,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               title="Prograde Gravitational Slingshot indicator — click to focus planet"
               style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-              className="absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#071412]/92 border border-emerald-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 hover:border-emerald-300 transition-colors cursor-pointer"
+              className="absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#071412]/92 border border-emerald-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 hover:border-emerald-300 cursor-pointer"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
               <span
@@ -14875,7 +15154,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={hillSphereLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-indigo-400/50 text-[10px] font-mono-tabular whitespace-nowrap text-indigo-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-indigo-400/50 text-[10px] font-mono-tabular whitespace-nowrap text-indigo-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
           <span className="font-semibold">Hill Sphere</span>
@@ -14886,7 +15165,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={velocityLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/90 border border-emerald-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/90 border border-emerald-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
           <span ref={velocityTextRef} className="font-semibold" />
@@ -14904,7 +15183,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               top: 0,
               textShadow: '0 1px 4px rgba(2, 4, 9, 0.96)',
             }}
-            className="pointer-events-none absolute px-1.5 py-0.5 rounded bg-[#070b14]/82 border border-slate-700/75 text-[10px] font-mono-tabular whitespace-nowrap"
+            className="pointer-events-none absolute orrery-label-fade px-1.5 py-0.5 rounded bg-[#070b14]/82 border border-slate-700/75 text-[10px] font-mono-tabular whitespace-nowrap"
           >
             <span
               ref={(el) => {
@@ -14918,7 +15197,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={tidalStarLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-amber-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-amber-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
           <span ref={tidalStarTextRef} className="font-semibold" />
@@ -14927,7 +15206,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={tidalMoonLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-sky-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-sky-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-sky-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-sky-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
           <span ref={tidalMoonTextRef} className="font-semibold" />
@@ -14936,7 +15215,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={ghostThrustLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/70 text-[10px] font-mono-tabular whitespace-nowrap text-amber-100 shadow-lg"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/70 text-[10px] font-mono-tabular whitespace-nowrap text-amber-100 shadow-lg"
         >
           <span className="text-orange-400 font-bold" aria-hidden="true">↗</span>
           <span ref={ghostThrustTextRef} className="font-semibold" />
@@ -14945,7 +15224,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={ghostFlybyLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-emerald-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 shadow-lg"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-emerald-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 shadow-lg"
         >
           <span className="text-teal-300 font-bold" aria-hidden="true">↺</span>
           <span ref={ghostFlybyTextRef} className="font-semibold" />
@@ -14958,7 +15237,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               ghostProxLabelRefs.current[slotIdx] = el;
             }}
             style={{ opacity: 0, left: 0, top: 0 }}
-            className="pointer-events-none absolute flex items-center gap-1 px-2 py-0.5 rounded bg-[#070b14]/95 border border-amber-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-slate-100 shadow-lg"
+            className="pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-2 py-0.5 rounded bg-[#070b14]/95 border border-amber-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-slate-100 shadow-lg"
           >
             <span
               ref={(el) => {
@@ -14978,7 +15257,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 zodiacLabelRefs.current[c.id] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/82 border text-[10px] whitespace-nowrap ${
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/82 border text-[10px] whitespace-nowrap ${
                 isEcliptic
                   ? 'border-sky-400/40 text-sky-200'
                   : 'border-indigo-400/40 text-indigo-200'
@@ -15018,7 +15297,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 top: 0,
                 textShadow: '0 1px 4px rgba(2, 4, 9, 0.95)',
               }}
-              className={`pointer-events-none absolute flex items-center gap-1 text-[10px] font-medium tracking-wide whitespace-nowrap ${hueClass}`}
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 text-[10px] font-medium tracking-wide whitespace-nowrap ${hueClass}`}
             >
               <span>{star.name}</span>
               <span className="font-mono-tabular text-[9px] text-slate-400/80">
@@ -15042,7 +15321,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   celestialMarkerRefs.current[marker.id] = el;
                 }}
                 style={{ opacity: 0, left: 0, top: 0 }}
-                className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-amber-400/50 text-[10px] whitespace-nowrap text-amber-200 shadow-md"
+                className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-amber-400/50 text-[10px] whitespace-nowrap text-amber-200 shadow-md"
               >
                 <span className="font-semibold tracking-wide">{marker.label}</span>
                 {marker.sublabel && (
@@ -15062,7 +15341,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   celestialMarkerRefs.current[marker.id] = el;
                 }}
                 style={{ opacity: 0, left: 0, top: 0 }}
-                className={`pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 text-[10px] whitespace-nowrap shadow-md ${
+                className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 text-[10px] whitespace-nowrap shadow-md ${
                   isEquinox
                     ? 'border border-teal-400/55 text-teal-200'
                     : 'border border-sky-400/50 text-sky-200'
@@ -15088,7 +15367,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 top: 0,
                 textShadow: '0 1px 4px rgba(2, 4, 9, 0.96)',
               }}
-              className={`pointer-events-none absolute font-mono-tabular whitespace-nowrap ${
+              className={`pointer-events-none absolute orrery-label-fade font-mono-tabular whitespace-nowrap ${
                 isDec
                   ? 'text-[9px] text-sky-300/75'
                   : 'px-1.5 py-0.5 rounded bg-[#070b14]/70 border border-sky-400/30 text-[10px] font-medium text-sky-200/95'
@@ -15137,7 +15416,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     : `${node.star.name} · ${node.star.spectralType} (${formatLightYears(node.distanceFromOriginLy)}) — click to lock bearing`
                 }
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400 ${
                   isSelected
                     ? 'bg-[#091224]/95 border border-sky-400/75 text-sky-100'
                     : isSimulated
@@ -15175,7 +15454,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 color: arm.colorHex,
                 textShadow: '0 1px 6px rgba(2, 4, 9, 0.95)',
               }}
-              className="pointer-events-none absolute font-display text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap"
+              className="pointer-events-none absolute orrery-label-fade font-display text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap"
             >
               {arm.shortLabel}
             </div>
@@ -15230,7 +15509,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     : `${lm.name} — ${lm.planetaryData.planetStatusLabel} · ${lm.planetaryData.atmosphereStatusLabel}`
                 }
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
                   isSolarSystem
                     ? isSelected
                       ? 'bg-[#081d2a]/95 border border-cyan-300 text-cyan-100'
@@ -15292,7 +15571,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${bh.name} (${bh.massLabel}, ${bh.distanceLabel}) · ${bh.publicDomainSource}`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
                   isSelBh
                     ? 'bg-[#1c1306]/95 border border-amber-300 text-amber-100'
                     : 'bg-[#070b14]/88 border border-amber-500/45 text-amber-100/90 hover:border-amber-300 hover:text-white'
@@ -15369,7 +15648,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${g.name} (${g.morphology}) · ${formatGalacticDistance(g.distanceMly)} — ${pd.planetStatusLabel} · ${pd.atmosphereStatusLabel} (double-click to go deep inside)`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-400 ${
                   isSelected
                     ? 'bg-[#17112b]/95 border border-violet-300 text-violet-100'
                     : isHome
@@ -15448,7 +15727,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${obj.name} (${obj.categoryLabel}) · ${obj.massOrScaleLabel} — click to fly close, double-click to inspect inside`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
                   isSelected
                     ? 'bg-[#081d2a]/95 border border-cyan-300 text-cyan-100'
                     : isSmbh
@@ -15520,7 +15799,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   }}
                   title={`${rec.name} · ${rec.distanceLabel} — ${rec.flowSummary}${isOrigin ? ' (double-click to zoom into 44 Galaxies)' : ''}`}
                   style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                  className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                  className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
                     isSelected
                       ? 'bg-[#1a1428]/95 border border-amber-300 text-amber-100'
                       : isOrigin
@@ -15558,7 +15837,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 resonanceLabelRefs.current[res.id] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 text-[10px] whitespace-nowrap border ${
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 text-[10px] whitespace-nowrap border ${
                 isFirstOrder
                   ? 'border-amber-400/65 text-amber-200'
                   : 'border-sky-400/60 text-sky-200'
@@ -15612,7 +15891,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
               title={`${res.ratioLabel} ${style.stabilityLabel} (${res.innerBody.name} / ${res.outerBody.name}, Δ${res.deviationPct.toFixed(2)}%) — click to focus ${res.innerBody.name}`}
-              className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 text-[10px] whitespace-nowrap border cursor-pointer hover:brightness-115 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${style.badgeBorderClass}`}
+              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 text-[10px] whitespace-nowrap border cursor-pointer hover:brightness-115 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${style.badgeBorderClass}`}
             >
               <span
                 className="w-2 h-2 rounded-full shrink-0"
@@ -15658,7 +15937,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
                 title={`${link.innerName} ↔ ${link.outerName} ${link.ratioLabel} (${link.style.stabilityLabel}, Δ${link.deviationPct.toFixed(2)}%) — click to inspect chain link`}
-                className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/95 text-[10px] whitespace-nowrap border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/95 text-[10px] whitespace-nowrap border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
                   isSelected
                     ? 'border-white/80 ring-1 ring-emerald-400/70'
                     : isHovered
@@ -15704,7 +15983,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }}
             style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
             title={`Close approach marker (${pair.bodyA.name} – ${pair.bodyB.name}) — click to inspect`}
-            className="absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-cyan-400/70 text-[10px] whitespace-nowrap cursor-pointer hover:brightness-115 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
+            className="absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-cyan-400/70 text-[10px] whitespace-nowrap cursor-pointer hover:brightness-115 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
           >
             <span
               ref={(el) => {
@@ -15748,7 +16027,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }}
           style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
           title={`Spectral class ${hostSpectralInfo.mkCode} (${hostSpectralInfo.spec.typeTag} · ${hostSpectralInfo.spec.tempRange}) — click to focus ${system.star.name}`}
-          className={`absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border text-[10px] whitespace-nowrap cursor-pointer hover:brightness-110 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-yellow-400 ${hostSpectralInfo.spec.badgeBorderClass}`}
+          className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border text-[10px] whitespace-nowrap cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-yellow-400 ${hostSpectralInfo.spec.badgeBorderClass}`}
         >
           <span
             className="w-2 h-2 rounded-full shrink-0"
@@ -15791,7 +16070,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={rotationBadgeRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border border-cyan-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-cyan-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border border-cyan-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-cyan-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
           <span ref={rotationTextRef} className="font-medium" />
@@ -15810,7 +16089,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 haloLabelRefs.current[pid] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`pointer-events-none absolute flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/94 border text-[10px] font-mono-tabular whitespace-nowrap ${borderClass}`}
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/94 border text-[10px] font-mono-tabular whitespace-nowrap ${borderClass}`}
             >
               <span className="font-semibold">{pid}</span>
               <span className="text-slate-300">Halo</span>

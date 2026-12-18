@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Download, Share, X } from 'lucide-react';
+import { Download, Share } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { ModalFrame } from './ui/ModalFrame';
 
 export interface PWAInstallButtonProps {
   variant?: 'menu' | 'header';
@@ -55,59 +56,47 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         </button>
       )}
 
-      {showIOSGuide && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Install Celestial Orrery on iOS"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowIOSGuide(false);
+      <ModalFrame
+        isOpen={showIOSGuide}
+        onClose={() => setShowIOSGuide(false)}
+        ariaLabel="Install Celestial Orrery on iOS"
+        closeLabel="Close install instructions"
+        zIndexClass="z-[90]"
+        backdropClassName="pointer-events-auto bg-[#020409]/85"
+        desktopWidthClass="max-w-sm"
+        desktopHeightClass="max-h-[88dvh]"
+        panelClassName="rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+        headerClassName="px-5 py-3.5 border-b border-slate-800/80 bg-[#070b14]"
+        title={<h3 className="font-display text-base font-semibold text-white">Add Orrery to Home Screen</h3>}
+        bodyClassName="p-5"
+      >
+        <ol className="space-y-2 text-xs text-slate-300 leading-relaxed list-decimal list-inside">
+          <li>
+            Tap the{' '}
+            <span className="inline-flex items-center gap-1 font-medium text-white">
+              <Share className="w-3.5 h-3.5 text-cyan-300 inline" aria-hidden="true" />
+              Share
+            </span>{' '}
+            button in Safari&apos;s toolbar.
+          </li>
+          <li>
+            Scroll down and choose <strong className="text-white">Add to Home Screen</strong>.
+          </li>
+          <li>
+            Tap <strong className="text-white">Add</strong> to launch Celestial Orrery in full-screen standalone mode.
+          </li>
+        </ol>
+        <button
+          type="button"
+          onClick={() => {
+            setShowIOSGuide(false);
+            onAfterAction?.();
           }}
-          className="pointer-events-auto fixed inset-0 z-[90] flex items-center justify-center bg-[#020409]/85 p-4"
+          className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-800/80 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700/80 transition-colors cursor-pointer"
         >
-          <div className="w-full max-w-sm rounded-xl border border-slate-700/90 bg-[#0a0f1c] p-5 text-slate-100 shadow-2xl">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-base font-semibold text-white">
-                Add Orrery to Home Screen
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                aria-label="Close install instructions"
-                className="rounded p-1 text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-            <ol className="mt-3 space-y-2 text-xs text-slate-300 leading-relaxed list-decimal list-inside">
-              <li>
-                Tap the{' '}
-                <span className="inline-flex items-center gap-1 font-medium text-white">
-                  <Share className="w-3.5 h-3.5 text-cyan-300 inline" aria-hidden="true" />
-                  Share
-                </span>{' '}
-                button in Safari&apos;s toolbar.
-              </li>
-              <li>
-                Scroll down and choose <strong className="text-white">Add to Home Screen</strong>.
-              </li>
-              <li>
-                Tap <strong className="text-white">Add</strong> to launch Celestial Orrery in full-screen standalone mode.
-              </li>
-            </ol>
-            <button
-              type="button"
-              onClick={() => {
-                setShowIOSGuide(false);
-                onAfterAction?.();
-              }}
-              className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-800/80 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700/80 transition-colors cursor-pointer"
-            >
-              Got it
-            </button>
-          </div>
-        </div>
-      )}
+          Got it
+        </button>
+      </ModalFrame>
     </>
   );
 };

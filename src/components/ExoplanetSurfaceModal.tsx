@@ -15,9 +15,9 @@ import {
   RotateCcw,
   RotateCw,
   Sun,
-  X,
 } from 'lucide-react';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   generatePlanetHeightmap,
   GeologicalArchetype,
@@ -257,19 +257,6 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
     setHoverProbe(null);
     setSelectedLandmarkId(heightmap?.landmarks[0]?.id ?? null);
   }, [heightmap]);
-
-  // Escape key closes modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
 
   const resetCameraForMode = useCallback(
     (mode: SurfaceViewMode, immediate = false) => {
@@ -928,142 +915,125 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
   const scaleGradient = getColorScaleGradient(colorMode, heightmap.archetype);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="surface-viewer-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/88 p-2 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close Exoplanet Surface Viewer"
+      desktopWidthClass="max-w-6xl"
+      desktopHeightClass="max-h-[92dvh]"
+      backdropClassName="bg-[#020409]/88"
+      headerClassName="px-4 py-3 border-b border-slate-800 bg-[#080d18]"
+      bodyScrollable={false}
+      bodyClassName="flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden orrery-scroll"
+      icon={<Mountain className="w-4 h-4 text-cyan-400 shrink-0" />}
+      title={
+        <h2 className="font-display text-sm sm:text-base font-semibold text-white truncate">
+          Exoplanet Surface Viewer
+        </h2>
+      }
+      subtitle={
+        <p className="text-[11px] text-slate-400 truncate">
+          {system.name} · {activePlanet.name} · {heightmap.archetypeLabel}
+        </p>
+      }
+      headerActions={
+        <>
+          {/* Planet Selector */}
+          <label className="sr-only" htmlFor="surface-planet-select">
+            Select planet to inspect surface topography
+          </label>
+          <select
+            id="surface-planet-select"
+            value={`${system.id}::${activePlanet.id}`}
+            onChange={handlePlanetDropdownChange}
+            className="h-8 px-2.5 rounded-lg border border-slate-700/90 bg-slate-900 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/70 cursor-pointer max-w-[185px]"
+          >
+            {systems.map((sys) => (
+              <optgroup key={sys.id} label={sys.name}>
+                {sys.planets.map((p) => (
+                  <option key={p.id} value={`${sys.id}::${p.id}`}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          {/* Geometry Mode Segmented Switch */}
+          <div
+            role="group"
+            aria-label="Topography geometry projection"
+            className="inline-flex flex-wrap rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={geometryMode === 'terrain-block'}
+              onClick={() => setGeometryMode('terrain-block')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                geometryMode === 'terrain-block'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Relief Block</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={geometryMode === 'globe'}
+              onClick={() => setGeometryMode('globe')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                geometryMode === 'globe'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>3D Globe</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={geometryMode === 'nasa-scan'}
+              onClick={() => setGeometryMode('nasa-scan')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                geometryMode === 'nasa-scan'
+                  ? 'bg-teal-500/20 text-teal-200 border border-teal-400/45'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              <span>NASA 3D Scans</span>
+            </button>
+          </div>
+
+          {/* New Survey Sector */}
+          {geometryMode !== 'nasa-scan' && (
+            <button
+              type="button"
+              onClick={() => setSeedOffset((s) => s + 1)}
+              title="Generate procedural heightmap for a new planetary survey quadrangle"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="hidden sm:inline">New Sector</span>
+            </button>
+          )}
+
+          {/* Reset Camera View */}
+          <button
+            type="button"
+            onClick={() => resetCameraForMode(geometryMode)}
+            title="Reset 3D terrain camera orientation"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Reset</span>
+          </button>
+        </>
+      }
     >
-      <div className="w-full max-w-6xl max-h-[92vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-b border-slate-800 shrink-0 bg-[#080d18]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Mountain className="w-4 h-4 text-cyan-400 shrink-0" />
-            <div className="min-w-0">
-              <h2
-                id="surface-viewer-title"
-                className="font-display text-sm sm:text-base font-semibold text-white truncate"
-              >
-                Exoplanet Surface Viewer
-              </h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                {system.name} · {activePlanet.name} · {heightmap.archetypeLabel}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Planet Selector */}
-            <label className="sr-only" htmlFor="surface-planet-select">
-              Select planet to inspect surface topography
-            </label>
-            <select
-              id="surface-planet-select"
-              value={`${system.id}::${activePlanet.id}`}
-              onChange={handlePlanetDropdownChange}
-              className="h-8 px-2.5 rounded-lg border border-slate-700/90 bg-slate-900 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/70 cursor-pointer max-w-[185px]"
-            >
-              {systems.map((sys) => (
-                <optgroup key={sys.id} label={sys.name}>
-                  {sys.planets.map((p) => (
-                    <option key={p.id} value={`${sys.id}::${p.id}`}>
-                      {p.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-
-            {/* Geometry Mode Segmented Switch */}
-            <div
-              role="group"
-              aria-label="Topography geometry projection"
-              className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={geometryMode === 'terrain-block'}
-                onClick={() => setGeometryMode('terrain-block')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  geometryMode === 'terrain-block'
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Relief Block</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={geometryMode === 'globe'}
-                onClick={() => setGeometryMode('globe')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  geometryMode === 'globe'
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                <span>3D Globe</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={geometryMode === 'nasa-scan'}
-                onClick={() => setGeometryMode('nasa-scan')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  geometryMode === 'nasa-scan'
-                    ? 'bg-teal-500/20 text-teal-200 border border-teal-400/45'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Cpu className="w-3.5 h-3.5" />
-                <span>NASA 3D Scans</span>
-              </button>
-            </div>
-
-            {/* New Survey Sector */}
-            {geometryMode !== 'nasa-scan' && (
-              <button
-                type="button"
-                onClick={() => setSeedOffset((s) => s + 1)}
-                title="Generate procedural heightmap for a new planetary survey quadrangle"
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
-                <span className="hidden sm:inline">New Sector</span>
-              </button>
-            )}
-
-            {/* Reset Camera View */}
-            <button
-              type="button"
-              onClick={() => resetCameraForMode(geometryMode)}
-              title="Reset 3D terrain camera orientation"
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Reset</span>
-            </button>
-
-            {/* Close */}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Exoplanet Surface Viewer"
-              className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </header>
-
-        {/* Main Workspace: 3D Terrain Viewport + Controls Sidebar */}
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
           {/* 3D Terrain Viewport */}
-          <div className="relative flex-1 min-h-[340px] sm:min-h-[460px] lg:min-h-[540px] bg-[#050811] overflow-hidden">
+          <div className="relative flex-1 min-h-[260px] sm:min-h-[380px] lg:min-h-[540px] bg-[#050811] overflow-hidden shrink-0 lg:shrink">
             {/* Dedicated Empty Mount Container for WebGL Canvas */}
             <div
               ref={canvasMountRef}
@@ -1543,8 +1513,6 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
               </div>
             </section>
           </aside>
-        </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

@@ -434,13 +434,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     >
       {/* Left Label Anchor & Transit/Eclipse Geometry Filter */}
       <div className="flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full">
-        <span className="hidden sm:inline text-[11px] font-medium text-slate-300 whitespace-nowrap">
+        <span className="hidden sm:inline hud-short-hide text-[11px] font-medium text-slate-300 whitespace-nowrap">
           Upcoming Events
         </span>
-        <span className="hidden sm:inline text-slate-600" aria-hidden="true">
+        <span className="hidden sm:inline hud-short-hide text-slate-600" aria-hidden="true">
           ·
         </span>
-        <span className="hidden sm:inline text-[11px] text-cyan-300 font-medium whitespace-nowrap">
+        <span className="hidden sm:inline hud-short-hide text-[11px] text-cyan-300 font-medium whitespace-nowrap">
           {systemLabel}
         </span>
 
@@ -465,8 +465,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             }`}
           >
             <Filter className="w-3 h-3 shrink-0 text-cyan-300" aria-hidden="true" />
-            <span>{filter === 'all' ? 'All' : 'Eclipses'}</span>
-            <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-75" aria-hidden="true" />
+            <span className="hidden min-[400px]:inline">
+              {filter === 'all' ? 'All' : 'Eclipses'}
+            </span>
+            <ChevronDown
+              className="w-2.5 h-2.5 shrink-0 opacity-75 hidden min-[400px]:block"
+              aria-hidden="true"
+            />
           </button>
 
           {filterMenuOpen && (

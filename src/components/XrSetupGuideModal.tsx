@@ -8,8 +8,8 @@ import {
   Scan,
   ShieldCheck,
   Smartphone,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   getXrPlatformLabel,
   WebXrStatusSnapshot,
@@ -303,18 +303,6 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
     setSelectedTab(resolveInitialTab(webXrStatus.platform));
   }, [isOpen, webXrStatus.platform]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   const activeGuide =
@@ -342,45 +330,31 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
           : 'Standby';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="xr-setup-guide-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close WebXR and Apple visionOS setup guide"
+      zIndexClass="z-50"
+      backdropClassName="bg-black/75"
+      desktopWidthClass="max-w-5xl"
+      desktopHeightClass="lg:h-[88dvh] lg:max-h-[780px]"
+      panelClassName="rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14]"
+      icon={<Glasses className="w-5 h-5 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <h2 className="font-display text-base sm:text-lg font-semibold text-white tracking-tight truncate">
+          WebXR VR, AR &amp; Apple visionOS Setup Guide
+        </h2>
+      }
+      subtitle={
+        <p className="text-xs text-slate-400 truncate">
+          Required hardware, browser settings, and spatial controls for headsets and visionOS
+        </p>
+      }
+      bodyClassName="p-0 flex flex-col"
     >
-      <div className="w-full max-w-5xl h-[88dvh] max-h-[780px] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-800/90 bg-[#070b14]">
-          <div className="flex items-center gap-3 min-w-0">
-            <Glasses className="w-5 h-5 text-cyan-400 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2
-                id="xr-setup-guide-title"
-                className="font-display text-base sm:text-lg font-semibold text-white tracking-tight truncate"
-              >
-                WebXR VR, AR &amp; Apple visionOS Setup Guide
-              </h2>
-              <p className="text-xs text-slate-400 truncate">
-                Required hardware, browser settings, and spatial controls for headsets and visionOS
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close WebXR and Apple visionOS setup guide"
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
         {/* Live Environment Diagnostic Strip */}
-        <div className="px-5 py-2.5 border-b border-slate-800/90 bg-[#080d18] flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-xs">
+        <div className="px-5 py-2.5 border-b border-slate-800/90 bg-[#080d18] flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-xs shrink-0">
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-slate-300">
             <span>
               <span className="text-slate-500">Environment: </span>
@@ -629,12 +603,11 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
           >
             Done
           </button>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

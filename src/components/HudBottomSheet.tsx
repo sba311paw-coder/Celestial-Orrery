@@ -53,8 +53,9 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   children,
 }) => {
   const hasChips = chips.length > 0;
+  const minFree = viewportHeightPx < 500 ? 96 : 140;
   const availableFreeHeight = Math.max(
-    140,
+    minFree,
     viewportHeightPx - hudTopPx - hudBottomPx - (hasChips ? CHIP_BAR_HEIGHT_PX : 0)
   );
   const heights = computeHudSheetHeights(
@@ -188,6 +189,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
       style={{
         top: 'var(--hud-top, 128px)',
         bottom: 'calc(var(--hud-bottom, 68px) + env(safe-area-inset-bottom, 0px))',
+        maxHeight: 'calc(100dvh - var(--hud-top, 128px) - var(--hud-bottom, 68px) - env(safe-area-inset-bottom, 0px))',
         paddingLeft: 'env(safe-area-inset-left, 0px)',
         paddingRight: 'env(safe-area-inset-right, 0px)',
       }}

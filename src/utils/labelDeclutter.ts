@@ -75,6 +75,12 @@ export interface DeclutterOptions {
   marginX?: number;
   marginTop?: number;
   marginBottom?: number;
+  /** Top HUD bar bottom offset in CSS pixels for bar-zone label hiding */
+  hudTopPx?: number;
+  /** Bottom HUD bar height in CSS pixels for bar-zone label hiding */
+  hudBottomPx?: number;
+  /** When true, marks any placement whose box overlaps the top or bottom bar zone as hidden */
+  hideInBarZone?: boolean;
 }
 
 export interface CachedLabelDimensions {
@@ -155,6 +161,47 @@ function isBoxWithinViewport(
 }
 
 /**
+ * Parses a `--hud-top` / `--hud-bottom` CSS variable pixel value safely.
+ */
+export function parseHudBarZonePx(
+  raw: string | null | undefined,
+  fallbackPx: number
+): number {
+  if (!raw) return fallbackPx;
+  const parsed = Number.parseFloat(raw.trim());
+  if (!Number.isFinite(parsed) || parsed < 0) return fallbackPx;
+  return parsed;
+}
+
+/**
+ * Returns true if a projected 3D label's Y coordinate or vertical bounding box
+ * overlaps the top HUD bar (`[0, hudTopPx)`) or bottom HUD bar
+ * (`(viewportHeight - hudBottomPx, viewportHeight]`).
+ */
+export function isScreenYInBarZone({
+  y,
+  boxTop,
+  boxBottom,
+  viewportHeight,
+  hudTopPx,
+  hudBottomPx,
+}: {
+  y: number;
+  boxTop?: number;
+  boxBottom?: number;
+  viewportHeight: number;
+  hudTopPx: number;
+  hudBottomPx: number;
+}): boolean {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return false;
+  const safeTop = Math.max(0, hudTopPx);
+  const safeBottom = Math.max(0, hudBottomPx);
+  const topVal = typeof boxTop === 'number' ? boxTop : y;
+  const bottomVal = typeof boxBottom === 'number' ? boxBottom : y;
+  return topVal < safeTop || bottomVal > viewportHeight - safeBottom;
+}
+
+/**
  * Greedily places screen-space labels in group & priority order:
  * 1. Pinned labels (`pinned: true`) first, never capped and never counting toward `maxVisible`.
  * 2. Remaining labels by descending `priority`, then ascending `distance`.
@@ -231,6 +278,21 @@ export function declutterScreenLabels(
 
       // For shifted/fallback placements, keep inside viewport bounds
       if (spot.isFallback && !isBoxWithinViewport(box, options)) {
+        continue;
+      }
+
+      if (
+        options.hideInBarZone &&
+        typeof options.viewportHeight === 'number' &&
+        isScreenYInBarZone({
+          y: spot.y,
+          boxTop: box.top,
+          boxBottom: box.bottom,
+          viewportHeight: options.viewportHeight,
+          hudTopPx: options.hudTopPx ?? options.marginTop ?? 0,
+          hudBottomPx: options.hudBottomPx ?? options.marginBottom ?? 0,
+        })
+      ) {
         continue;
       }
 

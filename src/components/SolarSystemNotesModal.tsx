@@ -15,9 +15,9 @@ import {
   RefreshCw,
   Search,
   Sparkles,
-  X,
 } from 'lucide-react';
 import { ChemicalCompositionModal } from './ChemicalCompositionModal';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   AstronomyBriefingRequest,
   AstronomyBriefingResponse,
@@ -247,18 +247,6 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
     }
   }, [isOpen, activeSystem, focusedBodyId]);
 
-  useEffect(() => {
-    if (!isOpen || compositionTarget !== null) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, compositionTarget, onClose]);
-
   const loadGroundedBriefing = useCallback(
     async (req: AstronomyBriefingRequest) => {
       if (!briefingEnabled) return;
@@ -469,38 +457,33 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
   const targetSystemBodies = [groundingTarget.system.star, ...groundingTarget.system.planets];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="review-notes-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-2.5 sm:p-5"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-6xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
-            <div className="min-w-0">
-              <h2
-                id="review-notes-title"
-                className="font-display text-sm sm:text-base font-semibold text-white truncate"
-              >
-                {selectedSystemId === 'all'
-                  ? `All Planetary Systems — Reference & Review Notes (${stats.totalPlanets} Worlds · ${stats.totalMoons} Moons)`
-                  : `${primaryDocSystem.name} — Planetary Visualization & Review Notes`}
-              </h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                {briefingEnabled
-                  ? 'Verified archive notes, real-time Google Search grounded updates & personal field notes'
-                  : 'Verified archive notes & personal field notes'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+    <>
+      <ModalFrame
+        isOpen={isOpen}
+        onClose={onClose}
+        closeLabel="Close review notes"
+        desktopWidthClass="max-w-6xl"
+        desktopHeightClass="max-h-[92dvh]"
+        headerClassName="px-4 sm:px-5 py-3 border-b border-slate-800 bg-[#0a0f1c]"
+        bodyRef={scrollBodyRef}
+        bodyClassName="p-4 sm:p-5 space-y-6"
+        icon={<BookOpen className="w-4 h-4 text-amber-300 shrink-0" />}
+        title={
+          <h2 className="font-display text-sm sm:text-base font-semibold text-white truncate">
+            {selectedSystemId === 'all'
+              ? `All Planetary Systems — Reference & Review Notes (${stats.totalPlanets} Worlds · ${stats.totalMoons} Moons)`
+              : `${primaryDocSystem.name} — Planetary Visualization & Review Notes`}
+          </h2>
+        }
+        subtitle={
+          <p className="text-[11px] text-slate-400 truncate">
+            {briefingEnabled
+              ? 'Verified archive notes, real-time Google Search grounded updates & personal field notes'
+              : 'Verified archive notes & personal field notes'}
+          </p>
+        }
+        headerActions={
+          <>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -553,20 +536,9 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
               <span className="hidden sm:inline">{downloaded ? 'Saved .md' : 'Export Notes (.md)'}</span>
               <span className="sm:hidden">{downloaded ? 'Saved' : '.md'}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close review notes"
-              className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Body */}
-        <div ref={scrollBodyRef} className="flex-1 overflow-y-auto orrery-scroll p-4 sm:p-5 space-y-6">
+          </>
+        }
+      >
           {/* Real-Time Google Search Grounding Panel */}
           {briefingEnabled && (
             <section
@@ -1262,8 +1234,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
               ))}
             </div>
           </section>
-        </div>
-      </div>
+      </ModalFrame>
 
       {/* D3 Planetary Chemical Composition Modal */}
       <ChemicalCompositionModal
@@ -1275,7 +1246,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
         }
         onClose={() => setCompositionTarget(null)}
       />
-    </div>
+    </>
   );
 };
 

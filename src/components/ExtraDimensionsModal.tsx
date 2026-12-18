@@ -8,8 +8,8 @@ import {
   Layers,
   Scale,
   Sparkles,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   DIMENSIONAL_SCALE_LADDER,
   EMPIRICAL_VERIFICATION_VERDICT,
@@ -262,18 +262,6 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
     THEORETICAL_FRAMEWORKS[1].id
   );
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   const activeScale =
@@ -289,62 +277,48 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
         : 'spacetime-4d';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="extra-dimensions-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#020409]/85 hud-modal-backdrop-enter"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close Extra Dimensions and String Theory dossier"
+      zIndexClass="z-50"
+      backdropClassName="bg-[#020409]/85"
+      desktopWidthClass="max-w-5xl"
+      desktopHeightClass="lg:h-[88dvh] lg:max-h-[800px]"
+      panelClassName="rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl hud-modal-dialog-enter hud-shimmer-panel hud-shimmer-violet"
+      headerClassName="px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14]"
+      icon={<Layers className="w-5 h-5 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <h2 className="text-base sm:text-lg font-semibold text-white tracking-tight truncate">
+          Extra Dimensions &amp; String Theory Dossier
+        </h2>
+      }
+      subtitle={
+        <p className="text-xs text-slate-400 truncate">
+          Verified {EMPIRICAL_VERIFICATION_VERDICT.asOfYear} Scientific Status · Empirical Bounds
+          vs. Quantum Gravity Theory
+        </p>
+      }
+      headerActions={
+        onLaunchStringTheoryView ? (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onLaunchStringTheoryView();
+            }}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer hud-btn-interactive"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+            <span className="hidden sm:inline">Launch 3D String View</span>
+            <span className="sm:hidden">3D View</span>
+          </button>
+        ) : undefined
+      }
+      bodyClassName="p-0 flex flex-col"
     >
-      <div className="w-full max-w-5xl h-[88dvh] max-h-[800px] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-modal-dialog-enter hud-shimmer-panel hud-shimmer-violet">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-800/90 bg-[#070b14]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Layers className="w-5 h-5 text-cyan-400 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2
-                id="extra-dimensions-modal-title"
-                className="text-base sm:text-lg font-semibold text-white tracking-tight truncate"
-              >
-                Extra Dimensions &amp; String Theory Dossier
-              </h2>
-              <p className="text-xs text-slate-400 truncate">
-                Verified {EMPIRICAL_VERIFICATION_VERDICT.asOfYear} Scientific Status · Empirical
-                Bounds vs. Quantum Gravity Theory
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {onLaunchStringTheoryView && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onLaunchStringTheoryView();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer hud-btn-interactive"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-                <span className="hidden sm:inline">Launch 3D String View</span>
-                <span className="sm:hidden">3D View</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Extra Dimensions and String Theory dossier"
-              className="p-2 rounded-lg border border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer shrink-0 hud-btn-interactive"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
         {/* Empirical Verification Verdict Banner (Flat, Hairline Border, Honest Text-First Status) */}
-        <div className="px-5 py-3 border-b border-slate-800/90 bg-[#080d18]">
+        <div className="px-5 py-3 border-b border-slate-800/90 bg-[#080d18] shrink-0">
           <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
             <AlertTriangle
               className="w-4 h-4 text-amber-400 shrink-0 mt-0.5"
@@ -695,7 +669,6 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

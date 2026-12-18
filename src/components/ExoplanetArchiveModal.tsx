@@ -9,8 +9,8 @@ import {
   Search,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import { ExoplanetSystemSummary } from '../data/liveAstronomy';
 import { StarSystemData } from '../data/systems';
 import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
@@ -96,16 +96,6 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
     };
   }, [isOpen]);
 
-  // Escape key closes modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
   const importedIdSet = useMemo(
     () => new Set(importedSystems.map((s) => s.id)),
     [importedSystems]
@@ -172,65 +162,56 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="NASA Exoplanet Archive Live Import"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-3 sm:p-5"
-    >
-      <div className="w-full max-w-2xl max-h-[86dvh] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-800/90 bg-[#070b14] shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
-              <h2 className="font-display text-base font-semibold text-white truncate">
-                NASA Exoplanet Archive Live Import
-              </h2>
-            </div>
-            <div className="text-xs text-slate-400 mt-0.5 font-mono-tabular">
-              <span>
-                {confirmedCount !== null
-                  ? `${confirmedCount.toLocaleString()} confirmed worlds`
-                  : '6,128+ confirmed worlds'}
-              </span>
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="NASA Exoplanet Archive Live Import"
+      closeLabel="Close NASA Exoplanet Archive dialog"
+      zIndexClass="z-50"
+      backdropClassName="pointer-events-auto bg-[#020409]/85"
+      desktopWidthClass="max-w-2xl"
+      desktopHeightClass="max-h-[86dvh]"
+      panelClassName="rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14]"
+      icon={<Database className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <h2 className="font-display text-base font-semibold text-white truncate">
+          NASA Exoplanet Archive Live Import
+        </h2>
+      }
+      subtitle={
+        <div className="text-xs text-slate-400 mt-0.5 font-mono-tabular">
+          <span>
+            {confirmedCount !== null
+              ? `${confirmedCount.toLocaleString()} confirmed worlds`
+              : '6,128+ confirmed worlds'}
+          </span>
+          <span aria-hidden="true"> · </span>
+          <span>Caltech IPAC TAP (pscomppars)</span>
+          {confirmedCount !== null && (
+            <>
               <span aria-hidden="true"> · </span>
-              <span>Caltech IPAC TAP (pscomppars)</span>
-              {confirmedCount !== null && (
-                <>
-                  <span aria-hidden="true"> · </span>
-                  <span className={countIsLive ? 'text-emerald-300' : 'text-slate-500'}>
-                    {countIsLive ? 'Live catalog' : 'Baseline count'}
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <a
-              href="https://exoplanetarchive.ipac.caltech.edu/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden sm:inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
-            >
-              <span>NASA Archive</span>
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-            </a>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close NASA Exoplanet Archive dialog"
-              className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+              <span className={countIsLive ? 'text-emerald-300' : 'text-slate-500'}>
+                {countIsLive ? 'Live catalog' : 'Baseline count'}
+              </span>
+            </>
+          )}
         </div>
-
+      }
+      headerActions={
+        <a
+          href="https://exoplanetarchive.ipac.caltech.edu/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="hidden sm:inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+        >
+          <span>NASA Archive</span>
+          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+        </a>
+      }
+      bodyScrollable={false}
+      bodyClassName="flex flex-col overflow-hidden"
+    >
         {/* Search Bar + Quick Featured Host Stars */}
         <div className="px-5 py-3.5 border-b border-slate-800/80 bg-[#080d18] space-y-2.5 shrink-0">
           <form
@@ -486,7 +467,6 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

@@ -7,8 +7,8 @@ import {
   ScrollText,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import { OrbitalEventCategory } from '../data/orbitalEvents';
 import { StarSystemData } from '../data/systems';
 import {
@@ -165,45 +165,36 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="transit-event-log-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/72"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-4xl max-h-[86dvh] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <ScrollText className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
-              <h2
-                id="transit-event-log-title"
-                className="font-display text-base font-semibold text-white truncate"
-              >
-                Transit &amp; Eclipse Event Log
-              </h2>
-              <span className="font-mono-tabular text-[11px] px-2 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-200 whitespace-nowrap">
-                {system.name}
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-1">
-              Keplerian predicted transit ephemerides paired with live-captured playback detections.
-              Click any entry to jump the simulation to mid-transit.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Transit Event Log"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close Transit Event Log"
+      zIndexClass="z-50"
+      backdropClassName="bg-black/72"
+      desktopWidthClass="max-w-4xl"
+      desktopHeightClass="max-h-[86dvh]"
+      panelClassName="rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-4 sm:px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14]"
+      icon={<ScrollText className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="font-display text-base font-semibold text-white truncate">
+            Transit &amp; Eclipse Event Log
+          </h2>
+          <span className="font-mono-tabular text-[11px] px-2 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-200 whitespace-nowrap shrink-0">
+            {system.name}
+          </span>
         </div>
+      }
+      subtitle={
+        <p className="text-xs text-slate-400 mt-0.5">
+          Keplerian predicted transit ephemerides paired with live-captured playback detections.
+          Click any entry to jump the simulation to mid-transit.
+        </p>
+      }
+      bodyScrollable={false}
+      bodyClassName="flex flex-col overflow-hidden"
+    >
 
         {/* Filter & Action Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-[#0a0f1c] shrink-0">
@@ -402,7 +393,6 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
             Showing {filteredEntries.length} event{filteredEntries.length === 1 ? '' : 's'}
           </span>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

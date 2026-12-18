@@ -7,8 +7,8 @@ import {
   QrCode,
   Share2,
   Smartphone,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   buildOrbitPathShareJson,
   summarizeOrbitPathShare,
@@ -92,15 +92,6 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
-  useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       if (jsonTimerRef.current !== null) window.clearTimeout(jsonTimerRef.current);
@@ -165,46 +156,28 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
     .replace(/^-|-$/g, '')}.png`;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="share-qr-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-      onClick={onClose}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close Share QR dialog"
+      zIndexClass="z-50"
+      backdropClassName="bg-black/75"
+      desktopWidthClass="max-w-md"
+      desktopHeightClass="max-h-[92dvh]"
+      panelClassName="rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14]"
+      icon={<QrCode className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <h2 className="text-sm font-semibold text-white tracking-tight truncate">
+          {supportsOrbitPathShare && includeOrbitPath
+            ? 'Share Orbit Path & QR Code'
+            : 'Share via QR Code'}
+        </h2>
+      }
+      subtitle={<p className="text-[11px] text-slate-400 truncate">{descriptor.badge}</p>}
+      bodyClassName="p-5 space-y-4"
     >
-      <div
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <QrCode className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2
-                id="share-qr-modal-title"
-                className="text-sm font-semibold text-white tracking-tight truncate"
-              >
-                {supportsOrbitPathShare && includeOrbitPath
-                  ? 'Share Orbit Path & QR Code'
-                  : 'Share via QR Code'}
-              </h2>
-              <p className="text-[11px] text-slate-400 truncate">{descriptor.badge}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Share QR dialog"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="p-5 space-y-4">
-          <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-3.5 py-2.5">
+      <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-3.5 py-2.5">
             <div className="text-sm font-semibold text-white truncate">{descriptor.title}</div>
             <div className="text-xs text-slate-400 mt-0.5 truncate">{descriptor.subtitle}</div>
           </div>
@@ -382,8 +355,6 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
               )}
             </div>
           </div>
-        </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

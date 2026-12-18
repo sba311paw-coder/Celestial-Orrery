@@ -46,7 +46,7 @@ export function useHudBarMetrics({
       hudBottomPx: dockCollapsed ? DEFAULT_HUD_BOTTOM_COLLAPSED : DEFAULT_HUD_BOTTOM_EXPANDED,
       viewportWidth: vw,
       viewportHeight: vh,
-      layoutMode: getHudLayout(vw).mode,
+      layoutMode: getHudLayout(vw, vh).mode,
       reducedMotion: prefersReducedMotionMedia(),
     };
   });
@@ -70,7 +70,7 @@ export function useHudBarMetrics({
     const measure = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const layoutMode = getHudLayout(vw).mode;
+      const layoutMode = getHudLayout(vw, vh).mode;
 
       const topBarsEl = topBarsRef.current;
       const topBarsHeight = topBarsEl ? Math.ceil(topBarsEl.offsetHeight) : 0;
@@ -98,6 +98,11 @@ export function useHudBarMetrics({
       rootStyle.setProperty('--hud-top', `${nextTop}px`);
       rootStyle.setProperty('--hud-bottom', `${nextBottom}px`);
       rootStyle.setProperty('--hud-ticker-height', `${tickerH}px`);
+      window.dispatchEvent(
+        new CustomEvent('orrery:hud-metrics', {
+          detail: { hudTopPx: nextTop, hudBottomPx: nextBottom, tickerHeightPx: tickerH },
+        })
+      );
 
       setMetrics((prev) => {
         if (

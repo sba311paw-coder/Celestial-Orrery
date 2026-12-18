@@ -9,10 +9,10 @@ import {
   Pause,
   Play,
   SlidersHorizontal,
-  X,
 } from 'lucide-react';
 import { computeSpectralStarGlowPalette } from '../data/starGlow';
 import { TransitSnrOverlay } from './TransitSnrOverlay';
+import { ModalFrame } from './ui/ModalFrame';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
 import {
   buildD3TransitLightCurveGeometry,
@@ -165,19 +165,6 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
       setSelectedPlanetId(focusedBodyId);
     }
   }, [focusedBodyId, system]);
-
-  // Escape closes modal cleanly (deferred to SNR overlay when open)
-  useEffect(() => {
-    if (!isOpen || snrOverlayOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, snrOverlayOpen, onClose]);
 
   const baseWindowDays = useMemo(() => getDefaultPhotometryWindowDays(system), [system]);
   const windowDays = useMemo(() => Math.max(0.4, baseWindowDays * windowMult), [baseWindowDays, windowMult]);
@@ -473,40 +460,35 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
   const playheadY = tsChart ? tsChart.yScale(liveSnapshot.combinedFlux) : TS_MARGIN.top;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="light-curve-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-3 sm:p-5"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="relative w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl border border-slate-800 bg-[#080c16] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 bg-[#0b101d] shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <Activity className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2
-                id="light-curve-modal-title"
-                className="font-display text-base font-semibold text-white leading-tight truncate"
-              >
-                Light Curve Photometry
-              </h2>
-              <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate mt-0.5">
-                <span className="text-slate-200 font-medium">{system.name}</span>
-                <span aria-hidden="true">·</span>
-                <span>{system.star.name}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-tabular text-slate-300">
-                  {system.star.spectralOrClass}
-                </span>
-              </div>
-            </div>
+    <>
+      <ModalFrame
+        isOpen={isOpen}
+        onClose={onClose}
+        closeLabel="Close light curve modal"
+        desktopWidthClass="max-w-5xl"
+        desktopHeightClass="max-h-[92dvh]"
+        panelClassName="rounded-xl border border-slate-800 bg-[#080c16] text-slate-100 shadow-2xl"
+        headerClassName="px-5 py-3.5 border-b border-slate-800 bg-[#0b101d]"
+        bodyClassName="px-5 py-4 space-y-4"
+        icon={<Activity className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+        title={
+          <h2 className="font-display text-base font-semibold text-white leading-tight truncate">
+            Light Curve Photometry
+          </h2>
+        }
+        subtitle={
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate mt-0.5">
+            <span className="text-slate-200 font-medium">{system.name}</span>
+            <span aria-hidden="true">·</span>
+            <span>{system.star.name}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono-tabular text-slate-300">
+              {system.star.spectralOrClass}
+            </span>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
+        }
+        headerActions={
+          <>
             {/* System switcher inside modal */}
             <label className="sr-only" htmlFor="light-curve-system-select">
               Observed star system
@@ -561,20 +543,9 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                 </>
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close light curve modal"
-              className="p-1.5 rounded-lg border border-slate-800 bg-[#070a12] text-slate-400 hover:text-white hover:border-slate-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto orrery-scroll px-5 py-4 space-y-4">
+          </>
+        }
+      >
           {/* 5-Column Live Scientific Telemetry Strip (Zero-Pill, Hairline Cells, Tabular Numerals) */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 border border-slate-800 rounded-lg divide-y lg:divide-y-0 lg:divide-x divide-slate-800 bg-[#0a0f1c]">
             <div className="px-4 py-3">
@@ -1456,24 +1427,23 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
               </table>
             </div>
           </div>
-        </div>
+      </ModalFrame>
 
-        {/* Signal-to-Noise Ratio (SNR) & Detectability Calculator Overlay */}
-        {selectedPlanet && (
-          <TransitSnrOverlay
-            isOpen={snrOverlayOpen}
-            system={system}
-            selectedPlanet={selectedPlanet}
-            instrument={instrument}
-            onChangeInstrument={setInstrument}
-            onSelectPlanet={(planetId) => {
-              setSelectedPlanetId(planetId);
-              setHoverFoldedHours(null);
-            }}
-            onClose={() => setSnrOverlayOpen(false)}
-          />
-        )}
-      </div>
-    </div>
+      {/* Signal-to-Noise Ratio (SNR) & Detectability Calculator Overlay */}
+      {selectedPlanet && (
+        <TransitSnrOverlay
+          isOpen={snrOverlayOpen}
+          system={system}
+          selectedPlanet={selectedPlanet}
+          instrument={instrument}
+          onChangeInstrument={setInstrument}
+          onSelectPlanet={(planetId) => {
+            setSelectedPlanetId(planetId);
+            setHoverFoldedHours(null);
+          }}
+          onClose={() => setSnrOverlayOpen(false)}
+        />
+      )}
+    </>
   );
 };

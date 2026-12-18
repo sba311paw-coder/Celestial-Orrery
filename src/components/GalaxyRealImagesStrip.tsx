@@ -184,7 +184,7 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label={activePreview.title}
-            className="fixed inset-0 z-[130] flex flex-col bg-[#03050a]/96 text-slate-100 p-4"
+            className="fixed inset-0 z-[130] flex flex-col bg-[#03050a]/96 text-slate-100 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pl-[calc(1rem+env(safe-area-inset-left,0px))] pr-[calc(1rem+env(safe-area-inset-right,0px))]"
             onClick={(e) => {
               if (e.target === e.currentTarget) setActivePreview(null);
             }}
@@ -201,7 +201,8 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
               <button
                 type="button"
                 onClick={() => setActivePreview(null)}
-                className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-xs text-slate-200 hover:bg-white/[0.12] cursor-pointer"
+                aria-label="Close photograph viewer"
+                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-xs text-slate-200 hover:bg-white/[0.12] cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Close</span>

@@ -149,30 +149,30 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
       )}
 
       {/* Minimal Top-Left Epistemic Title Plate (No backdrop-filter over WebGL) */}
-      <div className="pointer-events-none fixed top-3 left-3 z-20 max-w-md">
+      <div className="pointer-events-none fixed top-[calc(0.75rem+env(safe-area-inset-top,0px))] left-[calc(0.75rem+env(safe-area-inset-left,0px))] z-20 max-w-[calc(100vw-11rem)] sm:max-w-md">
         <div className="pointer-events-auto rounded-xl border border-violet-400/25 bg-[#070a14]/95 px-3.5 py-2.5 shadow-xl hud-shimmer-panel hud-shimmer-violet">
           <div className="flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-amber-300">
             <AlertTriangle className="w-3 h-3 shrink-0" />
-            <span>Unverified Theoretical 3D Visualization · 10D / 11D</span>
+            <span className="truncate">Unverified Theoretical 3D Visualization · 10D / 11D</span>
           </div>
           <div className="flex items-center gap-2 mt-0.5">
             <Sparkles className="w-4 h-4 text-violet-300 shrink-0" />
-            <h2 className="text-sm font-semibold text-white tracking-tight">
+            <h2 className="text-sm font-semibold text-white tracking-tight truncate">
               String &amp; M-Theory Harmonic Explorer
             </h2>
           </div>
-          <p className="text-[11px] text-slate-300/90 leading-snug mt-1">
+          <p className="text-[11px] text-slate-300/90 leading-snug mt-1 line-clamp-2 sm:line-clamp-none">
             {activePreset.shortNote}
           </p>
         </div>
       </div>
 
       {/* Minimal Top-Right Actions */}
-      <div className="fixed top-3 right-3 z-20 flex items-center gap-2">
+      <div className="fixed top-[calc(0.75rem+env(safe-area-inset-top,0px))] right-[calc(0.75rem+env(safe-area-inset-right,0px))] z-20 flex items-center gap-2">
         <button
           type="button"
           onClick={onOpenScientificDossier}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/35 bg-[#0a0f1d]/95 px-3 py-2 text-xs font-medium text-violet-200 hover:bg-violet-500/20 hover:text-white transition-colors shadow-lg"
+          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-violet-400/35 bg-[#0a0f1d]/95 px-3 py-2 text-xs font-medium text-violet-200 hover:bg-violet-500/20 hover:text-white transition-colors shadow-lg cursor-pointer"
         >
           <BookOpen className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Scientific Evidence &amp; Limits</span>
@@ -183,15 +183,15 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Exit 3D String Theory View"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0a0f1d]/95 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.12] hover:text-white transition-colors shadow-lg"
+          className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#0a0f1d]/95 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-white/[0.12] hover:text-white transition-colors shadow-lg cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
-          <span>Exit to Orrery</span>
+          <span className="hidden sm:inline">Exit to Orrery</span>
         </button>
       </div>
 
       {/* Collapsible Bottom Control Dock (Zero Center Occlusion) */}
-      <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[min(96vw,880px)]">
+      <div className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-20 w-[min(calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)),880px)]">
         <div className="rounded-xl border border-violet-400/25 bg-[#070a14]/95 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-violet">
           {/* Compact Always-Visible Header Rail */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-white/[0.07]">
@@ -255,7 +255,7 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
 
           {/* Expandable Physics Parameter Sliders & Layer Toggles */}
           {dockExpanded && (
-            <div className="px-3.5 py-2.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+            <div className="px-3.5 py-2.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center max-h-[40dvh] overflow-y-auto orrery-scroll">
               {/* Sliders */}
               <div className="md:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="space-y-1">

@@ -1108,6 +1108,86 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   }
 }
 
+/* Shared ModalFrame responsive sheet & card rules */
+.hud-modal-backdrop {
+  padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+}
+
+.hud-modal-panel {
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 639px), (max-height: 499px) {
+  .hud-modal-backdrop {
+    padding: 0 !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
+  }
+
+  .hud-modal-panel {
+    width: 100vw !important;
+    max-width: none !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    border-left-width: 0 !important;
+    border-right-width: 0 !important;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) and (min-height: 500px) {
+  .hud-modal-panel {
+    max-width: min(720px, calc(100vw - 2rem)) !important;
+  }
+}
+
+/* Phones held sideways (< 500 px tall): keep bottom dock in compact phone layout & surface thumbstick visible */
+@media (max-height: 499px) {
+  #bottom-control-dock-panel {
+    max-height: min(44dvh, calc(100dvh - var(--hud-top, 96px) - var(--hud-ticker-height, 36px) - 2.5rem)) !important;
+    overflow-y: auto !important;
+    padding: 0.5rem 0.625rem !important;
+  }
+
+  .hud-short-dock-strip {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+  }
+
+  .hud-short-hide {
+    display: none !important;
+  }
+}
+
+.surface-compact-only {
+  display: none;
+}
+
+@media (max-width: 639px), (max-height: 499px) {
+  .surface-compact-only {
+    display: inline-flex;
+  }
+
+  .surface-compact-extra[data-expanded='false'] {
+    display: none !important;
+  }
+}
+
+.surface-thumbstick {
+  display: none;
+}
+
+@media (max-width: 767px), (max-height: 499px), (pointer: coarse) {
+  .surface-thumbstick {
+    display: flex;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orrery-ticker-track,
   .eclipse-imminent-pulse,
@@ -1175,4 +1255,16 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
     transform: none !important;
     filter: none !important;
   }
+
+  .orrery-label-fade {
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
+  }
 }
+
+.orrery-label-fade {
+  transition-property: color, background-color, border-color, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+

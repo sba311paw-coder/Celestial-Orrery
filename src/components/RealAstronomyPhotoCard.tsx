@@ -194,7 +194,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label={`Immersive Observatory View: ${resolvedImage.title}`}
-            className="fixed inset-0 z-[120] flex flex-col bg-[#03050a]/96 text-slate-100 hud-modal-backdrop-enter"
+            className="fixed inset-0 z-[120] flex flex-col bg-[#03050a]/96 text-slate-100 hud-modal-backdrop-enter pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
             onClick={(e) => {
               if (e.target === e.currentTarget) setLightboxOpen(false);
             }}
@@ -269,7 +269,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
                   type="button"
                   onClick={() => setLightboxOpen(false)}
                   aria-label="Close observatory view"
-                  className="ml-1 inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/[0.12]"
+                  className="ml-1 min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/[0.12] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Close</span>

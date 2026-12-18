@@ -7,8 +7,8 @@ import {
   Play,
   RotateCcw,
   Sparkles,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   BlackHoleRecord,
   getBlackHoleDefaultInclination,
@@ -355,14 +355,6 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
   }, [blurToEht, hasEhtComparison, fovUas, canvasCssWidth]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
-
-  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -619,63 +611,54 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
   );
 
   const modalContent = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Close-up black hole view: ${blackHole.name}`}
-      className="fixed inset-0 z-[135] flex items-center justify-center bg-[#03050c]/92 p-3 sm:p-5 overflow-y-auto"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl border border-amber-400/30 bg-[#080d19] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800 bg-[#060a14]">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-wider text-amber-300">
-              <Eye className="w-3.5 h-3.5 shrink-0" />
-              <span>Black Hole Close-Up · {blackHole.categoryLabel}</span>
-            </div>
-            <h2 className="text-sm sm:text-base font-semibold text-white truncate">
-              {blackHole.name}{' '}
-              <span className="text-xs font-normal text-slate-400">
-                ({blackHole.designation})
-              </span>
-            </h2>
+    <ModalFrame
+      onClose={onClose}
+      ariaLabel={`Close-up black hole view: ${blackHole.name}`}
+      closeLabel="Close black hole close-up"
+      closeText="Close"
+      zIndexClass="z-[135]"
+      backdropClassName="bg-[#03050c]/92"
+      desktopWidthClass="max-w-4xl"
+      desktopHeightClass="max-h-[92dvh]"
+      panelClassName="rounded-2xl border border-amber-400/30 bg-[#080d19] text-slate-100 shadow-2xl"
+      headerClassName="px-4 py-3 border-b border-slate-800 bg-[#060a14]"
+      title={
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-wider text-amber-300">
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            <span>Black Hole Close-Up · {blackHole.categoryLabel}</span>
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleResetViewAngle}
-              title={`Reset viewing angle to ${defaultInc.label}`}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/90 px-2 py-1.5 text-xs text-slate-200 hover:border-cyan-400/50 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">{defaultInc.deg}°</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaused((p) => !p)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-200 hover:border-amber-400/50 cursor-pointer"
-            >
-              {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{paused ? 'Resume' : 'Pause'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close black hole close-up"
-              className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-200 hover:text-white hover:bg-slate-800 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Close</span>
-            </button>
-          </div>
+          <h2 className="text-sm sm:text-base font-semibold text-white truncate">
+            {blackHole.name}{' '}
+            <span className="text-xs font-normal text-slate-400">
+              ({blackHole.designation})
+            </span>
+          </h2>
         </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 orrery-scroll">
+      }
+      headerActions={
+        <>
+          <button
+            type="button"
+            onClick={handleResetViewAngle}
+            title={`Reset viewing angle to ${defaultInc.label}`}
+            className="min-h-[40px] inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-200 hover:border-cyan-400/50 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{defaultInc.deg}°</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPaused((p) => !p)}
+            className="min-h-[40px] inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-200 hover:border-amber-400/50 cursor-pointer"
+          >
+            {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{paused ? 'Resume' : 'Pause'}</span>
+          </button>
+        </>
+      }
+      bodyClassName="p-4 space-y-4"
+    >
           {/* Predicted Shadow vs EHT Measured Ring banner */}
           <div className="rounded-xl border border-slate-800 bg-[#0b1222] px-3 py-2.5 space-y-1.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -883,9 +866,7 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
               </div>
             </div>
           </div>
-        </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 
   if (typeof document === 'undefined') return null;

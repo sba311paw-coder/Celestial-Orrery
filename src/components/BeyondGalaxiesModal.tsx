@@ -6,8 +6,8 @@ import {
   Layers,
   Sparkles,
   Telescope,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   BEYOND_GALAXIES_INTRO,
   BEYOND_GALAXIES_REFERENCES,
@@ -44,9 +44,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      } else if (event.key === 'ArrowRight') {
+      if (event.key === 'ArrowRight') {
         setActiveIndex((prev) =>
           Math.min(BEYOND_GALAXIES_SHELLS.length - 1, prev + 1),
         );
@@ -56,56 +54,47 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const shell = BEYOND_GALAXIES_SHELLS[activeIndex] ?? BEYOND_GALAXIES_SHELLS[0];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="beyond-galaxies-title"
-      className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-5 bg-black/80 hud-modal-backdrop-enter"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="relative w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl border border-violet-400/25 bg-[#070a12] text-slate-100 shadow-2xl overflow-hidden hud-modal-dialog-enter hud-shimmer-panel hud-shimmer-violet">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-white/[0.08] bg-[#0a0f1d]">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-violet-300">
-              <Compass className="w-3.5 h-3.5" />
-              <span>Deep Cosmology Horizon · 2025–2026 Frontier</span>
-              <span className="text-slate-600">·</span>
-              <span className="text-slate-400">
-                Observable Diameter ~{BEYOND_GALAXIES_INTRO.observableDiameterGly} Gly
-              </span>
-            </div>
-            <h2
-              id="beyond-galaxies-title"
-              className="text-base sm:text-lg font-semibold text-white tracking-tight"
-            >
-              {BEYOND_GALAXIES_INTRO.title}
-            </h2>
-            <p className="text-xs text-slate-400 leading-relaxed max-w-3xl">
-              {BEYOND_GALAXIES_INTRO.subtitle}
-            </p>
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close Beyond the Galaxies explorer"
+      zIndexClass="z-[95]"
+      backdropClassName="bg-black/80"
+      desktopWidthClass="max-w-5xl"
+      desktopHeightClass="max-h-[90dvh]"
+      panelClassName="rounded-xl border border-violet-400/25 bg-[#070a12] text-slate-100 shadow-2xl hud-modal-dialog-enter hud-shimmer-panel hud-shimmer-violet"
+      headerClassName="px-5 py-3.5 border-b border-white/[0.08] bg-[#0a0f1d]"
+      title={
+        <div className="space-y-0.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-violet-300">
+            <Compass className="w-3.5 h-3.5" />
+            <span>Deep Cosmology Horizon · 2025–2026 Frontier</span>
+            <span className="text-slate-600 hidden sm:inline">·</span>
+            <span className="text-slate-400 hidden sm:inline">
+              Observable Diameter ~{BEYOND_GALAXIES_INTRO.observableDiameterGly} Gly
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Beyond the Galaxies explorer"
-            className="rounded-lg border border-white/10 bg-white/[0.04] p-2 text-slate-400 hover:text-white hover:bg-white/[0.1] transition-colors shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <h2 className="text-base sm:text-lg font-semibold text-white tracking-tight">
+            {BEYOND_GALAXIES_INTRO.title}
+          </h2>
         </div>
-
+      }
+      subtitle={
+        <p className="text-xs text-slate-400 leading-relaxed max-w-3xl">
+          {BEYOND_GALAXIES_INTRO.subtitle}
+        </p>
+      }
+      bodyClassName="p-0 flex flex-col"
+    >
         {/* Radial Shell Selector Rail */}
-        <div className="border-b border-white/[0.07] bg-[#070b15] px-5 py-3 space-y-2.5">
+        <div className="border-b border-white/[0.07] bg-[#070b15] px-5 py-3 space-y-2.5 shrink-0">
           <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
             <span className="uppercase tracking-wider text-slate-300">
               Outward Distance Shell ({shell.order} / {BEYOND_GALAXIES_SHELLS.length})
@@ -259,7 +248,6 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

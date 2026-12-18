@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as d3 from 'd3';
-import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
+import { ModalFrame } from './ui/ModalFrame';
 import {
   formatTransitDepth,
   formatTransitDepthPpm,
@@ -132,20 +133,6 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
     setPlanetRadiusEarth(defaultPlanetRadiusEarth);
     setInclinationDeg(defaultInclinationDeg);
   }, [selectedPlanet.id, defaultPlanetRadiusEarth, defaultInclinationDeg]);
-
-  // Close SNR overlay first on Escape before letting parent LightCurveModal close
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
 
   const effectiveStarRadiusKm = Math.max(1000, starRadiusSolar * SOLAR_RADIUS_KM);
 
@@ -392,41 +379,46 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
   };
 
   return (
-    <div
-      role="region"
-      aria-label="Transit Signal-to-Noise Ratio Calculator Overlay"
-      className="absolute inset-0 z-20 flex flex-col bg-[#060a14]/97 text-slate-100 overflow-hidden"
-    >
-      {/* Top Instrument Calibration Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 border-b border-slate-800 bg-[#0b101d] shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <SlidersHorizontal className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
-            <h3 className="font-display text-sm font-semibold text-white leading-tight truncate">
-              Transit SNR &amp; Probability Calculator
-            </h3>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate mt-0.5">
-              <span className="text-slate-200">{system.star.name}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular text-slate-300">
-                V = {starMag.toFixed(2)} · {starRadiusSolar.toFixed(2)} R☉
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-cyan-300 font-medium">{selectedPlanet.name}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">
-                i = {inclinationDeg.toFixed(1)}° · {planetRadiusEarth.toFixed(2)} R⊕
-              </span>
-            </div>
-          </div>
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      zIndexClass="z-[60]"
+      ariaLabel="Transit Signal-to-Noise Ratio Calculator"
+      closeLabel="Return to light curve chart"
+      closeText="Back to Light Curve"
+      desktopWidthClass="max-w-5xl"
+      desktopHeightClass="max-h-[92dvh]"
+      panelClassName="rounded-xl border border-slate-800 bg-[#060a14] text-slate-100 shadow-2xl"
+      headerClassName="px-5 py-3 border-b border-slate-800 bg-[#0b101d]"
+      bodyClassName="p-4 sm:p-5"
+      icon={<SlidersHorizontal className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <h3 className="font-display text-sm font-semibold text-white leading-tight truncate">
+          Transit SNR &amp; Probability Calculator
+        </h3>
+      }
+      subtitle={
+        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate mt-0.5">
+          <span className="text-slate-200">{system.star.name}</span>
+          <span aria-hidden="true">·</span>
+          <span className="font-mono-tabular text-slate-300">
+            V = {starMag.toFixed(2)} · {starRadiusSolar.toFixed(2)} R☉
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="text-cyan-300 font-medium">{selectedPlanet.name}</span>
+          <span aria-hidden="true">·</span>
+          <span className="font-mono-tabular">
+            i = {inclinationDeg.toFixed(1)}° · {planetRadiusEarth.toFixed(2)} R⊕
+          </span>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+      }
+      headerActions={
+        <>
           {/* Observatory Presets Segmented Control */}
           <div
             role="group"
             aria-label="Observatory presets"
-            className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070a12]"
+            className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070a12]"
           >
             {OBSERVATORY_PRESETS.map((preset) => {
               const active = instrument.presetId === preset.id;
@@ -464,22 +456,11 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
               <span>Reset Target</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Return to light curve chart"
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-[#070a12] text-xs font-medium text-slate-200 hover:text-white hover:border-slate-500 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
-          >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Light Curve</span>
-          </button>
-        </div>
-      </div>
-
+        </>
+      }
+    >
       {/* Main Asymmetric Split Console */}
-      <div className="flex-1 overflow-y-auto orrery-scroll p-4 sm:p-5">
-        <div className="grid grid-cols-1 lg:grid-cols-[316px_1fr] gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[316px_1fr] gap-4 items-start">
           {/* LEFT COLUMN: Target & Instrument Controls */}
           <div className="space-y-3">
             {/* Target Stellar & Planetary Parameters */}
@@ -1266,7 +1247,6 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

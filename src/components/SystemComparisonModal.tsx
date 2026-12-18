@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Compass, X } from 'lucide-react';
+import { ArrowLeftRight, Compass } from 'lucide-react';
 import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
+import { ModalFrame } from './ui/ModalFrame';
 
 interface SystemComparisonModalProps {
   isOpen: boolean;
@@ -148,18 +149,6 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
     }
   }, [isOpen, initialSystemId]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
-
   const systemA = useMemo(
     () => STAR_SYSTEMS.find((s) => s.id === leftId) ?? STAR_SYSTEMS[0],
     [leftId]
@@ -245,50 +234,39 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
   ];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="comparison-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-3 sm:p-6"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close comparison modal"
+      zIndexClass="z-50"
+      backdropClassName="bg-[#020409]/85"
+      desktopWidthClass="max-w-5xl"
+      desktopHeightClass="max-h-[90dvh]"
+      panelClassName="rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-5 py-4 border-b border-slate-800 bg-[#0a0f1c]"
+      title={
+        <h2 className="font-display text-lg font-semibold text-white truncate">
+          Planetary System Comparison
+        </h2>
+      }
+      subtitle={
+        <p className="text-xs text-slate-400 mt-0.5 truncate">
+          Side-by-side orbital mechanics, habitable zones, and physical telemetry
+        </p>
+      }
+      headerActions={
+        <button
+          type="button"
+          onClick={handleSwap}
+          className="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Swap</span>
+        </button>
+      }
+      bodyScrollable={false}
+      bodyClassName="flex flex-col overflow-hidden"
     >
-      <div className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-800 shrink-0">
-          <div className="min-w-0">
-            <h2
-              id="comparison-modal-title"
-              className="font-display text-lg font-semibold text-white truncate"
-            >
-              Planetary System Comparison
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5 truncate">
-              Side-by-side orbital mechanics, habitable zones, and physical telemetry
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleSwap}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Swap</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close comparison modal"
-              className="p-2 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
         {/* System Selectors Row */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
           {[
@@ -556,7 +534,6 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
             ))}
           </section>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

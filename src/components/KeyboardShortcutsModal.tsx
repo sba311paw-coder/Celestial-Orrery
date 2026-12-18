@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
-import { Keyboard, X } from 'lucide-react';
+import React from 'react';
+import { Keyboard } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -108,51 +109,24 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="shortcuts-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close keyboard shortcuts"
+      zIndexClass="z-50"
+      backdropClassName="bg-[#020409]/85"
+      desktopWidthClass="max-w-2xl"
+      desktopHeightClass="max-h-[86dvh]"
+      panelClassName="rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-5 py-3.5 border-b border-slate-800 bg-[#0a0f1c]"
+      icon={<Keyboard className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={<h2 className="font-display text-base font-semibold text-white truncate">Keyboard Shortcuts</h2>}
+      bodyScrollable={false}
+      bodyClassName="flex flex-col overflow-hidden"
     >
-      <div className="w-full max-w-2xl max-h-[86vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Keyboard className="w-4 h-4 text-cyan-400 shrink-0" />
-            <h2
-              id="shortcuts-modal-title"
-              className="font-display text-base font-semibold text-white truncate"
-            >
-              Keyboard Shortcuts
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close keyboard shortcuts"
-            className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
         <div className="px-5 py-2.5 border-b border-slate-800/80 bg-[#070b14] flex items-center gap-2.5 text-xs text-slate-200 shrink-0">
           <span
             aria-hidden="true"
@@ -163,7 +137,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
           <span>Corner brackets show what you selected.</span>
         </div>
 
-        <div className="flex-1 overflow-y-auto orrery-scroll p-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
+        <div className="flex-1 min-h-0 overflow-y-auto orrery-scroll p-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} className="space-y-2.5">
               <h3 className="text-xs font-medium text-cyan-300 border-b border-slate-800/90 pb-1.5">
@@ -198,7 +172,6 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
             </section>
           ))}
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };

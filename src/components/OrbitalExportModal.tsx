@@ -7,8 +7,8 @@ import {
   FileJson,
   FileText,
   RefreshCw,
-  X,
 } from 'lucide-react';
+import { ModalFrame } from './ui/ModalFrame';
 import { StarSystemData } from '../data/systems';
 import {
   buildOrbitalExportFilename,
@@ -104,19 +104,6 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
     // Intentionally capture only on open / system / focus change so live playback doesn't thrash preview
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, system.id, focusedPlanet?.id]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
 
   const payload = useMemo(() => {
     if (!isOpen) return null;
@@ -240,60 +227,118 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="orbital-export-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020409]/85 p-3 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <FileJson className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2
-                id="orbital-export-modal-title"
-                className="font-display text-base font-semibold text-white truncate"
-              >
-                Export Orbital Data (JSON &amp; PDF)
-              </h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                {system.name} · Epoch{' '}
-                <span className="font-mono-tabular text-slate-200">{snapshotEpochLabel}</span> · JD{' '}
-                <span className="font-mono-tabular text-slate-300">
-                  {payload.simulation.julianDate.toFixed(2)}
-                </span>
-              </p>
-            </div>
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      closeLabel="Close Keplerian data export dialog"
+      zIndexClass="z-50"
+      backdropClassName="bg-[#020409]/85"
+      desktopWidthClass="max-w-2xl"
+      desktopHeightClass="max-h-[88dvh]"
+      panelClassName="rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl"
+      headerClassName="px-5 py-3.5 border-b border-slate-800 bg-[#0a0f1c]"
+      icon={<FileJson className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      title={
+        <h2 className="font-display text-base font-semibold text-white truncate">
+          Export Orbital Data (JSON &amp; PDF)
+        </h2>
+      }
+      subtitle={
+        <p className="text-[11px] text-slate-400 truncate">
+          {system.name} · Epoch{' '}
+          <span className="font-mono-tabular text-slate-200">{snapshotEpochLabel}</span> · JD{' '}
+          <span className="font-mono-tabular text-slate-300">
+            {payload.simulation.julianDate.toFixed(2)}
+          </span>
+        </p>
+      }
+      headerActions={
+        <button
+          type="button"
+          onClick={handleSyncLiveEpoch}
+          title="Refresh snapshot to current simulation epoch"
+          className="min-h-[40px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
+          <span className="hidden sm:inline">Sync Epoch</span>
+        </button>
+      }
+      bodyClassName="p-5 space-y-4"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-t border-slate-800 bg-slate-950/60 shrink-0">
+          <div className="text-[11px] text-slate-400 font-mono-tabular truncate max-w-[260px] sm:max-w-[320px]">
+            {filename}
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleSyncLiveEpoch}
-              title="Refresh snapshot to current simulation epoch"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+              onClick={handleCopyJson}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                copySuccess
+                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                  : 'border-slate-700/90 bg-slate-900 hover:bg-slate-800 text-slate-200'
+              }`}
             >
-              <RefreshCw className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
-              <span className="hidden sm:inline">Sync Epoch</span>
+              {copySuccess ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Copy JSON</span>
+                </>
+              )}
             </button>
+
             <button
               type="button"
-              onClick={onClose}
-              aria-label="Close Keplerian data export dialog"
-              className="p-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              onClick={handleDownloadPdf}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                pdfSuccess
+                  ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
+                  : 'border-amber-400/65 bg-amber-500/20 hover:bg-amber-500/30 text-amber-50'
+              }`}
             >
-              <X className="w-4 h-4" />
+              {pdfSuccess ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>PDF Saved</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Download .pdf</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownload}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                downloadSuccess
+                  ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
+                  : 'border-cyan-400/70 bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-50'
+              }`}
+            >
+              {downloadSuccess ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Downloaded</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>Download .json</span>
+                </>
+              )}
             </button>
           </div>
         </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto orrery-scroll p-5 space-y-4">
+      }
+    >
           {/* Summary Metrics Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-3 py-2">
@@ -525,82 +570,6 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
               </pre>
             )}
           </div>
-        </div>
-
-        {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-t border-slate-800 bg-slate-950/60 shrink-0">
-          <div className="text-[11px] text-slate-400 font-mono-tabular truncate max-w-[260px] sm:max-w-[320px]">
-            {filename}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyJson}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                copySuccess
-                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
-                  : 'border-slate-700/90 bg-slate-900 hover:bg-slate-800 text-slate-200'
-              }`}
-            >
-              {copySuccess ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Copy JSON</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                pdfSuccess
-                  ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
-                  : 'border-amber-400/65 bg-amber-500/20 hover:bg-amber-500/30 text-amber-50'
-              }`}
-            >
-              {pdfSuccess ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>PDF Saved</span>
-                </>
-              ) : (
-                <>
-                  <FileText className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Download .pdf</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownload}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                downloadSuccess
-                  ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
-                  : 'border-cyan-400/70 bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-50'
-              }`}
-            >
-              {downloadSuccess ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>Downloaded</span>
-                </>
-              ) : (
-                <>
-                  <Download className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>Download .json</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </ModalFrame>
   );
 };
