@@ -158,6 +158,7 @@ const SurfaceWalkHud = lazy(() =>
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { computeRow1Layout } from './data/topBarResponsive';
+import { shouldHoldAlertPopups } from './data/alertPopupVisibility';
 import { countActiveSoundscapeLayers } from './data/soundscapeEngine';
 import {
   getMoreSystemsList,
@@ -742,6 +743,9 @@ export default function App() {
   const [voyageDwellProgress, setVoyageDwellProgress] = useState<number>(0);
   const voyageFocusTimerRef = useRef<number | null>(null);
   const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const [moreSystemsMenuOpen, setMoreSystemsMenuOpen] = useState<boolean>(false);
+  const [tickerAlertsPopoverOpen, setTickerAlertsPopoverOpen] = useState<boolean>(false);
+  const [tickerFilterMenuOpen, setTickerFilterMenuOpen] = useState<boolean>(false);
   const [extraDimensionsOpen, setExtraDimensionsOpen] = useState<boolean>(false);
   const [stringTheoryViewOpen, setStringTheoryViewOpen] = useState<boolean>(false);
   const [beyondGalaxiesOpen, setBeyondGalaxiesOpen] = useState<boolean>(false);
@@ -5680,7 +5684,7 @@ export default function App() {
                 ref={toolsMenuRef}
                 role="menu"
                 aria-label="Observatory tools and utilities"
-                className="absolute right-0 top-full mt-2 w-[296px] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter"
+                className="absolute right-0 top-full mt-2 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter"
               >
                 {/* Simulation Epoch Picker */}
                 <div className="px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
@@ -5731,7 +5735,7 @@ export default function App() {
                   <div className="px-1.5 text-[11px] font-medium text-slate-400">
                     Analysis &amp; Visualizations
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       role="menuitemcheckbox"
@@ -5748,7 +5752,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Radar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span className="truncate">Discovery</span>
+                        <span className="sm:truncate text-left">Discovery</span>
                       </span>
                       <span className="font-mono-tabular text-[10px] text-slate-500">/</span>
                     </button>
@@ -5770,7 +5774,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Ruler className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                        <span className="truncate">Scale</span>
+                        <span className="sm:truncate text-left">Scale</span>
                       </span>
                       <span className="font-mono-tabular text-[10px] text-slate-500">=</span>
                     </button>
@@ -5792,7 +5796,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Mountain className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span className="truncate">Potential Well</span>
+                        <span className="sm:truncate text-left">Potential Well</span>
                       </span>
                     </button>
 
@@ -5812,7 +5816,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="truncate">Light Curve</span>
+                        <span className="sm:truncate text-left">Light Curve</span>
                       </span>
                     </button>
 
@@ -5832,7 +5836,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Mountain className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="truncate">Surface 3D</span>
+                        <span className="sm:truncate text-left">Surface 3D</span>
                       </span>
                     </button>
 
@@ -5852,7 +5856,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <BarChart3 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span className="truncate">HZ Chart</span>
+                        <span className="sm:truncate text-left">HZ Chart</span>
                       </span>
                     </button>
 
@@ -5871,7 +5875,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <CircleDot className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">Black Holes</span>
+                        <span className="sm:truncate text-left">Black Holes</span>
                       </span>
                     </button>
 
@@ -5886,7 +5890,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="truncate">Compare</span>
+                        <span className="sm:truncate text-left">Compare</span>
                       </span>
                       <span className="font-mono-tabular text-[10px] text-slate-500">C</span>
                     </button>
@@ -5907,7 +5911,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Waves className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                        <span className="truncate">Doppler Shift</span>
+                        <span className="sm:truncate text-left">Doppler Shift</span>
                       </span>
                     </button>
 
@@ -5927,7 +5931,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <FastForward className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="truncate">Fast Forward</span>
+                        <span className="sm:truncate text-left">Fast Forward</span>
                       </span>
                     </button>
 
@@ -5939,7 +5943,7 @@ export default function App() {
                         setCustomBodiesOpen((o) => !o);
                         setToolsMenuOpen(false);
                       }}
-                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`sm:col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                         customBodiesOpen || activeSystemCustomBodyCount > 0
                           ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
                           : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-cyan-500/45 hover:text-white'
@@ -5947,9 +5951,9 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Orbit className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="truncate">Custom Asteroids &amp; Comets</span>
+                        <span className="sm:truncate text-left">Custom Asteroids &amp; Comets</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-cyan-300/90">
+                      <span className="font-mono-tabular text-[10px] text-cyan-300/90 shrink-0">
                         {activeSystemCustomBodyCount > 0
                           ? `${activeSystemCustomBodyCount} active`
                           : 'Keplerian'}
@@ -5964,7 +5968,7 @@ export default function App() {
                         setCloseApproachesOpen((o) => !o);
                         setToolsMenuOpen(false);
                       }}
-                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`sm:col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                         closeApproachesOpen
                           ? 'border-teal-400/65 bg-teal-500/20 text-teal-100'
                           : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-teal-500/45 hover:text-white'
@@ -5972,9 +5976,9 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Radar className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-                        <span className="truncate">Earth Close Approaches</span>
+                        <span className="sm:truncate text-left">Earth Close Approaches</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-teal-300/90">
+                      <span className="font-mono-tabular text-[10px] text-teal-300/90 shrink-0">
                         NASA CNEOS
                       </span>
                     </button>
@@ -5987,7 +5991,7 @@ export default function App() {
                         setLiveEclipsePanelOpen((o) => !o);
                         setToolsMenuOpen(false);
                       }}
-                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`sm:col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                         liveEclipsePanelOpen
                           ? 'border-amber-400/65 bg-amber-500/20 text-amber-100'
                           : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-amber-500/45 hover:text-white'
@@ -5995,9 +5999,9 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <Eclipse className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">Live Eclipse Data</span>
+                        <span className="sm:truncate text-left">Live Eclipse Data</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-amber-300/90">
+                      <span className="font-mono-tabular text-[10px] text-amber-300/90 shrink-0">
                         {activeEclipses.filter((e) => e.status !== 'imminent').length > 0
                           ? `${activeEclipses.filter((e) => e.status !== 'imminent').length} live`
                           : 'Monitor'}
@@ -6012,7 +6016,7 @@ export default function App() {
                         setTransitLogOpen((o) => !o);
                         setToolsMenuOpen(false);
                       }}
-                      className={`col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`sm:col-span-2 flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                         transitLogOpen
                           ? 'border-cyan-400/65 bg-cyan-500/22 text-cyan-100'
                           : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-cyan-500/45 hover:text-white'
@@ -6020,9 +6024,9 @@ export default function App() {
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <ScrollText className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="truncate">Transit &amp; Eclipse Event Log</span>
+                        <span className="sm:truncate text-left">Transit &amp; Eclipse Event Log</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-cyan-300/90">
+                      <span className="font-mono-tabular text-[10px] text-cyan-300/90 shrink-0">
                         CSV
                       </span>
                     </button>
@@ -6662,6 +6666,7 @@ export default function App() {
                     discoveryMode={discoveryMode}
                     discoveryMatchCounts={discoveryMatchCounts}
                     overflowActions={overflowActions}
+                    onOpenChange={setMoreSystemsMenuOpen}
                     onSelectSystem={(sysId) => {
                       setCelestialVoyageActive(false);
                       handleSelectSystem(sysId);
@@ -7571,6 +7576,8 @@ export default function App() {
               handleSelectBody(alert.primaryBodyId);
             }
           }}
+          onAlertsPopoverOpenChange={setTickerAlertsPopoverOpen}
+          onFilterMenuOpenChange={setTickerFilterMenuOpen}
           tickerMeasureRef={tickerMeasureRef}
         />
       </div>
@@ -7803,6 +7810,19 @@ export default function App() {
           openHudPanelsMeta.length > 0 &&
           hudSheetSnap !== 'collapsed'
         }
+        blockedByMenu={shouldHoldAlertPopups({
+          toolsMenuOpen: toolsMenuOpen && !zenMode,
+          moreSystemsMenuOpen,
+          alertsPopoverOpen: tickerAlertsPopoverOpen,
+          tickerFilterMenuOpen,
+          archiveModalOpen: exoplanetArchiveOpen,
+          searchResultsOpen:
+            !zenMode && searchDropdownOpen && systemSearchQuery.trim().length > 0,
+          phoneSheetExpanded:
+            hudMetrics.layoutMode === 'phone-sheet' &&
+            openHudPanelsMeta.length > 0 &&
+            hudSheetSnap !== 'collapsed',
+        })}
         collapsedSheetOffsetPx={
           hudMetrics.layoutMode === 'phone-sheet' &&
           openHudPanelsMeta.length > 0 &&

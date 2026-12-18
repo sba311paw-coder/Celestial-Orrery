@@ -193,6 +193,7 @@ export interface MoreSystemsDropdownProps {
   onSelectSystem: (systemId: string) => void;
   overflowActions?: TopBarOverflowItem[];
   initialOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
@@ -207,10 +208,21 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
   onSelectSystem,
   overflowActions = [],
   initialOpen = false,
+  onOpenChange,
 }) => {
   const [open, setOpen] = useState(initialOpen);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [menuPos, setMenuPos] = useState<MoreSystemsMenuPosition | null>(null);
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onOpenChange?.(false);
+    };
+  }, [onOpenChange]);
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);

@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Bell, BellOff, FastForward, Pause, Play, ScrollText } from 'lucide-react';
+import {
+  ArrowRight,
+  Bell,
+  BellOff,
+  Check,
+  ChevronDown,
+  FastForward,
+  Filter,
+  Pause,
+  Play,
+  ScrollText,
+} from 'lucide-react';
 import {
   ActiveEclipseTelemetry,
   OrbitalEvent,
@@ -33,6 +44,8 @@ interface OrbitalEventTickerProps {
   onUpdateTransitAlertSettings?: (patch: Partial<TransitAlertSettings>) => void;
   onJumpToNextTransit?: () => void;
   onSelectTransitAlert?: (alert: ActiveTransitOrbitAlert) => void;
+  onAlertsPopoverOpenChange?: (open: boolean) => void;
+  onFilterMenuOpenChange?: (open: boolean) => void;
   tickerMeasureRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -110,13 +123,32 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   onUpdateTransitAlertSettings,
   onJumpToNextTransit,
   onSelectTransitAlert,
+  onAlertsPopoverOpenChange,
+  onFilterMenuOpenChange,
   tickerMeasureRef,
 }) => {
   const [filter, setFilter] = useState<TickerFilter>('all');
   const [tickerPaused, setTickerPaused] = useState<boolean>(false);
   const [badgeHovered, setBadgeHovered] = useState<boolean>(false);
   const [alertsPopoverOpen, setAlertsPopoverOpen] = useState<boolean>(false);
+  const [filterMenuOpen, setFilterMenuOpen] = useState<boolean>(false);
   const alertsContainerRef = useRef<HTMLDivElement | null>(null);
+  const filterContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    onAlertsPopoverOpenChange?.(alertsPopoverOpen);
+  }, [alertsPopoverOpen, onAlertsPopoverOpenChange]);
+
+  useEffect(() => {
+    onFilterMenuOpenChange?.(filterMenuOpen);
+  }, [filterMenuOpen, onFilterMenuOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onAlertsPopoverOpenChange?.(false);
+      onFilterMenuOpenChange?.(false);
+    };
+  }, [onAlertsPopoverOpenChange, onFilterMenuOpenChange]);
 
   useEffect(() => {
     if (!alertsPopoverOpen) return;
@@ -135,6 +167,24 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [alertsPopoverOpen]);
+
+  useEffect(() => {
+    if (!filterMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (filterContainerRef.current && !filterContainerRef.current.contains(e.target as Node)) {
+        setFilterMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilterMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [filterMenuOpen]);
 
   // Calm 1Hz countdown readout clock (instant on pause, system switch, or manual epoch jump)
   // Computed via a ref throttle during render so 10Hz telemetry updates never trigger extra passive-effect re-renders.
@@ -380,10 +430,10 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         paddingLeft: 'env(safe-area-inset-left, 0px)',
         paddingRight: 'env(safe-area-inset-right, 0px)',
       }}
-      className="fixed bottom-0 left-0 right-0 z-40 min-h-9 flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
+      className="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 min-h-9 max-w-full overflow-x-clip flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >
       {/* Left Label Anchor & Transit/Eclipse Geometry Filter */}
-      <div className="flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0">
+      <div className="flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full">
         <span className="hidden sm:inline text-[11px] font-medium text-slate-300 whitespace-nowrap">
           Upcoming Events
         </span>
@@ -394,10 +444,92 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           {systemLabel}
         </span>
 
+        {/* Compact Phone Filter Button & Menu (< 640 px) */}
+        <div ref={filterContainerRef} className="relative sm:hidden shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setAlertsPopoverOpen(false);
+              setFilterMenuOpen((prev) => !prev);
+            }}
+            aria-expanded={filterMenuOpen}
+            aria-haspopup="menu"
+            aria-label={`Filter orbital events (${filter === 'all' ? 'All' : 'Eclipses'})`}
+            title="Filter orbital events"
+            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              filter === 'transits-eclipses'
+                ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                : filterMenuOpen
+                  ? 'border-slate-600 bg-slate-800 text-white'
+                  : 'border-slate-800 bg-[#060a14] text-slate-200 hover:text-white'
+            }`}
+          >
+            <Filter className="w-3 h-3 shrink-0 text-cyan-300" aria-hidden="true" />
+            <span>{filter === 'all' ? 'All' : 'Eclipses'}</span>
+            <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-75" aria-hidden="true" />
+          </button>
+
+          {filterMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Filter orbital events"
+              className="pointer-events-auto fixed left-2 bottom-[calc(var(--hud-ticker-height,40px)+8px)] w-[min(15rem,calc(100vw-1rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] rounded-xl border border-slate-700/90 bg-[#0a0f1c] p-1.5 text-slate-100 shadow-2xl z-50 hud-popover-up-enter space-y-1"
+            >
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={filter === 'all'}
+                onClick={() => {
+                  setFilter('all');
+                  setFilterMenuOpen(false);
+                }}
+                className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  filter === 'all'
+                    ? 'bg-slate-800 text-white border border-slate-600/80'
+                    : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  {filter === 'all' && <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />}
+                  <span>All Events</span>
+                </span>
+                <span className="font-mono-tabular text-[11px] text-slate-400">
+                  {events.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={filter === 'transits-eclipses'}
+                onClick={() => {
+                  setFilter('transits-eclipses');
+                  setFilterMenuOpen(false);
+                }}
+                className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  filter === 'transits-eclipses'
+                    ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
+                    : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  {filter === 'transits-eclipses' && (
+                    <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>Transits &amp; Eclipses</span>
+                </span>
+                <span className="font-mono-tabular text-[11px] text-cyan-300">
+                  {transitEclipseEvents.length}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Filter Pill Group (>= 640 px) */}
         <div
           role="group"
           aria-label="Filter orbital events"
-          className="flex items-center gap-0.5 sm:ml-1 p-0.5 rounded-md border border-slate-800 bg-[#060a14]"
+          className="hidden sm:flex items-center gap-0.5 sm:ml-1 p-0.5 rounded-md border border-slate-800 bg-[#060a14]"
         >
           <button
             type="button"
@@ -433,7 +565,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             aria-pressed={fastForwardOpen || fastForwardActive}
             aria-label={fastForwardActive ? 'Warping to orbital event' : 'Fast forward orbital events'}
             title="Fast forward smoothly to the next transit, eclipse, conjunction, opposition, or periapsis"
-            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               fastForwardOpen || fastForwardActive
                 ? 'border-cyan-400/70 bg-cyan-500/24 text-cyan-100'
                 : 'border-indigo-400/45 bg-indigo-500/14 hover:bg-indigo-500/25 text-indigo-100'
@@ -449,12 +581,12 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             type="button"
             onClick={onOpenTransitLog}
             title="Open full Transit & Eclipse Event Log (predicted ephemerides, live detections & CSV/PDF export)"
-            className="hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[11px] sm:text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>Log</span>
             {observedTransitCount > 0 && (
-              <span className="font-mono-tabular text-[9.5px] text-emerald-300">
+              <span className="font-mono-tabular text-[11px] sm:text-[9.5px] text-emerald-300">
                 · {observedTransitCount}
               </span>
             )}
@@ -465,7 +597,10 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           <div ref={alertsContainerRef} className="relative shrink-0">
             <button
               type="button"
-              onClick={() => setAlertsPopoverOpen((prev) => !prev)}
+              onClick={() => {
+                setFilterMenuOpen(false);
+                setAlertsPopoverOpen((prev) => !prev);
+              }}
               aria-expanded={alertsPopoverOpen}
               aria-haspopup="dialog"
               title={
@@ -473,7 +608,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                   ? 'Transit Orbit Alerts active — click to configure approaching and live transit alerts'
                   : 'Transit Orbit Alerts muted — click to enable'
               }
-              className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 transitAlertSettings.enabled
                   ? activeTransitAlertCount > 0 || alertsPopoverOpen
                     ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
@@ -488,7 +623,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               )}
               <span>Alerts</span>
               {transitAlertSettings.enabled && activeTransitAlertCount > 0 && (
-                <span className="font-mono-tabular text-[9.5px] text-amber-300">
+                <span className="font-mono-tabular text-[11px] sm:text-[9.5px] text-amber-300">
                   · {activeTransitAlertCount}
                 </span>
               )}
@@ -662,7 +797,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                   `${ae.label}: ${ae.planetName} · ${ae.moonName} (${formatEclipsePhaseLabel(ae.phase)}, b=${ae.impactParam.toFixed(2)})`
               )
               .join(' | ')}
-            className={`flex items-center gap-1.5 px-3 h-full border-r text-xs whitespace-nowrap shrink-0 max-w-[52vw] sm:max-w-none overflow-hidden transition-colors cursor-pointer hud-status-pill-enter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ${
+            className={`flex items-center gap-1.5 px-2 sm:px-3 h-full border-r text-xs whitespace-nowrap min-w-0 shrink max-w-[36vw] sm:shrink-0 sm:max-w-none overflow-hidden transition-colors cursor-pointer hud-status-pill-enter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset ${
               primaryEclipse.kind === 'solar-eclipse'
                 ? 'bg-amber-500/12 border-amber-500/40 hover:bg-amber-500/20 focus-visible:ring-amber-400'
                 : 'bg-rose-500/12 border-rose-500/40 hover:bg-rose-500/20 focus-visible:ring-rose-400'

@@ -20,6 +20,7 @@ interface ResonanceNotificationPanelProps {
   dockCollapsed: boolean;
   zenMode: boolean;
   blockedByPhoneSheet?: boolean;
+  blockedByMenu?: boolean;
   collapsedSheetOffsetPx?: number;
   onDismiss: (toastId: string) => void;
   onFocusBody: (bodyId: string) => void;
@@ -507,6 +508,7 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
   dockCollapsed,
   zenMode,
   blockedByPhoneSheet = false,
+  blockedByMenu = false,
   collapsedSheetOffsetPx = 0,
   onDismiss,
   onFocusBody,
@@ -518,6 +520,7 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
 }) => {
   if (
     blockedByPhoneSheet ||
+    blockedByMenu ||
     (notifications.length === 0 &&
       lagrangeNotifications.length === 0 &&
       transitAlerts.length === 0)
