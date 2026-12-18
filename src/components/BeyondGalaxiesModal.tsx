@@ -7,7 +7,7 @@ import {
   Sparkles,
   Telescope,
 } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 import {
   BEYOND_GALAXIES_INTRO,
   BEYOND_GALAXIES_REFERENCES,
@@ -33,6 +33,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
   onClose,
   initialShellId,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
@@ -73,7 +74,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
       headerClassName="px-5 py-3.5 border-b border-white/[0.08] bg-[#0a0f1d]"
       title={
         <div className="space-y-0.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-violet-300">
+          <div className="hidden sm:flex flex-wrap items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-violet-300">
             <Compass className="w-3.5 h-3.5" />
             <span>Deep Cosmology Horizon · 2025–2026 Frontier</span>
             <span className="text-slate-600 hidden sm:inline">·</span>
@@ -81,32 +82,45 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
               Observable Diameter ~{BEYOND_GALAXIES_INTRO.observableDiameterGly} Gly
             </span>
           </div>
-          <h2 className="text-base sm:text-lg font-semibold text-white tracking-tight">
+          <h2 className="text-base sm:text-lg font-semibold text-white tracking-tight truncate">
             {BEYOND_GALAXIES_INTRO.title}
           </h2>
         </div>
       }
-      subtitle={
+      description={
         <p className="text-xs text-slate-400 leading-relaxed max-w-3xl">
           {BEYOND_GALAXIES_INTRO.subtitle}
         </p>
       }
+      bodyScrollable={isCompact}
       bodyClassName="p-0 flex flex-col"
     >
         {/* Radial Shell Selector Rail */}
-        <div className="border-b border-white/[0.07] bg-[#070b15] px-5 py-3 space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+        <div
+          className={
+            isCompact
+              ? 'border-b border-white/[0.07] bg-[#070b15] px-3.5 py-2.5 space-y-2'
+              : 'border-b border-white/[0.07] bg-[#070b15] px-5 py-3 space-y-2.5 shrink-0'
+          }
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
             <span className="uppercase tracking-wider text-slate-300">
               Outward Distance Shell ({shell.order} / {BEYOND_GALAXIES_SHELLS.length})
             </span>
-            <span>
+            <span className="hidden sm:inline">
               Event Horizon ~{BEYOND_GALAXIES_INTRO.cosmicEventHorizonGly} Gly · Particle
               Horizon ~{BEYOND_GALAXIES_INTRO.particleHorizonRadiusGly} Gly ·{' '}
               {BEYOND_GALAXIES_INTRO.spatialFlatnessBound}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+          <div
+            className={
+              isCompact
+                ? 'flex flex-nowrap items-stretch gap-1.5 overflow-x-auto orrery-scroll pb-0.5'
+                : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5'
+            }
+          >
             {BEYOND_GALAXIES_SHELLS.map((item, idx) => {
               const active = idx === activeIndex;
               return (
@@ -115,6 +129,8 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
                   type="button"
                   onClick={() => setActiveIndex(idx)}
                   className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                    isCompact ? 'shrink-0 w-36' : ''
+                  } ${
                     active
                       ? 'border-violet-400/55 bg-violet-500/18 text-white'
                       : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200 hover:border-white/15'
@@ -136,7 +152,13 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
         </div>
 
         {/* Scrollable Detail Content */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div
+          className={
+            isCompact
+              ? 'px-3.5 py-3 space-y-4'
+              : 'flex-1 overflow-y-auto px-5 py-4 space-y-4'
+          }
+        >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Left Column: Narrative & Visual Reality Comparison */}
             <div className="lg:col-span-7 space-y-3.5">

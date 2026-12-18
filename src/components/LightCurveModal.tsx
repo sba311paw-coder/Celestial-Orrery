@@ -476,7 +476,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
             Light Curve Photometry
           </h2>
         }
-        subtitle={
+        description={
           <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate mt-0.5">
             <span className="text-slate-200 font-medium">{system.name}</span>
             <span aria-hidden="true">·</span>
@@ -497,7 +497,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
               id="light-curve-system-select"
               value={system.id}
               onChange={(e) => onSelectSystem(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#070a12] text-xs font-medium text-slate-200 hover:border-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#070a12] text-xs font-medium text-slate-200 hover:border-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 cursor-pointer shrink-0"
             >
               {systems.map((sys) => (
                 <option key={sys.id} value={sys.id}>

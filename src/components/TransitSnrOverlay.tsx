@@ -397,7 +397,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
           Transit SNR &amp; Probability Calculator
         </h3>
       }
-      subtitle={
+      description={
         <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate mt-0.5">
           <span className="text-slate-200">{system.star.name}</span>
           <span aria-hidden="true">·</span>
@@ -418,7 +418,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
           <div
             role="group"
             aria-label="Observatory presets"
-            className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070a12]"
+            className="flex flex-nowrap sm:flex-wrap items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070a12] shrink-0"
           >
             {OBSERVATORY_PRESETS.map((preset) => {
               const active = instrument.presetId === preset.id;

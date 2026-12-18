@@ -174,7 +174,7 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
             : 'Share via QR Code'}
         </h2>
       }
-      subtitle={<p className="text-[11px] text-slate-400 truncate">{descriptor.badge}</p>}
+      description={<p className="text-[11px] text-slate-400 truncate">{descriptor.badge}</p>}
       bodyClassName="p-5 space-y-4"
     >
       <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-3.5 py-2.5">

@@ -8,7 +8,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport, useIsPhoneModalWidth } from './ui/ModalFrame';
 import { OrbitalEventCategory } from '../data/orbitalEvents';
 import { StarSystemData } from '../data/systems';
 import {
@@ -67,6 +67,8 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
   onClearObserved,
   onClose,
 }) => {
+  const isCompact = useIsCompactModalViewport();
+  const isPhoneWidth = useIsPhoneModalWidth();
   const [activeTab, setActiveTab] = useState<LogTab>('all');
   const [selectedBodyId, setSelectedBodyId] = useState<string>('all');
   const [exportConfirmed, setExportConfirmed] = useState<boolean>(false);
@@ -181,211 +183,22 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
           <h2 className="font-display text-base font-semibold text-white truncate">
             Transit &amp; Eclipse Event Log
           </h2>
-          <span className="font-mono-tabular text-[11px] px-2 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-200 whitespace-nowrap shrink-0">
+          <span className="hidden sm:inline-flex font-mono-tabular text-[11px] px-2 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-200 whitespace-nowrap shrink-0">
             {system.name}
           </span>
         </div>
       }
-      subtitle={
+      description={
         <p className="text-xs text-slate-400 mt-0.5">
           Keplerian predicted transit ephemerides paired with live-captured playback detections.
           Click any entry to jump the simulation to mid-transit.
         </p>
       }
-      bodyScrollable={false}
-      bodyClassName="flex flex-col overflow-hidden"
-    >
-
-        {/* Filter & Action Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-[#0a0f1c] shrink-0">
-          <div
-            role="tablist"
-            aria-label="Filter transit event log by category"
-            className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070b14]"
-          >
-            {(
-              [
-                {
-                  id: 'all',
-                  label: `All (${predictedEntries.length + systemObservedEntries.length})`,
-                },
-                { id: 'transits', label: `Solar Transits (${transitCount})` },
-                { id: 'eclipses', label: `Eclipses (${eclipseCount})` },
-                { id: 'observed', label: `Observed Live (${systemObservedEntries.length})` },
-              ] as Array<{ id: LogTab; label: string }>
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  activeTab === tab.id
-                    ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
-                    : 'text-slate-400 border border-transparent hover:text-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <span>Body:</span>
-              <select
-                value={selectedBodyId}
-                onChange={(e) => setSelectedBodyId(e.target.value)}
-                aria-label="Filter transit log by planet"
-                className="px-2 py-1 rounded-md border border-slate-700/90 bg-[#070b14] text-xs text-slate-100 focus:outline-none focus:border-cyan-400/60 cursor-pointer"
-              >
-                <option value="all">All Worlds</option>
-                {system.planets.map((planet) => (
-                  <option key={planet.id} value={planet.id}>
-                    {planet.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {systemObservedEntries.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearObserved}
-                title="Clear captured live observations"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-[11px] font-medium text-rose-200 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Trash2 className="w-3 h-3" aria-hidden="true" />
-                <span>Clear Live</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              disabled={filteredEntries.length === 0}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-500/45 bg-amber-500/14 hover:bg-amber-500/24 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <FileText className="w-3 h-3" aria-hidden="true" />
-              <span>{pdfExportConfirmed ? 'PDF Exported' : 'Export PDF'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={filteredEntries.length === 0}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/14 hover:bg-cyan-500/24 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3 h-3" aria-hidden="true" />
-              <span>{exportConfirmed ? 'CSV Exported' : 'Export CSV'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Log Entries Table */}
-        <div className="flex-1 min-h-0 overflow-y-auto orrery-scroll">
-          {filteredEntries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-14 px-6 text-center space-y-2">
-              <Eclipse className="w-7 h-7 text-slate-600" aria-hidden="true" />
-              <p className="text-sm font-medium text-slate-300">
-                {activeTab === 'observed'
-                  ? 'No live eclipses captured yet in this system'
-                  : 'No transit or eclipse events match this filter'}
-              </p>
-              <p className="text-xs text-slate-500 max-w-md">
-                {activeTab === 'observed'
-                  ? 'Let the simulation play or jump to any predicted eclipse below — live detections are automatically recorded here with their minimum impact parameter.'
-                  : 'Try switching to All events or selecting All Worlds.'}
-              </p>
-            </div>
-          ) : (
-            <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 z-10 bg-[#070b14] border-b border-slate-800/90 text-[10px] uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="py-2.5 pl-4 pr-2 font-medium">Source</th>
-                  <th className="py-2.5 px-2 font-medium">Event</th>
-                  <th className="py-2.5 px-2 font-medium">Bodies</th>
-                  <th className="py-2.5 px-2 font-medium">Epoch (UTC)</th>
-                  <th className="py-2.5 px-2 font-medium text-right">Impact b</th>
-                  <th className="py-2.5 px-2 font-medium text-right">Depth / Phase</th>
-                  <th className="py-2.5 px-2 font-medium text-right">Duration</th>
-                  <th className="py-2.5 pl-2 pr-4 font-medium text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/65 text-xs">
-                {filteredEntries.map((entry) => {
-                  const epochLabel = formatEpochDate(entry.simDays) || `Day ${entry.simDays.toFixed(1)}`;
-                  const deltaDays = entry.simDays - currentSimDays;
-                  return (
-                    <tr
-                      key={entry.id}
-                      className="hover:bg-slate-800/35 transition-colors"
-                    >
-                      <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
-                        {entry.source === 'observed' ? (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/45 bg-emerald-500/14 text-[10px] font-medium text-emerald-200">
-                            <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
-                            Observed
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-[10px] font-medium text-slate-300">
-                            Predicted
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-2 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-medium ${getCategoryBadgeClasses(
-                            entry.category
-                          )}`}
-                        >
-                          {entry.label}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-2 font-medium text-slate-100 whitespace-nowrap">
-                        {entry.title}
-                      </td>
-                      <td className="py-2.5 px-2 font-mono-tabular whitespace-nowrap">
-                        <div className="text-slate-200">{epochLabel}</div>
-                        <div className="text-[10px] text-slate-500">
-                          {formatDeltaCountdown(deltaDays)}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-2 font-mono-tabular text-right text-slate-300 whitespace-nowrap">
-                        {entry.impactParam !== undefined ? entry.impactParam.toFixed(2) : '—'}
-                      </td>
-                      <td className="py-2.5 px-2 font-mono-tabular text-right text-cyan-200 whitespace-nowrap">
-                        {entry.depthOrPhase}
-                      </td>
-                      <td className="py-2.5 px-2 font-mono-tabular text-right text-slate-300 whitespace-nowrap">
-                        {entry.durationLabel}
-                      </td>
-                      <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onJumpToEntry(entry);
-                            onClose();
-                          }}
-                          title={`Jump simulation to ${entry.label}: ${entry.title}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/24 text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer"
-                        >
-                          <Crosshair className="w-3 h-3" aria-hidden="true" />
-                          <span>Jump</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-t border-slate-800/90 bg-[#070b14] text-[11px] text-slate-400 shrink-0">
-          <span>
+      bodyScrollable={isCompact}
+      bodyClassName={isCompact ? 'flex flex-col' : 'flex flex-col overflow-hidden'}
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-t border-slate-800/90 bg-[#070b14] text-[11px] text-slate-400">
+          <span className="hidden sm:inline">
             Impact parameter <span className="font-mono-tabular text-slate-200">b</span> measures
             sky-plane alignment (0 = central, &lt;1 = full transit/eclipse).
           </span>
@@ -393,6 +206,253 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
             Showing {filteredEntries.length} event{filteredEntries.length === 1 ? '' : 's'}
           </span>
         </div>
+      }
+    >
+      {/* Filter & Action Toolbar (one sideways-scrolling row in phone/short mode that scrolls away with content) */}
+      <div
+        data-testid="transit-log-filter-bar"
+        className={
+          isCompact
+            ? 'shrink-0 flex flex-nowrap items-center gap-2 overflow-x-auto orrery-scroll px-3.5 py-2 border-b border-slate-800/80 bg-[#0a0f1c]'
+            : 'flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-[#0a0f1c] shrink-0'
+        }
+      >
+        <div
+          role="tablist"
+          aria-label="Filter transit event log by category"
+          className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+        >
+          {(
+            [
+              {
+                id: 'all',
+                label: `All (${predictedEntries.length + systemObservedEntries.length})`,
+              },
+              { id: 'transits', label: `Solar Transits (${transitCount})` },
+              { id: 'eclipses', label: `Eclipses (${eclipseCount})` },
+              { id: 'observed', label: `Observed Live (${systemObservedEntries.length})` },
+            ] as Array<{ id: LogTab; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === tab.id
+                  ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className={isCompact ? 'flex flex-nowrap items-center gap-2 shrink-0' : 'flex flex-wrap items-center gap-2'}>
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0 whitespace-nowrap">
+            <span>Body:</span>
+            <select
+              value={selectedBodyId}
+              onChange={(e) => setSelectedBodyId(e.target.value)}
+              aria-label="Filter transit log by planet"
+              className="px-2 py-1 rounded-md border border-slate-700/90 bg-[#070b14] text-xs text-slate-100 focus:outline-none focus:border-cyan-400/60 cursor-pointer"
+            >
+              <option value="all">All Worlds</option>
+              {system.planets.map((planet) => (
+                <option key={planet.id} value={planet.id}>
+                  {planet.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {systemObservedEntries.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearObserved}
+              title="Clear captured live observations"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-[11px] font-medium text-rose-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trash2 className="w-3 h-3" aria-hidden="true" />
+              <span>Clear Live</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={filteredEntries.length === 0}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-500/45 bg-amber-500/14 hover:bg-amber-500/24 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium text-amber-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <FileText className="w-3 h-3" aria-hidden="true" />
+            <span>{pdfExportConfirmed ? 'PDF Exported' : 'Export PDF'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filteredEntries.length === 0}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/14 hover:bg-cyan-500/24 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3 h-3" aria-hidden="true" />
+            <span>{exportConfirmed ? 'CSV Exported' : 'Export CSV'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Log Entries: cards below 640 px, table from 640 px up */}
+      <div className={isCompact ? 'px-3 py-2.5' : 'flex-1 min-h-0 overflow-y-auto orrery-scroll'}>
+        {filteredEntries.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-14 px-6 text-center space-y-2">
+            <Eclipse className="w-7 h-7 text-slate-600" aria-hidden="true" />
+            <p className="text-sm font-medium text-slate-300">
+              {activeTab === 'observed'
+                ? 'No live eclipses captured yet in this system'
+                : 'No transit or eclipse events match this filter'}
+            </p>
+            <p className="text-xs text-slate-500 max-w-md">
+              {activeTab === 'observed'
+                ? 'Let the simulation play or jump to any predicted eclipse below — live detections are automatically recorded here with their minimum impact parameter.'
+                : 'Try switching to All events or selecting All Worlds.'}
+            </p>
+          </div>
+        ) : isPhoneWidth ? (
+          <div data-testid="transit-log-cards" className="space-y-2">
+            {filteredEntries.map((entry) => {
+              const epochLabel = formatEpochDate(entry.simDays) || `Day ${entry.simDays.toFixed(1)}`;
+              const deltaDays = entry.simDays - currentSimDays;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  data-testid="transit-event-card"
+                  onClick={() => {
+                    onJumpToEntry(entry);
+                    onClose();
+                  }}
+                  title={`Jump simulation to ${entry.label}: ${entry.title}`}
+                  className="w-full text-left rounded-lg border border-slate-800/90 bg-[#070b14] hover:border-cyan-400/50 active:bg-slate-800/50 p-3 space-y-1.5 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="font-medium text-xs text-slate-100 leading-snug min-w-0">
+                      {entry.title}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {entry.source === 'observed' && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-emerald-500/45 bg-emerald-500/14 text-[10px] font-medium text-emerald-200">
+                          <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                          Live
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-medium ${getCategoryBadgeClasses(
+                          entry.category
+                        )}`}
+                      >
+                        {entry.label}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-mono-tabular text-slate-400">
+                    <span className="text-slate-200">
+                      {epochLabel} ({formatDeltaCountdown(deltaDays)})
+                    </span>
+                    <span className="text-cyan-200">{entry.depthOrPhase}</span>
+                    <span>{entry.durationLabel}</span>
+                    <span className="inline-flex items-center gap-1 text-cyan-300 font-sans font-medium ml-auto">
+                      <Crosshair className="w-3 h-3" aria-hidden="true" />
+                      Jump
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <table className="w-full text-left border-collapse">
+            <thead className="sticky top-0 z-10 bg-[#070b14] border-b border-slate-800/90 text-[10px] uppercase tracking-wider text-slate-400">
+              <tr>
+                <th className="py-2.5 pl-4 pr-2 font-medium">Source</th>
+                <th className="py-2.5 px-2 font-medium">Event</th>
+                <th className="py-2.5 px-2 font-medium">Bodies</th>
+                <th className="py-2.5 px-2 font-medium">Epoch (UTC)</th>
+                <th className="py-2.5 px-2 font-medium text-right">Impact b</th>
+                <th className="py-2.5 px-2 font-medium text-right">Depth / Phase</th>
+                <th className="py-2.5 px-2 font-medium text-right">Duration</th>
+                <th className="py-2.5 pl-2 pr-4 font-medium text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/65 text-xs">
+              {filteredEntries.map((entry) => {
+                const epochLabel = formatEpochDate(entry.simDays) || `Day ${entry.simDays.toFixed(1)}`;
+                const deltaDays = entry.simDays - currentSimDays;
+                return (
+                  <tr
+                    key={entry.id}
+                    className="hover:bg-slate-800/35 transition-colors"
+                  >
+                    <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
+                      {entry.source === 'observed' ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/45 bg-emerald-500/14 text-[10px] font-medium text-emerald-200">
+                          <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                          Observed
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-[10px] font-medium text-slate-300">
+                          Predicted
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-medium ${getCategoryBadgeClasses(
+                          entry.category
+                        )}`}
+                      >
+                        {entry.label}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-2 font-medium text-slate-100 whitespace-nowrap">
+                      {entry.title}
+                    </td>
+                    <td className="py-2.5 px-2 font-mono-tabular whitespace-nowrap">
+                      <div className="text-slate-200">{epochLabel}</div>
+                      <div className="text-[10px] text-slate-500">
+                        {formatDeltaCountdown(deltaDays)}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 font-mono-tabular text-right text-slate-300 whitespace-nowrap">
+                      {entry.impactParam !== undefined ? entry.impactParam.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-2.5 px-2 font-mono-tabular text-right text-cyan-200 whitespace-nowrap">
+                      {entry.depthOrPhase}
+                    </td>
+                    <td className="py-2.5 px-2 font-mono-tabular text-right text-slate-300 whitespace-nowrap">
+                      {entry.durationLabel}
+                    </td>
+                    <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJumpToEntry(entry);
+                          onClose();
+                        }}
+                        title={`Jump simulation to ${entry.label}: ${entry.title}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/12 hover:bg-cyan-500/24 text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer"
+                      >
+                        <Crosshair className="w-3 h-3" aria-hidden="true" />
+                        <span>Jump</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
     </ModalFrame>
   );
 };

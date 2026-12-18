@@ -624,13 +624,13 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
       headerClassName="px-4 py-3 border-b border-slate-800 bg-[#060a14]"
       title={
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-wider text-amber-300">
+          <div className="hidden sm:flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-wider text-amber-300">
             <Eye className="w-3.5 h-3.5 shrink-0" />
             <span>Black Hole Close-Up · {blackHole.categoryLabel}</span>
           </div>
           <h2 className="text-sm sm:text-base font-semibold text-white truncate">
             {blackHole.name}{' '}
-            <span className="text-xs font-normal text-slate-400">
+            <span className="hidden sm:inline text-xs font-normal text-slate-400">
               ({blackHole.designation})
             </span>
           </h2>

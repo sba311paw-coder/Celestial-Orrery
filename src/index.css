@@ -1117,6 +1117,33 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 }
 
+.hud-modal-about-drawer {
+  display: grid;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms ease;
+}
+
+.hud-modal-about-drawer-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.hud-modal-about-drawer-closed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-modal-about-drawer-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hud-modal-about-chevron {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 @media (max-width: 639px), (max-height: 499px) {
   .hud-modal-backdrop {
     padding: 0 !important;
@@ -1136,6 +1163,12 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
     padding-bottom: env(safe-area-inset-bottom, 0px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .hud-modal-header-compact {
+    flex-wrap: nowrap !important;
+    padding: 0.5rem 0.75rem !important;
+    gap: 0.5rem !important;
   }
 }
 
@@ -1248,6 +1281,8 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   .telemetry-card-icon-ring,
   .telemetry-card-icon-core,
   .telemetry-share-drawer,
+  .hud-modal-about-drawer,
+  .hud-modal-about-chevron,
   .hud-dock-spring,
   .hud-btn-interactive {
     transition-duration: 0ms !important;

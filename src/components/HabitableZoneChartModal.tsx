@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as d3 from 'd3';
 import { Compass, Sparkles } from 'lucide-react';
 import { STAR_SYSTEMS, getSpectralClassFromTemp } from '../data/systems';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 
 interface HabitableZoneChartModalProps {
   isOpen: boolean;
@@ -106,6 +106,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
   onClose,
   onInspectPlanet,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   const [selectedSystemId, setSelectedSystemId] = useState<string>('all');
   const [axisMode, setAxisMode] = useState<AxisMode>('au');
   const [focusFilter, setFocusFilter] = useState<FocusFilter>('all');
@@ -366,26 +367,36 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
       desktopWidthClass="max-w-6xl"
       desktopHeightClass="max-h-[92dvh]"
       headerClassName="px-5 py-4 border-b border-slate-800 bg-[#0a0f1c]"
-      bodyScrollable={false}
+      bodyScrollable={isCompact}
       bodyClassName="flex flex-col"
       title={
         <h2 className="font-display text-lg font-semibold text-white truncate">
           Mass–Orbit Distribution &amp; Habitable Zone Clustering
         </h2>
       }
-      subtitle={
+      description={
         <p className="text-xs text-slate-400 mt-0.5 truncate">
           Log–log scatter plot of planetary mass (M⊕) vs. semi-major axis across all {STAR_SYSTEMS.length} systems ({allPlanets.length} worlds)
         </p>
       }
     >
       {/* Interactive Filter & Axis Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 border-b border-slate-800/90 bg-[#070b14] shrink-0">
+      <div
+        className={
+          isCompact
+            ? 'shrink-0 flex flex-nowrap items-center gap-2 overflow-x-auto orrery-scroll px-3.5 py-2 border-b border-slate-800/90 bg-[#070b14]'
+            : 'flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 border-b border-slate-800/90 bg-[#070b14] shrink-0'
+        }
+      >
           {/* System Filter Tabs */}
           <div
             role="group"
             aria-label="Filter planets by star system"
-            className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0c1322]"
+            className={
+              isCompact
+                ? 'flex flex-nowrap items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0c1322] shrink-0'
+                : 'flex flex-wrap items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0c1322]'
+            }
           >
             <button
               type="button"
@@ -423,11 +434,11 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
           </div>
 
           {/* Axis Mode + HZ Filter */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={isCompact ? 'flex flex-nowrap items-center gap-2 shrink-0' : 'flex flex-wrap items-center gap-2'}>
             <div
               role="group"
               aria-label="Horizontal orbit axis scale"
-              className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0c1322]"
+              className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0c1322] shrink-0"
             >
               <button
                 type="button"
@@ -457,7 +468,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
             <div
               role="group"
               aria-label="Habitable zone cluster filter"
-              className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0c1322]"
+              className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0c1322] shrink-0"
             >
               <button
                 type="button"
@@ -486,7 +497,13 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto orrery-scroll p-5 space-y-5">
+        <div
+          className={
+            isCompact
+              ? 'p-4 space-y-4'
+              : 'flex-1 overflow-y-auto orrery-scroll p-5 space-y-5'
+          }
+        >
           {/* 4-Column Quantitative Summary Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-3.5 py-2.5">

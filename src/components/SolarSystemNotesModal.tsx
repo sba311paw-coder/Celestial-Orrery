@@ -475,7 +475,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
               : `${primaryDocSystem.name} — Planetary Visualization & Review Notes`}
           </h2>
         }
-        subtitle={
+        description={
           <p className="text-[11px] text-slate-400 truncate">
             {briefingEnabled
               ? 'Verified archive notes, real-time Google Search grounded updates & personal field notes'
@@ -484,7 +484,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
         }
         headerActions={
           <>
-            <div className="relative">
+            <div className="relative shrink-0">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -500,7 +500,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
               aria-label="Select system notes"
               value={selectedSystemId}
               onChange={(e) => handleSelectSystemFilter(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#060a14] text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60"
+              className="px-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#060a14] text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60 shrink-0"
             >
               <option value="all">All 5 Systems ({stats.totalPlanets} Worlds)</option>
               {STAR_SYSTEMS.map((s) => (
@@ -514,7 +514,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
               type="button"
               onClick={() => setCompositionTarget(focusedCompositionBody)}
               title={`View D3 chemical composition bar chart for ${focusedCompositionBody.body.name}`}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-amber-400/45 bg-amber-500/12 hover:bg-amber-500/22 text-xs font-medium text-amber-200 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-amber-400/45 bg-amber-500/12 hover:bg-amber-500/22 text-xs font-medium text-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <FlaskConical className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
               <span className="hidden md:inline">
@@ -526,7 +526,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadMarkdown}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 downloaded
                   ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
                   : 'border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200'

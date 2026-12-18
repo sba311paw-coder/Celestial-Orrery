@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Compass } from 'lucide-react';
 import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 
 interface SystemComparisonModalProps {
   isOpen: boolean;
@@ -130,6 +130,7 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
   onClose,
   onInspectSystem,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   const [leftId, setLeftId] = useState<string>(initialSystemId);
   const [rightId, setRightId] = useState<string>(() =>
     initialSystemId === 'trappist1' ? 'solar' : 'trappist1'
@@ -249,7 +250,7 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
           Planetary System Comparison
         </h2>
       }
-      subtitle={
+      description={
         <p className="text-xs text-slate-400 mt-0.5 truncate">
           Side-by-side orbital mechanics, habitable zones, and physical telemetry
         </p>
@@ -258,17 +259,23 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
         <button
           type="button"
           onClick={handleSwap}
-          className="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+          className="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400" />
           <span>Swap</span>
         </button>
       }
-      bodyScrollable={false}
-      bodyClassName="flex flex-col overflow-hidden"
+      bodyScrollable={isCompact}
+      bodyClassName={isCompact ? 'flex flex-col' : 'flex flex-col overflow-hidden'}
     >
         {/* System Selectors Row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
+        <div
+          className={
+            isCompact
+              ? 'grid grid-cols-1 gap-2.5 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]'
+              : 'grid grid-cols-1 md:grid-cols-2 gap-3 px-5 py-3.5 border-b border-slate-800/90 bg-[#070b14] shrink-0'
+          }
+        >
           {[
             { label: 'System A', sys: systemA, setId: setLeftId, accent: 'text-cyan-300' },
             { label: 'System B', sys: systemB, setId: setRightId, accent: 'text-amber-300' },
@@ -315,7 +322,13 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
         </div>
 
         {/* Scrollable Comparison Body */}
-        <div className="flex-1 overflow-y-auto orrery-scroll p-5 space-y-6">
+        <div
+          className={
+            isCompact
+              ? 'p-4 space-y-5'
+              : 'flex-1 overflow-y-auto orrery-scroll p-5 space-y-6'
+          }
+        >
           {/* 1. Shared Logarithmic Orbital Architecture Ruler */}
           <section className="rounded-lg border border-slate-800/90 bg-[#070b14] p-4">
             <div className="flex items-center justify-between gap-2 mb-3">

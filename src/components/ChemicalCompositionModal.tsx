@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, FlaskConical, PieChart } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 import {
   AtmosphericGasKey,
   computeAtmospherePieChartLayout,
@@ -35,6 +35,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
   onSelectBodyInModal,
   onClose,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   const [activeTab, setActiveTab] = useState<CompositionModalTab>('bulk');
   const [hoveredBulkKey, setHoveredBulkKey] = useState<ChemicalCategoryKey | null>(null);
   const [hoveredGasKey, setHoveredGasKey] = useState<AtmosphericGasKey | null>(null);
@@ -101,7 +102,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
           </h2>
         </div>
       }
-      subtitle={
+      description={
         <p className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
           {system.name} · {targetBody.designation} ·{' '}
           {activeTab === 'bulk' ? bulkProfile.basis : atmosphereProfile.basis}
@@ -116,7 +117,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
               const found = selectableBodies.find((b) => b.id === e.target.value);
               if (found) onSelectBodyInModal(found);
             }}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-[#060a14] text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60 max-w-[165px]"
+            className="px-2.5 py-1.5 rounded-lg border border-slate-700/90 bg-[#060a14] text-xs font-medium text-slate-200 focus:outline-none focus:border-cyan-400/60 max-w-[165px] shrink-0"
           >
             {selectableBodies.map((b) => (
               <option key={b.id} value={b.id}>
@@ -126,11 +127,17 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
           </select>
         ) : undefined
       }
-      bodyScrollable={false}
-      bodyClassName="flex flex-col overflow-hidden"
+      bodyScrollable={isCompact}
+      bodyClassName={isCompact ? 'flex flex-col' : 'flex flex-col overflow-hidden'}
     >
         {/* Segmented Modal Tab Bar: Bulk Interior vs. Atmosphere */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-[#070b14] shrink-0">
+        <div
+          className={
+            isCompact
+              ? 'shrink-0 flex flex-nowrap items-center gap-3 overflow-x-auto orrery-scroll px-3.5 py-2 border-b border-slate-800/80 bg-[#070b14]'
+              : 'flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-[#070b14] shrink-0'
+          }
+        >
           <div
             role="tablist"
             aria-label="Chemical composition views"
@@ -171,7 +178,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
             </button>
           </div>
 
-          <div className="font-mono-tabular text-[11px] text-slate-400 truncate">
+          <div className="font-mono-tabular text-[11px] text-slate-400 truncate shrink-0">
             {activeTab === 'bulk' ? (
               <span>
                 Dominant:{' '}
@@ -192,7 +199,13 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto orrery-scroll p-4 sm:p-5 space-y-4">
+        <div
+          className={
+            isCompact
+              ? 'p-4 space-y-4'
+              : 'flex-1 overflow-y-auto orrery-scroll p-4 sm:p-5 space-y-4'
+          }
+        >
           {activeTab === 'bulk' ? (
             <div
               id="panel-bulk-composition"

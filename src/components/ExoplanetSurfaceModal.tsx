@@ -931,7 +931,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
           Exoplanet Surface Viewer
         </h2>
       }
-      subtitle={
+      description={
         <p className="text-[11px] text-slate-400 truncate">
           {system.name} · {activePlanet.name} · {heightmap.archetypeLabel}
         </p>
@@ -946,7 +946,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
             id="surface-planet-select"
             value={`${system.id}::${activePlanet.id}`}
             onChange={handlePlanetDropdownChange}
-            className="h-8 px-2.5 rounded-lg border border-slate-700/90 bg-slate-900 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/70 cursor-pointer max-w-[185px]"
+            className="h-8 px-2.5 rounded-lg border border-slate-700/90 bg-slate-900 text-xs text-slate-100 focus:outline-none focus:border-cyan-400/70 cursor-pointer max-w-[185px] shrink-0"
           >
             {systems.map((sys) => (
               <optgroup key={sys.id} label={sys.name}>
@@ -963,7 +963,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
           <div
             role="group"
             aria-label="Topography geometry projection"
-            className="inline-flex flex-wrap rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+            className="inline-flex flex-nowrap sm:flex-wrap rounded-lg border border-slate-800 bg-slate-950 p-0.5 shrink-0"
           >
             <button
               type="button"

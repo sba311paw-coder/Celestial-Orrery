@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookMarked, ExternalLink, Search, X } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 import {
   ASTRONOMY_GLOSSARY_ENTRIES,
   filterGlossaryEntries,
@@ -20,6 +20,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
   initialTermId = null,
   onClose,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<GlossaryCategoryId>('all');
   const [selectedTermId, setSelectedTermId] = useState<string>(
@@ -83,16 +84,23 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
           Astronomy &amp; Astrophysics Glossary
         </h2>
       }
-      subtitle={
+      description={
         <p className="text-xs text-slate-400 truncate">
           {ASTRONOMY_GLOSSARY_ENTRIES.length} reference terms · Scientific explanations &amp; NASA /
           ESA / IAU / JPL documentation
         </p>
       }
+      bodyScrollable={isCompact}
       bodyClassName="p-0 flex flex-col"
     >
         {/* Search & Category Filter Strip */}
-        <div className="px-5 py-3 border-b border-slate-800/90 bg-[#080c17] space-y-2.5 shrink-0">
+        <div
+          className={
+            isCompact
+              ? 'px-3.5 py-2.5 border-b border-slate-800/90 bg-[#080c17] space-y-2'
+              : 'px-5 py-3 border-b border-slate-800/90 bg-[#080c17] space-y-2.5 shrink-0'
+          }
+        >
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-800 bg-slate-950/90 focus-within:border-cyan-400/70 focus-within:ring-1 focus-within:ring-cyan-400/30 flex-1">
               <Search className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
@@ -147,7 +155,13 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
         </div>
 
         {/* Two-Column Directory & Detail Pane */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[300px_1fr] divide-y md:divide-y-0 md:divide-x divide-slate-800/90">
+        <div
+          className={
+            isCompact
+              ? 'grid grid-cols-1 divide-y divide-slate-800/90'
+              : 'flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[300px_1fr] divide-y md:divide-y-0 md:divide-x divide-slate-800/90'
+          }
+        >
           {/* Left Term List */}
           <div className="overflow-y-auto orrery-scroll bg-[#070b14] divide-y divide-slate-800/60 max-h-56 md:max-h-none">
             {filteredEntries.length === 0 ? (
@@ -197,7 +211,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
           </div>
 
           {/* Right Detailed Explanation & Authoritative Links */}
-          <div className="overflow-y-auto orrery-scroll p-5 sm:p-7">
+          <div className={isCompact ? 'p-4' : 'overflow-y-auto orrery-scroll p-5 sm:p-7'}>
             {activeEntry ? (
               <article className="max-w-2xl space-y-6">
                 <header className="space-y-2 border-b border-slate-800/90 pb-4">

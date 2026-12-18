@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 import {
   getXrPlatformLabel,
   WebXrStatusSnapshot,
@@ -294,6 +294,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
   onLaunchUsdzAr,
   onClose,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   const [selectedTab, setSelectedTab] = useState<SetupGuidePlatformTab>(() =>
     resolveInitialTab(webXrStatus.platform)
   );
@@ -346,15 +347,22 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
           WebXR VR, AR &amp; Apple visionOS Setup Guide
         </h2>
       }
-      subtitle={
+      description={
         <p className="text-xs text-slate-400 truncate">
           Required hardware, browser settings, and spatial controls for headsets and visionOS
         </p>
       }
+      bodyScrollable={isCompact}
       bodyClassName="p-0 flex flex-col"
     >
         {/* Live Environment Diagnostic Strip */}
-        <div className="px-5 py-2.5 border-b border-slate-800/90 bg-[#080d18] flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-xs shrink-0">
+        <div
+          className={
+            isCompact
+              ? 'px-3.5 py-2 border-b border-slate-800/90 bg-[#080d18] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs'
+              : 'px-5 py-2.5 border-b border-slate-800/90 bg-[#080d18] flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 text-xs shrink-0'
+          }
+        >
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-slate-300">
             <span>
               <span className="text-slate-500">Environment: </span>
@@ -411,7 +419,13 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
         </div>
 
         {/* Main Split Console: Platform Selector + Detailed Guide */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[260px_1fr] divide-y md:divide-y-0 md:divide-x divide-slate-800/90">
+        <div
+          className={
+            isCompact
+              ? 'grid grid-cols-1 divide-y divide-slate-800/90'
+              : 'flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[260px_1fr] divide-y md:divide-y-0 md:divide-x divide-slate-800/90'
+          }
+        >
           {/* Left Platform Navigation */}
           <nav
             aria-label="XR hardware platforms"

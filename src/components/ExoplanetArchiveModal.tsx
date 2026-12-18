@@ -10,7 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport, useIsPhoneModalWidth } from './ui/ModalFrame';
 import { ExoplanetSystemSummary } from '../data/liveAstronomy';
 import { StarSystemData } from '../data/systems';
 import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
@@ -46,6 +46,8 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
   onSelectSystem,
   onRemoveImportedSystem,
 }) => {
+  const isCompact = useIsCompactModalViewport();
+  const isPhoneWidth = useIsPhoneModalWidth();
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -179,7 +181,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
           NASA Exoplanet Archive Live Import
         </h2>
       }
-      subtitle={
+      description={
         <div className="text-xs text-slate-400 mt-0.5 font-mono-tabular">
           <span>
             {confirmedCount !== null
@@ -199,21 +201,29 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
         </div>
       }
       headerActions={
-        <a
-          href="https://exoplanetarchive.ipac.caltech.edu/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hidden sm:inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
-        >
-          <span>NASA Archive</span>
-          <ExternalLink className="w-3 h-3" aria-hidden="true" />
-        </a>
+        !isPhoneWidth ? (
+          <a
+            href="https://exoplanetarchive.ipac.caltech.edu/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+          >
+            <span>NASA Archive</span>
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+          </a>
+        ) : undefined
       }
-      bodyScrollable={false}
-      bodyClassName="flex flex-col overflow-hidden"
+      bodyScrollable={isCompact}
+      bodyClassName={isCompact ? 'flex flex-col' : 'flex flex-col overflow-hidden'}
     >
         {/* Search Bar + Quick Featured Host Stars */}
-        <div className="px-5 py-3.5 border-b border-slate-800/80 bg-[#080d18] space-y-2.5 shrink-0">
+        <div
+          className={
+            isCompact
+              ? 'px-3.5 py-2.5 border-b border-slate-800/80 bg-[#080d18] space-y-2'
+              : 'px-5 py-3.5 border-b border-slate-800/80 bg-[#080d18] space-y-2.5 shrink-0'
+          }
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -252,15 +262,21 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
             </button>
           </form>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-slate-500 mr-0.5">Featured:</span>
+          <div
+            className={
+              isCompact
+                ? 'flex flex-nowrap items-center gap-1.5 overflow-x-auto orrery-scroll pb-0.5'
+                : 'flex flex-wrap items-center gap-1.5'
+            }
+          >
+            <span className="text-[11px] text-slate-500 mr-0.5 shrink-0">Featured:</span>
             {FEATURED_ARCHIVE_STARS.map((star) => (
               <button
                 key={star}
                 type="button"
                 disabled={loading}
                 onClick={() => void runSearch(star)}
-                className="px-2 py-0.5 rounded border border-slate-800 bg-[#0a1020] hover:border-cyan-400/55 hover:text-cyan-100 disabled:opacity-50 text-[11px] font-mono-tabular text-slate-300 transition-colors cursor-pointer whitespace-nowrap"
+                className="px-2 py-0.5 rounded border border-slate-800 bg-[#0a1020] hover:border-cyan-400/55 hover:text-cyan-100 disabled:opacity-50 text-[11px] font-mono-tabular text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {star}
               </button>
@@ -269,7 +285,13 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto orrery-scroll px-5 py-4 space-y-4">
+        <div
+          className={
+            isCompact
+              ? 'px-3.5 py-3 space-y-4'
+              : 'flex-1 min-h-0 overflow-y-auto orrery-scroll px-5 py-4 space-y-4'
+          }
+        >
           {error && (
             <div
               role="alert"
@@ -403,43 +425,68 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
                         )}
                       </div>
 
-                      {/* Compact Tabular Planet List */}
-                      <div className="overflow-x-auto border-t border-slate-800/80 pt-2">
-                        <table className="w-full text-left font-mono-tabular text-[11px]">
-                          <thead>
-                            <tr className="text-[10px] text-slate-500 border-b border-slate-800/70">
-                              <th className="py-1 pr-2 font-medium">Planet</th>
-                              <th className="py-1 px-2 font-medium text-right">Period</th>
-                              <th className="py-1 px-2 font-medium text-right">a (AU)</th>
-                              <th className="py-1 px-2 font-medium text-right">Radius</th>
-                              <th className="py-1 pl-2 font-medium text-right">Teq</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-800/50">
-                            {sys.planets.map((pl) => (
-                              <tr key={pl.name} className="text-slate-300">
-                                <td className="py-1 pr-2 font-medium text-slate-100 whitespace-nowrap">
-                                  {pl.name}
-                                </td>
-                                <td className="py-1 px-2 text-right whitespace-nowrap">
+                      {/* Planet List: compact cards below 640 px, table from 640 px up */}
+                      {isPhoneWidth ? (
+                        <div data-testid="archive-planet-cards" className="space-y-1.5 border-t border-slate-800/80 pt-2">
+                          {sys.planets.map((pl) => (
+                            <div
+                              key={pl.name}
+                              data-testid="archive-planet-card"
+                              className="rounded-md border border-slate-800/80 bg-[#050912] px-2.5 py-2 space-y-1"
+                            >
+                              <div className="font-medium text-xs text-slate-100 truncate">
+                                {pl.name}
+                              </div>
+                              <div className="grid grid-cols-3 gap-2 font-mono-tabular text-[11px] text-slate-300">
+                                <span>
                                   {pl.orbitalPeriodDays >= 100
                                     ? `${pl.orbitalPeriodDays.toFixed(0)} d`
                                     : `${pl.orbitalPeriodDays.toFixed(2)} d`}
-                                </td>
-                                <td className="py-1 px-2 text-right whitespace-nowrap">
-                                  {pl.semiMajorAxisAU.toFixed(3)}
-                                </td>
-                                <td className="py-1 px-2 text-right whitespace-nowrap">
-                                  {pl.radiusEarth.toFixed(2)} R⊕
-                                </td>
-                                <td className="py-1 pl-2 text-right whitespace-nowrap">
-                                  {pl.eqTempK} K
-                                </td>
+                                </span>
+                                <span className="text-center">{pl.radiusEarth.toFixed(2)} R⊕</span>
+                                <span className="text-right">{pl.eqTempK} K</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto border-t border-slate-800/80 pt-2">
+                          <table className="w-full text-left font-mono-tabular text-[11px]">
+                            <thead>
+                              <tr className="text-[10px] text-slate-500 border-b border-slate-800/70">
+                                <th className="py-1 pr-2 font-medium">Planet</th>
+                                <th className="py-1 px-2 font-medium text-right">Period</th>
+                                <th className="py-1 px-2 font-medium text-right">a (AU)</th>
+                                <th className="py-1 px-2 font-medium text-right">Radius</th>
+                                <th className="py-1 pl-2 font-medium text-right">Teq</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/50">
+                              {sys.planets.map((pl) => (
+                                <tr key={pl.name} className="text-slate-300">
+                                  <td className="py-1 pr-2 font-medium text-slate-100 whitespace-nowrap">
+                                    {pl.name}
+                                  </td>
+                                  <td className="py-1 px-2 text-right whitespace-nowrap">
+                                    {pl.orbitalPeriodDays >= 100
+                                      ? `${pl.orbitalPeriodDays.toFixed(0)} d`
+                                      : `${pl.orbitalPeriodDays.toFixed(2)} d`}
+                                  </td>
+                                  <td className="py-1 px-2 text-right whitespace-nowrap">
+                                    {pl.semiMajorAxisAU.toFixed(3)}
+                                  </td>
+                                  <td className="py-1 px-2 text-right whitespace-nowrap">
+                                    {pl.radiusEarth.toFixed(2)} R⊕
+                                  </td>
+                                  <td className="py-1 pl-2 text-right whitespace-nowrap">
+                                    {pl.eqTempK} K
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </article>
                   );
                 })}

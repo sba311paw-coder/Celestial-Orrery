@@ -243,7 +243,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
           Export Orbital Data (JSON &amp; PDF)
         </h2>
       }
-      subtitle={
+      description={
         <p className="text-[11px] text-slate-400 truncate">
           {system.name} · Epoch{' '}
           <span className="font-mono-tabular text-slate-200">{snapshotEpochLabel}</span> · JD{' '}

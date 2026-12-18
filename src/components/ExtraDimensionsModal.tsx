@@ -9,7 +9,7 @@ import {
   Scale,
   Sparkles,
 } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 import {
   DIMENSIONAL_SCALE_LADDER,
   EMPIRICAL_VERIFICATION_VERDICT,
@@ -256,6 +256,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
   onOpenGlossaryTerm,
   onLaunchStringTheoryView,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   const [activeTab, setActiveTab] = useState<ModalTabId>('scale');
   const [selectedScaleId, setSelectedScaleId] = useState<string>(DIMENSIONAL_SCALE_LADDER[2].id);
   const [selectedFrameworkId, setSelectedFrameworkId] = useState<string>(
@@ -293,7 +294,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
           Extra Dimensions &amp; String Theory Dossier
         </h2>
       }
-      subtitle={
+      description={
         <p className="text-xs text-slate-400 truncate">
           Verified {EMPIRICAL_VERIFICATION_VERDICT.asOfYear} Scientific Status · Empirical Bounds
           vs. Quantum Gravity Theory
@@ -307,7 +308,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
               onClose();
               onLaunchStringTheoryView();
             }}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer hud-btn-interactive"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/18 hover:bg-violet-500/28 text-xs font-medium text-violet-100 transition-colors cursor-pointer hud-btn-interactive shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-violet-300" />
             <span className="hidden sm:inline">Launch 3D String View</span>
@@ -315,10 +316,17 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
           </button>
         ) : undefined
       }
+      bodyScrollable={isCompact}
       bodyClassName="p-0 flex flex-col"
     >
         {/* Empirical Verification Verdict Banner (Flat, Hairline Border, Honest Text-First Status) */}
-        <div className="px-5 py-3 border-b border-slate-800/90 bg-[#080d18] shrink-0">
+        <div
+          className={
+            isCompact
+              ? 'px-3.5 py-2.5 border-b border-slate-800/90 bg-[#080d18]'
+              : 'px-5 py-3 border-b border-slate-800/90 bg-[#080d18] shrink-0'
+          }
+        >
           <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
             <AlertTriangle
               className="w-4 h-4 text-amber-400 shrink-0 mt-0.5"
@@ -344,7 +352,11 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
         <div
           role="tablist"
           aria-label="Extra dimensions dossier sections"
-          className="flex items-center gap-1 px-5 py-2.5 border-b border-slate-800/90 bg-[#070b14] overflow-x-auto orrery-scroll shrink-0"
+          className={
+            isCompact
+              ? 'flex items-center gap-1 px-3.5 py-2 border-b border-slate-800/90 bg-[#070b14] overflow-x-auto orrery-scroll'
+              : 'flex items-center gap-1 px-5 py-2.5 border-b border-slate-800/90 bg-[#070b14] overflow-x-auto orrery-scroll shrink-0'
+          }
         >
           {(
             [
@@ -376,7 +388,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
         </div>
 
         {/* Main Content Pane */}
-        <div className="flex-1 min-h-0 overflow-y-auto orrery-scroll">
+        <div className={isCompact ? '' : 'flex-1 min-h-0 overflow-y-auto orrery-scroll'}>
           {activeTab === 'scale' && (
             <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] divide-y lg:divide-y-0 lg:divide-x divide-slate-800/90 min-h-full">
               {/* Left Scale Selector */}

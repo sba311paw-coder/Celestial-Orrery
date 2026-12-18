@@ -1,6 +1,6 @@
 import React from 'react';
 import { Keyboard } from 'lucide-react';
-import { ModalFrame } from './ui/ModalFrame';
+import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -109,6 +109,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   isOpen,
   onClose,
 }) => {
+  const isCompact = useIsCompactModalViewport();
   if (!isOpen) return null;
 
   return (
@@ -124,10 +125,10 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
       headerClassName="px-5 py-3.5 border-b border-slate-800 bg-[#0a0f1c]"
       icon={<Keyboard className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
       title={<h2 className="font-display text-base font-semibold text-white truncate">Keyboard Shortcuts</h2>}
-      bodyScrollable={false}
-      bodyClassName="flex flex-col overflow-hidden"
+      bodyScrollable={isCompact}
+      bodyClassName={isCompact ? 'flex flex-col' : 'flex flex-col overflow-hidden'}
     >
-        <div className="px-5 py-2.5 border-b border-slate-800/80 bg-[#070b14] flex items-center gap-2.5 text-xs text-slate-200 shrink-0">
+        <div className="px-4 sm:px-5 py-2.5 border-b border-slate-800/80 bg-[#070b14] flex items-center gap-2.5 text-xs text-slate-200 shrink-0">
           <span
             aria-hidden="true"
             className="inline-flex items-center justify-center w-5 h-5 font-mono text-[11px] font-bold text-[#bef264] shrink-0"
@@ -137,7 +138,13 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
           <span>Corner brackets show what you selected.</span>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto orrery-scroll p-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
+        <div
+          className={
+            isCompact
+              ? 'p-4 grid grid-cols-1 gap-5'
+              : 'flex-1 min-h-0 overflow-y-auto orrery-scroll p-5 grid grid-cols-1 sm:grid-cols-2 gap-5'
+          }
+        >
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title} className="space-y-2.5">
               <h3 className="text-xs font-medium text-cyan-300 border-b border-slate-800/90 pb-1.5">
