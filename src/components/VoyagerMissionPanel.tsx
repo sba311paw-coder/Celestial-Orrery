@@ -14,6 +14,7 @@ import {
   VOYAGER_PUBLIC_DOMAIN_ATTRIBUTION,
   VoyagerId,
 } from '../data/voyagerMissions';
+import { useHudContainer } from './HudContainerContext';
 
 interface VoyagerMissionPanelProps {
   epochDate: Date;
@@ -38,7 +39,9 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
   onSwitchToSolarSystem,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
 
   const snapshots = useMemo(
     () => VOYAGER_MISSIONS.map((mission) => computeVoyagerSnapshot(mission, epochDate)),
@@ -53,33 +56,60 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
   return (
     <aside
       aria-label="NASA Voyager 1 and 2 Interstellar Tracker"
-      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[372px] max-h-[52dvh] lg:max-h-[calc(100vh-236px)] flex flex-col rounded-xl border border-amber-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-amber"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[372px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-amber-400/45 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-amber'
+      }
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Rocket className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
-            <h2 className="font-display text-sm font-semibold text-white truncate">
-              Voyager 1 &amp; 2 Live Travel
-            </h2>
+        {inSheet ? (
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Rocket className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <h2 className="font-display text-sm font-semibold text-white truncate">
+                Voyager 1 &amp; 2 Live Travel
+              </h2>
+            </div>
+            <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
+              <span>NASA / JPL Horizons</span>
+              <span aria-hidden="true"> · </span>
+              <span className="text-amber-300 font-medium">{activeSnapshot.epochIso} UTC</span>
+            </div>
           </div>
-          <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
-            <span>NASA / JPL Horizons</span>
-            <span aria-hidden="true"> · </span>
-            <span className="text-amber-300 font-medium">{activeSnapshot.epochIso} UTC</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-0.5 shrink-0">
+        ) : (
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand Voyager panel' : 'Collapse Voyager panel'}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            aria-expanded={!effectiveCollapsed}
+            className="min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 rounded"
           >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            <div className="flex items-center gap-2">
+              <Rocket className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <h2 className="font-display text-sm font-semibold text-white truncate">
+                Voyager 1 &amp; 2 Live Travel
+              </h2>
+            </div>
+            <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
+              <span>NASA / JPL Horizons</span>
+              <span aria-hidden="true"> · </span>
+              <span className="text-amber-300 font-medium">{activeSnapshot.epochIso} UTC</span>
+            </div>
           </button>
+        )}
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand Voyager panel' : 'Collapse Voyager panel'}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -92,8 +122,8 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="flex flex-col min-h-0 flex-1 overflow-y-auto orrery-scroll p-3.5 space-y-3">
+      {!effectiveCollapsed && (
+        <div className={`flex flex-col p-3.5 space-y-3 ${inSheet ? '' : 'min-h-0 flex-1 overflow-y-auto orrery-scroll'}`}>
           {!isSolar && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-950/25 p-2.5 space-y-2 text-xs">
               <p className="text-amber-100 leading-relaxed">

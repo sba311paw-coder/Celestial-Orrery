@@ -342,7 +342,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
     <aside
       role="dialog"
       aria-label="Custom Keplerian Asteroid and Comet Simulator"
-      className="pointer-events-auto fixed top-16 left-3 sm:left-4 z-40 w-[min(394px,calc(100vw-24px))] max-h-[calc(100vh-146px)] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
+      className="pointer-events-auto fixed top-[var(--hud-top,128px)] left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-40 w-[min(394px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 bg-[#070b14] shrink-0">

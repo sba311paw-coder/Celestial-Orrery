@@ -81,7 +81,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
   return (
     <nav
       aria-label="Navigation History"
-      className="pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/92 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
+      className="pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/97 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
     >
       {/* Back / Forward Controls */}
       <div className="flex items-center gap-0.5 shrink-0">

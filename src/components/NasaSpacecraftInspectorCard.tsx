@@ -2,6 +2,7 @@ import React from 'react';
 import { Crosshair, Maximize2, Minimize2, Orbit, Satellite, X } from 'lucide-react';
 import { NasaSpacecraftAsset } from '../data/nasa3dResources';
 import { formatSpacecraftInfoCard } from '../data/infoCardFormatter';
+import { useHudContainer } from './HudContainerContext';
 
 interface NasaSpacecraftInspectorCardProps {
   asset: NasaSpacecraftAsset;
@@ -20,6 +21,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
   onFocusHost,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const card = formatSpacecraftInfoCard(asset, { inRealSize });
   const isLagrangeHost = asset.hostType === 'lagrange';
   const hostName =
@@ -45,7 +47,11 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
   return (
     <section
       aria-label={`${card.title} Information Card`}
-      className="pointer-events-auto w-[min(324px,calc(100vw-1.5rem))] sm:w-[348px] max-h-[min(68dvh,560px)] flex flex-col rounded-xl border border-sky-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(324px,100%)] sm:w-[348px] max-w-full max-h-[min(calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px)),560px)] flex flex-col rounded-xl border border-sky-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden'
+      }
     >
       {/* 1. Name and kind */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
@@ -73,7 +79,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
       </div>
 
       {/* Scrollable body so nothing is cut off on phones */}
-      <div className="p-3.5 space-y-3 text-xs overflow-y-auto orrery-scroll min-h-0 flex-1">
+      <div className={`p-3.5 space-y-3 text-xs ${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}`}>
         {/* 2. What it does */}
         <div className="space-y-1">
           <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">

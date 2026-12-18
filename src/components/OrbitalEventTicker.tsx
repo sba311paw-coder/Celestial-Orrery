@@ -33,6 +33,7 @@ interface OrbitalEventTickerProps {
   onUpdateTransitAlertSettings?: (patch: Partial<TransitAlertSettings>) => void;
   onJumpToNextTransit?: () => void;
   onSelectTransitAlert?: (alert: ActiveTransitOrbitAlert) => void;
+  tickerMeasureRef?: React.RefObject<HTMLElement | null>;
 }
 
 type TickerFilter = 'all' | 'transits-eclipses';
@@ -109,6 +110,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   onUpdateTransitAlertSettings,
   onJumpToNextTransit,
   onSelectTransitAlert,
+  tickerMeasureRef,
 }) => {
   const [filter, setFilter] = useState<TickerFilter>('all');
   const [tickerPaused, setTickerPaused] = useState<boolean>(false);
@@ -371,6 +373,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
   return (
     <aside
+      ref={tickerMeasureRef}
       aria-label="Upcoming orbital events timeline"
       className="fixed bottom-0 left-0 right-0 z-40 h-9 flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >

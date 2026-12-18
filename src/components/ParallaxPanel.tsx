@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowLeftRight, Crosshair, RotateCcw, Sparkles, X } from 'lucide-react';
 import { ParallaxLiveTelemetry } from '../data/parallax';
+import { useHudContainer } from './HudContainerContext';
 
 interface ParallaxPanelProps {
   telemetry: ParallaxLiveTelemetry | null;
@@ -23,12 +24,19 @@ export const ParallaxPanel: React.FC<ParallaxPanelProps> = ({
   onHalfOrbitJump,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   if (!telemetry) return null;
 
   const maxAnnual = telemetry.stars[0]?.annualParallaxArcsec || 1;
 
   return (
-    <aside className="pointer-events-auto w-[280px] sm:w-[310px] max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel">
+    <aside
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(280px,100%)] sm:w-[310px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel'
+      }
+    >
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/80 shrink-0">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -81,7 +89,7 @@ export const ParallaxPanel: React.FC<ParallaxPanelProps> = ({
         </div>
       </div>
 
-      <div className="p-3.5 space-y-2.5 overflow-y-auto orrery-scroll">
+      <div className={`p-3.5 space-y-2.5 ${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}`}>
         <div className="flex items-center justify-between text-[11px] text-slate-400 pb-1.5 border-b border-slate-800/70">
           <span>d (pc) = baseline (AU) / p (&Prime;)</span>
           <span className="font-mono-tabular text-[10px] text-cyan-300">Click star to zoom</span>

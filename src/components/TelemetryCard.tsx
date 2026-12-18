@@ -78,6 +78,7 @@ import {
   loadTelemetryCardCollapsedPreference,
   saveTelemetryCardCollapsedPreference,
 } from '../utils/uiPreferences';
+import { useHudContainer } from './HudContainerContext';
 
 interface TelemetryCardProps {
   system: StarSystemData;
@@ -113,6 +114,8 @@ interface TelemetryCardProps {
   onOpenShareQr?: () => void;
   usingHorizonsPositions?: boolean;
   horizonsRangeLabel?: string;
+  onUserExpand?: () => void;
+  forceExpandSignal?: number;
 }
 
 const TelemetryCardIcon: React.FC<{ color: string; isStar?: boolean }> = ({
@@ -179,14 +182,27 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   onOpenShareQr,
   usingHorizonsPositions = false,
   horizonsRangeLabel = '2026-01-01 – 2029-01-01',
+  onUserExpand,
+  forceExpandSignal = 0,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState<boolean>(() =>
     loadTelemetryCardCollapsedPreference()
   );
+  useEffect(() => {
+    if (forceExpandSignal > 0) {
+      setCollapsed(false);
+      saveTelemetryCardCollapsedPreference(false);
+    }
+  }, [forceExpandSignal]);
+  const effectiveCollapsed = inSheet ? false : collapsed;
   const handleToggleCollapsed = () => {
     setCollapsed((prev) => {
       const next = !prev;
       saveTelemetryCardCollapsedPreference(next);
+      if (!next) {
+        onUserExpand?.();
+      }
       return next;
     });
   };
@@ -308,39 +324,74 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
     return (
       <aside
         key={`overview-${system.id}`}
-        data-collapsed={collapsed ? 'true' : 'false'}
-        className={`telemetry-card-shell telemetry-card-enter ${
-          collapsed ? 'telemetry-card-collapsed' : 'telemetry-card-expanded'
-        } pointer-events-auto w-[min(310px,calc(100vw-1.5rem))] sm:w-[336px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border border-slate-800/90 text-slate-100 overflow-hidden`}
+        data-collapsed={effectiveCollapsed ? 'true' : 'false'}
+        className={
+          inSheet
+            ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+            : `@container telemetry-card-shell telemetry-card-enter ${
+                effectiveCollapsed ? 'telemetry-card-collapsed' : 'telemetry-card-expanded'
+              } pointer-events-auto w-[min(336px,calc(100vw-3rem))] sm:w-[336px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] lg:max-h-[min(calc(100dvh-var(--hud-top,94px)-var(--hud-bottom,160px)),calc(100vh-296px))] flex flex-col rounded-xl border border-slate-800/90 text-slate-100 overflow-hidden`
+        }
       >
         <div
-          className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-300 ${
-            collapsed && !shareDrawerOpen ? 'border-b-transparent' : 'border-slate-800/80'
+          className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-200 ${
+            effectiveCollapsed && !shareDrawerOpen ? 'border-b-transparent' : 'border-slate-800/80'
           }`}
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <TelemetryCardIcon color={system.star.swatchColor} isStar />
-              <h2 className="font-display text-sm font-semibold text-white truncate">
-                {system.name}
-              </h2>
-              {retrogradePlanets.length > 0 && (
-                <span
-                  title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0"
-                >
-                  <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
-                  <span>{retrogradePlanets.length} Retro</span>
-                </span>
-              )}
+          {inSheet ? (
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <TelemetryCardIcon color={system.star.swatchColor} isStar />
+                <h2 className="font-display text-sm font-semibold text-white truncate">
+                  {system.name}
+                </h2>
+                {retrogradePlanets.length > 0 && (
+                  <span
+                    title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0"
+                  >
+                    <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
+                    <span>{retrogradePlanets.length} Retro</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                {system.constellation} ·{' '}
+                {system.distanceLightYears < 0.01
+                  ? 'Solar Reference'
+                  : `${system.distanceLightYears.toFixed(2)} ly`}
+              </p>
             </div>
-            <p className="text-[11px] text-slate-400 truncate mt-0.5">
-              {system.constellation} ·{' '}
-              {system.distanceLightYears < 0.01
-                ? 'Solar Reference'
-                : `${system.distanceLightYears.toFixed(2)} ly`}
-            </p>
-          </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleToggleCollapsed}
+              aria-expanded={!effectiveCollapsed}
+              className="min-w-0 flex-1 text-left cursor-pointer rounded-md -ml-1 px-1 py-0.5 hover:bg-slate-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+            >
+              <div className="flex items-center gap-2">
+                <TelemetryCardIcon color={system.star.swatchColor} isStar />
+                <h2 className="font-display text-sm font-semibold text-white truncate">
+                  {system.name}
+                </h2>
+                {retrogradePlanets.length > 0 && (
+                  <span
+                    title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0"
+                  >
+                    <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
+                    <span>{retrogradePlanets.length} Retro</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                {system.constellation} ·{' '}
+                {system.distanceLightYears < 0.01
+                  ? 'Solar Reference'
+                  : `${system.distanceLightYears.toFixed(2)} ly`}
+              </p>
+            </button>
+          )}
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
@@ -377,19 +428,21 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <Share2 className="w-3.5 h-3.5" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleToggleCollapsed}
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? 'Expand system telemetry' : 'Collapse system telemetry'}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-            >
-              <ChevronUp
-                className={`w-4 h-4 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                  collapsed ? 'rotate-180' : 'rotate-0'
-                }`}
-              />
-            </button>
+            {!inSheet && (
+              <button
+                type="button"
+                onClick={handleToggleCollapsed}
+                aria-expanded={!effectiveCollapsed}
+                aria-label={effectiveCollapsed ? 'Expand system telemetry' : 'Collapse system telemetry'}
+                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+              >
+                <ChevronUp
+                  className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    effectiveCollapsed ? 'rotate-180' : 'rotate-0'
+                  }`}
+                />
+              </button>
+            )}
           </div>
         </div>
 
@@ -458,14 +511,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
         )}
 
         <div
-          aria-hidden={collapsed}
-          inert={collapsed}
+          aria-hidden={effectiveCollapsed}
+          inert={effectiveCollapsed}
           className={`min-h-0 telemetry-body-collapse ${
-            collapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
+            effectiveCollapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
           }`}
         >
           <div className="telemetry-body-collapse-inner">
-            <div className="p-4 space-y-3 overflow-y-auto orrery-scroll min-h-0 flex-1">
+            <div className={`p-4 space-y-3 min-h-0 flex-1 ${inSheet ? '' : 'overflow-y-auto orrery-scroll'}`}>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
               <div>
                 <div className="text-[11px] text-slate-400">Host Spectral</div>
@@ -921,21 +974,25 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   return (
     <aside
       key={`body-${system.id}-${activeBody.id}`}
-      data-collapsed={collapsed ? 'true' : 'false'}
-      className={`telemetry-card-shell telemetry-card-enter ${
-        collapsed ? 'telemetry-card-collapsed' : 'telemetry-card-expanded'
-      } pointer-events-auto w-[min(316px,calc(100vw-1.5rem))] sm:w-[344px] max-h-[42dvh] lg:max-h-[calc(100vh-296px)] flex flex-col rounded-xl border text-slate-100 overflow-hidden ${
-        isApparentRetrograde
-          ? 'border-rose-500/65 ring-1 ring-rose-500/20'
-          : isApparentStationary
-            ? 'border-amber-500/55'
-            : 'border-slate-800/90'
-      }`}
+      data-collapsed={effectiveCollapsed ? 'true' : 'false'}
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : `@container telemetry-card-shell telemetry-card-enter ${
+              effectiveCollapsed ? 'telemetry-card-collapsed' : 'telemetry-card-expanded'
+            } pointer-events-auto w-[min(344px,calc(100vw-3rem))] sm:w-[344px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] lg:max-h-[min(calc(100dvh-var(--hud-top,94px)-var(--hud-bottom,160px)),calc(100vh-296px))] flex flex-col rounded-xl border text-slate-100 overflow-hidden ${
+              isApparentRetrograde
+                ? 'border-rose-500/65 ring-1 ring-rose-500/20'
+                : isApparentStationary
+                  ? 'border-amber-500/55'
+                  : 'border-slate-800/90'
+            }`
+      }
     >
       {/* Header */}
       <div
-        className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-300 ${
-          collapsed && !shareDrawerOpen
+        className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-200 ${
+          effectiveCollapsed && !shareDrawerOpen
             ? 'border-b-transparent'
             : isApparentRetrograde
               ? 'border-rose-500/35 bg-rose-950/15'
@@ -944,49 +1001,100 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 : 'border-slate-800/80'
         }`}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <TelemetryCardIcon
-              color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
-              isStar={selectedMoonSpec ? false : isStarBody}
-            />
-            <h2 className="font-display text-base font-semibold text-white truncate">
-              {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
-            </h2>
-            {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
-              <span
-                role="status"
-                title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0"
-              >
-                <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
-                <span>Retrograde</span>
+        {inSheet ? (
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <TelemetryCardIcon
+                color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
+                isStar={selectedMoonSpec ? false : isStarBody}
+              />
+              <h2 className="font-display text-base font-semibold text-white truncate">
+                {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
+              </h2>
+              {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
+                <span
+                  role="status"
+                  title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0"
+                >
+                  <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
+                  <span>Retrograde</span>
+                </span>
+              )}
+              {!selectedMoonSpec && isApparentStationary && apparentMotion && (
+                <span
+                  role="status"
+                  title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0"
+                >
+                  <span>Stationary</span>
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-400 truncate mt-0.5">
+              <span>
+                {selectedMoonSpec
+                  ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
+                  : activeBody.spectralOrClass}
               </span>
-            )}
-            {!selectedMoonSpec && isApparentStationary && apparentMotion && (
-              <span
-                role="status"
-                title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0"
-              >
-                <span>Stationary</span>
+              {!selectedMoonSpec && activeBody.inHabitableZone && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="text-emerald-400 font-medium">Habitable Zone</span>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleToggleCollapsed}
+            aria-expanded={!effectiveCollapsed}
+            className="min-w-0 flex-1 text-left cursor-pointer rounded-md -ml-1 px-1 py-0.5 hover:bg-slate-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+          >
+            <div className="flex items-center gap-2">
+              <TelemetryCardIcon
+                color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
+                isStar={selectedMoonSpec ? false : isStarBody}
+              />
+              <h2 className="font-display text-base font-semibold text-white truncate">
+                {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
+              </h2>
+              {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
+                <span
+                  role="status"
+                  title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0"
+                >
+                  <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
+                  <span>Retrograde</span>
+                </span>
+              )}
+              {!selectedMoonSpec && isApparentStationary && apparentMotion && (
+                <span
+                  role="status"
+                  title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0"
+                >
+                  <span>Stationary</span>
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-400 truncate mt-0.5">
+              <span>
+                {selectedMoonSpec
+                  ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
+                  : activeBody.spectralOrClass}
               </span>
-            )}
-          </div>
-          <div className="text-[11px] text-slate-400 truncate mt-0.5">
-            <span>
-              {selectedMoonSpec
-                ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
-                : activeBody.spectralOrClass}
-            </span>
-            {!selectedMoonSpec && activeBody.inHabitableZone && (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className="text-emerald-400 font-medium">Habitable Zone</span>
-              </>
-            )}
-          </div>
-        </div>
+              {!selectedMoonSpec && activeBody.inHabitableZone && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="text-emerald-400 font-medium">Habitable Zone</span>
+                </>
+              )}
+            </div>
+          </button>
+        )}
 
         <div className="flex items-center gap-0.5 shrink-0">
           {onOpenExport && (
@@ -1032,19 +1140,21 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           >
             <ChevronRight className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            onClick={handleToggleCollapsed}
-            aria-expanded={!collapsed}
-            title={collapsed ? 'Expand telemetry' : 'Collapse telemetry'}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            <ChevronUp
-              className={`w-4 h-4 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                collapsed ? 'rotate-180' : 'rotate-0'
-              }`}
-            />
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={handleToggleCollapsed}
+              aria-expanded={!effectiveCollapsed}
+              title={effectiveCollapsed ? 'Expand telemetry' : 'Collapse telemetry'}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              <ChevronUp
+                className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  effectiveCollapsed ? 'rotate-180' : 'rotate-0'
+                }`}
+              />
+            </button>
+          )}
           <button
             type="button"
             onClick={onResetOverview}
@@ -1124,14 +1234,14 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
 
       {/* Body Telemetry */}
       <div
-        aria-hidden={collapsed}
-        inert={collapsed}
+        aria-hidden={effectiveCollapsed}
+        inert={effectiveCollapsed}
         className={`min-h-0 telemetry-body-collapse ${
-          collapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
+          effectiveCollapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
         }`}
       >
         <div className="telemetry-body-collapse-inner">
-          <div className="p-4 space-y-3.5 overflow-y-auto orrery-scroll min-h-0 flex-1">
+          <div className={`p-4 space-y-3.5 min-h-0 flex-1 ${inSheet ? '' : 'overflow-y-auto orrery-scroll'}`}>
           {(() => {
             const interiorTarget = resolveInteriorTarget(system, focusedBodyId, focusedMoonId);
             const canLandOnMoon =

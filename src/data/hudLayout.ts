@@ -1,0 +1,176 @@
+export type HudLayoutMode = 'phone-sheet' | 'tablet-single' | 'desktop';
+
+export type HudSheetSnap = 'collapsed' | 'half' | 'full';
+
+export const HUD_PHONE_MAX_WIDTH = 639;
+export const HUD_TABLET_MAX_WIDTH = 1023;
+export const HUD_DESKTOP_MIN_WIDTH = 1024;
+
+export const HUD_SHEET_COLLAPSED_HEIGHT_PX = 46;
+export const HUD_PANEL_TRANSITION_MS = 200;
+
+export interface HudLayoutRule {
+  widthPx: number;
+  mode: HudLayoutMode;
+  useBottomSheet: boolean;
+  singleExpandedPanel: boolean;
+  desktopOffsetsPreserved: boolean;
+}
+
+/**
+ * Pure responsive layout classification for HUD info panels:
+ * - < 640 px: phone bottom sheet (one expanded panel inside sheet + title chips above)
+ * - 640–1023 px: tablet left/right cards, single expanded panel at a time (other shrinks to chip)
+ * - >= 1024 px: desktop left + right panel columns simultaneously
+ */
+export function getHudLayout(widthPx: number): HudLayoutRule {
+  const safeWidth = Number.isFinite(widthPx) ? Math.max(0, widthPx) : HUD_DESKTOP_MIN_WIDTH;
+  if (safeWidth < 640) {
+    return {
+      widthPx: safeWidth,
+      mode: 'phone-sheet',
+      useBottomSheet: true,
+      singleExpandedPanel: true,
+      desktopOffsetsPreserved: false,
+    };
+  }
+  if (safeWidth < HUD_DESKTOP_MIN_WIDTH) {
+    return {
+      widthPx: safeWidth,
+      mode: 'tablet-single',
+      useBottomSheet: false,
+      singleExpandedPanel: true,
+      desktopOffsetsPreserved: false,
+    };
+  }
+  return {
+    widthPx: safeWidth,
+    mode: 'desktop',
+    useBottomSheet: false,
+    singleExpandedPanel: false,
+    desktopOffsetsPreserved: true,
+  };
+}
+
+export interface HudSheetHeights {
+  freeHeight: number;
+  collapsed: number;
+  half: number;
+  full: number;
+}
+
+export function computeHudSheetHeights(
+  viewportHeightPx: number,
+  hudTopPx: number,
+  hudBottomPx: number
+): HudSheetHeights {
+  const safeViewport = Number.isFinite(viewportHeightPx) ? Math.max(240, viewportHeightPx) : 844;
+  const safeTop = Number.isFinite(hudTopPx) ? Math.max(0, hudTopPx) : 128;
+  const safeBottom = Number.isFinite(hudBottomPx) ? Math.max(0, hudBottomPx) : 68;
+  const freeHeight = Math.max(140, Math.round(safeViewport - safeTop - safeBottom));
+  const collapsed = Math.min(HUD_SHEET_COLLAPSED_HEIGHT_PX, freeHeight);
+  const half = Math.min(
+    freeHeight,
+    Math.max(collapsed + 72, Math.round(freeHeight * 0.5))
+  );
+  return {
+    freeHeight,
+    collapsed,
+    half,
+    full: freeHeight,
+  };
+}
+
+export function getSnapHeightPx(snap: HudSheetSnap, heights: HudSheetHeights): number {
+  switch (snap) {
+    case 'collapsed':
+      return heights.collapsed;
+    case 'half':
+      return heights.half;
+    case 'full':
+      return heights.full;
+  }
+}
+
+export function computeHudSheetTranslateYPx(
+  snap: HudSheetSnap,
+  heights: HudSheetHeights,
+  dragDeltaY = 0
+): number {
+  const targetHeight = getSnapHeightPx(snap, heights);
+  const baseTranslateY = Math.max(0, heights.full - targetHeight);
+  const minTranslate = 0;
+  const maxTranslate = Math.max(0, heights.full - heights.collapsed);
+  return Math.min(maxTranslate, Math.max(minTranslate, baseTranslateY + dragDeltaY));
+}
+
+export function resolveNextSnapOnTitleTap(current: HudSheetSnap): HudSheetSnap {
+  if (current === 'collapsed') return 'half';
+  if (current === 'half') return 'full';
+  return 'collapsed';
+}
+
+export function resolveNextSnapOnDrag(
+  startSnap: HudSheetSnap,
+  deltaY: number,
+  velocityYPxPerMs: number,
+  heights: HudSheetHeights
+): HudSheetSnap {
+  const startHeight = getSnapHeightPx(startSnap, heights);
+  const projectedHeight = Math.min(
+    heights.full,
+    Math.max(heights.collapsed, startHeight - deltaY - velocityYPxPerMs * 110)
+  );
+
+  const candidates: Array<{ snap: HudSheetSnap; height: number }> = [
+    { snap: 'collapsed', height: heights.collapsed },
+    { snap: 'half', height: heights.half },
+    { snap: 'full', height: heights.full },
+  ];
+
+  let best = candidates[0];
+  let bestDist = Infinity;
+  for (const c of candidates) {
+    const d = Math.abs(c.height - projectedHeight);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best.snap;
+}
+
+export function getHudPanelTransitionMs(reducedMotion: boolean): number {
+  return reducedMotion ? 0 : HUD_PANEL_TRANSITION_MS;
+}
+
+/**
+ * Resolves which single panel ID should be expanded below 1024 px.
+ * When new panel IDs appear, the most recently opened non-telemetry panel (or newly added panel)
+ * automatically becomes active and all other open panels shrink to clickable chips.
+ */
+export function resolveNextActivePanelId(params: {
+  openIds: string[];
+  prevOpenIds: string[];
+  currentActiveId: string | null;
+}): string | null {
+  const { openIds, prevOpenIds, currentActiveId } = params;
+  if (openIds.length === 0) return null;
+
+  const prevSet = new Set(prevOpenIds);
+  const newlyOpened = openIds.filter((id) => !prevSet.has(id));
+  if (newlyOpened.length > 0) {
+    const nonTelemetryNew = newlyOpened.filter((id) => id !== 'telemetry');
+    return nonTelemetryNew.length > 0
+      ? nonTelemetryNew[nonTelemetryNew.length - 1]
+      : newlyOpened[newlyOpened.length - 1];
+  }
+
+  if (currentActiveId && openIds.includes(currentActiveId)) {
+    return currentActiveId;
+  }
+
+  // Prefer keeping telemetry or first available open panel when active panel closes
+  if (openIds.includes('telemetry')) return 'telemetry';
+  return openIds[0];
+}

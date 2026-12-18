@@ -923,7 +923,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
   return (
     <section
       aria-label="Planetary Scale Comparison Overlay"
-      className="pointer-events-auto fixed top-[96px] lg:top-[60px] left-1/2 -translate-x-1/2 z-30 w-[min(780px,calc(100vw-1.25rem))] rounded-xl border border-cyan-400/40 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+      className="pointer-events-auto fixed top-[var(--hud-top,94px)] left-1/2 -translate-x-1/2 z-30 w-[min(780px,calc(100vw-1.25rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,94px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-cyan-400/40 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden"
     >
       {/* Header Bar */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
@@ -1026,7 +1026,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
       </div>
 
       {!collapsed && (
-        <div className="max-h-[calc(100dvh-205px)] lg:max-h-[calc(100vh-190px)] overflow-y-auto orrery-scroll">
+        <div className="min-h-0 flex-1 overflow-y-auto orrery-scroll">
           {/* Body Selectors + Quick Presets */}
           <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
             <div className="flex flex-wrap items-center gap-2">

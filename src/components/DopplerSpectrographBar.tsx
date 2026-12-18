@@ -47,9 +47,12 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
   return (
     <aside
       aria-label="Live Doppler Shift Spectrograph"
-      className={`pointer-events-auto fixed left-3 sm:left-4 z-20 w-[min(320px,calc(100vw-24px))] rounded-xl border border-slate-700/85 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl px-3.5 py-2.5 transition-[bottom] duration-200 ${
-        dockCollapsed ? 'bottom-12' : 'bottom-[154px] lg:bottom-12'
-      }`}
+      style={{
+        bottom: dockCollapsed
+          ? 'calc(var(--hud-bottom, 48px) + 8px)'
+          : 'calc(var(--hud-bottom, 68px) + 8px)',
+      }}
+      className="pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-20 w-[min(320px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] rounded-xl border border-slate-700/85 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl px-3.5 py-2.5 transition-[bottom] duration-200"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">

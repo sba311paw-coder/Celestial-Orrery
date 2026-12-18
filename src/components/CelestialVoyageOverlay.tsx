@@ -26,6 +26,7 @@ import {
   VOYAGE_CHAPTERS,
   VoyageShareScope,
 } from '../data/celestialVoyage';
+import { useHudContainer } from './HudContainerContext';
 
 interface CelestialVoyageOverlayProps {
   currentStopIndex: number;
@@ -83,6 +84,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
   onExploreCurrentView,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [itineraryOpen, setItineraryOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [showQr, setShowQr] = useState(false);
@@ -160,10 +162,14 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
   return (
     <aside
       aria-label="A Celestial Voyage Guided Tour"
-      className="pointer-events-auto w-[340px] sm:w-[376px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[376px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden'
+      }
     >
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 bg-[#070b14]">
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 bg-[#070b14]/98 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Compass className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
@@ -218,7 +224,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
       </div>
 
       {/* Dwell Auto-Advance Progress Line */}
-      <div className="h-[2px] w-full bg-slate-900 overflow-hidden" aria-hidden="true">
+      <div className="h-[2px] w-full bg-slate-900 overflow-hidden shrink-0" aria-hidden="true">
         <div
           className="h-full bg-cyan-400 transition-[width] duration-150 ease-linear"
           style={{
@@ -226,6 +232,8 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
           }}
         />
       </div>
+
+      <div className={inSheet ? 'flex flex-col' : 'flex-1 min-h-0 overflow-y-auto orrery-scroll'}>
 
       {/* Collapsible Share Voyage Drawer */}
       {shareOpen && (
@@ -569,6 +577,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
           })}
         </div>
       )}
+      </div>
     </aside>
   );
 };

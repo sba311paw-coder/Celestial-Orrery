@@ -17,6 +17,7 @@ import {
   INTERIOR_MODEL_DISCLAIMER,
   InteriorConfidence,
 } from '../data/planetaryInteriors';
+import { useHudContainer } from './HudContainerContext';
 
 interface PlanetInteriorOverlayProps {
   planet: CelestialBodyData;
@@ -61,8 +62,10 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
   onStartJourney,
   onChangeJourneyStep,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
   const [pinnedLayerId, setPinnedLayerId] = useState<string | null>(null);
+  const effectiveCollapsed = inSheet ? false : collapsed;
 
   const profile = useMemo(() => buildPlanetaryInteriorProfile(planet), [planet]);
 
@@ -124,10 +127,14 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
   return (
     <section
       aria-label={`${planet.name} interior cross-section guide`}
-      className="pointer-events-auto w-[290px] sm:w-[320px] rounded-xl border border-slate-800/95 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(290px,100%)] sm:w-[320px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-800/95 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden'
+      }
     >
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-800/90">
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-800/90 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <div className="min-w-0">
@@ -169,23 +176,25 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand interior layers' : 'Collapse interior layers'}
-            className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            {collapsed ? (
-              <ChevronDown className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronUp className="w-3.5 h-3.5" />
-            )}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand interior layers' : 'Collapse interior layers'}
+              className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              {effectiveCollapsed ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="p-3 space-y-2.5">
+      {!effectiveCollapsed && (
+        <div className={`p-3 space-y-2.5 ${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}`}>
           {/* Guided "Journey inside" Launcher or Active Stepper */}
           {onStartJourney && onChangeJourneyStep && (
             journeyActive && journeyLayer ? (

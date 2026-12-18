@@ -14,6 +14,7 @@ import {
 } from '../data/resonanceChains';
 import { RESONANCE_MAP_LEGEND_ITEMS } from '../data/resonances';
 import { StarSystemData } from '../data/systems';
+import { useHudContainer } from './HudContainerContext';
 
 interface ResonanceChainOverlayProps {
   system: StarSystemData;
@@ -55,7 +56,9 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
   onSelectSystem,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
 
   const analysis = useMemo(() => buildSystemResonanceChains(system, 2.2), [system]);
   const visibleLinks = useMemo(
@@ -80,7 +83,11 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
   return (
     <aside
       aria-label="Orbital Resonance Chains interactive overlay"
-      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[368px] flex flex-col rounded-xl border border-emerald-500/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[368px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-emerald-500/45 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden'
+      }
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
@@ -106,14 +113,16 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand resonance chains panel' : 'Collapse resonance chains panel'}
-            className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand resonance chains panel' : 'Collapse resonance chains panel'}
+              className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -125,8 +134,8 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="overflow-y-auto orrery-scroll max-h-[54vh] p-3.5 space-y-3">
+      {!effectiveCollapsed && (
+        <div className={`p-3.5 space-y-3 ${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}`}>
           {/* Filter Row & Harmonic Legend */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-950/80 p-0.5">

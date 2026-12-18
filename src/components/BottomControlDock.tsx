@@ -179,6 +179,8 @@ interface BottomControlDockProps {
   onToggleCustomBodies?: () => void;
   usingHorizonsPositions?: boolean;
   horizonsRangeLabel?: string;
+  dockWrapMeasureRef?: React.RefObject<HTMLDivElement | null>;
+  dockTabMeasureRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
@@ -235,6 +237,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleCustomBodies,
   usingHorizonsPositions = false,
   horizonsRangeLabel = '2026-01-01 – 2029-01-01',
+  dockWrapMeasureRef,
+  dockTabMeasureRef,
 }) => {
   const [fastTravelOpen, setFastTravelOpen] = useState(false);
   const [fastTravelScope, setFastTravelScope] = useState<'current' | 'all'>('current');
@@ -2267,14 +2271,23 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         style={dockCollapsed ? { clipPath: 'inset(-28px -32px 0px -32px)' } : undefined}
       >
       <div
-        ref={dockSpringWrapRef}
+        ref={(node) => {
+          dockSpringWrapRef.current = node;
+          if (dockWrapMeasureRef) dockWrapMeasureRef.current = node;
+        }}
         data-dock-state={dockCollapsed ? 'collapsed' : 'expanded'}
         className={`pb-1.5 sm:pb-2 hud-dock-spring ${
           dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
         }`}
       >
       {/* Collapse / Expand Tab */}
-      <div ref={dockTabRowRef} className="flex justify-center">
+      <div
+        ref={(node) => {
+          dockTabRowRef.current = node;
+          if (dockTabMeasureRef) dockTabMeasureRef.current = node;
+        }}
+        className="flex justify-center"
+      >
         <button
           type="button"
           onClick={onToggleDockCollapsed}

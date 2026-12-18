@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { ArrowRight, Eclipse, ScrollText, Timer, X } from 'lucide-react';
 import { ActiveEclipseTelemetry, OrbitalEvent } from '../data/orbitalEvents';
+import { useHudContainer } from './HudContainerContext';
 
 interface LiveEclipsePanelProps {
   systemLabel: string;
@@ -48,6 +49,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
   onOpenTransitLog,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const liveEclipses = useMemo(
     () => activeEclipses.filter((e) => e.status !== 'imminent'),
     [activeEclipses]
@@ -73,7 +75,11 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
   return (
     <section
       aria-label="Live Eclipse Telemetry Monitor"
-      className="pointer-events-auto w-full rounded-xl border border-amber-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-amber"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[360px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-amber-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-amber'
+      }
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
@@ -99,7 +105,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
       </div>
 
       {/* Live & Imminent Eclipses */}
-      <div className="max-h-[300px] overflow-y-auto orrery-scroll divide-y divide-slate-800/80">
+      <div className={`${inSheet ? '' : 'flex-1 min-h-0 overflow-y-auto orrery-scroll'} divide-y divide-slate-800/80`}>
         <div className="p-3 space-y-2">
           <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
             <span>Active Now</span>

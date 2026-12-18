@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { BeltAsteroidProfile } from '../data/asteroidBeltCatalog';
 import { formatAsteroidShapeLine } from '../data/nasa3dResources';
+import { useHudContainer } from './HudContainerContext';
 
 interface BeltAsteroidInspectorCardProps {
   asteroid: BeltAsteroidProfile;
@@ -35,6 +36,7 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
   onRecenter,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [showInterior, setShowInterior] = useState(closeUp);
   const [selectedLayerId, setSelectedLayerId] = useState<string>(
     asteroid.interiorLayers[0]?.id ?? ''
@@ -60,7 +62,11 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
   return (
     <aside
       aria-label={`Asteroid inspector for ${asteroid.name}`}
-      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[372px] max-h-[60dvh] lg:max-h-[calc(100vh-220px)] flex flex-col rounded-xl border border-cyan-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[372px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-cyan-400/45 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel'
+      }
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
@@ -108,7 +114,7 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
       </div>
 
       {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto orrery-scroll p-3.5 space-y-3">
+      <div className={`${inSheet ? '' : 'flex-1 min-h-0 overflow-y-auto orrery-scroll'} p-3.5 space-y-3`}>
         {/* Quick Actions: Fly Close / Go Inside + Recenter */}
         <div className="grid grid-cols-2 gap-1.5">
           <button

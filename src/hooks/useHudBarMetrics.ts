@@ -1,0 +1,142 @@
+import { RefObject, useEffect, useLayoutEffect, useState } from 'react';
+import { getHudLayout, HudLayoutMode } from '../data/hudLayout';
+import { prefersReducedMotionMedia } from '../data/overlayTransition';
+
+export interface HudBarMetrics {
+  hudTopPx: number;
+  hudBottomPx: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  layoutMode: HudLayoutMode;
+  reducedMotion: boolean;
+}
+
+interface UseHudBarMetricsOptions {
+  topBarsRef: RefObject<HTMLElement | null>;
+  dockWrapRef: RefObject<HTMLElement | null>;
+  dockTabRef: RefObject<HTMLElement | null>;
+  tickerRef: RefObject<HTMLElement | null>;
+  dockCollapsed: boolean;
+  surfaceWalkActive?: boolean;
+}
+
+const DEFAULT_HUD_TOP_DESKTOP = 94;
+const DEFAULT_HUD_TOP_COMPACT = 128;
+const DEFAULT_HUD_BOTTOM_EXPANDED = 160;
+const DEFAULT_HUD_BOTTOM_COLLAPSED = 68;
+
+/**
+ * Observes the real rendered height of the top bars (header + breadcrumb bar)
+ * and bottom bars (dock + event ticker) via ResizeObserver and publishes
+ * `--hud-top` and `--hud-bottom` CSS custom properties on `document.documentElement`.
+ */
+export function useHudBarMetrics({
+  topBarsRef,
+  dockWrapRef,
+  dockTabRef,
+  tickerRef,
+  dockCollapsed,
+  surfaceWalkActive = false,
+}: UseHudBarMetricsOptions): HudBarMetrics {
+  const [metrics, setMetrics] = useState<HudBarMetrics>(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    return {
+      hudTopPx: vw >= 1420 ? DEFAULT_HUD_TOP_DESKTOP : DEFAULT_HUD_TOP_COMPACT,
+      hudBottomPx: dockCollapsed ? DEFAULT_HUD_BOTTOM_COLLAPSED : DEFAULT_HUD_BOTTOM_EXPANDED,
+      viewportWidth: vw,
+      viewportHeight: vh,
+      layoutMode: getHudLayout(vw).mode,
+      reducedMotion: prefersReducedMotionMedia(),
+    };
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => {
+      setMetrics((prev) =>
+        prev.reducedMotion === mq.matches ? prev : { ...prev, reducedMotion: mq.matches }
+      );
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const measure = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const layoutMode = getHudLayout(vw).mode;
+
+      const topBarsEl = topBarsRef.current;
+      const topBarsHeight = topBarsEl ? Math.ceil(topBarsEl.offsetHeight) : 0;
+      const nextTop =
+        topBarsHeight > 0
+          ? topBarsHeight + 8
+          : vw >= 1420
+            ? DEFAULT_HUD_TOP_DESKTOP
+            : DEFAULT_HUD_TOP_COMPACT;
+
+      const tickerEl = tickerRef.current;
+      const dockWrapEl = dockWrapRef.current;
+      const dockTabEl = dockTabRef.current;
+
+      const tickerH = tickerEl ? Math.ceil(tickerEl.offsetHeight) : 36;
+      const dockH = dockCollapsed
+        ? (dockTabEl ? Math.ceil(dockTabEl.offsetHeight) + 8 : 34)
+        : dockWrapEl
+          ? Math.ceil(dockWrapEl.offsetHeight)
+          : 116;
+
+      const nextBottom = tickerH + dockH + 8;
+
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty('--hud-top', `${nextTop}px`);
+      rootStyle.setProperty('--hud-bottom', `${nextBottom}px`);
+
+      setMetrics((prev) => {
+        if (
+          prev.hudTopPx === nextTop &&
+          prev.hudBottomPx === nextBottom &&
+          prev.viewportWidth === vw &&
+          prev.viewportHeight === vh &&
+          prev.layoutMode === layoutMode
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          hudTopPx: nextTop,
+          hudBottomPx: nextBottom,
+          viewportWidth: vw,
+          viewportHeight: vh,
+          layoutMode,
+        };
+      });
+    };
+
+    measure();
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null;
+
+    if (observer) {
+      if (topBarsRef.current) observer.observe(topBarsRef.current);
+      if (dockWrapRef.current) observer.observe(dockWrapRef.current);
+      if (dockTabRef.current) observer.observe(dockTabRef.current);
+      if (tickerRef.current) observer.observe(tickerRef.current);
+    }
+
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [topBarsRef, dockWrapRef, dockTabRef, tickerRef, dockCollapsed, surfaceWalkActive]);
+
+  return metrics;
+}

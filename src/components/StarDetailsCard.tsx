@@ -32,7 +32,8 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose 
   return (
     <aside
       aria-label={`Star details: ${star.displayName}`}
-      className="fixed bottom-20 left-4 z-30 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-700/80 bg-[#070b14]/95 shadow-2xl shadow-black/60 text-slate-100 pointer-events-auto"
+      style={{ bottom: 'calc(var(--hud-bottom, 68px) + 12px)' }}
+      className="fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-30 w-72 max-w-[calc(100vw-2rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] rounded-xl border border-slate-700/80 bg-[#070b14]/97 shadow-2xl shadow-black/60 text-slate-100 pointer-events-auto"
     >
       <div className="flex items-start justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
         <div className="flex items-center gap-2 min-w-0">

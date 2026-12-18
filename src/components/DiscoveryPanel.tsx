@@ -26,6 +26,7 @@ import {
   MAX_RECENT_SEARCHES,
   RecentSearchEntry,
 } from '../data/recentSearches';
+import { useHudContainer } from './HudContainerContext';
 
 interface DiscoveryPanelProps {
   catalog: DiscoveryCatalog;
@@ -94,7 +95,9 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
   onClearRecentSearches,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
   const [recentSidebarOpen, setRecentSidebarOpen] = useState(true);
 
   const highlightedSystemCount = catalog.systemSummaries.filter((s) => s.matchingCount > 0).length;
@@ -123,11 +126,15 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
   return (
     <aside
       aria-label="Habitable Zone Discovery Mode"
-      className={`pointer-events-auto max-h-[48dvh] lg:max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-emerald-500/40 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden transition-[width] duration-150 hud-shimmer-panel hud-shimmer-emerald ${
-        !collapsed && recentSidebarOpen
-          ? 'w-[min(332px,calc(100vw-1.5rem))] sm:w-[524px]'
-          : 'w-[min(316px,calc(100vw-1.5rem))] sm:w-[348px]'
-      }`}
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : `@container pointer-events-auto max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-emerald-500/40 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden transition-[width] duration-150 hud-shimmer-panel hud-shimmer-emerald ${
+              !effectiveCollapsed && recentSidebarOpen
+                ? 'w-[min(524px,100%)]'
+                : 'w-[min(348px,100%)]'
+            }`
+      }
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
@@ -150,7 +157,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          {!collapsed && (
+          {!effectiveCollapsed && (
             <button
               type="button"
               aria-pressed={recentSidebarOpen}
@@ -184,14 +191,16 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand Discovery Mode panel' : 'Collapse Discovery Mode panel'}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand Discovery Mode panel' : 'Collapse Discovery Mode panel'}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -204,13 +213,13 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="flex flex-col sm:flex-row min-h-0 flex-1 overflow-hidden">
+      {!effectiveCollapsed && (
+        <div className="flex flex-col @md:flex-row min-h-0 flex-1 overflow-hidden">
           {/* Recent Searches Sidebar */}
           {recentSidebarOpen && (
             <section
               aria-label="Recent searches"
-              className="sm:w-[178px] shrink-0 border-b sm:border-b-0 sm:border-r border-slate-800/90 bg-[#070b14] flex flex-col min-h-0 max-h-[156px] sm:max-h-none"
+              className="@md:w-[178px] shrink-0 border-b @md:border-b-0 @md:border-r border-slate-800/90 bg-[#070b14] flex flex-col min-h-0 max-h-[156px] @md:max-h-none"
             >
               <div className="flex items-center justify-between gap-1.5 px-3 py-2 border-b border-slate-800/80 shrink-0">
                 <div className="flex items-center gap-1.5 min-w-0">

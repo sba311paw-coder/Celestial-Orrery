@@ -86,6 +86,7 @@ import { getNasaSupernovaAssetByLandmarkId } from '../data/nasa3dResources';
 import { BlackHoleCloseUpModal } from './BlackHoleCloseUpModal';
 import { GalaxyRealImagesStrip } from './GalaxyRealImagesStrip';
 import { RealAstronomyPhotoCard } from './RealAstronomyPhotoCard';
+import { useHudContainer } from './HudContainerContext';
 
 const SIMBAD_QUICK_EXAMPLES = ['NGC 1275', '3C 273', 'Abell 2218', 'Betelgeuse'] as const;
 
@@ -642,7 +643,9 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   onOpenBeyondGalaxies,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
   const [simbadOpen, setSimbadOpen] = useState(false);
   const [simbadQuery, setSimbadQuery] = useState('');
   const [simbadLoading, setSimbadLoading] = useState(false);
@@ -785,7 +788,11 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
   return (
     <aside
       aria-label="Galaxy and Local Group Navigator"
-      className="pointer-events-auto w-[min(340px,calc(100vw-1.5rem))] sm:w-[384px] max-h-[52dvh] lg:max-h-[calc(100vh-236px)] flex flex-col rounded-xl border border-violet-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-violet"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[384px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-violet-400/45 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-violet'
+      }
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
@@ -860,14 +867,16 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand Galaxy panel' : 'Collapse Galaxy panel'}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand Galaxy panel' : 'Collapse Galaxy panel'}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -880,8 +889,8 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="flex flex-col min-h-0 flex-1 overflow-y-auto orrery-scroll">
+      {!effectiveCollapsed && (
+        <div className={`flex flex-col ${inSheet ? '' : 'min-h-0 flex-1 overflow-y-auto orrery-scroll'}`}>
           {/* Cosmic Scale Switcher + Return to Solar System */}
           <div className="p-3.5 space-y-2.5 border-b border-slate-800/80 shrink-0">
             <div

@@ -75,7 +75,7 @@ const NotificationToastItem: React.FC<NotificationToastItemProps> = ({
       aria-live="polite"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`pointer-events-auto relative overflow-hidden rounded-lg border border-slate-800/95 bg-[#0a0f1c]/96 shadow-xl transition-all duration-200 ${
+      className={`pointer-events-auto relative overflow-hidden rounded-lg border border-slate-800/95 bg-[#0a0f1c]/97 shadow-xl transition-all duration-200 ${
         closing
           ? 'opacity-0 translate-y-1.5 pointer-events-none'
           : 'resonance-toast-enter opacity-100 translate-y-0'
@@ -524,9 +524,14 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
     <section
       aria-label="Transit orbit alerts, orbital resonance, and Lagrange stability notifications"
       aria-hidden={zenMode}
-      className={`pointer-events-none fixed right-3 sm:right-6 z-30 flex flex-col gap-1.5 w-[min(332px,calc(100vw-1.5rem))] zen-hud-layer ${
-        dockCollapsed ? 'bottom-12' : 'bottom-[196px] sm:bottom-[192px]'
-      } ${zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'}`}
+      style={{
+        bottom: dockCollapsed
+          ? 'calc(var(--hud-bottom, 48px) + 8px)'
+          : 'calc(var(--hud-bottom, 68px) + 8px)',
+      }}
+      className={`pointer-events-none fixed right-[max(0.75rem,env(safe-area-inset-right,0px))] sm:right-[max(1.5rem,env(safe-area-inset-right,0px))] z-30 flex flex-col gap-1.5 w-[min(332px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] zen-hud-layer ${
+        zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'
+      }`}
     >
       {transitAlerts.map((item) => (
         <TransitAlertToastItem

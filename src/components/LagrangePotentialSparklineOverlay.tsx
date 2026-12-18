@@ -27,6 +27,7 @@ import {
   DEFAULT_LAGRANGE_GLOW_INTENSITY,
   LagrangeThresholdEntryEvent,
 } from '../data/lagrangeNotifications';
+import { useHudContainer } from './HudContainerContext';
 
 export interface LagrangePotentialSparklineOverlayProps {
   system: StarSystemData;
@@ -141,9 +142,11 @@ export const LagrangePotentialSparklineOverlay: React.FC<
   onOpenPotentialSurface,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const clampedGlow = clampLagrangeGlowIntensity(crossingGlowIntensity);
   const glowOpacity = Math.min(1.25, Math.pow(clampedGlow, 0.72));
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
   const [selectedPlanetId, setSelectedPlanetId] = useState<string>('');
   const [selectedPointId, setSelectedPointId] = useState<LagrangeTargetId>('L2');
   const [signalMode, setSignalMode] = useState<SparklineSignalMode>('nbody');
@@ -322,14 +325,18 @@ export const LagrangePotentialSparklineOverlay: React.FC<
   return (
     <aside
       aria-label="L1 to L5 Lagrange potential 100-orbit time evolution sparklines"
-      className="pointer-events-auto w-[348px] sm:w-[396px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-800/95 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden flex flex-col"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(348px,100%)] sm:w-[396px] max-w-full rounded-xl border border-slate-800/95 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))]'
+      }
     >
       {/* Header Bar */}
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <TrendingUp className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
-            <h2 className="font-display text-xs sm:text-[13px] font-semibold text-white truncate leading-tight">
+            <h2 className="font-display text-xs @xs:text-[13px] font-semibold text-white truncate leading-tight">
               L1–L5 Potential History
             </h2>
             <p className="font-mono-tabular text-[10px] text-slate-400 truncate leading-tight mt-0.5">
@@ -347,15 +354,17 @@ export const LagrangePotentialSparklineOverlay: React.FC<
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand L1–L5 potential history' : 'Collapse L1–L5 potential history'}
-            title={collapsed ? 'Expand' : 'Collapse'}
-            className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70"
-          >
-            {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand L1–L5 potential history' : 'Collapse L1–L5 potential history'}
+              title={effectiveCollapsed ? 'Expand' : 'Collapse'}
+              className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70"
+            >
+              {effectiveCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -368,8 +377,8 @@ export const LagrangePotentialSparklineOverlay: React.FC<
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="max-h-[calc(100dvh-235px)] lg:max-h-[calc(100vh-265px)] overflow-y-auto orrery-scroll">
+      {!effectiveCollapsed && (
+        <div className={inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}>
           {/* Controls Strip: Target Planet + Signal Isolation Toggle */}
           <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/80 bg-slate-950/60">
             <div className="flex items-center gap-1.5 min-w-0">

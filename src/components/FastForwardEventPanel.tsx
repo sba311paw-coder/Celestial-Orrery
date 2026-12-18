@@ -87,7 +87,10 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
     <section
       role="dialog"
       aria-label="Fast Forward to Orbital Event"
-      className="pointer-events-auto fixed bottom-12 left-3 sm:left-4 z-40 w-[min(430px,calc(100vw-24px))] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
+      style={{
+        bottom: 'calc(var(--hud-bottom, 68px) + 8px)',
+      }}
+      className="pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-40 w-[min(430px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-16px)] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
@@ -289,7 +292,7 @@ export const FastForwardWarpHud: React.FC<FastForwardWarpHudProps> = ({
     <div
       role="status"
       aria-label="Fast forwarding to orbital event"
-      className="pointer-events-auto fixed top-[132px] lg:top-[92px] left-1/2 -translate-x-1/2 z-30 max-w-[94vw] rounded-xl border border-cyan-400/60 bg-[#0a0f1c]/96 shadow-2xl overflow-hidden"
+      className="pointer-events-auto fixed top-[var(--hud-top,128px)] left-1/2 -translate-x-1/2 z-30 max-w-[94vw] rounded-xl border border-cyan-400/60 bg-[#0a0f1c]/97 shadow-2xl overflow-hidden"
     >
       <div className="flex items-center gap-2.5 px-3.5 py-2">
         <FastForward className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />

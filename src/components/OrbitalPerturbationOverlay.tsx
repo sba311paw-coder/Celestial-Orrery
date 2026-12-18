@@ -17,6 +17,7 @@ import {
   PerturbationSample,
 } from '../data/orbitalPerturbations';
 import { StarSystemData } from '../data/systems';
+import { useHudContainer } from './HudContainerContext';
 
 export interface OrbitalPerturbationOverlayProps {
   system: StarSystemData;
@@ -99,7 +100,9 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
   onSelectBody,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
   const [selectedPlanetId, setSelectedPlanetId] = useState<string>(() =>
     pickDefaultPlanetId(system, focusedBodyId)
   );
@@ -334,7 +337,11 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
   return (
     <section
       aria-label="N-body and J2 orbital perturbation variance panel"
-      className="pointer-events-auto w-[348px] sm:w-[404px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-full"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(348px,100%)] sm:w-[404px] max-w-full rounded-xl border border-slate-800/90 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))]'
+      }
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
@@ -350,18 +357,20 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand perturbation panel' : 'Collapse perturbation panel'}
-            className="p-1.5 rounded-md border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
-          >
-            {collapsed ? (
-              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-            )}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand perturbation panel' : 'Collapse perturbation panel'}
+              className="p-1.5 rounded-md border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+            >
+              {effectiveCollapsed ? (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -373,8 +382,8 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="overflow-y-auto orrery-scroll px-3.5 py-3 space-y-3">
+      {!effectiveCollapsed && (
+        <div className={`${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1 '}px-3.5 py-3 space-y-3`}>
           {/* Planet selector + Rolling orbit window */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0 flex-1">

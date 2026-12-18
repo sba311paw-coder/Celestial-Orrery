@@ -23,6 +23,7 @@ import {
 } from '../data/starClusterCatalog';
 import { StarClusterBubbleChart } from './StarClusterBubbleChart';
 import { RealAstronomyPhotoCard } from './RealAstronomyPhotoCard';
+import { useHudContainer } from './HudContainerContext';
 
 interface StarClusterPanelProps {
   originSystemName: string;
@@ -69,7 +70,9 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
   onJumpToSystem,
   onClose,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
 
   const selectedNode = selectedStarId
     ? allNodes.find((n) => n.star.id === selectedStarId && !n.isCurrentOrigin) ?? null
@@ -85,7 +88,11 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
   return (
     <aside
       aria-label="Star Cluster View Navigator"
-      className="pointer-events-auto w-[min(318px,calc(100vw-1.5rem))] sm:w-[356px] max-h-[45dvh] lg:max-h-[calc(100vh-250px)] flex flex-col rounded-xl border border-indigo-400/45 bg-[#0a0f1c]/95 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-indigo"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(318px,100%)] sm:w-[356px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-indigo-400/45 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-indigo'
+      }
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/90 shrink-0">
@@ -117,14 +124,16 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand Star Cluster panel' : 'Collapse Star Cluster panel'}
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand Star Cluster panel' : 'Collapse Star Cluster panel'}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -137,8 +146,8 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="flex flex-col min-h-0 flex-1 overflow-y-auto orrery-scroll">
+      {!effectiveCollapsed && (
+        <div className={`flex flex-col ${inSheet ? '' : 'min-h-0 flex-1 overflow-y-auto orrery-scroll'}`}>
           {/* Search, Filters & 3D Layer Sub-Toggles */}
           <div className="p-3.5 space-y-2.5 border-b border-slate-800/80 shrink-0">
             {/* Search Input */}

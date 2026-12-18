@@ -7,6 +7,14 @@
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --hud-top: 128px;
+    --hud-bottom: 68px;
+  }
+
+  @media (min-width: 1420px) {
+    :root {
+      --hud-top: 94px;
+    }
   }
 
   html,
@@ -394,31 +402,31 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
 .telemetry-card-expanded {
   --tc-tx: 0px;
   --tc-scale: 1;
-  background-color: rgba(10, 15, 28, 0.90);
+  background-color: rgba(10, 15, 28, 0.97);
   transform: translate3d(0, 0, 0) scale(1);
   box-shadow:
     0 24px 48px -12px rgba(2, 6, 23, 0.78),
     0 0 0 1px rgba(148, 163, 184, 0.08) inset;
   transition:
-    background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 320ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 260ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .telemetry-card-collapsed {
   --tc-tx: -4px;
   --tc-scale: 0.99;
-  background-color: rgba(10, 15, 28, 0.84);
+  background-color: rgba(10, 15, 28, 0.96);
   transform: translate3d(-4px, 0, 0) scale(0.99);
   box-shadow:
     0 10px 24px -8px rgba(2, 6, 23, 0.55),
     0 0 0 1px rgba(148, 163, 184, 0.06) inset;
   transition:
-    background-color 260ms cubic-bezier(0.4, 0, 0.2, 1),
-    transform 260ms cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 260ms cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 220ms cubic-bezier(0.4, 0, 0.2, 1);
+    background-color 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .telemetry-card-enter {
@@ -1048,6 +1056,27 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   animation: telescope-photo-drift 22s ease-in-out infinite;
 }
 
+/* Phone Bottom Sheet & Single-Panel Chip Swap Transitions (200 ms, compositor-only) */
+.hud-sheet-surface {
+  will-change: transform, opacity;
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hud-sheet-surface-dragging {
+  transition: none !important;
+}
+
+.hud-panel-chip {
+  will-change: transform, opacity;
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orrery-ticker-track,
   .eclipse-imminent-pulse,
@@ -1097,6 +1126,9 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   .zen-hud-hidden,
   .hud-presence-panel,
   .hud-presence-grid,
+  .hud-sheet-surface,
+  .hud-panel-chip,
+  .hud-sheet-chip-row,
   .telemetry-card-shell,
   .telemetry-card-expanded,
   .telemetry-card-collapsed,

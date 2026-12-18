@@ -7,6 +7,7 @@ import {
 } from '../data/orbitalEvents';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
 import { MiniTransitLightCurve } from './MiniTransitLightCurve';
+import { useHudContainer } from './HudContainerContext';
 
 interface MoonPhasesPanelProps {
   system: StarSystemData;
@@ -172,7 +173,9 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
   onSelectPlanet,
   onSetTimeScale,
 }) => {
+  const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState(false);
+  const effectiveCollapsed = inSheet ? false : collapsed;
   const [readoutHeld, setReadoutHeld] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
 
@@ -239,7 +242,11 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
       aria-label={`${planet.name} Moon Phases`}
       onPointerEnter={() => setIsHovered(true)}
       onPointerLeave={() => setIsHovered(false)}
-      className="pointer-events-auto w-[280px] sm:w-[316px] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/92 text-slate-100 shadow-2xl overflow-hidden min-h-0 hud-shimmer-panel"
+      className={
+        inSheet
+          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          : '@container pointer-events-auto w-[min(280px,100%)] sm:w-[316px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-800/90 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden min-h-0 hud-shimmer-panel'
+      }
     >
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/80 shrink-0">
@@ -266,7 +273,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {!collapsed && isPlaying && (
+          {!effectiveCollapsed && isPlaying && (
             <button
               type="button"
               onClick={() => setReadoutHeld((h) => !h)}
@@ -287,20 +294,22 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand Moon Phases panel' : 'Collapse Moon Phases panel'}
-            title={collapsed ? 'Expand Moon Phases' : 'Collapse Moon Phases'}
-            className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer shrink-0"
-          >
-            {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={effectiveCollapsed ? 'Expand Moon Phases panel' : 'Collapse Moon Phases panel'}
+              title={effectiveCollapsed ? 'Expand Moon Phases' : 'Collapse Moon Phases'}
+              className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer shrink-0"
+            >
+              {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            </button>
+          )}
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="p-3.5 space-y-3 overflow-y-auto orrery-scroll min-h-0">
+      {!effectiveCollapsed && (
+        <div className={`p-3.5 space-y-3 ${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}`}>
           {(isHighMoonSpeed || readoutHeld || isHovered) && isPlaying && (
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-800/85 bg-[#060a14]/90 text-[10.5px] text-slate-300">
               <span className="truncate">
