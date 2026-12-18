@@ -12,6 +12,8 @@ interface SoundscapeControlProps {
   settings: SoundscapeSettings;
   focusedBodyId?: string | null;
   focusedMoonId?: string | null;
+  compact?: boolean;
+  variant?: 'header' | 'menu';
   onToggleMaster: () => void;
   onChangeVolume: (volume: number) => void;
   onToggleLayer: (layer: SoundscapeLayerKey) => void;
@@ -23,6 +25,8 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
   settings,
   focusedBodyId = null,
   focusedMoonId = null,
+  compact = false,
+  variant = 'header',
   onToggleMaster,
   onChangeVolume,
   onToggleLayer,
@@ -36,7 +40,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
   const isAudible = settings.enabled && activeLayerCount > 0 && settings.masterVolume > 0;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || variant === 'menu') return;
     const handleOutsideClick = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setOpen(false);
@@ -53,53 +57,88 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
       document.removeEventListener('mousedown', handleOutsideClick);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, variant]);
 
   const volumePercent = Math.round(settings.masterVolume * 100);
 
   return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label={
-          isAudible
-            ? `Natural Space Soundscape active (${activeLayerCount} of ${SOUNDSCAPE_LAYERS.length} real recordings). Click to adjust soundscape toggles.`
-            : 'Natural Space Soundscape muted. Click to enable authentic spacecraft recordings.'
-        }
-        title={
-          isAudible
-            ? `Natural Space Soundscape On (${activeLayerCount}/${SOUNDSCAPE_LAYERS.length} real recordings · ${volumePercent}%)`
-            : 'Natural Space Soundscape Muted — Authentic NASA & ESA recordings only'
-        }
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-          isAudible
-            ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 hover:bg-teal-500/30'
-            : open
-              ? 'border-slate-500/90 bg-slate-800/95 text-white'
-              : 'border-slate-700/80 bg-[#0b101d]/90 text-slate-300 hover:text-white hover:border-teal-400/50'
-        }`}
-      >
-        {isAudible ? (
-          <Volume2 className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />
-        ) : (
-          <VolumeX className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-        )}
-        <span className="hidden 2xl:inline whitespace-nowrap">Soundscape</span>
-        {isAudible && (
-          <span className="font-mono-tabular text-[10px] text-teal-200/95">
-            {activeLayerCount}/{SOUNDSCAPE_LAYERS.length}
+    <div ref={containerRef} className={variant === 'menu' ? 'w-full' : 'relative'}>
+      {variant === 'menu' ? (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-expanded={open}
+          aria-label={
+            isAudible
+              ? `Natural Space Soundscape active (${activeLayerCount} of ${SOUNDSCAPE_LAYERS.length} real recordings). Click to adjust soundscape toggles.`
+              : 'Natural Space Soundscape muted. Click to enable authentic spacecraft recordings.'
+          }
+          className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+            isAudible
+              ? 'bg-teal-500/20 text-teal-100 border border-teal-400/50'
+              : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {isAudible ? (
+              <Volume2 className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+            )}
+            <span>Soundscape</span>
           </span>
-        )}
-      </button>
+          <span className="font-mono-tabular text-[10px] text-teal-300/90">
+            {isAudible ? `${activeLayerCount}/${SOUNDSCAPE_LAYERS.length}` : 'Muted'}
+          </span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label={
+            isAudible
+              ? `Natural Space Soundscape active (${activeLayerCount} of ${SOUNDSCAPE_LAYERS.length} real recordings). Click to adjust soundscape toggles.`
+              : 'Natural Space Soundscape muted. Click to enable authentic spacecraft recordings.'
+          }
+          title={
+            isAudible
+              ? `Natural Space Soundscape On (${activeLayerCount}/${SOUNDSCAPE_LAYERS.length} real recordings · ${volumePercent}%)`
+              : 'Natural Space Soundscape Muted — Authentic NASA & ESA recordings only'
+          }
+          className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+            isAudible
+              ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 hover:bg-teal-500/30'
+              : open
+                ? 'border-slate-500/90 bg-slate-800/95 text-white'
+                : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-300 hover:text-white hover:border-teal-400/50'
+          }`}
+        >
+          {isAudible ? (
+            <Volume2 className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />
+          ) : (
+            <VolumeX className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+          )}
+          {!compact && <span className="hidden 2xl:inline whitespace-nowrap">Soundscape</span>}
+          {isAudible && (
+            <span className="font-mono-tabular text-[10px] text-teal-200/95">
+              {activeLayerCount}/{SOUNDSCAPE_LAYERS.length}
+            </span>
+          )}
+        </button>
+      )}
 
       {open && (
         <div
-          role="dialog"
+          role={variant === 'menu' ? 'region' : 'dialog'}
           aria-label="Natural Space Soundscape Controls"
-          className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50 overflow-hidden"
+          className={
+            variant === 'menu'
+              ? 'mt-1.5 rounded-xl border border-slate-700/90 bg-[#070b14] text-slate-100 overflow-hidden'
+              : 'absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50 overflow-hidden'
+          }
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">

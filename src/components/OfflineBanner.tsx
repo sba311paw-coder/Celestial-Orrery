@@ -18,7 +18,7 @@ export const OfflineBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-auto fixed bottom-16 left-1/2 -translate-x-1/2 z-[70] max-w-[92vw] flex items-center gap-2.5 rounded-lg border border-amber-400/40 bg-[#0b1222]/96 px-3.5 py-2 text-xs text-slate-200 shadow-xl"
+      className="pointer-events-auto fixed bottom-[calc(var(--hud-bottom,68px)+12px)] left-1/2 -translate-x-1/2 z-[70] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] flex items-center gap-2.5 rounded-lg border border-amber-400/40 bg-[#0b1222]/96 px-3.5 py-2 text-xs text-slate-200 shadow-xl"
     >
       <WifiOff className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
       <span>{OFFLINE_NOTICE_MESSAGE}</span>

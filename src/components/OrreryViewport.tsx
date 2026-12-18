@@ -16186,7 +16186,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           (vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview) ||
           (showHillSphere && showStabilityHeatmap) ||
           (showResonances && activeResonances.length > 0)) && (
-        <div className="pointer-events-none fixed top-[58px] left-1/2 -translate-x-1/2 z-20 max-w-[92vw]">
+        <div
+          style={{ top: 'var(--hud-top, 128px)' }}
+          className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))]"
+        >
           <div
             aria-hidden={zenMode}
             className={`flex flex-col items-center gap-1.5 zen-hud-layer ${

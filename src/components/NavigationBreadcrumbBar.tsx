@@ -95,7 +95,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
               : 'No previous location in history'
           }
           aria-label="Navigate back to previous location"
-          className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+          className={`hud-touch-target flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
             backEnabled
               ? 'text-slate-200 hover:text-white hover:bg-slate-800/80 cursor-pointer'
               : 'text-slate-600 cursor-not-allowed'
@@ -111,7 +111,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
             onClick={onStepForward}
             title={`Forward to ${history.entries[history.cursor + 1]?.label ?? 'next view'}`}
             aria-label="Navigate forward to next location"
-            className="p-1 rounded-md text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+            className="hud-touch-target p-1 rounded-md text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
           >
             <ArrowRight className="w-3 h-3" aria-hidden="true" />
           </button>
@@ -159,7 +159,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
                     ? `${entry.label} · ${entry.contextLabel} (${getKindShortTag(entry.kind)})`
                     : `${entry.label} (${getKindShortTag(entry.kind)})`
                 }
-                className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   isCurrent
                     ? `${getKindAccentClass(entry.kind, true)} cursor-default`
                     : isFuture
@@ -186,7 +186,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
             onClick={onClearHistory}
             title="Clear navigation trail"
             aria-label="Clear navigation history"
-            className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+            className="hud-touch-target p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
           </button>

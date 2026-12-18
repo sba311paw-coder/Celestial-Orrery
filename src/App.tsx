@@ -156,6 +156,9 @@ const SurfaceWalkHud = lazy(() =>
   import('./components/SurfaceWalkHud').then((m) => ({ default: m.SurfaceWalkHud }))
 );
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import { computeRow1Layout } from './data/topBarResponsive';
+import { countActiveSoundscapeLayers } from './data/soundscapeEngine';
 import {
   getMoreSystemsList,
   loadDockCollapsedPreference,
@@ -749,8 +752,12 @@ export default function App() {
   const toolsBtnRef = useRef<HTMLButtonElement | null>(null);
   const topBarsRef = useRef<HTMLDivElement | null>(null);
   const topHeaderRef = useRef<HTMLElement | null>(null);
+  const topRow1Ref = useRef<HTMLDivElement | null>(null);
   const topBrandRef = useRef<HTMLDivElement | null>(null);
   const topRightZoneRef = useRef<HTMLDivElement | null>(null);
+  const [topRow1Width, setTopRow1Width] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
   const dockWrapMeasureRef = useRef<HTMLDivElement | null>(null);
   const dockTabMeasureRef = useRef<HTMLDivElement | null>(null);
   const tickerMeasureRef = useRef<HTMLElement | null>(null);
@@ -770,6 +777,9 @@ export default function App() {
     archive: 80,
   });
   const [overflowNavIds, setOverflowNavIds] = useState<string[]>([]);
+  const { isInstallable: pwaIsInstallable, isInstalled: pwaIsInstalled, isIOS: pwaIsIOS } =
+    usePWAInstall();
+  const hasHeaderInstallButton = !pwaIsInstalled && (pwaIsInstallable || pwaIsIOS);
 
   const registerNavItemRef = useCallback(
     (id: string) => (el: HTMLButtonElement | null) => {
@@ -891,21 +901,24 @@ export default function App() {
   const recomputeTopNavOverflow = useCallback(() => {
     if (typeof window === 'undefined') return;
     const vw = window.innerWidth;
-    // Phones (< 640px) keep their existing scrollable horizontal navigation bar
-    if (vw < 640) {
-      setOverflowNavIds((prev) => (prev.length === 0 ? prev : []));
-      return;
-    }
+    const headerEl = topHeaderRef.current;
+    const row1El = topRow1Ref.current;
+    const measuredRow1Width =
+      row1El && row1El.clientWidth > 0
+        ? row1El.clientWidth
+        : headerEl && headerEl.clientWidth > 0
+          ? headerEl.clientWidth
+          : vw;
+    setTopRow1Width((prev) => (Math.abs(prev - measuredRow1Width) <= 1 ? prev : measuredRow1Width));
 
-    const navOrderedIds = ['galaxy', 'solar', 'voyager', 'voyage', 'archive'] as const;
-    for (const id of navOrderedIds) {
+    const navOrderedIds = ['galaxy', 'solar', 'voyager', 'voyage'] as const;
+    for (const id of [...navOrderedIds, 'archive'] as const) {
       const el = navItemElRefs.current[id];
       if (el && el.offsetWidth > 0) {
         navItemWidthCacheRef.current[id] = el.offsetWidth;
       }
     }
 
-    const headerEl = topHeaderRef.current;
     const navEl = navBarRef.current;
     if (!headerEl || !navEl) return;
 
@@ -928,7 +941,11 @@ export default function App() {
       (parseFloat(navStyle.borderLeftWidth) || 0) +
       (parseFloat(navStyle.borderRightWidth) || 0);
     const navGap = parseFloat(navStyle.columnGap || navStyle.gap) || 6;
-    const searchW = searchBoxRef.current?.offsetWidth ?? 132;
+    let defaultSearchW = 132;
+    if (vw < 640) {
+      defaultSearchW = 96;
+    }
+    const searchW = searchBoxRef.current?.offsetWidth ?? defaultSearchW;
     const dividerW = navDividerRef.current?.offsetWidth ?? 1;
     const stripAvailableWidth = Math.max(
       0,
@@ -938,7 +955,8 @@ export default function App() {
     const stripGap = navStripRef.current
       ? parseFloat(window.getComputedStyle(navStripRef.current).columnGap || '2') || 2
       : 2;
-    const moreSystemsWidth = navMoreWrapRef.current?.offsetWidth ?? 118;
+    const moreSystemsWidth = navMoreWrapRef.current?.offsetWidth ?? 112;
+    const archiveWidth = navItemWidthCacheRef.current.archive ?? 76;
 
     const next = computeTopBarOverflowIds({
       stripAvailableWidth,
@@ -946,7 +964,7 @@ export default function App() {
         id,
         width: navItemWidthCacheRef.current[id] ?? 100,
       })),
-      moreSystemsWidth,
+      moreSystemsWidth: moreSystemsWidth + archiveWidth + stripGap,
       gapPx: stripGap,
     });
 
@@ -1133,6 +1151,7 @@ export default function App() {
         : null;
     if (observer) {
       if (topHeaderRef.current) observer.observe(topHeaderRef.current);
+      if (topRow1Ref.current) observer.observe(topRow1Ref.current);
       if (topRightZoneRef.current) observer.observe(topRightZoneRef.current);
       if (navMoreWrapRef.current) observer.observe(navMoreWrapRef.current);
     }
@@ -5478,7 +5497,25 @@ export default function App() {
       </div>
 
       {/* Top Navigation, System Switcher Ribbon & Breadcrumb Bar (measured together for --hud-top) */}
-      {!surfaceWalkBodyId && (
+      {!surfaceWalkBodyId && (() => {
+        const isWideHeaderRow = hudMetrics.viewportWidth >= 1420;
+        const soundscapeAudibleForRow1 =
+          soundscapeSettings.enabled &&
+          countActiveSoundscapeLayers(soundscapeSettings) > 0 &&
+          soundscapeSettings.masterVolume > 0;
+        const row1Layout = computeRow1Layout({
+          rowWidthPx: topRow1Width,
+          isWideDesktop: isWideHeaderRow,
+          hasInstallButton: hasHeaderInstallButton,
+          activeToolsCount,
+          zenMode,
+          soundscapeAudible: soundscapeAudibleForRow1,
+          screenshotSaved,
+        });
+        const visibleRow1Set = new Set(row1Layout.visibleUtilityIds);
+        const movedRow1Set = new Set(row1Layout.movedToToolsIds);
+
+        return (
       <div
         ref={topBarsRef}
         style={{
@@ -5492,7 +5529,10 @@ export default function App() {
         className="pointer-events-none relative z-30 w-full flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-4 2xl:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top"
       >
         {/* Top Row Wrapper on Mobile/Tablet/1280px (transparent via min-[1420px]:contents on Wide Desktop) */}
-        <div className="flex items-center justify-between gap-2 min-w-0 min-[1420px]:contents">
+        <div
+          ref={topRow1Ref}
+          className="@container flex items-center justify-between gap-2 min-w-0 min-[1420px]:contents"
+        >
           {/* Zone 1: Brand Wordmark */}
           <div
             ref={topBrandRef}
@@ -5501,7 +5541,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleResetOverview}
-              className="font-display text-sm sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer hud-btn-interactive"
+              className="hud-touch-target font-display text-sm sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer hud-btn-interactive"
             >
               Celestial Orrery
             </button>
@@ -5519,12 +5559,13 @@ export default function App() {
               }`}
             >
 
+              {visibleRow1Set.has('screenshot') && (
               <button
                 type="button"
                 onClick={handleExportScreenshot}
                 title="Export PNG screenshot (S)"
                 aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot'}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   screenshotSaved
                     ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
@@ -5535,40 +5576,57 @@ export default function App() {
                 ) : (
                   <Camera className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                 )}
-                <span className="hidden sm:inline">
-                  {screenshotSaved ? 'Saved' : 'Screenshot'}
-                </span>
+                {!row1Layout.iconsOnly && (
+                  <span className="hidden @[700px]:inline min-[1420px]:inline">
+                    {screenshotSaved ? 'Saved' : 'Screenshot'}
+                  </span>
+                )}
               </button>
+              )}
 
+              {visibleRow1Set.has('shareQr') && (
               <button
                 type="button"
                 onClick={() => setShareQrOpen(true)}
                 title="Share current view via scannable QR code"
                 aria-label="Share current view via QR code"
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   shareQrOpen
                     ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
                 }`}
               >
                 <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="hidden 2xl:inline">Share QR</span>
+                {!row1Layout.iconsOnly && (
+                  <span className="hidden @[760px]:inline min-[1420px]:hidden 2xl:inline">Share QR</span>
+                )}
               </button>
+              )}
 
+              {visibleRow1Set.has('soundscape') && (
               <SoundscapeControl
                 settings={soundscapeSettings}
                 focusedBodyId={focusedBodyId}
                 focusedMoonId={focusedMoonId}
+                compact={row1Layout.iconsOnly}
                 onToggleMaster={handleToggleSoundscapeMaster}
                 onChangeVolume={handleChangeSoundscapeVolume}
                 onToggleLayer={handleToggleSoundscapeLayer}
                 onEnableAllLayers={handleEnableAllSoundscapeLayers}
                 onMuteAll={handleMuteSoundscape}
               />
+              )}
 
-              <VoiceCommandControl onExecuteAction={handleExecuteVoiceCommand} />
+              {visibleRow1Set.has('voice') && (
+              <VoiceCommandControl
+                compact={row1Layout.iconsOnly}
+                onExecuteAction={handleExecuteVoiceCommand}
+              />
+              )}
 
-              <PWAInstallButton variant="header" />
+              {visibleRow1Set.has('installApp') && (
+              <PWAInstallButton variant="header" compact={row1Layout.iconsOnly} />
+              )}
 
               {/* Observatory Tools Dropdown Trigger */}
               <button
@@ -5578,7 +5636,7 @@ export default function App() {
                 aria-haspopup="menu"
                 onClick={() => setToolsMenuOpen((o) => !o)}
                 title="Analysis tools, charts, Discovery Mode, and export options"
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   toolsMenuOpen || activeToolsCount > 0
                     ? 'border-cyan-400/60 bg-cyan-500/18 text-cyan-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200 hover:text-white hover:border-slate-700'
@@ -5604,7 +5662,7 @@ export default function App() {
               onClick={() => setZenMode((z) => !z)}
               title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
               aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
-              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
+              className="hud-touch-target flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
             >
               {zenMode ? (
                 <>
@@ -5622,7 +5680,7 @@ export default function App() {
                 ref={toolsMenuRef}
                 role="menu"
                 aria-label="Observatory tools and utilities"
-                className="absolute right-0 top-full mt-2 w-[296px] sm:w-[320px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50 hud-popover-enter"
+                className="absolute right-0 top-full mt-2 w-[296px] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter"
               >
                 {/* Simulation Epoch Picker */}
                 <div className="px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
@@ -6040,7 +6098,7 @@ export default function App() {
                       setToolsMenuOpen(false);
                     }}
                     title="Open interactive 3D String Theory & Calabi–Yau visualization"
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                    className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                       stringTheoryViewOpen
                         ? 'bg-violet-500/20 text-violet-100 border border-violet-400/50'
                         : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
@@ -6052,6 +6110,84 @@ export default function App() {
                     </span>
                     <span className="font-mono-tabular text-[10px] text-violet-300/90">3D</span>
                   </button>
+
+                  {movedRow1Set.has('screenshot') && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        handleExportScreenshot();
+                        setToolsMenuOpen(false);
+                      }}
+                      title="Export PNG screenshot (S)"
+                      className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        screenshotSaved
+                          ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/50'
+                          : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        {screenshotSaved ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        )}
+                        <span>{screenshotSaved ? 'Saved' : 'Screenshot'}</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-500">S</span>
+                    </button>
+                  )}
+
+                  {movedRow1Set.has('shareQr') && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShareQrOpen(true);
+                        setToolsMenuOpen(false);
+                      }}
+                      title="Share current view via scannable QR code"
+                      className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        shareQrOpen
+                          ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
+                          : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span>Share QR</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-500">QR</span>
+                    </button>
+                  )}
+
+                  {movedRow1Set.has('soundscape') && (
+                    <SoundscapeControl
+                      variant="menu"
+                      settings={soundscapeSettings}
+                      focusedBodyId={focusedBodyId}
+                      focusedMoonId={focusedMoonId}
+                      onToggleMaster={handleToggleSoundscapeMaster}
+                      onChangeVolume={handleChangeSoundscapeVolume}
+                      onToggleLayer={handleToggleSoundscapeLayer}
+                      onEnableAllLayers={handleEnableAllSoundscapeLayers}
+                      onMuteAll={handleMuteSoundscape}
+                    />
+                  )}
+
+                  {movedRow1Set.has('voice') && (
+                    <VoiceCommandControl
+                      variant="menu"
+                      onExecuteAction={handleExecuteVoiceCommand}
+                    />
+                  )}
+
+                  {movedRow1Set.has('installApp') && (
+                    <PWAInstallButton
+                      variant="menu"
+                      onAfterAction={() => setToolsMenuOpen(false)}
+                    />
+                  )}
 
                   <button
                     type="button"
@@ -6189,10 +6325,12 @@ export default function App() {
                     <span className="font-mono-tabular text-[10px] text-cyan-300">TAP</span>
                   </button>
 
-                  <PWAInstallButton
-                    variant="menu"
-                    onAfterAction={() => setToolsMenuOpen(false)}
-                  />
+                  {!movedRow1Set.has('installApp') && (
+                    <PWAInstallButton
+                      variant="menu"
+                      onAfterAction={() => setToolsMenuOpen(false)}
+                    />
+                  )}
 
                   <button
                     type="button"
@@ -6227,7 +6365,7 @@ export default function App() {
           {/* Universal Celestial Search Input (with unclipped floating results dropdown) */}
           <div
             ref={searchBoxRef}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-950/85 focus-within:border-cyan-400/65 focus-within:ring-1 focus-within:ring-cyan-400/25 w-[116px] sm:w-[132px] min-[1420px]:w-[122px] 2xl:w-[156px] shrink-0 transition-colors"
+            className="hud-touch-target flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-950/85 focus-within:border-cyan-400/65 focus-within:ring-1 focus-within:ring-cyan-400/25 w-[96px] sm:w-[132px] min-[1420px]:w-[122px] 2xl:w-[156px] shrink-0 transition-colors"
           >
             <Search className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
             <input
@@ -6414,7 +6552,7 @@ export default function App() {
             return (
               <div
                 ref={navStripRef}
-                className="flex items-center gap-0.5 xl:gap-1 max-sm:overflow-x-auto sm:overflow-visible orrery-nav-scroll-hidden min-w-0 flex-1"
+                className="flex items-center gap-0.5 xl:gap-1 overflow-hidden sm:overflow-visible min-w-0 flex-1"
               >
                 {!overflowSet.has('galaxy') && (
                   <button
@@ -6426,7 +6564,7 @@ export default function App() {
                       handleToggleGalaxyView();
                     }}
                     title="Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\)"
-                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
+                    className={`hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
                       displaySettings.galaxyView && !celestialVoyageActive
                         ? 'bg-violet-500/25 text-violet-100 border border-violet-400/70'
                         : 'text-violet-300 border border-transparent hover:text-violet-100 hover:bg-violet-500/15 hover:border-violet-500/40'
@@ -6452,7 +6590,7 @@ export default function App() {
                           : `${solarSystem.name} (${solarSystem.star.spectralOrClass}): no candidates match current Discovery filter`
                         : `${solarSystem.name} · ${solarSystem.star.spectralOrClass}`
                     }
-                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${solarBtnClass}`}
+                    className={`hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${solarBtnClass}`}
                   >
                     <span>{solarSystem.shortLabel}</span>
                     <span
@@ -6484,7 +6622,7 @@ export default function App() {
                       handleToggleVoyagerTracker();
                     }}
                     title="Live NASA/JPL Voyager 1 & 2 Interstellar Trajectories & Telemetry"
-                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                    className={`hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
                       displaySettings.showVoyagerTrajectories && !celestialVoyageActive
                         ? 'bg-amber-500/22 text-amber-100 border border-amber-400/65'
                         : 'text-amber-300 border border-transparent hover:text-amber-100 hover:bg-amber-500/15 hover:border-amber-500/40'
@@ -6502,7 +6640,7 @@ export default function App() {
                     aria-pressed={celestialVoyageActive}
                     onClick={handleToggleCelestialVoyage}
                     title="Start a guided journey from Earth across the Milky Way and neighboring galaxies"
-                    className={`flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                    className={`hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                       celestialVoyageActive
                         ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/75'
                         : 'text-cyan-300 border border-transparent hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-500/40'
@@ -6537,7 +6675,7 @@ export default function App() {
                     type="button"
                     onClick={() => setExoplanetArchiveOpen(true)}
                     title="Search and import any confirmed planetary system from the live NASA Exoplanet Archive (TAP)"
-                    className="flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 border border-dashed border-cyan-500/45 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-400/70 transition-colors cursor-pointer"
+                    className="hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 border border-dashed border-cyan-500/45 text-cyan-300 hover:text-cyan-100 hover:bg-cyan-500/15 hover:border-cyan-400/70 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>Archive</span>
@@ -6565,7 +6703,8 @@ export default function App() {
         />
       </div>
       </div>
-      )}
+        );
+      })()}
 
       {/* Real size Spacecraft Showcase Top-Center Banner */}
       {realSizeSpacecraftId &&
@@ -7568,11 +7707,23 @@ export default function App() {
           >
             <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/90 bg-[#060a14] text-[10px] text-slate-400">
               <span>
-                {celestialSearchResults.length > 0
-                  ? `${celestialSearchResults.length} match${celestialSearchResults.length === 1 ? '' : 'es'} · Enter to fly directly`
-                  : 'No celestial objects found'}
+                {celestialSearchResults.length > 0 ? (
+                  <>
+                    {celestialSearchResults.length} match
+                    {celestialSearchResults.length === 1 ? '' : 'es'}
+                    <span className="hud-fine-pointer-only hud-hint-inline">
+                      {' '}
+                      · Enter to fly directly
+                    </span>
+                    <span className="hud-coarse-pointer-only"> · Tap a result to fly</span>
+                  </>
+                ) : (
+                  'No celestial objects found'
+                )}
               </span>
-              <span className="font-mono-tabular text-slate-500">↑↓ · ↵</span>
+              <span className="hud-fine-pointer-only hud-hint-inline font-mono-tabular text-slate-500">
+                ↑↓ · ↵
+              </span>
             </div>
             {celestialSearchResults.length === 0 ? (
               <div className="px-3.5 py-4 text-xs text-slate-400">
@@ -7647,6 +7798,18 @@ export default function App() {
         }
         dockCollapsed={dockCollapsed}
         zenMode={zenMode}
+        blockedByPhoneSheet={
+          hudMetrics.layoutMode === 'phone-sheet' &&
+          openHudPanelsMeta.length > 0 &&
+          hudSheetSnap !== 'collapsed'
+        }
+        collapsedSheetOffsetPx={
+          hudMetrics.layoutMode === 'phone-sheet' &&
+          openHudPanelsMeta.length > 0 &&
+          hudSheetSnap === 'collapsed'
+            ? 52
+            : 0
+        }
         onDismiss={handleDismissResonanceNotification}
         onFocusBody={handleSelectBody}
         onDismissLagrange={handleDismissLagrangeNotification}

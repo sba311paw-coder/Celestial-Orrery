@@ -189,6 +189,55 @@ const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
   { id: 'system-follow', label: 'System Follow' },
 ];
 
+const DockScrollRow: React.FC<{
+  children: React.ReactNode;
+  className?: string;
+}> = ({ children, className = '' }) => {
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const [fadeState, setFadeState] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
+
+  const syncFade = useCallback(() => {
+    const el = rowRef.current;
+    if (!el) return;
+    const overflow = el.scrollWidth - el.clientWidth > 2;
+    const left = overflow && el.scrollLeft > 4;
+    const right = overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setFadeState((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useLayoutEffect(() => {
+    syncFade();
+    const el = rowRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => syncFade());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [syncFade, children]);
+
+  const maskImage =
+    fadeState.left && fadeState.right
+      ? 'linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%)'
+      : fadeState.right
+        ? 'linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%)'
+        : fadeState.left
+          ? 'linear-gradient(to right, transparent 0, #000 18px, #000 100%)'
+          : undefined;
+
+  return (
+    <div
+      ref={rowRef}
+      onScroll={syncFade}
+      style={maskImage ? { maskImage, WebkitMaskImage: maskImage } : undefined}
+      className={className}
+    >
+      {children}
+    </div>
+  );
+};
+
 export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   system,
   systems,
@@ -859,7 +908,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     !ambientLightEnabled;
 
   return (
-    <div className="pointer-events-none fixed bottom-9 left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem))] sm:w-[min(1260px,96vw)] hud-mount-bottom">
+    <div
+      style={{
+        bottom: 'var(--hud-ticker-height, calc(36px + env(safe-area-inset-bottom, 0px)))',
+      }}
+      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[min(1260px,calc(96vw-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] hud-mount-bottom"
+    >
       {/* Camera Spring Physics Popover (unclipped above the dock) */}
       {cameraSpringOpen && !dockCollapsed && (
         <div className="flex justify-center sm:justify-end mb-2 px-0.5">
@@ -2202,6 +2256,358 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         </div>
       )}
 
+      {/* Hoisted AR Spatial & VR Celestial Office Popovers (unclipped above the dock) */}
+      {arHubOpen && !dockCollapsed && (
+        <div className="flex justify-center lg:justify-end mb-2 px-0.5">
+          <div
+            ref={arHubPopoverRef}
+            role="dialog"
+            aria-label="Augmented Reality Spatial Platforms and Tabletop Settings"
+            className="pointer-events-auto w-[min(396px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-16px)] overflow-y-auto orrery-scroll rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl hud-popover-up-enter"
+          >
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
+              <div className="min-w-0">
+                <h3 className="font-display text-xs font-semibold text-white">
+                  Spatial AR Passthrough
+                </h3>
+                <p className="text-[10px] text-slate-400 truncate">
+                  Detected: {getXrPlatformLabel(webXrStatus.platform)}
+                </p>
+              </div>
+              <span className="font-mono-tabular text-[10px] text-emerald-300 shrink-0">
+                {isArActive
+                  ? webXrStatus.arSurfacePlaced
+                    ? 'Anchored'
+                    : 'Passthrough Live'
+                  : webXrStatus.arSupport === 'supported'
+                    ? 'WebXR Ready'
+                    : 'Standby'}
+              </span>
+            </div>
+
+            <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
+              <div className="text-[10px] font-medium text-slate-400">
+                Spatial Platform Support
+              </div>
+              <div className="divide-y divide-slate-800/70 text-[10.5px]">
+                <div className="flex items-center justify-between gap-2 py-1.5">
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-100">Google Android XR</div>
+                    <div className="text-[9.5px] text-slate-400">
+                      WebXR Passthrough · Hit-Test Anchors · Hand Tracking
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono-tabular text-[10px] shrink-0 ${
+                      webXrStatus.platform === 'google-xr'
+                        ? 'text-emerald-300'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {webXrStatus.platform === 'google-xr' ? 'Detected' : 'Ready'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 py-1.5">
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-100">Meta Quest</div>
+                    <div className="text-[9.5px] text-slate-400">
+                      Full-Color Passthrough · Plane Detection · Controllers
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono-tabular text-[10px] shrink-0 ${
+                      webXrStatus.platform === 'meta-quest'
+                        ? 'text-emerald-300'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {webXrStatus.platform === 'meta-quest' ? 'Detected' : 'Ready'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 py-1.5">
+                  <div className="min-w-0">
+                    <div className="font-medium text-slate-100">Apple visionOS</div>
+                    <div className="text-[9.5px] text-slate-400">
+                      WebXR Gaze-Pinch + Native Quick Look (.USDZ)
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono-tabular text-[10px] shrink-0 ${
+                      webXrStatus.platform === 'apple-vision-os'
+                        ? 'text-emerald-300'
+                        : 'text-cyan-300'
+                    }`}
+                  >
+                    {webXrStatus.platform === 'apple-vision-os' ? 'Detected' : 'XR + USDZ'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-medium text-slate-300">Physical Orrery Scale</span>
+                <span className="font-mono-tabular text-emerald-300">
+                  {activeArScalePreset.diameterMeters.toFixed(2)} m
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {AR_SCALE_PRESETS.map((preset) => {
+                  const active = arScalePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ arScalePreset: preset.id })}
+                      aria-pressed={active}
+                      className={`px-2 py-1.5 rounded-lg border text-[10.5px] font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100'
+                          : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                      }`}
+                    >
+                      {preset.id === 'tabletop'
+                        ? 'Tabletop'
+                        : preset.id === 'studio'
+                          ? 'Studio'
+                          : 'Room-Scale'}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[9.5px] text-slate-400 leading-snug">
+                {activeArScalePreset.description}
+              </p>
+            </div>
+
+            <div className="px-3.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-200">Headset Quality</div>
+                <div className="text-[9.5px] text-slate-400">
+                  Smooth hides heavy overlays &amp; caps textures at 2048 px in VR/AR
+                </div>
+              </div>
+              <div role="group" aria-label="Headset quality mode" className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ headsetQuality: 'smooth' })}
+                  aria-pressed={headsetQuality === 'smooth'}
+                  className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                    headsetQuality === 'smooth'
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Smooth
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ headsetQuality: 'full' })}
+                  aria-pressed={headsetQuality === 'full'}
+                  className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                    headsetQuality === 'full'
+                      ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Full
+                </button>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-200">
+                  Surface Hit-Test Reticle
+                </div>
+                <div className="text-[9.5px] text-slate-400">
+                  Tap or pinch detected tabletop/floor planes to anchor system
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleSetting('arHitTestPlacement')}
+                aria-pressed={arHitTestPlacement}
+                className={`px-2.5 py-1 rounded-md border text-[10px] font-mono-tabular font-medium shrink-0 transition-colors cursor-pointer ${
+                  arHitTestPlacement
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {arHitTestPlacement ? 'On' : 'Off'}
+              </button>
+            </div>
+
+            <div className="p-3 bg-[#070b14]/80 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setArHubOpen(false);
+                  onToggleArMode();
+                }}
+                disabled={webXrStatus.isTransitioning}
+                className={`w-full min-h-[38px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
+                  isArActive
+                    ? 'bg-rose-500/18 border-rose-400/60 text-rose-100 hover:bg-rose-500/25'
+                    : 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100 hover:bg-emerald-500/30'
+                }`}
+              >
+                <Scan className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {isArActive
+                    ? 'Exit AR Passthrough Session'
+                    : displaySettings.galaxyView
+                      ? 'Enter WebXR AR (Galaxy Map)'
+                      : `Enter WebXR AR (${system.shortLabel})`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onLaunchUsdzAr}
+                disabled={usdzExporting}
+                title="Export and open an Apple visionOS / iOS Spatial AR Quick Look (.usdz) package of the active star system or galaxy map"
+                className="w-full min-h-[36px] flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/18 text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {usdzExporting
+                    ? 'Packaging Apple visionOS .USDZ...'
+                    : displaySettings.galaxyView
+                      ? 'Open Galaxy Map in visionOS (.USDZ)'
+                      : 'Open Apple visionOS Quick Look (.USDZ)'}
+                </span>
+              </button>
+
+              {onOpenXrGuide && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArHubOpen(false);
+                    onOpenXrGuide();
+                  }}
+                  className="w-full min-h-[34px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900/80 hover:border-slate-700 hover:text-white text-[11px] font-medium text-slate-300 transition-colors cursor-pointer"
+                >
+                  <Glasses className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                  <span>VR, AR &amp; visionOS Setup Guide</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {vrEnvOpen && !dockCollapsed && (
+        <div className="flex justify-center lg:justify-end mb-2 px-0.5">
+          <div
+            ref={vrEnvPopoverRef}
+            role="dialog"
+            aria-label="VR Celestial Office background environments"
+            className="pointer-events-auto w-[min(388px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-16px)] overflow-y-auto orrery-scroll rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl hud-popover-up-enter"
+          >
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
+              <div className="min-w-0">
+                <h3 className="font-display text-xs font-semibold text-white">
+                  VR Celestial Office
+                </h3>
+                <p className="text-[10px] text-slate-400 truncate">
+                  360° high-resolution background environments
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleSetting('vrEnvironmentDesktopPreview')}
+                aria-pressed={vrEnvironmentDesktopPreview}
+                title="Preview the selected Celestial Office environment in desktop 3D view (always active in VR)"
+                className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  vrEnvironmentDesktopPreview
+                    ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {vrEnvironmentDesktopPreview ? '3D Preview: On' : 'VR Headset Only'}
+              </button>
+            </div>
+
+            <div className="p-3 grid grid-cols-2 gap-2.5">
+              {VR_ENVIRONMENT_PRESETS.map((preset) => {
+                const isActive = vrEnvironment === preset.id;
+                const handleSelectPreset = (id: VrEnvironmentId) => {
+                  onUpdateSettings({
+                    vrEnvironment: id,
+                    ...(id !== 'deep-space' && !vrEnvironmentDesktopPreview
+                      ? { vrEnvironmentDesktopPreview: true }
+                      : {}),
+                  });
+                };
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset.id)}
+                    aria-pressed={isActive}
+                    className={`group text-left rounded-lg border overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70 ${
+                      isActive
+                        ? 'border-violet-400/80 bg-violet-500/12'
+                        : 'border-slate-800/90 bg-slate-900/50 hover:border-slate-700 hover:bg-slate-900/90'
+                    }`}
+                  >
+                    <div
+                      className="relative aspect-[16/9] w-full overflow-hidden border-b border-slate-800/80"
+                      style={{ background: preset.fallbackGradientCss }}
+                    >
+                      {preset.textureUrl ? (
+                        <img
+                          src={preset.textureUrl}
+                          alt={`${preset.name} panoramic environment preview`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[10px] font-mono-tabular text-sky-300/80">
+                          360° Starfield
+                        </div>
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-[#070b14]/90 to-transparent" />
+                      <span className="absolute bottom-1 left-1.5 text-[9px] font-mono-tabular text-slate-300">
+                        {preset.category}
+                      </span>
+                      {isActive && (
+                        <span className="absolute top-1.5 right-1.5 text-[9px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-[#070b14]/85 text-violet-200 border border-violet-400/60">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <div className="px-2.5 py-2 space-y-0.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-[11px] font-semibold truncate ${
+                            isActive ? 'text-violet-100' : 'text-slate-200'
+                          }`}
+                        >
+                          {preset.name}
+                        </span>
+                      </div>
+                      <p className="text-[9.5px] leading-snug text-slate-400 line-clamp-2">
+                        {preset.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="px-3.5 py-2 border-t border-slate-800/80 bg-[#070b14]/70 flex items-center justify-between gap-2 text-[10px] text-slate-400">
+              <span>Applied automatically in WebXR VR</span>
+              <span className="font-mono-tabular text-slate-500">Shift+V cycle</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Active Fast Travel Camera Transit Indicator */}
       {fastTravelTransit && !fastTravelOpen && (
         <div className="flex justify-center mb-1.5 px-2">
@@ -2318,8 +2724,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
       >
         {/* Row 1: Body Quick-Focus Strip + Camera View Selector */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto orrery-scroll pb-0.5 w-full sm:w-auto sm:flex-1 min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+          <DockScrollRow className="flex items-center gap-1.5 overflow-x-auto orrery-scroll pb-0.5 w-full lg:w-auto lg:flex-1 min-w-0">
             <button
               type="button"
               onClick={onResetOverview}
@@ -2433,12 +2839,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 </ColorTooltip>
               );
             })}
-          </div>
+          </DockScrollRow>
 
-          <div className="hidden sm:block w-px h-5 bg-slate-800 shrink-0" />
+          <div className="hidden lg:block w-px h-5 bg-slate-800 shrink-0" />
 
           {/* Camera Perspective Selector + Immersive WebXR VR Mode Toggle */}
-          <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0 flex-wrap sm:flex-nowrap">
+          <DockScrollRow className="flex items-center gap-1.5 overflow-x-auto lg:overflow-visible orrery-scroll w-full lg:w-auto min-w-0 pb-0.5 lg:pb-0 shrink-0 flex-nowrap">
             <div
               role="group"
               aria-label="Camera perspective"
@@ -2661,259 +3067,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   aria-hidden="true"
                 />
               </button>
-
-              {arHubOpen && (
-                <div
-                  ref={arHubPopoverRef}
-                  role="dialog"
-                  aria-label="Augmented Reality Spatial Platforms and Tabletop Settings"
-                  className="absolute bottom-full right-0 mb-2.5 z-40 w-[340px] sm:w-[396px] max-w-[92vw] rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
-                >
-                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
-                    <div className="min-w-0">
-                      <h3 className="font-display text-xs font-semibold text-white">
-                        Spatial AR Passthrough
-                      </h3>
-                      <p className="text-[10px] text-slate-400 truncate">
-                        Detected: {getXrPlatformLabel(webXrStatus.platform)}
-                      </p>
-                    </div>
-                    <span className="font-mono-tabular text-[10px] text-emerald-300 shrink-0">
-                      {isArActive
-                        ? webXrStatus.arSurfacePlaced
-                          ? 'Anchored'
-                          : 'Passthrough Live'
-                        : webXrStatus.arSupport === 'supported'
-                          ? 'WebXR Ready'
-                          : 'Standby'}
-                    </span>
-                  </div>
-
-                  {/* Supported XR Platforms */}
-                  <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
-                    <div className="text-[10px] font-medium text-slate-400">
-                      Spatial Platform Support
-                    </div>
-                    <div className="divide-y divide-slate-800/70 text-[10.5px]">
-                      <div className="flex items-center justify-between gap-2 py-1.5">
-                        <div className="min-w-0">
-                          <div className="font-medium text-slate-100">Google Android XR</div>
-                          <div className="text-[9.5px] text-slate-400">
-                            WebXR Passthrough · Hit-Test Anchors · Hand Tracking
-                          </div>
-                        </div>
-                        <span
-                          className={`font-mono-tabular text-[10px] shrink-0 ${
-                            webXrStatus.platform === 'google-xr'
-                              ? 'text-emerald-300'
-                              : 'text-slate-400'
-                          }`}
-                        >
-                          {webXrStatus.platform === 'google-xr' ? 'Detected' : 'Ready'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 py-1.5">
-                        <div className="min-w-0">
-                          <div className="font-medium text-slate-100">Meta Quest</div>
-                          <div className="text-[9.5px] text-slate-400">
-                            Full-Color Passthrough · Plane Detection · Controllers
-                          </div>
-                        </div>
-                        <span
-                          className={`font-mono-tabular text-[10px] shrink-0 ${
-                            webXrStatus.platform === 'meta-quest'
-                              ? 'text-emerald-300'
-                              : 'text-slate-400'
-                          }`}
-                        >
-                          {webXrStatus.platform === 'meta-quest' ? 'Detected' : 'Ready'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 py-1.5">
-                        <div className="min-w-0">
-                          <div className="font-medium text-slate-100">Apple visionOS</div>
-                          <div className="text-[9.5px] text-slate-400">
-                            WebXR Gaze-Pinch + Native Quick Look (.USDZ)
-                          </div>
-                        </div>
-                        <span
-                          className={`font-mono-tabular text-[10px] shrink-0 ${
-                            webXrStatus.platform === 'apple-vision-os'
-                              ? 'text-emerald-300'
-                              : 'text-cyan-300'
-                          }`}
-                        >
-                          {webXrStatus.platform === 'apple-vision-os'
-                            ? 'Detected'
-                            : 'XR + USDZ'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Physical Tabletop Scale Presets */}
-                  <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-medium text-slate-300">Physical Orrery Scale</span>
-                      <span className="font-mono-tabular text-emerald-300">
-                        {activeArScalePreset.diameterMeters.toFixed(2)} m
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {AR_SCALE_PRESETS.map((preset) => {
-                        const active = arScalePreset === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => onUpdateSettings({ arScalePreset: preset.id })}
-                            aria-pressed={active}
-                            className={`px-2 py-1.5 rounded-lg border text-[10.5px] font-medium transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100'
-                                : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                            }`}
-                          >
-                            {preset.id === 'tabletop'
-                              ? 'Tabletop'
-                              : preset.id === 'studio'
-                                ? 'Studio'
-                                : 'Room-Scale'}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[9.5px] text-slate-400 leading-snug">
-                      {activeArScalePreset.description}
-                    </p>
-                  </div>
-
-                  {/* Headset Quality Mode (Smooth default vs Full) */}
-                  <div className="px-3.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-medium text-slate-200">
-                        Headset Quality
-                      </div>
-                      <div className="text-[9.5px] text-slate-400">
-                        Smooth hides heavy overlays &amp; caps textures at 2048 px in VR/AR
-                      </div>
-                    </div>
-                    <div
-                      role="group"
-                      aria-label="Headset quality mode"
-                      className="flex items-center gap-1 shrink-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSettings({ headsetQuality: 'smooth' })}
-                        aria-pressed={headsetQuality === 'smooth'}
-                        className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
-                          headsetQuality === 'smooth'
-                            ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        Smooth
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSettings({ headsetQuality: 'full' })}
-                        aria-pressed={headsetQuality === 'full'}
-                        className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
-                          headsetQuality === 'full'
-                            ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
-                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        Full
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Surface Hit-Test Placement Toggle */}
-                  <div className="px-3.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-medium text-slate-200">
-                        Surface Hit-Test Reticle
-                      </div>
-                      <div className="text-[9.5px] text-slate-400">
-                        Tap or pinch detected tabletop/floor planes to anchor system
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onToggleSetting('arHitTestPlacement')}
-                      aria-pressed={arHitTestPlacement}
-                      className={`px-2.5 py-1 rounded-md border text-[10px] font-mono-tabular font-medium shrink-0 transition-colors cursor-pointer ${
-                        arHitTestPlacement
-                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {arHitTestPlacement ? 'On' : 'Off'}
-                    </button>
-                  </div>
-
-                  {/* Actions: Enter WebXR AR & Launch Apple visionOS USDZ Quick Look */}
-                  <div className="p-3 bg-[#070b14]/80 flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setArHubOpen(false);
-                        onToggleArMode();
-                      }}
-                      disabled={webXrStatus.isTransitioning}
-                      className={`w-full min-h-[38px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
-                        isArActive
-                          ? 'bg-rose-500/18 border-rose-400/60 text-rose-100 hover:bg-rose-500/25'
-                          : 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100 hover:bg-emerald-500/30'
-                      }`}
-                    >
-                      <Scan className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        {isArActive
-                          ? 'Exit AR Passthrough Session'
-                          : displaySettings.galaxyView
-                            ? 'Enter WebXR AR (Galaxy Map)'
-                            : `Enter WebXR AR (${system.shortLabel})`}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={onLaunchUsdzAr}
-                      disabled={usdzExporting}
-                      title="Export and open an Apple visionOS / iOS Spatial AR Quick Look (.usdz) package of the active star system or galaxy map"
-                      className="w-full min-h-[36px] flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/18 text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>
-                        {usdzExporting
-                          ? 'Packaging Apple visionOS .USDZ...'
-                          : displaySettings.galaxyView
-                            ? 'Open Galaxy Map in visionOS (.USDZ)'
-                            : 'Open Apple visionOS Quick Look (.USDZ)'}
-                      </span>
-                    </button>
-
-                    {onOpenXrGuide && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setArHubOpen(false);
-                          onOpenXrGuide();
-                        }}
-                        className="w-full min-h-[34px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900/80 hover:border-slate-700 hover:text-white text-[11px] font-medium text-slate-300 transition-colors cursor-pointer"
-                      >
-                        <Glasses className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
-                        <span>VR, AR &amp; visionOS Setup Guide</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* VR Celestial Office Background Environment Selector */}
@@ -2952,121 +3105,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   aria-hidden="true"
                 />
               </button>
-
-              {vrEnvOpen && (
-                <div
-                  ref={vrEnvPopoverRef}
-                  role="dialog"
-                  aria-label="VR Celestial Office background environments"
-                  className="absolute bottom-full right-0 mb-2.5 z-40 w-[332px] sm:w-[388px] max-w-[92vw] rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
-                >
-                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
-                    <div className="min-w-0">
-                      <h3 className="font-display text-xs font-semibold text-white">
-                        VR Celestial Office
-                      </h3>
-                      <p className="text-[10px] text-slate-400 truncate">
-                        360° high-resolution background environments
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onToggleSetting('vrEnvironmentDesktopPreview')}
-                      aria-pressed={vrEnvironmentDesktopPreview}
-                      title="Preview the selected Celestial Office environment in desktop 3D view (always active in VR)"
-                      className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        vrEnvironmentDesktopPreview
-                          ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {vrEnvironmentDesktopPreview ? '3D Preview: On' : 'VR Headset Only'}
-                    </button>
-                  </div>
-
-                  <div className="p-3 grid grid-cols-2 gap-2.5">
-                    {VR_ENVIRONMENT_PRESETS.map((preset) => {
-                      const isActive = vrEnvironment === preset.id;
-                      const handleSelectPreset = (id: VrEnvironmentId) => {
-                        onUpdateSettings({
-                          vrEnvironment: id,
-                          ...(id !== 'deep-space' && !vrEnvironmentDesktopPreview
-                            ? { vrEnvironmentDesktopPreview: true }
-                            : {}),
-                        });
-                      };
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => handleSelectPreset(preset.id)}
-                          aria-pressed={isActive}
-                          className={`group text-left rounded-lg border overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70 ${
-                            isActive
-                              ? 'border-violet-400/80 bg-violet-500/12'
-                              : 'border-slate-800/90 bg-slate-900/50 hover:border-slate-700 hover:bg-slate-900/90'
-                          }`}
-                        >
-                          <div
-                            className="relative aspect-[16/9] w-full overflow-hidden border-b border-slate-800/80"
-                            style={{ background: preset.fallbackGradientCss }}
-                          >
-                            {preset.textureUrl ? (
-                              <img
-                                src={preset.textureUrl}
-                                alt={`${preset.name} panoramic environment preview`}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-[10px] font-mono-tabular text-sky-300/80">
-                                360° Starfield
-                              </div>
-                            )}
-                            <div className="absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-[#070b14]/90 to-transparent" />
-                            <span className="absolute bottom-1 left-1.5 text-[9px] font-mono-tabular text-slate-300">
-                              {preset.category}
-                            </span>
-                            {isActive && (
-                              <span className="absolute top-1.5 right-1.5 text-[9px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-[#070b14]/85 text-violet-200 border border-violet-400/60">
-                                Active
-                              </span>
-                            )}
-                          </div>
-                          <div className="px-2.5 py-2 space-y-0.5">
-                            <div className="flex items-center justify-between gap-1">
-                              <span
-                                className={`text-[11px] font-semibold truncate ${
-                                  isActive ? 'text-violet-100' : 'text-slate-200'
-                                }`}
-                              >
-                                {preset.name}
-                              </span>
-                            </div>
-                            <p className="text-[9.5px] leading-snug text-slate-400 line-clamp-2">
-                              {preset.description}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="px-3.5 py-2 border-t border-slate-800/80 bg-[#070b14]/70 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                    <span>Applied automatically in WebXR VR</span>
-                    <span className="font-mono-tabular text-slate-500">Shift+V cycle</span>
-                  </div>
-                </div>
-              )}
             </div>
-          </div>
+          </DockScrollRow>
         </div>
 
         {/* Row 2: Time-Scale Playback & Layer Visibility Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
           {/* Playback & Speed Group */}
-          <div className="flex items-center gap-2 min-w-0">
+          <DockScrollRow className="flex items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
             <button
               type="button"
               onClick={onTogglePlay}
@@ -3228,10 +3274,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             >
               {usingHorizonsPositions ? 'Positions: NASA JPL Horizons' : 'Positions: orbit model'}
             </span>
-          </div>
+          </DockScrollRow>
 
           {/* Layer Visibility Toggles */}
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto pb-0.5 sm:pb-0">
+          <DockScrollRow className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
             {(
               [
                 { label: 'Orbits', shortcut: 'O', active: showOrbits, key: 'showOrbits' },
@@ -3386,12 +3432,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 )}
               </button>
             )}
-          </div>
+          </DockScrollRow>
         </div>
 
         {/* Row 3: Global Scene Lighting, Surface Albedo Mapping & Analytical Overlays */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 pt-1.5 border-t border-slate-800/80">
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
+          <DockScrollRow className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
             <label
               htmlFor="sun-intensity-slider"
               className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
@@ -3761,9 +3807,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 Full
               </button>
             </div>
-          </div>
+          </DockScrollRow>
 
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
+          <DockScrollRow className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
             <button
               type="button"
               onClick={() => onToggleSetting('showGravityWell')}
@@ -4710,7 +4756,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <span>{lightDelayScale === 'visual' ? 'c/1500' : '1c Exact'}</span>
               </button>
             )}
-          </div>
+          </DockScrollRow>
         </div>
       </div>
       </div>

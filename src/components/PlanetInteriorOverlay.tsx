@@ -238,7 +238,7 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                     type="button"
                     disabled={journeyStep <= 0}
                     onClick={() => onChangeJourneyStep(Math.max(0, journeyStep - 1))}
-                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-slate-700/90 bg-[#070b14] text-[11px] font-medium text-slate-200 hover:border-amber-400/50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                    className="hud-touch-target flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-slate-700/90 bg-[#070b14] text-[11px] font-medium text-slate-200 hover:border-amber-400/50 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <ArrowLeft className="w-3 h-3" />
                     <span>Shallower</span>
@@ -249,7 +249,7 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                     onClick={() =>
                       onChangeJourneyStep(Math.min(layersTopDown.length - 1, journeyStep + 1))
                     }
-                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-amber-400/55 bg-amber-500/20 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                    className="hud-touch-target flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded border border-amber-400/55 bg-amber-500/20 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <span>
                       {journeyStep >= layersTopDown.length - 1 ? 'At Core' : 'Deeper'}
@@ -258,7 +258,12 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                   </button>
                 </div>
                 <div className="text-[9.5px] text-amber-200/75 text-center">
-                  Use ← / → arrow keys to step deeper or shallower (Esc to exit)
+                  <span className="hud-fine-pointer-only">
+                    Use ← / → arrow keys to step deeper or shallower (Esc to exit)
+                  </span>
+                  <span className="hud-coarse-pointer-only">
+                    Tap Shallower or Deeper to explore each layer
+                  </span>
                 </div>
               </div>
             ) : (

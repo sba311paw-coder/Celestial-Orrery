@@ -19,6 +19,8 @@ interface ResonanceNotificationPanelProps {
   transitAlerts?: ActiveTransitOrbitAlert[];
   dockCollapsed: boolean;
   zenMode: boolean;
+  blockedByPhoneSheet?: boolean;
+  collapsedSheetOffsetPx?: number;
   onDismiss: (toastId: string) => void;
   onFocusBody: (bodyId: string) => void;
   onDismissLagrange?: (toastId: string) => void;
@@ -504,6 +506,8 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
   transitAlerts = EMPTY_TRANSIT_ALERTS,
   dockCollapsed,
   zenMode,
+  blockedByPhoneSheet = false,
+  collapsedSheetOffsetPx = 0,
   onDismiss,
   onFocusBody,
   onDismissLagrange,
@@ -513,9 +517,10 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
   onOpenTransitLightCurve,
 }) => {
   if (
-    notifications.length === 0 &&
-    lagrangeNotifications.length === 0 &&
-    transitAlerts.length === 0
+    blockedByPhoneSheet ||
+    (notifications.length === 0 &&
+      lagrangeNotifications.length === 0 &&
+      transitAlerts.length === 0)
   ) {
     return null;
   }
@@ -526,8 +531,8 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
       aria-hidden={zenMode}
       style={{
         bottom: dockCollapsed
-          ? 'calc(var(--hud-bottom, 48px) + 8px)'
-          : 'calc(var(--hud-bottom, 68px) + 8px)',
+          ? `calc(var(--hud-bottom, 48px) + ${8 + collapsedSheetOffsetPx}px)`
+          : `calc(var(--hud-bottom, 68px) + ${8 + collapsedSheetOffsetPx}px)`,
       }}
       className={`pointer-events-none fixed right-[max(0.75rem,env(safe-area-inset-right,0px))] sm:right-[max(1.5rem,env(safe-area-inset-right,0px))] z-30 flex flex-col gap-1.5 w-[min(332px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] zen-hud-layer ${
         zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'

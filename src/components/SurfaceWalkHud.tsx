@@ -307,8 +307,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
             hintVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
         >
-          <div className="rounded-lg border border-amber-300/45 bg-[#070d1b]/90 px-3.5 py-1.5 text-xs font-medium text-amber-100 shadow-lg">
-            W A S D or arrows to walk, drag to look, Space to hop · Q / E or Left / Right to turn
+          <div className="rounded-lg border border-amber-300/45 bg-[#070d1b]/90 px-3.5 py-1.5 text-xs font-medium text-amber-100 shadow-lg text-center max-w-[calc(100vw-1.5rem)]">
+            <span className="hud-fine-pointer-only">
+              W A S D or arrows to walk, drag to look, Space to hop · Q / E or Left / Right to turn
+            </span>
+            <span className="hud-coarse-pointer-only">
+              Use the thumbstick to walk, drag to look, Bounce to hop
+            </span>
           </div>
         </div>
       )}
@@ -355,7 +360,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 />
               </div>
 
-              <div className="hidden md:flex items-center gap-2 rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
+              <div className="hud-fine-pointer-only hud-hint-flex items-center gap-2 rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
                 <span>WASD / Up-Down walk</span>
                 <span className="text-slate-600">·</span>
                 <span>Q E / Left-Right turn</span>

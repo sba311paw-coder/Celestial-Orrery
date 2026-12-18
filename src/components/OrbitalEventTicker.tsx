@@ -375,10 +375,15 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     <aside
       ref={tickerMeasureRef}
       aria-label="Upcoming orbital events timeline"
-      className="fixed bottom-0 left-0 right-0 z-40 h-9 flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
+      style={{
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
+      }}
+      className="fixed bottom-0 left-0 right-0 z-40 min-h-9 flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >
       {/* Left Label Anchor & Transit/Eclipse Geometry Filter */}
-      <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-4 h-full border-r border-slate-800/90 bg-[#0a0f1c] shrink-0">
+      <div className="flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0">
         <span className="hidden sm:inline text-[11px] font-medium text-slate-300 whitespace-nowrap">
           Upcoming Events
         </span>
@@ -392,31 +397,32 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         <div
           role="group"
           aria-label="Filter orbital events"
-          className="flex items-center gap-0.5 sm:ml-1 p-0.5 rounded border border-slate-800 bg-[#060a14]"
+          className="flex items-center gap-0.5 sm:ml-1 p-0.5 rounded-md border border-slate-800 bg-[#060a14]"
         >
           <button
             type="button"
             onClick={() => setFilter('all')}
             aria-pressed={filter === 'all'}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
               filter === 'all'
                 ? 'bg-slate-800 text-slate-100'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            All ({events.length})
+            All<span className="hidden sm:inline"> ({events.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setFilter('transits-eclipses')}
             aria-pressed={filter === 'transits-eclipses'}
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
               filter === 'transits-eclipses'
                 ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
                 : 'text-slate-400 border border-transparent hover:text-slate-200'
             }`}
           >
-            <span className="hidden sm:inline">Transits &amp; </span>Eclipses ({transitEclipseEvents.length})
+            <span className="hidden sm:inline">Transits &amp; </span>Eclipses
+            <span className="hidden sm:inline"> ({transitEclipseEvents.length})</span>
           </button>
         </div>
 
@@ -425,15 +431,16 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             type="button"
             onClick={onToggleFastForwardPanel}
             aria-pressed={fastForwardOpen || fastForwardActive}
+            aria-label={fastForwardActive ? 'Warping to orbital event' : 'Fast forward orbital events'}
             title="Fast forward smoothly to the next transit, eclipse, conjunction, opposition, or periapsis"
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               fastForwardOpen || fastForwardActive
                 ? 'border-cyan-400/70 bg-cyan-500/24 text-cyan-100'
                 : 'border-indigo-400/45 bg-indigo-500/14 hover:bg-indigo-500/25 text-indigo-100'
             }`}
           >
             <FastForward className="w-3 h-3 shrink-0" aria-hidden="true" />
-            <span>{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
+            <span className="hidden sm:inline">{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
           </button>
         )}
 
@@ -442,7 +449,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             type="button"
             onClick={onOpenTransitLog}
             title="Open full Transit & Eclipse Event Log (predicted ephemerides, live detections & CSV/PDF export)"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>Log</span>
@@ -466,7 +473,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                   ? 'Transit Orbit Alerts active — click to configure approaching and live transit alerts'
                   : 'Transit Orbit Alerts muted — click to enable'
               }
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 transitAlertSettings.enabled
                   ? activeTransitAlertCount > 0 || alertsPopoverOpen
                     ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
@@ -491,7 +498,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               <div
                 role="dialog"
                 aria-label="Transit Orbit Alerts Settings"
-                className="pointer-events-auto absolute left-0 bottom-full mb-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50 overflow-hidden hud-popover-up-enter"
+                className="pointer-events-auto fixed left-1/2 -translate-x-1/2 bottom-[calc(var(--hud-ticker-height,40px)+8px)] sm:absolute sm:left-0 sm:translate-x-0 sm:bottom-full sm:mb-2 w-[min(18rem,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-72 max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-ticker-height,40px)-16px)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50 hud-popover-up-enter"
               >
                 <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
                   <div className="min-w-0">
@@ -631,7 +638,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           aria-pressed={tickerPaused}
           aria-label={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll'}
           title={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll to read'}
-          className={`p-1 rounded border transition-colors cursor-pointer shrink-0 ${
+          className={`hud-touch-target p-1.5 sm:p-1 rounded-md border transition-colors cursor-pointer shrink-0 ${
             tickerPaused
               ? 'border-cyan-400/50 bg-cyan-500/18 text-cyan-200'
               : 'border-slate-800 bg-[#060a14] text-slate-400 hover:text-slate-200'

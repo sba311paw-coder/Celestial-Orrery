@@ -4,11 +4,13 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export interface PWAInstallButtonProps {
   variant?: 'menu' | 'header';
+  compact?: boolean;
   onAfterAction?: () => void;
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   variant = 'menu',
+  compact = false,
   onAfterAction,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -33,11 +35,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           type="button"
           role="menuitem"
           onClick={handleClick}
-          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+          className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
         >
           <span className="flex items-center gap-2">
             <Download className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
-            <span>{isIOS ? 'Install Orrery on iOS' : 'Install Celestial Orrery App'}</span>
+            <span>{isIOS ? 'Install Orrery on iOS' : 'Install App'}</span>
           </span>
           <span className="font-mono-tabular text-[10px] text-teal-300">PWA</span>
         </button>
@@ -46,10 +48,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           type="button"
           onClick={handleClick}
           title={isIOS ? 'Add Celestial Orrery to Home Screen' : 'Install Celestial Orrery'}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-400/45 bg-teal-500/15 text-xs font-medium text-teal-100 hover:bg-teal-500/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-400/45 bg-teal-500/15 text-xs font-medium text-teal-100 hover:bg-teal-500/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline">Install App</span>
+          {!compact && <span className="hidden sm:inline">Install App</span>}
         </button>
       )}
 

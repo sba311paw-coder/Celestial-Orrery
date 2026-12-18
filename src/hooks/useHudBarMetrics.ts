@@ -97,6 +97,7 @@ export function useHudBarMetrics({
       const rootStyle = document.documentElement.style;
       rootStyle.setProperty('--hud-top', `${nextTop}px`);
       rootStyle.setProperty('--hud-bottom', `${nextBottom}px`);
+      rootStyle.setProperty('--hud-ticker-height', `${tickerH}px`);
 
       setMetrics((prev) => {
         if (

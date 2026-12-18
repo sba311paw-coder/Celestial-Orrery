@@ -1077,6 +1077,37 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
     border-color 150ms ease;
 }
 
+/* Pointer-aware on-screen hints: keyboard hints only on hover+fine-pointer devices */
+.hud-fine-pointer-only {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hud-fine-pointer-only {
+    display: block;
+  }
+
+  .hud-fine-pointer-only.hud-hint-inline {
+    display: inline;
+  }
+
+  .hud-fine-pointer-only.hud-hint-flex {
+    display: flex;
+  }
+
+  .hud-coarse-pointer-only {
+    display: none;
+  }
+}
+
+/* Touch screens get >= 40 px tall tap targets in top & bottom bars */
+@media (pointer: coarse) {
+  .hud-touch-target,
+  #bottom-control-dock-panel button {
+    min-height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orrery-ticker-track,
   .eclipse-imminent-pulse,

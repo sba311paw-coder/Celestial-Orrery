@@ -110,12 +110,16 @@ export function resolveVoiceTriggerClickAction(state: {
 
 interface VoiceCommandControlProps {
   onExecuteAction: (action: VoiceCommandAction) => void;
+  compact?: boolean;
+  variant?: 'header' | 'menu';
   initialOpen?: boolean;
   initialShowPermissionPrompt?: boolean;
 }
 
 export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   onExecuteAction,
+  compact = false,
+  variant = 'header',
   initialOpen = false,
   initialShowPermissionPrompt = false,
 }) => {
@@ -368,7 +372,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
 
   // Close popover on outside click (if not actively listening) or Escape
   useEffect(() => {
-    if (!panelOpen) return;
+    if (!panelOpen || variant === 'menu') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         stopListening();
@@ -393,7 +397,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onMouseDown);
     };
-  }, [isListening, panelOpen, stopListening]);
+  }, [isListening, panelOpen, stopListening, variant]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -428,50 +432,90 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
           : 'Muted · Permission required';
 
   return (
-    <div className="relative shrink-0">
-      <button
-        ref={triggerBtnRef}
-        type="button"
-        aria-expanded={panelOpen}
-        aria-pressed={isListening}
-        onClick={handleTriggerClick}
-        title={
-          isListening
-            ? 'Microphone live — click to mute'
-            : permissionMode === 'denied'
-              ? 'Voice muted (Do not allow) — click to manage microphone access'
-              : 'Voice muted — click to allow microphone and speak commands'
-        }
-        aria-label={isListening ? 'Mute voice commands' : 'Voice muted — open voice permissions'}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-          isListening
-            ? 'border-cyan-400/80 bg-cyan-500/25 text-cyan-100'
-            : permissionMode === 'denied'
-              ? 'border-rose-500/40 bg-[#0a0f1c]/95 text-slate-300 hover:text-white hover:border-rose-400/60'
-              : panelOpen
-                ? 'border-cyan-400/55 bg-cyan-500/15 text-cyan-100'
-                : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-300 hover:text-white hover:border-cyan-500/45'
-        }`}
-      >
-        {isMuted ? (
-          <MicOff
-            className={`w-3.5 h-3.5 shrink-0 ${
-              permissionMode === 'denied' ? 'text-rose-400' : 'text-slate-400'
-            }`}
-            aria-hidden="true"
-          />
-        ) : (
-          <Mic className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
-        )}
-        <span className="hidden sm:inline">{isListening ? 'Listening…' : 'Voice'}</span>
-      </button>
+    <div className={variant === 'menu' ? 'w-full' : 'relative shrink-0'}>
+      {variant === 'menu' ? (
+        <button
+          ref={triggerBtnRef}
+          type="button"
+          role="menuitem"
+          aria-expanded={panelOpen}
+          aria-pressed={isListening}
+          onClick={handleTriggerClick}
+          aria-label={isListening ? 'Mute voice commands' : 'Voice muted — open voice permissions'}
+          className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+            isListening
+              ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
+              : permissionMode === 'denied'
+                ? 'text-slate-200 hover:bg-slate-800/80 hover:text-rose-200'
+                : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {isMuted ? (
+              <MicOff
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  permissionMode === 'denied' ? 'text-rose-400' : 'text-slate-400'
+                }`}
+                aria-hidden="true"
+              />
+            ) : (
+              <Mic className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+            )}
+            <span>{isListening ? 'Listening…' : 'Voice'}</span>
+          </span>
+          <span className="font-mono-tabular text-[10px] text-slate-400">
+            {isListening ? 'Live' : permissionMode === 'always' ? 'Ready' : 'Mic'}
+          </span>
+        </button>
+      ) : (
+        <button
+          ref={triggerBtnRef}
+          type="button"
+          aria-expanded={panelOpen}
+          aria-pressed={isListening}
+          onClick={handleTriggerClick}
+          title={
+            isListening
+              ? 'Microphone live — click to mute'
+              : permissionMode === 'denied'
+                ? 'Voice muted (Do not allow) — click to manage microphone access'
+                : 'Voice muted — click to allow microphone and speak commands'
+          }
+          aria-label={isListening ? 'Mute voice commands' : 'Voice muted — open voice permissions'}
+          className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+            isListening
+              ? 'border-cyan-400/80 bg-cyan-500/25 text-cyan-100'
+              : permissionMode === 'denied'
+                ? 'border-rose-500/40 bg-[#0a0f1c]/95 text-slate-300 hover:text-white hover:border-rose-400/60'
+                : panelOpen
+                  ? 'border-cyan-400/55 bg-cyan-500/15 text-cyan-100'
+                  : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-300 hover:text-white hover:border-cyan-500/45'
+          }`}
+        >
+          {isMuted ? (
+            <MicOff
+              className={`w-3.5 h-3.5 shrink-0 ${
+                permissionMode === 'denied' ? 'text-rose-400' : 'text-slate-400'
+              }`}
+              aria-hidden="true"
+            />
+          ) : (
+            <Mic className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+          )}
+          {!compact && <span className="hidden sm:inline">{isListening ? 'Listening…' : 'Voice'}</span>}
+        </button>
+      )}
 
       {panelOpen && (
         <div
           ref={popoverRef}
-          role="dialog"
+          role={variant === 'menu' ? 'region' : 'dialog'}
           aria-label="Voice Command Console"
-          className="absolute right-0 top-full mt-2 w-[316px] sm:w-[354px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50"
+          className={
+            variant === 'menu'
+              ? 'mt-1.5 rounded-xl border border-slate-700/90 bg-[#070b14] text-slate-100 overflow-hidden'
+              : 'absolute right-0 top-full mt-2 w-[316px] sm:w-[354px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50'
+          }
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
