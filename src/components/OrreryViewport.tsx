@@ -5270,6 +5270,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           xrCamera: isXrPresenting ? renderer.xr.getCamera() : null,
         });
         if (!isXrPresenting) {
+          xrRig.updateMatrix();
+          xrRig.matrixWorld.copy(xrRig.matrix);
+          camera.updateMatrixWorld(true);
           renderer.setRenderTarget(null);
         }
         renderer.render(activeSurfaceWalk.scene, camera);
@@ -14046,6 +14049,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             ? activeInteriorDive.scene
             : null;
       if (captureScene) {
+        if (!renderer.xr.isPresenting) {
+          xrRig.updateMatrix();
+          xrRig.matrixWorld.copy(xrRig.matrix);
+          camera.updateMatrixWorld(true);
+        }
         renderer.setRenderTarget(null);
         renderer.render(captureScene, camera);
       } else if (composer && !renderer.xr.isPresenting) {

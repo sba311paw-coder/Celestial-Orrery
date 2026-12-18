@@ -62,6 +62,8 @@ export interface SurfaceWalkTelemetry {
   descentProgress: number;
   /** Cumulative horizontal distance walked along the surface in meters. */
   distanceWalkedM: number;
+  /** Horizontal distance in meters from the astronaut to the Lunar Module hull edge. */
+  landerDistanceM: number;
   /** Sun elevation angle above the local horizon in degrees. */
   sunElevationDeg: number;
   /** Sun compass azimuth clockwise from North in degrees. */

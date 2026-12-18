@@ -1119,6 +1119,7 @@ if ( uDetailActive > 0.5 ) {
         options.camera.position.set(astronaut.x, camY, camZ);
         _camEuler.set(-sample.pitchDownRad, astronaut.yawRad, 0, 'YXZ');
         options.camera.quaternion.setFromEuler(_camEuler);
+        options.camera.updateMatrixWorld(true);
 
         updateLightingAndSky(skyState, astronaut.x, groundY, astronaut.z);
 
@@ -1231,6 +1232,7 @@ if ( uDetailActive > 0.5 ) {
         options.camera.position.set(astronaut.x, eyeY, astronaut.z);
         _camEuler.set(astronaut.pitchRad, astronaut.yawRad, 0, 'YXZ');
         options.camera.quaternion.setFromEuler(_camEuler);
+        options.camera.updateMatrixWorld(true);
         updateLightingAndSky(skyState, astronaut.x, groundY, astronaut.z);
       }
     }
@@ -1256,6 +1258,7 @@ if ( uDetailActive > 0.5 ) {
         );
         _camEuler.set(-0.62 * t + astronaut.pitchRad * (1 - t), astronaut.yawRad, 0, 'YXZ');
         options.camera.quaternion.setFromEuler(_camEuler);
+        options.camera.updateMatrixWorld(true);
         updateLightingAndSky(skyState, astronaut.x, groundY, astronaut.z);
         if (t >= 1 && !exitDispatched) {
           exitDispatched = true;
@@ -1269,6 +1272,11 @@ if ( uDetailActive > 0.5 ) {
     if (forceTelemetryPush || nowMs - lastTelemetryPushMs >= 65 || phase === 'descending') {
       lastTelemetryPushMs = nowMs;
       forceTelemetryPush = false;
+      const landerDistanceM = Math.max(
+        0,
+        Math.hypot(astronaut.x - hardware.lmCenter.x, astronaut.z - hardware.lmCenter.z) -
+          hardware.lmCenter.exclusionRadiusM
+      );
       options.onTelemetry({
         siteId: site.id,
         siteLabel: site.siteName,
@@ -1281,6 +1289,7 @@ if ( uDetailActive > 0.5 ) {
         verticalSpeedMs: telemetryVerticalSpeedMs,
         descentProgress: telemetryDescentProgress,
         distanceWalkedM: astronaut.distanceWalkedM,
+        landerDistanceM,
         sunElevationDeg: effective.sunElevationDeg,
         sunAzimuthDeg: effective.sunAzimuthDeg,
         earthLitFraction: effective.earthLitFraction,

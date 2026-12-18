@@ -213,6 +213,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
               </span>
               <span className="text-slate-600">·</span>
               <span className="text-slate-200">
+                Lander:{' '}
+                <span className="text-white font-semibold">
+                  {(telemetry?.landerDistanceM ?? 9.2).toFixed(1)} m
+                </span>
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-slate-200">
                 Sun{' '}
                 <span className="text-white font-semibold">
                   {telemetry?.apollo11LightActive
