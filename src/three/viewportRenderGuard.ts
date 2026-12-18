@@ -52,3 +52,81 @@ export function computeEffectiveCanvasDpr(
     : 1;
   return Math.min(Math.max(1, raw), 2);
 }
+
+/**
+ * Schmitt-trigger hysteresis for thresholded boolean render switches.
+ * Turns ON when `value >= enterThreshold` and stays ON until `value <= exitThreshold`.
+ */
+export function stepHysteresisHigh(
+  current: boolean,
+  value: number,
+  enterThreshold: number,
+  exitThreshold: number
+): boolean {
+  if (!Number.isFinite(value)) return current;
+  return current ? value > exitThreshold : value >= enterThreshold;
+}
+
+/**
+ * Schmitt-trigger hysteresis for lower-bound switches (ON when value is small).
+ * Turns ON when `value <= enterThreshold` and stays ON until `value >= exitThreshold`.
+ */
+export function stepHysteresisLow(
+  current: boolean,
+  value: number,
+  enterThreshold: number,
+  exitThreshold: number
+): boolean {
+  if (!Number.isFinite(value)) return current;
+  return current ? value < exitThreshold : value <= enterThreshold;
+}
+
+export type ActiveRenderPath = 'isolated' | 'composer' | 'direct';
+
+export interface FrameStabilitySnapshot {
+  frames: number;
+  renderPathChanges: number;
+  bloomToggleCount: number;
+  resizeCount: number;
+}
+
+export interface FrameStabilityTracker {
+  record: (renderPath: ActiveRenderPath, bloomEnabled: boolean) => void;
+  recordResize: () => void;
+  getSnapshot: () => FrameStabilitySnapshot;
+  reset: () => void;
+}
+
+export function createFrameStabilityTracker(): FrameStabilityTracker {
+  let frames = 0;
+  let renderPathChanges = 0;
+  let bloomToggleCount = 0;
+  let resizeCount = 0;
+  let lastPath: ActiveRenderPath | null = null;
+  let lastBloom: boolean | null = null;
+
+  return {
+    record(renderPath, bloomEnabled) {
+      frames++;
+      if (lastPath !== null && renderPath !== lastPath) renderPathChanges++;
+      if (lastBloom !== null && bloomEnabled !== lastBloom) bloomToggleCount++;
+      lastPath = renderPath;
+      lastBloom = bloomEnabled;
+    },
+    recordResize() {
+      resizeCount++;
+    },
+    getSnapshot() {
+      return { frames, renderPathChanges, bloomToggleCount, resizeCount };
+    },
+    reset() {
+      frames = 0;
+      renderPathChanges = 0;
+      bloomToggleCount = 0;
+      resizeCount = 0;
+      lastPath = null;
+      lastBloom = null;
+    },
+  };
+}
+

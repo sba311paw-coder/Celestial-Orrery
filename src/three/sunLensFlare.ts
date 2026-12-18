@@ -104,9 +104,12 @@ const LENS_FLARE_FRAGMENT_SHADER = /* glsl */ `
 
     // 4. Very faint chromatic iris halo ring
     float ringR = 0.22 * (0.62 + 0.35 * uScaleFactor);
-    float ringBand = exp(-pow((dist - ringR) / 0.02, 2.0)) * 0.035 * dirBoost * (0.35 + 0.65 * offCenterAmt);
-    float ringR_ch = exp(-pow((dist - ringR * 1.03) / 0.018, 2.0));
-    float ringB_ch = exp(-pow((dist - ringR * 0.96) / 0.018, 2.0));
+    float ringArg = (dist - ringR) / 0.02;
+    float ringRArg = (dist - ringR * 1.03) / 0.018;
+    float ringBArg = (dist - ringR * 0.96) / 0.018;
+    float ringBand = exp(-(ringArg * ringArg)) * 0.035 * dirBoost * (0.35 + 0.65 * offCenterAmt);
+    float ringR_ch = exp(-(ringRArg * ringRArg));
+    float ringB_ch = exp(-(ringBArg * ringBArg));
     vec3 chromaRingCol = vec3(ringR_ch * 1.0, ringBand * 6.5, ringB_ch * 1.15) * 0.022 * dirBoost * (0.25 + 0.75 * offCenterAmt) * uGhostGain;
 
     // 5. Very subtle restrained optical lens ghosts (kept dim and small so hexagons never wash over planets/belt)

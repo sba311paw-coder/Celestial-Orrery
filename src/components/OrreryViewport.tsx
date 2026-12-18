@@ -568,6 +568,8 @@ import {
 import {
   computeEffectiveCanvasDpr,
   shouldResizeViewport,
+  stepHysteresisHigh,
+  stepHysteresisLow,
 } from '../three/viewportRenderGuard';
 import { isOptionalSscPlanetMapBody } from '../data/solarSystemScopeTextures';
 
@@ -2334,7 +2336,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       );
       composer = new EffectComposer(renderer, composerRenderTarget);
-      composer.setPixelRatio(initDpr);
+      (composer as unknown as { _pixelRatio: number })._pixelRatio = initDpr;
       composer.setSize(initW, initH);
 
       renderPass = new RenderPass(scene, camera);
@@ -4532,9 +4534,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     let labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
 
-    // 8. Resize Handling (must skip while WebXR is presenting or when size & DPR are unchanged)
+    // 8. Resize Handling (coalesced to once per rAF; skips WebXR and unchanged size/DPR)
+    let pendingResizeRaf = 0;
     const onResize = () => {
-      if (!container) return;
+      pendingResizeRaf = 0;
+      if (disposed || !container) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       const dpr = computeEffectiveCanvasDpr(isSoftwareGl, window.devicePixelRatio);
@@ -4551,6 +4555,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ) {
         return;
       }
+      const dprChanged = Math.abs(dpr - lastResizeDpr) > 1e-4;
       lastResizeW = w;
       lastResizeH = h;
       lastResizeDpr = dpr;
@@ -4573,19 +4578,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       } else {
         camera.updateProjectionMatrix();
       }
-      renderer.setPixelRatio(dpr);
+      if (dprChanged) {
+        renderer.setPixelRatio(dpr);
+      }
       renderer.setSize(w, h);
       if (composer) {
-        composer.setPixelRatio(dpr);
+        // Avoid EffectComposer.setPixelRatio calling setSize twice in a single resize
+        if (dprChanged) {
+          (composer as unknown as { _pixelRatio: number })._pixelRatio = dpr;
+        }
         composer.setSize(w, h);
       }
       if (activeRealSizeShowcase && !realSizeUserOrbited) {
         applyRealSizeDesktopFraming(activeRealSizeShowcase);
       }
     };
-    window.addEventListener('resize', onResize);
+    const scheduleResize = () => {
+      if (disposed || pendingResizeRaf) return;
+      pendingResizeRaf = requestAnimationFrame(onResize);
+    };
+    window.addEventListener('resize', scheduleResize);
     const resizeObserver =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => onResize()) : null;
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(container);
 
     // 9. Animation & Keplerian Simulation Loop
@@ -4603,6 +4617,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let smoothedBloomThreshold = 0.89;
     let smoothedStreakIntensity = 0;
     let smoothedStressIntensity = 0;
+    let stressBloomActive = false;
+    let galBloomAllowed = true;
+    let primaryFlareActive = false;
+    let streaksPassActive = false;
+    let postBloomCraftActive = false;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext | null;
@@ -9994,7 +10013,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       );
       if (bloomPass) {
         const galBloomBlend = THREE.MathUtils.clamp(smoothedGalaxyOpacity, 0, 1);
-        bloomPass.enabled = curBloomLensFlares || (smoothedStressIntensity > 0.01 && galBloomBlend < 0.05);
+        stressBloomActive = stepHysteresisHigh(
+          stressBloomActive,
+          smoothedStressIntensity,
+          0.014,
+          0.006
+        );
+        galBloomAllowed = stepHysteresisLow(galBloomAllowed, galBloomBlend, 0.04, 0.08);
+        bloomPass.enabled = curBloomLensFlares || (stressBloomActive && galBloomAllowed);
         bloomPass.strength = THREE.MathUtils.lerp(
           smoothedBloomStrength,
           Math.min(smoothedBloomStrength, 0.16),
@@ -10037,7 +10063,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         let emitterCount = 0;
         if (curBloomLensFlares) {
           // Slot 0: Active host star with full luminosity-class optics & eclipse occlusion
-          if (sunInFront && smoothedApparentBrightness > 0.003 && orreryFlareFade > 0.01) {
+          primaryFlareActive =
+            sunInFront &&
+            stepHysteresisHigh(
+              primaryFlareActive,
+              smoothedApparentBrightness,
+              0.005,
+              0.0015
+            ) &&
+            orreryFlareFade > 0.01;
+          if (primaryFlareActive) {
             const primary = _flareEmittersScratch[0];
             primary.uvX = (_projVec.x + 1) * 0.5;
             primary.uvY = (_projVec.y + 1) * 0.5;
@@ -10233,9 +10268,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           );
         }
 
-        const streaksActive =
+        streaksPassActive =
           streakTargets.allowed &&
-          (smoothedStreakIntensity > 0.004 || smoothedStressIntensity > 0.004);
+          stepHysteresisHigh(
+            streaksPassActive,
+            Math.max(smoothedStreakIntensity, smoothedStressIntensity),
+            0.008,
+            0.002
+          );
+        const streaksActive = streaksPassActive;
         highSpeedStreaks.pass.enabled = streaksActive;
 
         if (streaksActive) {
@@ -10588,8 +10629,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               isXrPresenting,
               isGalaxyView: curGalaxyView,
               isStarClusterView: curStarClusterView,
+              wasActive: postBloomCraftActive,
             })
         );
+        postBloomCraftActive = usePostBloomCraft;
         if (usePostBloomCraft && targetCandidate?.meshRoot) {
           const craftAsset = NASA_SPACECRAFT_ASSETS[curSelectedNasaSpacecraftId];
           const occluders: THREE.Object3D[] = [];
@@ -10618,6 +10661,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           postBloomSpacecraftPass.setTarget(null);
         }
       } else {
+        postBloomCraftActive = false;
         postBloomSpacecraftPass?.setTarget(null);
       }
 
@@ -14448,7 +14492,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       arReticle.dispose();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
-      window.removeEventListener('resize', onResize);
+      if (pendingResizeRaf) {
+        cancelAnimationFrame(pendingResizeRaf);
+        pendingResizeRaf = 0;
+      }
+      window.removeEventListener('resize', scheduleResize);
       window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);

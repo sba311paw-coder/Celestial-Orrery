@@ -258,9 +258,12 @@ export const StellarLensFlareShader = {
         if (ghostWeight > 0.02 || isPrimary > 0.5) {
           float ringR = 0.20 * (0.58 + 0.38 * clamp(flareScale, 0.3, 1.5));
           float disp = 0.028 * chromaDisp;
-          float rCh = exp(-pow((dist - ringR * (1.0 + disp)) / 0.017, 2.0));
-          float gCh = exp(-pow((dist - ringR) / 0.019, 2.0));
-          float bCh = exp(-pow((dist - ringR * (1.0 - disp)) / 0.017, 2.0));
+          float rArg = (dist - ringR * (1.0 + disp)) / 0.017;
+          float gArg = (dist - ringR) / 0.019;
+          float bArg = (dist - ringR * (1.0 - disp)) / 0.017;
+          float rCh = exp(-(rArg * rArg));
+          float gCh = exp(-(gArg * gArg));
+          float bCh = exp(-(bArg * bArg));
           float ringMask = (isPrimary > 0.5 ? (0.24 + 0.65 * ghostWeight) : ghostWeight * 0.5) * dirBoost;
           chromaRing = vec3(rCh * 1.05, gCh * 0.88, bCh * 1.15) * mix(flareCol, vec3(1.0), 0.45) * 0.024 * ringMask;
         }

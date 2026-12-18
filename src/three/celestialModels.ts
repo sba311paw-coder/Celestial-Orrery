@@ -606,7 +606,8 @@ export function buildStarGroup(
           float plasma = clamp(n1 * 0.62 + n2 * 0.38, 0.0, 1.0);
 
           // Active mid-latitude sunspot belt + bright magnetic faculae
-          float spotBelt = exp(-pow((abs(vLocalPos.y) - 0.24) / 0.16, 2.0));
+          float spotBeltArg = (abs(vLocalPos.y) - 0.24) / 0.16;
+          float spotBelt = exp(-(spotBeltArg * spotBeltArg));
           float spotField = fbm(vLocalPos * 6.5 + vec3(0.0, 0.0, uTime * 0.02));
           float spotMask = spotBelt * smoothstep(0.68, 0.80, spotField);
           float faculae = spotBelt * smoothstep(0.60, 0.68, spotField) * (1.0 - smoothstep(0.68, 0.74, spotField));
@@ -1025,6 +1026,9 @@ export function buildPlanetGroup(
       roughness: 0.92,
       metalness: 0.0,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.018, 48, 36), cloudMat);
     cloudMesh.scale.y = oblateY;
@@ -1126,18 +1130,23 @@ export function buildPlanetGroup(
         varying vec3 vWorldPos;
         varying vec3 vWorldNormal;
         void main() {
-          float rim = 1.0 - max(0.0, dot(normalize(vNormal), normalize(vViewDir)));
+          float rim = max(0.0, 1.0 - max(0.0, dot(normalize(vNormal), normalize(vViewDir))));
           float sunDot = dot(normalize(vWorldNormal), normalize(-vWorldPos));
           float daylight = mix(0.04, 1.28, smoothstep(-0.28, 0.45, sunDot));
-          float twilightBand = exp(-pow((sunDot + 0.04) * 5.2, 2.0));
+          float twilightArg = (sunDot + 0.04) * 5.2;
+          float twilightBand = exp(-(twilightArg * twilightArg));
           vec3 limbColor = mix(uColor, uTerminatorColor, twilightBand * 0.45);
-          float glow = pow(rim, uRimPower) * uOpacity * (daylight + twilightBand * 0.22);
+          float rimFalloff = rim > 0.0 ? pow(rim, uRimPower) : 0.0;
+          float glow = rimFalloff * uOpacity * (daylight + twilightBand * 0.22);
           gl_FragColor = vec4(limbColor, glow);
         }
       `,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     atmosphereMesh = new THREE.Mesh(
       new THREE.SphereGeometry(R * (atmoPreset?.shellScale ?? 1.038), 48, 36),
@@ -2880,9 +2889,12 @@ const HILL_HEATMAP_FRAGMENT_SHADER = `
     float fw = max(fwidth(ringCoord), 0.015);
     float contourLine = 1.0 - smoothstep(fw * 0.4, fw * 1.6, ringDist);
 
-    float rocheRing = exp(-pow((u - rocheInnerU) / 0.032, 2.0));
-    float outerSepRing = exp(-pow((u - rocheOuterU) / 0.036, 2.0));
-    float soiRingMarker = exp(-pow((r - clamp(uSoiNorm, innerEdge + 0.05, 0.96)) / 0.018, 2.0));
+    float rocheArg = (u - rocheInnerU) / 0.032;
+    float outerSepArg = (u - rocheOuterU) / 0.036;
+    float soiArg = (r - clamp(uSoiNorm, innerEdge + 0.05, 0.96)) / 0.018;
+    float rocheRing = exp(-(rocheArg * rocheArg));
+    float outerSepRing = exp(-(outerSepArg * outerSepArg));
+    float soiRingMarker = exp(-(soiArg * soiArg));
 
     col = mix(col, vec3(1.0, 0.42, 0.36), clamp(rocheRing * 0.85, 0.0, 0.85));
     col = mix(col, vec3(0.42, 0.88, 1.0), clamp(soiRingMarker * 0.55, 0.0, 0.55));

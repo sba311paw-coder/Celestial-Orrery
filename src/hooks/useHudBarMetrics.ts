@@ -95,14 +95,23 @@ export function useHudBarMetrics({
       const nextBottom = tickerH + dockH + 8;
 
       const rootStyle = document.documentElement.style;
-      rootStyle.setProperty('--hud-top', `${nextTop}px`);
-      rootStyle.setProperty('--hud-bottom', `${nextBottom}px`);
-      rootStyle.setProperty('--hud-ticker-height', `${tickerH}px`);
-      window.dispatchEvent(
-        new CustomEvent('orrery:hud-metrics', {
-          detail: { hudTopPx: nextTop, hudBottomPx: nextBottom, tickerHeightPx: tickerH },
-        })
-      );
+      const topCss = `${nextTop}px`;
+      const bottomCss = `${nextBottom}px`;
+      const tickerCss = `${tickerH}px`;
+      const cssChanged =
+        rootStyle.getPropertyValue('--hud-top') !== topCss ||
+        rootStyle.getPropertyValue('--hud-bottom') !== bottomCss ||
+        rootStyle.getPropertyValue('--hud-ticker-height') !== tickerCss;
+      if (cssChanged) {
+        rootStyle.setProperty('--hud-top', topCss);
+        rootStyle.setProperty('--hud-bottom', bottomCss);
+        rootStyle.setProperty('--hud-ticker-height', tickerCss);
+        window.dispatchEvent(
+          new CustomEvent('orrery:hud-metrics', {
+            detail: { hudTopPx: nextTop, hudBottomPx: nextBottom, tickerHeightPx: tickerH },
+          })
+        );
+      }
 
       setMetrics((prev) => {
         if (

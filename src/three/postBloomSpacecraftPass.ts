@@ -35,6 +35,8 @@ export interface ShouldRenderSpacecraftPostBloomParams {
   isXrPresenting: boolean;
   isGalaxyView: boolean;
   isStarClusterView: boolean;
+  /** Previous frame state for distance hysteresis so orbiting near cutoff does not toggle. */
+  wasActive?: boolean;
 }
 
 export function shouldRenderSpacecraftPostBloom({
@@ -47,6 +49,7 @@ export function shouldRenderSpacecraftPostBloom({
   isXrPresenting,
   isGalaxyView,
   isStarClusterView,
+  wasActive = false,
 }: ShouldRenderSpacecraftPostBloomParams): boolean {
   if (!selectedCraftId) return false;
   if (
@@ -61,7 +64,8 @@ export function shouldRenderSpacecraftPostBloom({
   if (followMode !== 'craft') return false;
   if (!Number.isFinite(cameraDistanceScene) || cameraDistanceScene <= 0) return false;
   const maxFollowDist = Math.max(5.5, Math.max(0.2, craftRadiusScene) * 28);
-  return cameraDistanceScene <= maxFollowDist;
+  const cutoffDist = wasActive ? maxFollowDist * 1.12 : maxFollowDist;
+  return cameraDistanceScene <= cutoffDist;
 }
 
 export interface PostBloomSpacecraftTarget {
@@ -97,13 +101,17 @@ export class PostBloomSpacecraftPass extends Pass {
   }
 
   public setTarget(target: PostBloomSpacecraftTarget | null): void {
-    if (!target || !target.craftMeshRoot) {
+    const nextRoot = target?.craftMeshRoot ?? null;
+    if (this.hiddenForMainPass && this.craftMeshRoot && this.craftMeshRoot !== nextRoot) {
+      this.restoreAfterComposer();
+    }
+    if (!target || !nextRoot) {
       this.craftMeshRoot = null;
       this.occluderMeshes.length = 0;
       this.enabled = false;
       return;
     }
-    this.craftMeshRoot = target.craftMeshRoot;
+    this.craftMeshRoot = nextRoot;
     this.occluderMeshes.length = 0;
     for (let i = 0; i < target.occluderMeshes.length; i++) {
       const m = target.occluderMeshes[i];
@@ -150,19 +158,22 @@ export class PostBloomSpacecraftPass extends Pass {
     const oldBackground = this.scene.background;
     const oldOverrideMaterial = this.scene.overrideMaterial;
     const oldCameraMask = this.camera.layers.mask;
+    const oldRenderTarget =
+      typeof renderer.getRenderTarget === 'function' ? renderer.getRenderTarget() : null;
+    const oldShadowMapAutoUpdate = renderer.shadowMap ? renderer.shadowMap.autoUpdate : true;
 
     this.savedLayerMasks.clear();
     this.enabledLights.length = 0;
 
     // Restore craft visibility now that bloom & lens-flare passes are complete
-    if (this.hiddenForMainPass) {
-      this.craftMeshRoot.visible = this.savedMeshRootVis;
-      this.hiddenForMainPass = false;
-    }
+    this.restoreAfterComposer();
     if (!this.craftMeshRoot.visible) return;
 
     try {
       renderer.autoClear = false;
+      if (renderer.shadowMap) {
+        renderer.shadowMap.autoUpdate = false;
+      }
       this.scene.background = null;
 
       // Render into readBuffer so OutputPass tone-maps & writes it to screen
@@ -241,6 +252,13 @@ export class PostBloomSpacecraftPass extends Pass {
       this.scene.background = oldBackground;
       this.scene.overrideMaterial = oldOverrideMaterial;
       renderer.autoClear = oldAutoClear;
+      if (renderer.shadowMap) {
+        renderer.shadowMap.autoUpdate = oldShadowMapAutoUpdate;
+      }
+      if (typeof renderer.getRenderTarget === 'function') {
+        renderer.setRenderTarget(oldRenderTarget);
+      }
+      this.restoreAfterComposer();
     }
   }
 
