@@ -31,6 +31,7 @@ import { buildLunarSkyDome, LunarSkyDomeHandle } from './lunarSkyDome';
 
 export const SHADOW_HALF_EXTENT_M = 150;
 export const APOLLO11_SUN_ELEVATION_DEG = 10;
+export const LUNAR_TURN_SPEED_RAD_S = Math.PI / 2;
 
 export interface DetailLayerParams {
   halfExtentM: number;
@@ -64,7 +65,14 @@ export interface MoonSurfaceExperienceHandle {
     xrCamera: THREE.Camera | null;
   }) => void;
   raycastXrAction: (ray: THREE.Ray) => 'back-to-orbit' | 'bounce' | null;
-  getCameraSnapshotForDebug?: () => { x: number; y: number; z: number; phase: string };
+  getCameraSnapshotForDebug?: () => {
+    x: number;
+    y: number;
+    z: number;
+    yawRad: number;
+    pitchRad: number;
+    phase: string;
+  };
   getGroundDebugSnapshot?: () => {
     detailCenterX: number;
     detailCenterZ: number;
@@ -75,6 +83,24 @@ export interface MoonSurfaceExperienceHandle {
     detailCastShadow: boolean;
     sunLightColorHex: number;
     soilMaterialColorHex: number;
+    orbitalGlobeVisible: boolean;
+    orbitalMoonOpacity: number;
+    orbitalMoonTransparent: boolean;
+    terrainOpacity: number;
+    sunLightIntensity: number;
+    earthshineLightIntensity: number;
+    earthshineLightColorHex: number;
+    earthshineDir: { x: number; y: number; z: number };
+    bounceLightIntensity: number;
+    cameraNear: number;
+    cameraFar: number;
+    orbitalColorUrl: string;
+    orbitalHeightUrl: string | null;
+    orbitalColorSpace: string;
+    orbitalAnisotropy: number;
+    orbitalGenerateMipmaps: boolean;
+    orbitalBumpScale: number;
+    terrainHasBumpMap: boolean;
   };
   dispose: () => void;
 }
@@ -221,8 +247,9 @@ float soilClod = soilNoise( soilRotB * 0.95 );
 float soilPits = soilNoise( soilRotA * 3.2 + 5.1 );
 float soilGrit = soilNoise( soilRotB * 14.5 ) * smoothstep( 36.0, 2.5, soilCamDist );
 float soilSpeck = step( 0.88, soilHash( floor( vSoilWorldPos.xz * 7.5 ) ) ) * smoothstep( 24.0, 2.0, soilCamDist );
+float soilDetailMask = smoothstep( 5000.0, 2000.0, soilCamDist );
 float soilTone = 0.84 + soilPatch * 0.16 + ( soilClod - 0.5 ) * 0.14 + ( soilPits - 0.5 ) * 0.12 + ( soilGrit - 0.25 ) * 0.11 - soilSpeck * 0.10;
-diffuseColor.rgb *= clamp( soilTone, 0.68, 1.18 );`
+diffuseColor.rgb *= mix( 1.0, clamp( soilTone, 0.68, 1.18 ), soilDetailMask );`
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -243,6 +270,199 @@ float sunViewAlign = dot( camToSurf, normalize( uSunDirWorld ) );
 // Lunar dust brightness: brighter looking toward or across the Sun than away from it
 float lunarPhaseGain = mix( 0.82, 1.26, smoothstep( -0.85, 0.9, sunViewAlign ) );
 reflectedLight.directDiffuse *= lunarPhaseGain;`
+      );
+  };
+}
+
+/**
+ * Builds an adaptive non-uniform Moon globe geometry oriented so (siteLatDeg, siteLonDeg)
+ * sits at exact local (0, +radiusM, 0) with East=+X, North=-Z, eliminating the >1 km
+ * chord sag of coarse spheres beneath Tranquility Base while preserving full-globe equirectangular UVs.
+ */
+function buildAdaptiveOrbitalGlobeGeometry(
+  radiusM: number,
+  siteLatDeg: number,
+  siteLonDeg: number
+): THREE.BufferGeometry {
+  const buildAxisSamples = (
+    minDeg: number,
+    maxDeg: number,
+    centerDeg: number,
+    coarseStepDeg: number
+  ): number[] => {
+    const fineOffsets = [
+      0, 0.012, 0.028, 0.06, 0.12, 0.25, 0.5, 1.0, 2.0, 4.0, 7.5, 12.0, 18.0,
+    ];
+    const raw: number[] = [];
+    for (let d = minDeg; d <= maxDeg + 1e-6; d += coarseStepDeg) {
+      raw.push(Math.min(maxDeg, Math.max(minDeg, d)));
+    }
+    for (const off of fineOffsets) {
+      const plus = centerDeg + off;
+      const minus = centerDeg - off;
+      if (plus >= minDeg && plus <= maxDeg) raw.push(plus);
+      if (off > 0 && minus >= minDeg && minus <= maxDeg) raw.push(minus);
+    }
+    raw.sort((a, b) => a - b);
+
+    const merged: number[] = [];
+    for (const v of raw) {
+      const isPinned =
+        Math.abs(v - centerDeg) < 1e-6 ||
+        Math.abs(v - minDeg) < 1e-6 ||
+        Math.abs(v - maxDeg) < 1e-6;
+      if (merged.length === 0) {
+        merged.push(v);
+        continue;
+      }
+      const prev = merged[merged.length - 1];
+      if (Math.abs(v - prev) < 0.004) {
+        if (isPinned) {
+          merged[merged.length - 1] = v;
+        }
+      } else {
+        merged.push(v);
+      }
+    }
+    return merged;
+  };
+
+  const lons = buildAxisSamples(-180, 180, siteLonDeg, 4);
+  const lats = buildAxisSamples(-90, 90, siteLatDeg, 4);
+  const nLon = lons.length;
+  const nLat = lats.length;
+
+  const lat0 = (siteLatDeg * Math.PI) / 180;
+  const lon0 = (siteLonDeg * Math.PI) / 180;
+  const cLat0 = Math.cos(lat0);
+  const sLat0 = Math.sin(lat0);
+  const cLon0 = Math.cos(lon0);
+  const sLon0 = Math.sin(lon0);
+
+  // Body-fixed Moon basis -> local surface frame (+X East, +Y Up, -Z North)
+  const upB = { x: cLat0 * cLon0, y: sLat0, z: -cLat0 * sLon0 };
+  const eastB = { x: -sLon0, y: 0, z: -cLon0 };
+  const northB = { x: -sLat0 * cLon0, y: cLat0, z: sLat0 * sLon0 };
+
+  const vertCount = nLat * nLon;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices = new Uint32Array((nLat - 1) * (nLon - 1) * 6);
+
+  let vi = 0;
+  let ui = 0;
+  for (let iLat = 0; iLat < nLat; iLat++) {
+    const latDeg = lats[iLat];
+    const lat = (latDeg * Math.PI) / 180;
+    const cLat = Math.cos(lat);
+    const sLat = Math.sin(lat);
+    const vCoord = (latDeg + 90) / 180;
+
+    for (let iLon = 0; iLon < nLon; iLon++) {
+      const lonDeg = lons[iLon];
+      const lon = (lonDeg * Math.PI) / 180;
+      const cLon = Math.cos(lon);
+      const sLon = Math.sin(lon);
+
+      const px = cLat * cLon;
+      const py = sLat;
+      const pz = -cLat * sLon;
+
+      const nx = px * eastB.x + py * eastB.y + pz * eastB.z;
+      const ny = px * upB.x + py * upB.y + pz * upB.z;
+      const nz = -(px * northB.x + py * northB.y + pz * northB.z);
+
+      positions[vi] = nx * radiusM;
+      positions[vi + 1] = ny * radiusM;
+      positions[vi + 2] = nz * radiusM;
+
+      normals[vi] = nx;
+      normals[vi + 1] = ny;
+      normals[vi + 2] = nz;
+
+      uvs[ui] = (lonDeg + 180) / 360;
+      uvs[ui + 1] = vCoord;
+
+      vi += 3;
+      ui += 2;
+    }
+  }
+
+  let ii = 0;
+  for (let iLat = 0; iLat < nLat - 1; iLat++) {
+    for (let iLon = 0; iLon < nLon - 1; iLon++) {
+      const a = iLat * nLon + iLon;
+      const b = a + 1;
+      const c = (iLat + 1) * nLon + iLon;
+      const d = c + 1;
+      indices[ii++] = a;
+      indices[ii++] = b;
+      indices[ii++] = c;
+      indices[ii++] = b;
+      indices[ii++] = d;
+      indices[ii++] = c;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Calibrates orbital /nasa/maps/moon.jpg brightness and landing-site mare tint so
+ * the orbital globe stays crisp across 110 km -> 350 m and matches the close-up ground
+ * seamlessly during the 2 km -> 350 m hand-over.
+ */
+function applyOrbitalGlobeShader(
+  mat: THREE.MeshStandardMaterial,
+  uniforms: RegolithShaderUniforms
+): void {
+  mat.customProgramCacheKey = () => 'lunar-orbital-globe-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSunDirWorld = uniforms.uSunDirWorld;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vOrbWorldPos;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `vec4 orbWp4 = modelMatrix * vec4( transformed, 1.0 );
+vOrbWorldPos = orbWp4.xyz;
+#include <project_vertex>`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform vec3 uSunDirWorld;
+varying vec3 vOrbWorldPos;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+vec3 lrocCalibrated = clamp( diffuseColor.rgb * 0.76, vec3( 0.025 ), vec3( 0.34 ) );
+float orbPlanarDist = length( vOrbWorldPos.xz );
+float orbSiteMatch = smoothstep( 8500.0, 1500.0, orbPlanarDist );
+vec3 mareGroundTone = vec3( 0.136, 0.128, 0.114 );
+diffuseColor.rgb = mix( lrocCalibrated, mix( lrocCalibrated, mareGroundTone, 0.52 ), orbSiteMatch );`
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+vec3 orbCamToSurf = normalize( vOrbWorldPos - cameraPosition );
+float orbSunAlign = dot( orbCamToSurf, normalize( uSunDirWorld ) );
+float orbPhaseGain = mix( 0.82, 1.26, smoothstep( -0.85, 0.9, orbSunAlign ) );
+reflectedLight.directDiffuse *= orbPhaseGain;`
       );
   };
 }
@@ -431,8 +651,8 @@ export function createMoonSurfaceExperience(
     metalness: 0.0,
     envMapIntensity: 0.0,
     polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
     transparent: true,
     opacity: 0,
   });
@@ -481,6 +701,7 @@ if ( uDetailActive > 0.5 ) {
   terrainMesh.customDepthMaterial = coarseDepthMat;
   terrainMesh.receiveShadow = enableShadows;
   terrainMesh.castShadow = enableShadows;
+  terrainMesh.renderOrder = 2;
   terrainMesh.visible = false;
   scene.add(terrainMesh);
 
@@ -715,36 +936,136 @@ if ( uDetailActive > 0.5 ) {
   hardware.root.visible = false;
   scene.add(hardware.root);
 
-  // 5. Orbital Descent Moon Globe (/nasa/maps/moon.jpg) tangent beneath (0, 0, 0)
-  const texLoader = new THREE.TextureLoader();
-  const moonOrbitalTex = texLoader.load(site.globalMapUrl);
-  moonOrbitalTex.colorSpace = THREE.SRGBColorSpace;
-  moonOrbitalTex.anisotropy = Math.min(8, Math.max(1, options.maxAnisotropy));
-  disposables.push(moonOrbitalTex);
+  // 5. Orbital Descent Moon Globe (NASA LROC 2k sRGB + LOLA 1k height bump) tangent at Tranquility Base (0, 0, 0)
+  const orbitalFallbackTex = new THREE.DataTexture(
+    new Uint8Array([140, 136, 129, 255]),
+    1,
+    1,
+    THREE.RGBAFormat
+  );
+  orbitalFallbackTex.colorSpace = THREE.SRGBColorSpace;
+  orbitalFallbackTex.needsUpdate = true;
+  disposables.push(orbitalFallbackTex);
 
-  const orbitalMoonGeo = new THREE.SphereGeometry(site.bodyRadiusM, 96, 64);
+  const orbitalMoonGeo = buildAdaptiveOrbitalGlobeGeometry(
+    site.bodyRadiusM,
+    site.latDeg,
+    site.lonDeg
+  );
   disposables.push(orbitalMoonGeo);
   const orbitalMoonMat = new THREE.MeshStandardMaterial({
-    map: moonOrbitalTex,
-    roughness: 0.94,
+    map: orbitalFallbackTex,
+    color: 0xffffff,
+    roughness: 0.96,
     metalness: 0.0,
     envMapIntensity: 0.0,
-    transparent: true,
+    bumpMap: null,
+    bumpScale: 0.045,
+    transparent: false,
     opacity: 1,
+    depthWrite: true,
   });
+  applyOrbitalGlobeShader(orbitalMoonMat, regolithUniforms);
   disposables.push(orbitalMoonMat);
+
+  const fullAnisotropy = Math.max(1, options.maxAnisotropy);
+  const configureColorTexture = (tex: THREE.Texture) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = fullAnisotropy;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+  };
+  const configureHeightTexture = (tex: THREE.Texture) => {
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = fullAnisotropy;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+  };
+
+  let warnedMissingOrbitalMap = false;
+  const warnMissingOrbitalMapOnce = (failedUrl: string) => {
+    if (warnedMissingOrbitalMap) return;
+    warnedMissingOrbitalMap = true;
+    console.warn(
+      `[MoonSurface] Missing orbital Moon map (${failedUrl}); keeping fallback lunar surface appearance.`
+    );
+  };
+
+  const texLoader = new THREE.TextureLoader();
+  const moonOrbitalTex = texLoader.load(
+    site.globalMapUrl,
+    (loadedTex) => {
+      configureColorTexture(loadedTex);
+      loadedTex.needsUpdate = true;
+      orbitalMoonMat.map = loadedTex;
+      orbitalMoonMat.needsUpdate = true;
+    },
+    undefined,
+    () => {
+      warnMissingOrbitalMapOnce(site.globalMapUrl);
+      const legacyTex = texLoader.load(
+        '/nasa/maps/moon.jpg',
+        (fallbackLoaded) => {
+          configureColorTexture(fallbackLoaded);
+          fallbackLoaded.needsUpdate = true;
+          orbitalMoonMat.map = fallbackLoaded;
+          orbitalMoonMat.needsUpdate = true;
+        },
+        undefined,
+        () => {
+          orbitalMoonMat.map = orbitalFallbackTex;
+          orbitalMoonMat.needsUpdate = true;
+        }
+      );
+      configureColorTexture(legacyTex);
+      disposables.push(legacyTex);
+    }
+  );
+  configureColorTexture(moonOrbitalTex);
+  disposables.push(moonOrbitalTex);
+
+  let moonHeightTex: THREE.Texture | null = null;
+  if (site.globalHeightMapUrl) {
+    const heightUrl = site.globalHeightMapUrl;
+    moonHeightTex = texLoader.load(
+      heightUrl,
+      (loadedHeightTex) => {
+        configureHeightTexture(loadedHeightTex);
+        loadedHeightTex.needsUpdate = true;
+        orbitalMoonMat.bumpMap = loadedHeightTex;
+        orbitalMoonMat.bumpScale = 0.045;
+        orbitalMoonMat.needsUpdate = true;
+      },
+      undefined,
+      () => {
+        warnMissingOrbitalMapOnce(heightUrl);
+        orbitalMoonMat.bumpMap = null;
+        orbitalMoonMat.needsUpdate = true;
+      }
+    );
+    configureHeightTexture(moonHeightTex);
+    disposables.push(moonHeightTex);
+  }
+  orbitalMoonMat.userData = {
+    colorTexture: moonOrbitalTex,
+    bumpTexture: moonHeightTex,
+  };
 
   const orbitalPivot = new THREE.Group();
   orbitalPivot.position.set(0, -site.bodyRadiusM, 0);
   const orbitalMesh = new THREE.Mesh(orbitalMoonGeo, orbitalMoonMat);
-  const latRad = (site.latDeg * Math.PI) / 180;
-  const lonRad = (site.lonDeg * Math.PI) / 180;
-  orbitalMesh.rotation.order = 'ZYX';
-  orbitalMesh.rotation.set(0, -lonRad - Math.PI / 2, -Math.PI / 2 + latRad);
+  orbitalMesh.name = 'OrbitalMoonGlobeMesh';
+  orbitalMesh.renderOrder = 0;
   orbitalPivot.add(orbitalMesh);
   scene.add(orbitalPivot);
 
-  // 6. Lighting: Crisp Sunlight + Hard Shadows across +-150 m walker-following box
+  // 6. Lighting: Crisp Sunlight + Hard Shadows in daylight; cool Earthshine in lunar night only
   const sunLight = new THREE.DirectionalLight(0xfffdf8, 3.25);
   sunLight.castShadow = enableShadows;
   sunLight.shadow.mapSize.set(
@@ -763,7 +1084,12 @@ if ( uDetailActive > 0.5 ) {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Subtle neutral-warm regolith self-bounce (blue-grey earthlight applied ONLY in lunar night)
+  // Dedicated dim cool Earthshine light (strictly active only during lunar night)
+  const earthshineLight = new THREE.DirectionalLight(0x8bb2ea, 0);
+  scene.add(earthshineLight);
+  scene.add(earthshineLight.target);
+
+  // Subtle neutral-warm regolith self-bounce (cool Earthshine fill applied ONLY in lunar night)
   const bounceLight = new THREE.HemisphereLight(0x282622, 0x1a1816, 0.22);
   scene.add(bounceLight);
 
@@ -878,14 +1204,22 @@ if ( uDetailActive > 0.5 ) {
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
 
+  let latestSkyState: LunarSurfaceSkyState = initialSky;
+  let refreshLightingNow: (() => void) | null = null;
+
   const touchStartLanding = () => {
     if (phase === 'surface') return;
     phase = 'surface';
     forceTelemetryPush = true;
     orbitalPivot.visible = false;
+    orbitalPivot.position.y = -site.bodyRadiusM;
+    orbitalMoonMat.transparent = false;
+    orbitalMoonMat.opacity = 1;
     terrainMesh.visible = true;
     terrainMat.transparent = false;
     terrainMat.opacity = 1;
+    terrainMat.depthWrite = true;
+    terrainMat.polygonOffset = false;
     detailTerrainMesh.visible = true;
     regolithUniforms.uDetailActive.value = 1;
     rockInst.visible = true;
@@ -915,6 +1249,7 @@ if ( uDetailActive > 0.5 ) {
     toggleApollo11Light: () => {
       apollo11LightActive = !apollo11LightActive;
       forceTelemetryPush = true;
+      refreshLightingNow?.();
       focusSurfaceCanvas();
       return apollo11LightActive;
     },
@@ -1003,13 +1338,19 @@ if ( uDetailActive > 0.5 ) {
 
     if (sunUp) {
       sunLight.color.setHex(0xfffdf8);
-      const grazingBoost = effective.sunElevationDeg < 6 ? 2.85 : 3.35;
-      sunLight.intensity = grazingBoost;
+      const sunIntensity =
+        effective.sunElevationDeg < 6
+          ? 2.55
+          : effective.sunElevationDeg <= 14
+            ? 2.75
+            : Math.max(2.52, 2.75 - (effective.sunElevationDeg - 14) * 0.004);
+      sunLight.intensity = sunIntensity;
       sunLight.position.set(
         shadowAnchorX + effective.sunDirLocal.x * 220,
         anchorY + Math.max(8, effective.sunDirLocal.y * 220),
         shadowAnchorZ + effective.sunDirLocal.z * 220
       );
+      earthshineLight.intensity = 0;
       regolithUniforms.uSunDirWorld.value.set(
         effective.sunDirLocal.x,
         effective.sunDirLocal.y,
@@ -1017,24 +1358,28 @@ if ( uDetailActive > 0.5 ) {
       );
       bounceLight.color.setHex(0x282622);
       bounceLight.groundColor.setHex(0x1a1816);
-      bounceLight.intensity = 0.22;
+      bounceLight.intensity = 0.18;
     } else {
-      // Lunar night only: faint blue-grey earthlight from Earth's sky direction
-      sunLight.color.setHex(0x8ea6cc);
-      sunLight.intensity = 0.72 * Math.max(0.35, effective.earthLitFraction);
-      sunLight.position.set(
+      // Lunar night only: dim cool blue-grey Earthshine from Earth's sky direction (far dimmer than sunlight)
+      sunLight.intensity = 0;
+      earthshineLight.color.setHex(0x7ea6dc);
+      earthshineLight.intensity = 0.40 + 0.42 * Math.max(0.25, effective.earthLitFraction);
+      earthshineLight.position.set(
         shadowAnchorX + effective.earthDirLocal.x * 220,
         anchorY + Math.max(24, effective.earthDirLocal.y * 220),
         shadowAnchorZ + effective.earthDirLocal.z * 220
       );
+      earthshineLight.target.position.set(shadowAnchorX, anchorY, shadowAnchorZ);
+      earthshineLight.target.updateMatrixWorld();
+
       regolithUniforms.uSunDirWorld.value.set(
         effective.earthDirLocal.x,
         effective.earthDirLocal.y,
         effective.earthDirLocal.z
       );
-      bounceLight.color.setHex(0x253042);
-      bounceLight.groundColor.setHex(0x141820);
-      bounceLight.intensity = 0.26;
+      bounceLight.color.setHex(0x2a3e5c);
+      bounceLight.groundColor.setHex(0x121926);
+      bounceLight.intensity = 0.24;
     }
     sunLight.target.position.set(shadowAnchorX, anchorY, shadowAnchorZ);
     sunLight.target.updateMatrixWorld();
@@ -1043,8 +1388,20 @@ if ( uDetailActive > 0.5 ) {
     skyDome.update(effective, _skyAnchor, starsVisible);
   };
 
-  // Seed initial lighting immediately so inspection tests & frame 1 are consistent
+  refreshLightingNow = () => {
+    updateLightingAndSky(
+      latestSkyState,
+      astronaut.x,
+      terrain.groundHeightAt(astronaut.x, astronaut.z),
+      astronaut.z
+    );
+  };
+
+  // Seed initial lighting & orbital camera planes immediately so inspection tests & frame 1 are consistent
   updateLightingAndSky(initialSky, astronaut.x, terrain.groundHeightAt(astronaut.x, astronaut.z), astronaut.z);
+  options.camera.near = 250;
+  options.camera.far = 4_200_000;
+  options.camera.updateProjectionMatrix();
 
   const updateFrame: MoonSurfaceExperienceHandle['updateFrame'] = ({
     dtSec,
@@ -1057,6 +1414,7 @@ if ( uDetailActive > 0.5 ) {
   }) => {
     const dt = Math.min(0.05, Math.max(0.001, dtSec));
     const skyState = computeLunarSurfaceSkyState(system, simDays, site.latDeg, site.lonDeg);
+    latestSkyState = skyState;
 
     let telemetryAltitudeM = 0;
     let telemetryVerticalSpeedMs = 0;
@@ -1076,9 +1434,14 @@ if ( uDetailActive > 0.5 ) {
         telemetryVerticalSpeedMs = sample.verticalSpeedMs;
         telemetryDescentProgress = sample.progress;
 
+        // Keep orbital Moon globe opaque underneath throughout descent until terrain patch covers the lunar horizon
+        orbitalMoonMat.transparent = false;
+        orbitalMoonMat.opacity = 1;
+        orbitalMoonMat.depthWrite = true;
+
         if (sample.altitudeM > site.blendAltitudeM) {
           orbitalPivot.visible = true;
-          orbitalMoonMat.opacity = 1;
+          orbitalPivot.position.y = -site.bodyRadiusM;
           terrainMesh.visible = false;
           detailTerrainMesh.visible = false;
           regolithUniforms.uDetailActive.value = 0;
@@ -1090,23 +1453,39 @@ if ( uDetailActive > 0.5 ) {
             0,
             1
           );
-          orbitalPivot.visible = blendT > 0.01;
-          orbitalMoonMat.opacity = blendT;
+          const terrainOpacity = 1 - blendT;
+          // Once close-up terrain is fully opaque (<= 350 m), keep distant orbital limb behind craters
+          // until the 3.2 km terrain patch itself reaches the true lunar horizon (<= 12 m altitude).
+          orbitalPivot.visible = sample.altitudeM > 12;
+          const craterClearanceSinkM =
+            sample.altitudeM <= 350
+              ? 24 * THREE.MathUtils.clamp((350 - sample.altitudeM) / 100, 0, 1)
+              : 0;
+          orbitalPivot.position.y = -site.bodyRadiusM - craterClearanceSinkM;
+
           terrainMesh.visible = true;
-          terrainMat.transparent = blendT > 0.01;
-          terrainMat.opacity = 1 - blendT;
-          const showFine = blendT <= 0.01;
+          const isFading = blendT > 0.005;
+          terrainMat.transparent = isFading;
+          terrainMat.opacity = terrainOpacity;
+          terrainMat.depthWrite = !isFading;
+          terrainMat.polygonOffset = isFading;
+
+          const showFine = blendT <= 0.02;
           detailTerrainMesh.visible = showFine;
           regolithUniforms.uDetailActive.value = showFine ? 1 : 0;
-          rockInst.visible = blendT < 0.72;
-          hardware.root.visible = blendT < 0.85;
+          rockInst.visible = blendT < 0.25;
+          hardware.root.visible = blendT < 0.35;
         }
 
         const targetNear = THREE.MathUtils.clamp(sample.altitudeM * 0.02, 0.15, 320);
-        const targetFar = sample.altitudeM > 2000 ? 4_200_000 : 25_000;
+        const horizonDistM = Math.sqrt(2 * site.bodyRadiusM * Math.max(10, sample.altitudeM));
+        const targetFar =
+          sample.altitudeM > 2000
+            ? 4_200_000
+            : Math.max(25_000, horizonDistM * 2.5);
         if (
           Math.abs(options.camera.near - targetNear) > targetNear * 0.15 ||
-          Math.abs(options.camera.far - targetFar) > 500
+          Math.abs(options.camera.far - targetFar) > Math.max(500, targetFar * 0.05)
         ) {
           options.camera.near = targetNear;
           options.camera.far = targetFar;
@@ -1133,6 +1512,8 @@ if ( uDetailActive > 0.5 ) {
       if (terrainMat.transparent) {
         terrainMat.transparent = false;
         terrainMat.opacity = 1;
+        terrainMat.depthWrite = true;
+        terrainMat.polygonOffset = false;
       }
       terrainMesh.visible = true;
       detailTerrainMesh.visible = true;
@@ -1206,10 +1587,18 @@ if ( uDetailActive > 0.5 ) {
         xrBackButton.group.visible = false;
         let moveFwd = touchMoveY;
         let moveRight = touchMoveX;
+        let turnInput = 0;
         if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) moveFwd += 1;
         if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) moveFwd -= 1;
-        if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) moveRight += 1;
-        if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) moveRight -= 1;
+        if (keysDown.has('KeyD')) moveRight += 1;
+        if (keysDown.has('KeyA')) moveRight -= 1;
+        if (keysDown.has('ArrowLeft') || keysDown.has('KeyQ')) turnInput += 1;
+        if (keysDown.has('ArrowRight') || keysDown.has('KeyE')) turnInput -= 1;
+
+        if (turnInput !== 0) {
+          astronaut.yawRad +=
+            THREE.MathUtils.clamp(turnInput, -1, 1) * LUNAR_TURN_SPEED_RAD_S * dt;
+        }
 
         const jumpNow = jumpQueued;
         jumpQueued = false;
@@ -1347,19 +1736,47 @@ if ( uDetailActive > 0.5 ) {
       x: astronaut.x,
       y: terrain.groundHeightAt(astronaut.x, astronaut.z) + site.eyeHeightM + astronaut.airborneOffsetM,
       z: astronaut.z,
+      yawRad: astronaut.yawRad,
+      pitchRad: astronaut.pitchRad,
       phase,
     }),
-    getGroundDebugSnapshot: () => ({
-      detailCenterX,
-      detailCenterZ,
-      detailStepM: detailParams.stepM,
-      shadowHalfExtentM: SHADOW_HALF_EXTENT_M,
-      apollo11LightActive,
-      terrainCastShadow: terrainMesh.castShadow,
-      detailCastShadow: detailTerrainMesh.castShadow,
-      sunLightColorHex: sunLight.color.getHex(),
-      soilMaterialColorHex: detailTerrainMat.color.getHex(),
-    }),
+    getGroundDebugSnapshot: () => {
+      const eVec = earthshineLight.position
+        .clone()
+        .sub(earthshineLight.target.position);
+      if (eVec.lengthSq() > 1e-8) {
+        eVec.normalize();
+      }
+      return {
+        detailCenterX,
+        detailCenterZ,
+        detailStepM: detailParams.stepM,
+        shadowHalfExtentM: SHADOW_HALF_EXTENT_M,
+        apollo11LightActive,
+        terrainCastShadow: terrainMesh.castShadow,
+        detailCastShadow: detailTerrainMesh.castShadow,
+        sunLightColorHex: sunLight.color.getHex(),
+        soilMaterialColorHex: detailTerrainMat.color.getHex(),
+        orbitalGlobeVisible: orbitalPivot.visible,
+        orbitalMoonOpacity: orbitalMoonMat.opacity,
+        orbitalMoonTransparent: orbitalMoonMat.transparent,
+        terrainOpacity: terrainMat.opacity,
+        sunLightIntensity: sunLight.intensity,
+        earthshineLightIntensity: earthshineLight.intensity,
+        earthshineLightColorHex: earthshineLight.color.getHex(),
+        earthshineDir: { x: eVec.x, y: eVec.y, z: eVec.z },
+        bounceLightIntensity: bounceLight.intensity,
+        cameraNear: options.camera.near,
+        cameraFar: options.camera.far,
+        orbitalColorUrl: site.globalMapUrl,
+        orbitalHeightUrl: site.globalHeightMapUrl ?? null,
+        orbitalColorSpace: moonOrbitalTex.colorSpace,
+        orbitalAnisotropy: moonOrbitalTex.anisotropy,
+        orbitalGenerateMipmaps: moonOrbitalTex.generateMipmaps,
+        orbitalBumpScale: orbitalMoonMat.bumpScale,
+        terrainHasBumpMap: Boolean(terrainMat.bumpMap || detailTerrainMat.bumpMap),
+      };
+    },
     dispose,
   };
 }

@@ -40,6 +40,8 @@ export interface SurfaceSiteSpec {
   hasAtmosphere: boolean;
   /** Global equirectangular texture asset used from orbit during descent. */
   globalMapUrl: string;
+  /** Optional global height/elevation map used as a gentle orbital bump map. */
+  globalHeightMapUrl?: string;
   /** Attribution & provenance line rendered in the surface HUD. */
   attributionLine: string;
   /** Additional crater placement attribution shown alongside main terrain provenance. */

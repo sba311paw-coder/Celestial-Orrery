@@ -6,6 +6,9 @@ export const TRANQUILITY_BASE_ATTRIBUTION =
 export const TRANQUILITY_BASE_CRATERS_ATTRIBUTION =
   'Little West and West craters placed from Apollo 11 maps.';
 
+export const NASA_MOON_MAP_ATTRIBUTION =
+  'Moon map and heights: NASA Scientific Visualization Studio, LRO LROC and LOLA';
+
 export const TRANQUILITY_BASE_SITE: SurfaceSiteSpec = {
   id: 'moon',
   bodyName: 'Luna',
@@ -25,7 +28,8 @@ export const TRANQUILITY_BASE_SITE: SurfaceSiteSpec = {
   blendAltitudeM: 2_000,
   skyColorHex: 0x000000,
   hasAtmosphere: false,
-  globalMapUrl: '/nasa/maps/moon.jpg',
+  globalMapUrl: '/nasa/maps/moon-lroc-color-2k.jpg',
+  globalHeightMapUrl: '/nasa/maps/moon-lola-height-1k.jpg',
   attributionLine: TRANQUILITY_BASE_ATTRIBUTION,
   craterAttributionLine: TRANQUILITY_BASE_CRATERS_ATTRIBUTION,
 };
