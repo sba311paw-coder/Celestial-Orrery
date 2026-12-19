@@ -30,6 +30,10 @@ import { Apollo11HardwareHandle, buildApollo11SiteHardware } from './apollo11Har
 import { buildLunarSkyDome, LunarSkyDomeHandle } from './lunarSkyDome';
 
 export const SHADOW_HALF_EXTENT_M = 150;
+export const SHADOW_CAMERA_HALF_EXTENT_M = 60;
+export const SHADOW_MAP_SIZE_DESKTOP = 2048;
+export const SHADOW_MAP_SIZE_MOBILE = 1024;
+export const SHADOW_BORDER_FADE_FRAC = 0.14;
 export const APOLLO11_SUN_ELEVATION_DEG = 10;
 export const LUNAR_TURN_SPEED_RAD_S = Math.PI / 2;
 export const LUNAR_PITCH_SPEED_RAD_S = 1.05;
@@ -60,6 +64,20 @@ export function computeTerrainEdgeAlpha(radialDistM: number): number {
 export function computeOrbitalUnderlayDropM(radialDistM: number, detailWeight: number): number {
   const blend = 1 - smoothstepJS(ORBITAL_UNDERLAY_INNER_M, ORBITAL_UNDERLAY_OUTER_M, radialDistM);
   return ORBITAL_UNDERLAY_DROP_M * blend * THREE.MathUtils.clamp(detailWeight, 0, 1);
+}
+
+/** Selects crisp 2048 shadow map on desktop GPUs and lighter 1024 map on phones or software WebGL. */
+export function computeShadowMapSize(isSoftwareGl: boolean, isPhoneViewport: boolean): number {
+  return isSoftwareGl || isPhoneViewport ? SHADOW_MAP_SIZE_MOBILE : SHADOW_MAP_SIZE_DESKTOP;
+}
+
+/** Smooth [0, 1] fade at the outer 14% of the shadow map so shadows never cut off in a hard straight line. */
+export function computeShadowBorderFade(shadowCoordX: number, shadowCoordY: number): number {
+  const edgeDist = Math.min(
+    Math.min(shadowCoordX, 1 - shadowCoordX),
+    Math.min(shadowCoordY, 1 - shadowCoordY)
+  );
+  return smoothstepJS(0, SHADOW_BORDER_FADE_FRAC, edgeDist);
 }
 
 /** Mirrors the orbital globe shader seam colour-match at a given distance from Tranquility Base. */
@@ -231,6 +249,15 @@ export interface MoonSurfaceExperienceHandle {
     orbitalGenerateMipmaps: boolean;
     orbitalBumpScale: number;
     terrainHasBumpMap: boolean;
+    shadowCameraHalfExtentM: number;
+    shadowMapWidth: number;
+    shadowMapHeight: number;
+    shadowRadius: number;
+    shadowBias: number;
+    shadowNormalBias: number;
+    shadowTargetX: number;
+    shadowTargetZ: number;
+    shadowCastingLightCount: number;
   };
   dispose: () => void;
 }
@@ -300,7 +327,7 @@ function applyLunarRegolithShader(
   uniforms: RegolithShaderUniforms,
   isCoarseLayer: boolean
 ): void {
-  mat.customProgramCacheKey = () => (isCoarseLayer ? 'lunar-regolith-coarse-v4' : 'lunar-regolith-fine-v4');
+  mat.customProgramCacheKey = () => (isCoarseLayer ? 'lunar-regolith-coarse-v5' : 'lunar-regolith-fine-v5');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDirWorld = uniforms.uSunDirWorld;
     shader.uniforms.uDetailBounds = uniforms.uDetailBounds;
@@ -429,6 +456,16 @@ float hZ = soilMicroRelief( vSoilWorldPos.xz + vec2( 0.0, bumpEps ), soilCamDist
 vec3 microSlopeWorld = vec3( ( hC - hX ) / bumpEps, 0.0, ( hC - hZ ) / bumpEps );
 vec3 microSlopeView = ( viewMatrix * vec4( microSlopeWorld, 0.0 ) ).xyz;
 normal = normalize( normal + microSlopeView * 0.24 );`
+      )
+      .replace(
+        '#include <shadowmap_pars_fragment>',
+        THREE.ShaderChunk.shadowmap_pars_fragment.replace(
+          /(\t\t\treturn mix\( 1\.0, shadow, shadowIntensity \);)/g,
+          `\t\t\tfloat _shEdge = min( min( shadowCoord.x, 1.0 - shadowCoord.x ), min( shadowCoord.y, 1.0 - shadowCoord.y ) );
+\t\t\tfloat _shFade = smoothstep( 0.0, ${SHADOW_BORDER_FADE_FRAC.toFixed(2)}, _shEdge );
+\t\t\tshadow = mix( 1.0, shadow, _shFade );
+$1`
+        )
       )
       .replace(
         '#include <lights_fragment_end>',
@@ -1299,27 +1336,35 @@ if ( uDetailActive > 0.5 ) {
   orbitalPivot.add(orbitalMesh);
   scene.add(orbitalPivot);
 
-  // 6. Lighting: Crisp Sunlight + Hard Shadows in daylight; cool Earthshine in lunar night only
+  // 6. Lighting: Crisp yet softly feathered Apollo 11 shadows (2048 desktop / 1024 phone & software GL)
+  const isPhoneViewport =
+    typeof window !== 'undefined' &&
+    ((typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 768) ||
+      Boolean(window.matchMedia?.('(pointer: coarse)')?.matches));
+  let currentShadowMapSize = computeShadowMapSize(options.isSoftwareGl, isPhoneViewport);
+  let emaFrameMs = 16.7;
+  let slowFrameCount = 0;
+  let shadowDowngraded = false;
+
   const sunLight = new THREE.DirectionalLight(0xfffdf8, 3.25);
   sunLight.castShadow = enableShadows;
-  sunLight.shadow.mapSize.set(
-    options.isSoftwareGl ? 1024 : 2048,
-    options.isSoftwareGl ? 1024 : 2048
-  );
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 480;
-  sunLight.shadow.camera.left = -SHADOW_HALF_EXTENT_M;
-  sunLight.shadow.camera.right = SHADOW_HALF_EXTENT_M;
-  sunLight.shadow.camera.top = SHADOW_HALF_EXTENT_M;
-  sunLight.shadow.camera.bottom = -SHADOW_HALF_EXTENT_M;
-  sunLight.shadow.radius = 0;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.055;
+  sunLight.shadow.mapSize.set(currentShadowMapSize, currentShadowMapSize);
+  sunLight.shadow.camera.near = 60;
+  sunLight.shadow.camera.far = 360;
+  sunLight.shadow.camera.left = -SHADOW_CAMERA_HALF_EXTENT_M;
+  sunLight.shadow.camera.right = SHADOW_CAMERA_HALF_EXTENT_M;
+  sunLight.shadow.camera.top = SHADOW_CAMERA_HALF_EXTENT_M;
+  sunLight.shadow.camera.bottom = -SHADOW_CAMERA_HALF_EXTENT_M;
+  sunLight.shadow.camera.updateProjectionMatrix();
+  sunLight.shadow.radius = 2.5;
+  sunLight.shadow.bias = -0.00035;
+  sunLight.shadow.normalBias = 0.025;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Dedicated dim cool Earthshine light (strictly active only during lunar night)
+  // Dedicated dim cool Earthshine light (strictly active only during lunar night, never casts shadows)
   const earthshineLight = new THREE.DirectionalLight(0x8bb2ea, 0);
+  earthshineLight.castShadow = false;
   scene.add(earthshineLight);
   scene.add(earthshineLight.target);
 
@@ -1567,9 +1612,10 @@ if ( uDetailActive > 0.5 ) {
   ) => {
     const { effective } = resolveEffectiveSkyState(skyState);
     const sunUp = effective.sunElevationDeg > 0.5;
-    // Snap shadow anchor in 4 m texel steps to prevent shadow-edge shimmer while moving
-    const shadowAnchorX = Math.round(anchorX * 0.25) * 4;
-    const shadowAnchorZ = Math.round(anchorZ * 0.25) * 4;
+    // Snap shadow anchor in exact shadow-texel increments so shadows follow smoothly without edge shimmer
+    const texelSizeM = (SHADOW_CAMERA_HALF_EXTENT_M * 2) / currentShadowMapSize;
+    const shadowAnchorX = Math.round(anchorX / texelSizeM) * texelSizeM;
+    const shadowAnchorZ = Math.round(anchorZ / texelSizeM) * texelSizeM;
 
     if (sunUp) {
       sunLight.color.setHex(0xfffdf8);
@@ -1648,6 +1694,28 @@ if ( uDetailActive > 0.5 ) {
     xrCamera,
   }) => {
     const dt = Math.min(0.05, Math.max(0.001, dtSec));
+    if (
+      enableShadows &&
+      (isXrPresenting || isPhoneViewport) &&
+      !shadowDowngraded &&
+      currentShadowMapSize > 512 &&
+      phase === 'surface'
+    ) {
+      emaFrameMs = emaFrameMs * 0.9 + dtSec * 1000 * 0.1;
+      if (emaFrameMs > 28) {
+        slowFrameCount++;
+        if (slowFrameCount >= 24) {
+          shadowDowngraded = true;
+          currentShadowMapSize = 512;
+          sunLight.shadow.mapSize.set(512, 512);
+          sunLight.shadow.map?.dispose();
+          sunLight.shadow.map = null;
+          sunLight.shadow.needsUpdate = true;
+        }
+      } else {
+        slowFrameCount = Math.max(0, slowFrameCount - 1);
+      }
+    }
     const skyState = computeLunarSurfaceSkyState(system, simDays, site.latDeg, site.lonDeg);
     latestSkyState = skyState;
 
@@ -2022,6 +2090,15 @@ if ( uDetailActive > 0.5 ) {
         orbitalGenerateMipmaps: moonOrbitalTex.generateMipmaps,
         orbitalBumpScale: orbitalMoonMat.bumpScale,
         terrainHasBumpMap: Boolean(terrainMat.bumpMap || detailTerrainMat.bumpMap),
+        shadowCameraHalfExtentM: SHADOW_CAMERA_HALF_EXTENT_M,
+        shadowMapWidth: sunLight.shadow.mapSize.x,
+        shadowMapHeight: sunLight.shadow.mapSize.y,
+        shadowRadius: sunLight.shadow.radius,
+        shadowBias: sunLight.shadow.bias,
+        shadowNormalBias: sunLight.shadow.normalBias,
+        shadowTargetX: sunLight.target.position.x,
+        shadowTargetZ: sunLight.target.position.z,
+        shadowCastingLightCount: (sunLight.castShadow ? 1 : 0) + (earthshineLight.castShadow ? 1 : 0),
       };
     },
     dispose,
