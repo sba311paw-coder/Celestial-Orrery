@@ -53,6 +53,12 @@ export const LUNAR_ROCK_RING_MIN_SCALE = 0.45;
 export const LUNAR_ROCK_RING_COLOR_HEX = 0x5d5c59;
 export const LUNAR_ROCK_RING_DAY_OPACITY = 0.16;
 export const LUNAR_ROCK_RING_NIGHT_OPACITY = 0.06;
+export const LUNAR_ROCK_GRAIN_A_AMP = 0.08;
+export const LUNAR_ROCK_GRAIN_B_AMP = 0.05;
+export const LUNAR_ROCK_PORE_AMP = 0.05;
+export const LUNAR_ROCK_NORMAL_STRENGTH = 0.035;
+export const LUNAR_ROCK_SHADE_MIN = 0.9;
+export const LUNAR_ROCK_SHADE_MAX = 1.07;
 export const LUNAR_ROCK_VARIANT_COUNT = 4;
 export const LUNAR_MARE_TONE_LINEAR: readonly [number, number, number] = [0.129, 0.129, 0.124];
 export const TERRAIN_EDGE_FADE_INNER_M = 1_600;
@@ -369,15 +375,15 @@ export function buildLunarRockGeometry(variantIndex: number): THREE.BufferGeomet
       norm.setXYZ(i, nx, ny, nz);
     }
     const grain =
-      Math.sin(nx * 19.3 + nz * 13.7 + phaseA) * Math.cos(ny * 15.1 - nx * 11.3 + phaseB) * 0.085 +
-      Math.sin(nx * 37.1 + ny * 29.3 - nz * 23.7) * 0.045;
-    // Slight dusty lightness on upper faces without glowing bright white
-    const dustTop = Math.max(0, ny) * 0.08;
-    const baseShade = Math.max(0, -ny) * 0.14;
-    const v = THREE.MathUtils.clamp(0.84 + dustTop - baseShade + grain, 0.62, 0.98);
+      Math.sin(nx * 13.3 + nz * 9.7 + phaseA) * Math.cos(ny * 11.1 - nx * 7.3 + phaseB) * 0.025 +
+      Math.sin(nx * 23.1 + ny * 19.3 - nz * 15.7) * 0.015;
+    // Slight dusty lightness on upper faces with even, calm shading (no blotchy patches)
+    const dustTop = Math.max(0, ny) * 0.05;
+    const baseShade = Math.max(0, -ny) * 0.09;
+    const v = THREE.MathUtils.clamp(0.88 + dustTop - baseShade + grain, 0.78, 0.96);
     colors[i * 3] = v;
     colors[i * 3 + 1] = v;
-    colors[i * 3 + 2] = Math.max(0, v - 0.01);
+    colors[i * 3 + 2] = Math.max(0, v - 0.008);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeBoundingSphere();
@@ -1308,7 +1314,7 @@ if ( uDetailActive > 0.5 ) {
     metalness: 0.0,
     envMapIntensity: 0.0,
   });
-  rockMat.customProgramCacheKey = () => 'lunar-rock-basalt-v2';
+  rockMat.customProgramCacheKey = () => 'lunar-rock-basalt-v3';
   rockMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -1364,31 +1370,31 @@ float rockRelief( vec3 wp ) {
         '#include <map_fragment>',
         `#include <map_fragment>
 float rockDist = length( vRockWorldPos - cameraPosition );
-float rockFade = smoothstep( 52.0, 2.5, rockDist );
-float rGrainA = rockNoise( vRockWorldPos.xz * 16.3 + vRockWorldPos.y * 11.7 ) - 0.5;
-float rGrainB = rockNoise( vRockWorldPos.zy * 34.1 - vRockWorldPos.x * 21.3 ) - 0.5;
-float rPore = smoothstep( 0.28, 0.08, rockNoise( vRockWorldPos.xy * 48.0 + vRockWorldPos.z * 31.0 ) );
+float rockFade = smoothstep( 46.0, 2.5, rockDist );
+float rGrainA = rockNoise( vRockWorldPos.xz * 14.3 + vRockWorldPos.y * 9.7 ) - 0.5;
+float rGrainB = rockNoise( vRockWorldPos.zy * 28.1 - vRockWorldPos.x * 17.3 ) - 0.5;
+float rPore = smoothstep( 0.24, 0.07, rockNoise( vRockWorldPos.xy * 36.0 + vRockWorldPos.z * 23.0 ) );
 float rDustTop = smoothstep( 0.20, 0.88, vRockWorldNorm.y );
-// Blend dusty top toward actual linear mare soil tone (0.129, 0.129, 0.124) — never bright white
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.129, 0.129, 0.124 ), rDustTop * 0.28 );
-diffuseColor.rgb *= clamp( 1.0 + ( rGrainA * 0.22 + rGrainB * 0.16 - rPore * 0.18 ) * rockFade, 0.68, 1.24 );`
+// Blend dusty top toward actual linear mare soil tone (0.129, 0.129, 0.124) — calm even grey
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.129, 0.129, 0.124 ), rDustTop * 0.26 );
+diffuseColor.rgb *= clamp( 1.0 + ( rGrainA * ${LUNAR_ROCK_GRAIN_A_AMP.toFixed(2)} + rGrainB * ${LUNAR_ROCK_GRAIN_B_AMP.toFixed(2)} - rPore * ${LUNAR_ROCK_PORE_AMP.toFixed(2)} ) * rockFade, ${LUNAR_ROCK_SHADE_MIN.toFixed(2)}, ${LUNAR_ROCK_SHADE_MAX.toFixed(2)} );`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-roughnessFactor = clamp( 0.95 + ( rockRelief( vRockWorldPos ) - 0.5 ) * 0.09, 0.94, 1.0 );`
+roughnessFactor = clamp( 0.95 + ( rockRelief( vRockWorldPos ) - 0.5 ) * 0.06, 0.95, 1.0 );`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-float rEps = clamp( rockDist * 0.004, 0.005, 0.03 );
+float rEps = clamp( rockDist * 0.004, 0.008, 0.04 );
 float rhC = rockRelief( vRockWorldPos );
 float rhX = rockRelief( vRockWorldPos + vec3( rEps, 0.0, 0.0 ) );
 float rhY = rockRelief( vRockWorldPos + vec3( 0.0, rEps, 0.0 ) );
 float rhZ = rockRelief( vRockWorldPos + vec3( 0.0, 0.0, rEps ) );
-vec3 rGradWorld = vec3( ( rhC - rhX ) / rEps, ( rhC - rhY ) / rEps, ( rhC - rhZ ) / rEps );
+vec3 rGradWorld = clamp( vec3( ( rhC - rhX ) / rEps, ( rhC - rhY ) / rEps, ( rhC - rhZ ) / rEps ), vec3( -4.0 ), vec3( 4.0 ) );
 vec3 rGradView = ( viewMatrix * vec4( rGradWorld, 0.0 ) ).xyz;
-normal = normalize( normal + rGradView * 0.34 * rockFade );`
+normal = normalize( normal + rGradView * ${LUNAR_ROCK_NORMAL_STRENGTH.toFixed(3)} * rockFade );`
       );
   };
   disposables.push(rockMat);

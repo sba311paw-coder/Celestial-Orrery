@@ -121,7 +121,8 @@ describe('Prompt 21a6f: rocks that match the soil, small craters with variety', 
     expect(sceneSrc).not.toContain('vec3( 0.34, 0.335, 0.32 )');
     // Micro-roughness normal bump & roughness clamped near 1.0
     expect(sceneSrc).toContain('roughnessFactor = clamp( 0.95');
-    expect(sceneSrc).toContain('rGradView * 0.34');
+    expect(sceneSrc).toContain('rGradView *');
+    expect(sceneSrc).not.toContain('rGradView * 0.34');
     // No glow-white vertex colors in rock geometries
     for (let v = 0; v < LUNAR_ROCK_VARIANT_COUNT; v++) {
       const geo = buildLunarRockGeometry(v);
