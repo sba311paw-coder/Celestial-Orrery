@@ -129,7 +129,7 @@ function createSolarPanelTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return configureTextureDefaults(new THREE.CanvasTexture(canvas), true, maxAnisotropy);
 }
 
-/** Ribbed Apollo bootprint texture for trail leading from the LM ladder. */
+/** Subtle soft-edged Apollo bootprint pressed into dusty lunar mare regolith. */
 function createBootprintTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const w = 128;
   const h = 256;
@@ -138,24 +138,39 @@ function createBootprintTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, w, h);
-    // Outer soft rim highlight
-    ctx.fillStyle = 'rgba(130, 134, 140, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(w / 2, h / 2, w * 0.42, h * 0.46, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const rx = w * 0.37;
+    const ry = h * 0.43;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (x - cx) / rx;
+        const dy = (y - cy) / ry;
+        const d = Math.hypot(dx, dy);
+        if (d > 1.28) continue;
 
-    // Inner recessed boot cavity
-    ctx.fillStyle = 'rgba(32, 34, 38, 0.78)';
-    ctx.beginPath();
-    ctx.ellipse(w / 2, h / 2, w * 0.34, h * 0.41, 0, 0, Math.PI * 2);
-    ctx.fill();
+        // Soft recessed neutral mare grey oval fading smoothly to zero at outer rim
+        const cavity = Math.max(0, 1 - d * d);
+        const softBowl = cavity * cavity;
+        const rimBump = Math.exp(-((d - 0.96) * (d - 0.96)) * 22);
 
-    // Iconic transverse tread ribs
-    ctx.fillStyle = 'rgba(110, 114, 120, 0.45)';
-    for (let y = 34; y <= h - 38; y += 18) {
-      ctx.fillRect(w * 0.24, y, w * 0.52, 6);
+        // Very subtle rounded transverse tread ripples inside the sole
+        const insideTread = Math.max(0, Math.min(1, (0.86 - d) / 0.24));
+        const treadWave = Math.cos(((y - cy) / 22) * Math.PI * 2);
+        const treadDip = Math.max(0, treadWave) * insideTread * 0.36;
+
+        const shade = Math.round(68 + rimBump * 48 - treadDip * 20);
+        const alpha = Math.min(1, softBowl * 0.34 + rimBump * 0.16 + treadDip * 0.22);
+        const idx = (y * w + x) * 4;
+        data[idx] = shade;
+        data[idx + 1] = shade;
+        data[idx + 2] = Math.max(0, shade - 2);
+        data[idx + 3] = Math.round(alpha * 255);
+      }
     }
+    ctx.putImageData(img, 0, 0);
   }
   const tex = configureTextureDefaults(new THREE.CanvasTexture(canvas), true, maxAnisotropy);
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -582,9 +597,11 @@ export function buildApollo11SiteHardware(
     new THREE.MeshStandardMaterial({
       map: bootTex,
       transparent: true,
-      alphaTest: 0.08,
-      roughness: 0.96,
+      opacity: 0.68,
+      depthWrite: false,
+      roughness: 0.98,
       metalness: 0.0,
+      envMapIntensity: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -2,
@@ -592,6 +609,7 @@ export function buildApollo11SiteHardware(
   );
 
   const bootInst = new THREE.InstancedMesh(bootGeo, bootMat, bootSamples.length);
+  bootInst.renderOrder = 3;
   const dummy = new THREE.Object3D();
   const nScratch = { x: 0, y: 1, z: 0 };
   const qAlign = new THREE.Quaternion();
@@ -605,7 +623,7 @@ export function buildApollo11SiteHardware(
     nVec.set(nScratch.x, nScratch.y, nScratch.z);
     qAlign.setFromUnitVectors(upVec, nVec);
     qYaw.setFromAxisAngle(upVec, bs.yaw);
-    dummy.position.set(bs.x, gy + 0.012, bs.z);
+    dummy.position.set(bs.x, gy + 0.008, bs.z);
     dummy.quaternion.copy(qAlign).multiply(qYaw);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();

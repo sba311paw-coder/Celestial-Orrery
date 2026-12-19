@@ -16147,6 +16147,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       </div>
 
       {/* Interactive Hill Sphere / Roche Lobe / SOI Measurement Cursor HUD */}
+      {!surfaceWalkBodyId && (
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-30">
         <div
           ref={hillReticleRef}
@@ -16492,10 +16493,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           </div>
         </div>
       </div>
+      )}
 
-      {/* Top-Center Analytical Indicator Stack: hidden during Interior dive & Real size showcase */}
+      {/* Top-Center Analytical Indicator Stack: hidden during Interior dive, Real size showcase & Surface walk */}
       {interiorJourneyStep === null &&
         !realSizeSpacecraftId &&
+        !surfaceWalkBodyId &&
         (orbitPhaseHud.draggingBodyId !== null ||
           orbitPhaseHud.shiftedBodies.length > 0 ||
           showCircularOrbits ||

@@ -345,7 +345,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
         >
           <div className="rounded-lg border border-amber-300/45 bg-[#070d1b]/90 px-3.5 py-1.5 text-xs font-medium text-amber-100 shadow-lg text-center max-w-[calc(100vw-1.5rem)]">
             <span className="hud-fine-pointer-only">
-              W A S D or arrows to walk, drag to look, Space to hop · Q / E or Left / Right to turn
+              W A S D or arrows to walk, drag to look, Space to hop · Q / E or Left / Right to turn · R / F to look up and down
             </span>
             <span className="hud-coarse-pointer-only">
               Use the thumbstick to walk, drag to look, Bounce to hop
@@ -401,7 +401,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 <span className="text-slate-600">·</span>
                 <span>Q E / Left-Right turn</span>
                 <span className="text-slate-600">·</span>
-                <span>Drag look</span>
+                <span>Drag / R-F look</span>
                 <span className="text-slate-600">·</span>
                 <span>Space bounce</span>
                 <span className="text-slate-600">·</span>

@@ -6808,7 +6808,8 @@ export default function App() {
       })()}
 
       {/* Auto-Animate Orbital Transitions Floating Control Pill */}
-      {autoAnimateTransitions &&
+      {!surfaceWalkBodyId &&
+        autoAnimateTransitions &&
         !activeFastForward &&
         !celestialVoyageActive &&
         !zenMode &&
@@ -6908,7 +6909,7 @@ export default function App() {
       })()}
 
       {/* Fast Forward Event Active Time-Warp HUD */}
-      {activeFastForward && !zenMode && (
+      {!surfaceWalkBodyId && activeFastForward && !zenMode && (
         <FastForwardWarpHud
           activeFastForward={activeFastForward}
           progress={fastForwardHud.progress}
@@ -6920,7 +6921,7 @@ export default function App() {
       )}
 
       {/* Responsive HUD Info Panels: Phone (<640px) Bottom Sheet | Tablet (640-1023px) Single Panel + Chips | Desktop (>=1024px) Left + Right Columns */}
-      {(() => {
+      {!surfaceWalkBodyId && (() => {
         const telemetryEl = (
           <TelemetryCard
             system={activeSystem}
@@ -7619,7 +7620,7 @@ export default function App() {
       </Suspense>
 
       {/* Fast Forward Event Floating Planner Panel */}
-      {!zenMode && (
+      {!surfaceWalkBodyId && !zenMode && (
         <FastForwardEventPanel
           isOpen={fastForwardOpen}
           systemName={activeSystem.shortLabel}
@@ -7641,7 +7642,8 @@ export default function App() {
       )}
 
       {/* Custom Keplerian Asteroid & Comet Orbit Builder Drawer */}
-      {!zenMode &&
+      {!surfaceWalkBodyId &&
+        !zenMode &&
         !displaySettings.galaxyView &&
         !displaySettings.starClusterView &&
         !displaySettings.parallaxView && (
@@ -7667,7 +7669,7 @@ export default function App() {
         )}
 
       {/* NASA/JPL CNEOS Earth Close Approaches & Sentry Watch List Panel */}
-      {!zenMode && (
+      {!surfaceWalkBodyId && !zenMode && (
         <CloseApproachesPanel
           isOpen={closeApproachesOpen}
           activeSystemId={activeSystem.id}
@@ -7682,7 +7684,8 @@ export default function App() {
       )}
 
       {/* Live Doppler Shift H-alpha Spectrograph HUD Bar */}
-      {displaySettings.showDopplerShift &&
+      {!surfaceWalkBodyId &&
+        displaySettings.showDopplerShift &&
         !displaySettings.galaxyView &&
         !displaySettings.starClusterView &&
         !zenMode &&
@@ -7696,7 +7699,8 @@ export default function App() {
         )}
 
       {/* Unclipped Universal Search Results Dropdown */}
-      {!zenMode &&
+      {!surfaceWalkBodyId &&
+        !zenMode &&
         searchDropdownOpen &&
         systemSearchQuery.trim().length > 0 &&
         searchDropdownRect && (
@@ -7789,6 +7793,7 @@ export default function App() {
         )}
 
       {/* Bottom-Right Transit Orbit Alerts, Orbital Resonance & Lagrange Stability Stack */}
+      {!surfaceWalkBodyId && (
       <ResonanceNotificationPanel
         notifications={resonanceNotifications}
         lagrangeNotifications={lagrangeNotifications}
@@ -7863,6 +7868,7 @@ export default function App() {
           setLightCurveOpen(true);
         }}
       />
+      )}
 
       {/* D3 Planetary Scale Comparison Floating Overlay */}
       <div

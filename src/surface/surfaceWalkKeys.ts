@@ -7,6 +7,8 @@ export const SURFACE_WALK_MOVEMENT_CODES: ReadonlySet<string> = new Set([
   'KeyD',
   'KeyQ',
   'KeyE',
+  'KeyR',
+  'KeyF',
   'ArrowUp',
   'ArrowDown',
   'ArrowLeft',

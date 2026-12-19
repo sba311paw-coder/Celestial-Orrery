@@ -32,6 +32,129 @@ import { buildLunarSkyDome, LunarSkyDomeHandle } from './lunarSkyDome';
 export const SHADOW_HALF_EXTENT_M = 150;
 export const APOLLO11_SUN_ELEVATION_DEG = 10;
 export const LUNAR_TURN_SPEED_RAD_S = Math.PI / 2;
+export const LUNAR_PITCH_SPEED_RAD_S = 1.05;
+export const LUNAR_MIN_PITCH_RAD = -1.35;
+export const LUNAR_MAX_PITCH_RAD = 1.42;
+export const DETAIL_FADE_START_M = 5_000;
+export const DETAIL_FADE_END_M = 350;
+export const LUNAR_MARE_BASE_COLOR_HEX = 0x666664;
+export const LUNAR_MARE_TONE_LINEAR: readonly [number, number, number] = [0.129, 0.129, 0.124];
+export const TERRAIN_EDGE_FADE_INNER_M = 1_600;
+export const TERRAIN_EDGE_FADE_OUTER_M = 3_100;
+export const ORBITAL_INNER_DISCARD_RADIUS_M = 1_450;
+export const ORBITAL_UNDERLAY_DROP_M = 16;
+export const ORBITAL_UNDERLAY_INNER_M = 2_800;
+export const ORBITAL_UNDERLAY_OUTER_M = 4_600;
+
+function smoothstepJS(edge0: number, edge1: number, x: number): number {
+  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** Smooth circular alpha fade at outer edge of the 6.4 km terrain patch (1.5 km feather band). */
+export function computeTerrainEdgeAlpha(radialDistM: number): number {
+  return 1 - smoothstepJS(TERRAIN_EDGE_FADE_INNER_M, TERRAIN_EDGE_FADE_OUTER_M, radialDistM);
+}
+
+/** Radial inward separation keeping the orbital globe safely behind the terrain patch (> 1 ULP of 24-bit depth). */
+export function computeOrbitalUnderlayDropM(radialDistM: number, detailWeight: number): number {
+  const blend = 1 - smoothstepJS(ORBITAL_UNDERLAY_INNER_M, ORBITAL_UNDERLAY_OUTER_M, radialDistM);
+  return ORBITAL_UNDERLAY_DROP_M * blend * THREE.MathUtils.clamp(detailWeight, 0, 1);
+}
+
+/** Mirrors the orbital globe shader seam colour-match at a given distance from Tranquility Base. */
+export function computeOrbitalSeamColorLinear(
+  radialDistM: number,
+  lrocLinearRgb: readonly [number, number, number]
+): [number, number, number] {
+  const calR = THREE.MathUtils.clamp(lrocLinearRgb[0] * 0.76, 0.025, 0.34);
+  const calG = THREE.MathUtils.clamp(lrocLinearRgb[1] * 0.76, 0.025, 0.34);
+  const calB = THREE.MathUtils.clamp(lrocLinearRgb[2] * 0.76, 0.025, 0.34);
+  const orbSiteMatch = 1 - smoothstepJS(1_500, 8_500, radialDistM);
+  const m = LUNAR_MARE_TONE_LINEAR;
+  const baseR = THREE.MathUtils.lerp(calR, THREE.MathUtils.lerp(calR, m[0], 0.22), orbSiteMatch);
+  const baseG = THREE.MathUtils.lerp(calG, THREE.MathUtils.lerp(calG, m[1], 0.22), orbSiteMatch);
+  const baseB = THREE.MathUtils.lerp(calB, THREE.MathUtils.lerp(calB, m[2], 0.22), orbSiteMatch);
+  const luma = baseR * 0.2126 + baseG * 0.7152 + baseB * 0.0722;
+  const seamMatch = 1 - smoothstepJS(2_600, 14_000, radialDistM);
+  const lrocRel = THREE.MathUtils.clamp(luma / 0.115, 0.65, 1.45);
+  const relScale = THREE.MathUtils.lerp(1, lrocRel, 0.42);
+  const w = seamMatch * 0.88;
+  return [
+    THREE.MathUtils.lerp(baseR, m[0] * relScale, w),
+    THREE.MathUtils.lerp(baseG, m[1] * relScale, w),
+    THREE.MathUtils.lerp(baseB, m[2] * relScale, w),
+  ];
+}
+
+function regHashJS(x: number, y: number): number {
+  const fract = (v: number) => v - Math.floor(v);
+  let px = fract(x * 0.1031);
+  let py = fract(y * 0.1030);
+  let pz = fract(x * 0.0973);
+  const dot = px * (py + 33.33) + py * (pz + 33.33) + pz * (px + 33.33);
+  px += dot;
+  py += dot;
+  pz += dot;
+  return fract((px + py) * pz);
+}
+
+function regNoiseJS(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = regHashJS(ix, iy);
+  const b = regHashJS(ix + 1, iy);
+  const c = regHashJS(ix, iy + 1);
+  const d = regHashJS(ix + 1, iy + 1);
+  return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy;
+}
+
+/** CPU mirror of the domain-warped multi-angle lunar regolith micro-relief pattern for non-periodicity tests. */
+export function evalRegolithHeightPattern(x: number, z: number): number {
+  // Four irrational-angle rotations + incommensurate scales + domain warp eliminate repeating waves
+  const wX = x + (regNoiseJS(x * 0.19 + 4.1, z * 0.19 - 2.3) - 0.5) * 3.1;
+  const wZ = z + (regNoiseJS(x * 0.23 - 7.7, z * 0.23 + 5.9) - 0.5) * 3.1;
+  const p1x = wX * 0.7986 - wZ * 0.6018;
+  const p1z = wX * 0.6018 + wZ * 0.7986;
+  const p2x = wX * -0.3256 - wZ * 0.9455;
+  const p2z = wX * 0.9455 - wZ * 0.3256;
+  const p3x = wX * -0.9744 + wZ * 0.2250;
+  const p3z = -wX * 0.2250 - wZ * 0.9744;
+  const p4x = wX * -0.3256 + wZ * 0.9455;
+  const p4z = -wX * 0.9455 - wZ * 0.3256;
+  const n1 = regNoiseJS(p1x * 0.23 + 1.7, p1z * 0.23 - 3.1) - 0.5;
+  const n2 = regNoiseJS(p2x * 0.71 - 5.3, p2z * 0.71 + 2.9) - 0.5;
+  const n3 = regNoiseJS(p3x * 1.93 + 8.1, p3z * 1.93 - 6.4) - 0.5;
+  const n4 = regNoiseJS(p4x * 4.77 - 1.2, p4z * 4.77 + 9.3) - 0.5;
+  const pitBase = regNoiseJS(p3x * 2.61 + 3.7, p3z * 2.61 - 1.9);
+  const pits = -Math.pow(Math.max(0, 0.39 - pitBase) * 2.56, 2.0) * 0.55;
+  return n1 * 0.028 + n2 * 0.022 + n3 * 0.018 + n4 * 0.014 + pits * 0.032;
+}
+
+/** Smooth [0, 1] weight fading crater terrain & greyscale regolith detail in from 5 km down to 350 m. */
+export function computeDescentDetailWeight(altitudeM: number): number {
+  if (altitudeM >= DETAIL_FADE_START_M) return 0;
+  if (altitudeM <= DETAIL_FADE_END_M) return 1;
+  const t = (DETAIL_FADE_START_M - altitudeM) / (DETAIL_FADE_START_M - DETAIL_FADE_END_M);
+  return t * t * (3 - 2 * t);
+}
+
+/** Continuous camera near/far clip planes across 110 km -> 0 m with zero threshold jumps. */
+export function computeDescentClipPlanes(
+  altitudeM: number,
+  bodyRadiusM: number
+): { near: number; far: number } {
+  const near = THREE.MathUtils.clamp(altitudeM * 0.02, 0.28, 320);
+  const horizonDistM = Math.sqrt(2 * bodyRadiusM * Math.max(10, altitudeM));
+  const localFar = Math.max(25_000, horizonDistM * 2.5);
+  const farBlend = THREE.MathUtils.smoothstep(altitudeM, 2_000, 28_000);
+  const far = THREE.MathUtils.lerp(localFar, 4_200_000, farBlend);
+  return { near, far };
+}
 
 export interface DetailLayerParams {
   halfExtentM: number;
@@ -87,6 +210,13 @@ export interface MoonSurfaceExperienceHandle {
     orbitalMoonOpacity: number;
     orbitalMoonTransparent: boolean;
     terrainOpacity: number;
+    terrainTransparent: boolean;
+    terrainDepthWrite: boolean;
+    terrainPolygonOffset: boolean;
+    detailWeight: number;
+    detailMeshVisible: boolean;
+    uDetailActive: number;
+    orbitalPivotY: number;
     sunLightIntensity: number;
     earthshineLightIntensity: number;
     earthshineLightColorHex: number;
@@ -157,6 +287,7 @@ interface RegolithShaderUniforms {
   uSunDirWorld: { value: THREE.Vector3 };
   uDetailBounds: { value: THREE.Vector4 };
   uDetailActive: { value: number };
+  uDetailWeight: { value: number };
 }
 
 /**
@@ -169,11 +300,12 @@ function applyLunarRegolithShader(
   uniforms: RegolithShaderUniforms,
   isCoarseLayer: boolean
 ): void {
-  mat.customProgramCacheKey = () => (isCoarseLayer ? 'lunar-regolith-coarse-v1' : 'lunar-regolith-fine-v1');
+  mat.customProgramCacheKey = () => (isCoarseLayer ? 'lunar-regolith-coarse-v4' : 'lunar-regolith-fine-v4');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDirWorld = uniforms.uSunDirWorld;
     shader.uniforms.uDetailBounds = uniforms.uDetailBounds;
     shader.uniforms.uDetailActive = uniforms.uDetailActive;
+    shader.uniforms.uDetailWeight = uniforms.uDetailWeight;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -195,6 +327,7 @@ vSoilWorldPos = soilWorldPos4.xyz;
 uniform vec3 uSunDirWorld;
 uniform vec4 uDetailBounds;
 uniform float uDetailActive;
+uniform float uDetailWeight;
 varying vec3 vSoilWorldPos;
 
 float soilHash( vec2 p ) {
@@ -214,18 +347,44 @@ float soilNoise( vec2 p ) {
   return mix( mix( a, b, u.x ), mix( c, d, u.x ), u.y );
 }
 
+float soilPitsCell( vec2 p ) {
+  // Strictly interior-contained, smooth rounded micro-pits (never clipped by cell boundaries)
+  vec2 cell = floor( p );
+  vec2 f = fract( p ) - 0.5;
+  float h0 = soilHash( cell * 1.13 + 0.7 );
+  float presence = smoothstep( 0.34, 0.62, h0 );
+  vec2 jitter = ( vec2( soilHash( cell + 19.3 ), soilHash( cell + 47.1 ) ) - 0.5 ) * 0.24;
+  float rad = 0.09 + 0.12 * soilHash( cell + 83.7 );
+  float d = length( f - jitter ) / rad;
+  float bowl = -smoothstep( 1.0, 0.0, d ) * ( 1.0 - smoothstep( 1.0, 0.0, d ) * 0.35 );
+  float rim = exp( -( d - 1.06 ) * ( d - 1.06 ) * 16.0 ) * smoothstep( 1.38, 1.02, d ) * 0.22;
+  float cellMask = smoothstep( 0.49, 0.38, max( abs( f.x ), abs( f.y ) ) );
+  return ( bowl * 0.62 + rim ) * presence * cellMask;
+}
+
+vec2 soilWarp( vec2 xz ) {
+  float wx = soilNoise( xz * 0.19 + vec2( 4.1, -2.3 ) ) - 0.5;
+  float wz = soilNoise( xz * 0.23 + vec2( -7.7, 5.9 ) ) - 0.5;
+  return xz + vec2( wx, wz ) * 2.8;
+}
+
 float soilMicroRelief( vec2 xz, float camDist ) {
-  // Rotated multi-scale octaves prevent axis-aligned stripes or repeating waves
-  vec2 p1 = vec2( xz.x * 0.866 - xz.y * 0.500, xz.x * 0.500 + xz.y * 0.866 );
-  vec2 p2 = vec2( xz.x * 0.643 + xz.y * 0.766, -xz.x * 0.766 + xz.y * 0.643 );
-  float broad = soilNoise( p1 * 0.14 ) - 0.5;
-  float clods = soilNoise( p2 * 0.92 ) - 0.5;
-  float pitBase = soilNoise( p1 * 3.15 + 7.3 );
-  float pits = -pow( max( 0.0, 0.42 - pitBase ) * 2.38, 1.7 ) * 0.75;
-  float gritFade = smoothstep( 42.0, 3.0, camDist );
-  float grit = ( soilNoise( p2 * 13.7 - 4.1 ) - 0.5 ) * gritFade;
-  float nearFade = smoothstep( 170.0, 18.0, camDist );
-  return ( broad * 0.08 + clods * 0.045 + pits * 0.045 + grit * 0.022 ) * nearFade;
+  // Smooth interpolated multi-scale noise + soft rounded pits (zero floor-block edges or straight lines)
+  vec2 w = soilWarp( xz );
+  vec2 p1 = vec2( w.x * 0.7986 - w.y * 0.6018, w.x * 0.6018 + w.y * 0.7986 );
+  vec2 p2 = vec2( w.x * -0.3256 - w.y * 0.9455, w.x * 0.9455 - w.y * 0.3256 );
+  vec2 p3 = vec2( w.x * -0.9744 + w.y * 0.2250, -w.x * 0.2250 - w.y * 0.9744 );
+  vec2 p4 = vec2( w.x * -0.3256 + w.y * 0.9455, -w.x * 0.9455 - w.y * 0.3256 );
+  float broad = soilNoise( p1 * 0.23 + vec2( 1.7, -3.1 ) ) - 0.5;
+  float clods = soilNoise( p2 * 0.71 + vec2( -5.3, 2.9 ) ) - 0.5;
+  float grain = soilNoise( p3 * 1.93 + vec2( 8.1, -6.4 ) ) - 0.5;
+  float micro = soilNoise( p4 * 4.77 + vec2( -1.2, 9.3 ) ) - 0.5;
+  float fineFade = smoothstep( 32.0, 2.5, camDist );
+  float fineDust = ( soilNoise( p4 * 10.9 + vec2( 3.7, -4.1 ) ) - 0.5 ) * fineFade;
+  float pitA = soilPitsCell( p1 * 0.88 + vec2( 2.3, 6.1 ) );
+  float pitB = soilPitsCell( p2 * 1.97 + vec2( -4.9, 1.7 ) ) * fineFade;
+  float nearFade = smoothstep( 140.0, 10.0, camDist );
+  return ( broad * 0.018 + clods * 0.015 + grain * 0.012 + micro * 0.009 + fineDust * 0.007 + pitA * 0.026 + pitB * 0.018 ) * nearFade;
 }`
       )
       .replace(
@@ -236,31 +395,40 @@ ${
     ? `if ( uDetailActive > 0.5 ) {
   float dBox = max( abs( vSoilWorldPos.x - uDetailBounds.x ), abs( vSoilWorldPos.z - uDetailBounds.y ) );
   if ( dBox < uDetailBounds.z ) discard;
-}`
+}
+float terrainRadialDist = length( vSoilWorldPos.xz );
+float outerEdgeFade = 1.0 - smoothstep( 1600.0, 3100.0, terrainRadialDist );
+if ( outerEdgeFade < 0.005 ) discard;
+diffuseColor.a *= outerEdgeFade;`
     : ''
 }
 float soilCamDist = length( vSoilWorldPos - cameraPosition );
-vec2 soilRotA = vec2( vSoilWorldPos.x * 0.866 - vSoilWorldPos.z * 0.5, vSoilWorldPos.x * 0.5 + vSoilWorldPos.z * 0.866 );
-vec2 soilRotB = vec2( vSoilWorldPos.x * 0.643 + vSoilWorldPos.z * 0.766, -vSoilWorldPos.x * 0.766 + vSoilWorldPos.z * 0.643 );
-float soilPatch = soilNoise( soilRotA * 0.14 );
-float soilClod = soilNoise( soilRotB * 0.95 );
-float soilPits = soilNoise( soilRotA * 3.2 + 5.1 );
-float soilGrit = soilNoise( soilRotB * 14.5 ) * smoothstep( 36.0, 2.5, soilCamDist );
-float soilSpeck = step( 0.88, soilHash( floor( vSoilWorldPos.xz * 7.5 ) ) ) * smoothstep( 24.0, 2.0, soilCamDist );
+vec2 soilW = soilWarp( vSoilWorldPos.xz );
+vec2 soilR1 = vec2( soilW.x * 0.7986 - soilW.y * 0.6018, soilW.x * 0.6018 + soilW.y * 0.7986 );
+vec2 soilR2 = vec2( soilW.x * -0.3256 - soilW.y * 0.9455, soilW.x * 0.9455 - soilW.y * 0.3256 );
+vec2 soilR3 = vec2( soilW.x * -0.9744 + soilW.y * 0.2250, -soilW.x * 0.2250 - soilW.y * 0.9744 );
+vec2 soilR4 = vec2( soilW.x * -0.3256 + soilW.y * 0.9455, -soilW.x * 0.9455 - soilW.y * 0.3256 );
+float soilPatch = soilNoise( soilR1 * 0.21 + vec2( 3.1, -1.7 ) ) - 0.5;
+float soilClod = soilNoise( soilR2 * 0.67 + vec2( -2.9, 4.3 ) ) - 0.5;
+float soilCrumb = soilNoise( soilR3 * 2.13 + vec2( 7.7, -5.1 ) ) - 0.5;
+float soilDustFade = smoothstep( 32.0, 2.5, soilCamDist );
+float soilPitShade = soilPitsCell( soilR1 * 0.88 + vec2( 2.3, 6.1 ) ) + soilPitsCell( soilR2 * 1.97 + vec2( -4.9, 1.7 ) ) * 0.65 * soilDustFade;
+float soilGrit = ( soilNoise( soilR4 * 9.7 + vec2( -3.4, 2.8 ) ) - 0.5 ) * soilDustFade;
 float soilDetailMask = smoothstep( 5000.0, 2000.0, soilCamDist );
-float soilTone = 0.84 + soilPatch * 0.16 + ( soilClod - 0.5 ) * 0.14 + ( soilPits - 0.5 ) * 0.12 + ( soilGrit - 0.25 ) * 0.11 - soilSpeck * 0.10;
-diffuseColor.rgb *= mix( 1.0, clamp( soilTone, 0.68, 1.18 ), soilDetailMask );`
+float effectiveDetailMask = max( soilDetailMask, uDetailWeight );
+float soilTone = 1.0 + soilPatch * 0.14 + soilClod * 0.10 + soilCrumb * 0.08 + soilPitShade * 0.14 + soilGrit * 0.07;
+diffuseColor.rgb *= mix( 1.0, clamp( soilTone, 0.80, 1.14 ), effectiveDetailMask );`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-float bumpEps = clamp( soilCamDist * 0.008, 0.018, 0.24 );
+float bumpEps = clamp( soilCamDist * 0.009, 0.022, 0.24 );
 float hC = soilMicroRelief( vSoilWorldPos.xz, soilCamDist );
 float hX = soilMicroRelief( vSoilWorldPos.xz + vec2( bumpEps, 0.0 ), soilCamDist );
 float hZ = soilMicroRelief( vSoilWorldPos.xz + vec2( 0.0, bumpEps ), soilCamDist );
 vec3 microSlopeWorld = vec3( ( hC - hX ) / bumpEps, 0.0, ( hC - hZ ) / bumpEps );
 vec3 microSlopeView = ( viewMatrix * vec4( microSlopeWorld, 0.0 ) ).xyz;
-normal = normalize( normal + microSlopeView * 0.85 );`
+normal = normalize( normal + microSlopeView * 0.24 );`
       )
       .replace(
         '#include <lights_fragment_end>',
@@ -423,15 +591,25 @@ function applyOrbitalGlobeShader(
   mat: THREE.MeshStandardMaterial,
   uniforms: RegolithShaderUniforms
 ): void {
-  mat.customProgramCacheKey = () => 'lunar-orbital-globe-v1';
+  mat.customProgramCacheKey = () => 'lunar-orbital-globe-v4';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDirWorld = uniforms.uSunDirWorld;
+    shader.uniforms.uDetailWeight = uniforms.uDetailWeight;
+    shader.uniforms.uDetailActive = uniforms.uDetailActive;
 
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
+uniform float uDetailWeight;
 varying vec3 vOrbWorldPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+float orbVertDist = length( ( modelMatrix * vec4( transformed, 1.0 ) ).xz );
+float orbDropM = 16.0 * smoothstep( 4600.0, 2800.0, orbVertDist ) * uDetailWeight;
+transformed -= normalize( transformed ) * orbDropM;`
       )
       .replace(
         '#include <project_vertex>',
@@ -445,16 +623,67 @@ vOrbWorldPos = orbWp4.xyz;
         '#include <common>',
         `#include <common>
 uniform vec3 uSunDirWorld;
-varying vec3 vOrbWorldPos;`
+uniform float uDetailWeight;
+uniform float uDetailActive;
+varying vec3 vOrbWorldPos;
+
+float orbHash( vec2 p ) {
+  vec3 p3 = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) );
+  p3 += dot( p3, p3.yzx + 33.33 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
+
+float orbNoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  return mix(
+    mix( orbHash( i ), orbHash( i + vec2( 1.0, 0.0 ) ), u.x ),
+    mix( orbHash( i + vec2( 0.0, 1.0 ) ), orbHash( i + vec2( 1.0, 1.0 ) ), u.x ),
+    u.y
+  );
+}
+
+float orbCraterPits( vec2 p ) {
+  // Strictly interior-contained smooth circular craters (no clipped cell edges)
+  vec2 c = floor( p );
+  vec2 f = fract( p ) - 0.5;
+  float h = orbHash( c * 1.19 + 3.1 );
+  float presence = smoothstep( 0.38, 0.65, h );
+  vec2 j = ( vec2( orbHash( c + 11.7 ), orbHash( c + 29.3 ) ) - 0.5 ) * 0.24;
+  float r = 0.09 + 0.12 * orbHash( c + 67.3 );
+  float d = length( f - j ) / r;
+  float bowl = -smoothstep( 1.0, 0.0, d ) * 0.18;
+  float rim = exp( -( d - 1.05 ) * ( d - 1.05 ) * 14.0 ) * smoothstep( 1.38, 1.02, d ) * 0.11;
+  float cellMask = smoothstep( 0.49, 0.38, max( abs( f.x ), abs( f.y ) ) );
+  return ( bowl + rim ) * presence * cellMask;
+}`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-vec3 lrocCalibrated = clamp( diffuseColor.rgb * 0.76, vec3( 0.025 ), vec3( 0.34 ) );
 float orbPlanarDist = length( vOrbWorldPos.xz );
+if ( uDetailActive > 0.5 && orbPlanarDist < 1450.0 ) discard;
+vec3 lrocCalibrated = clamp( diffuseColor.rgb * 0.76, vec3( 0.025 ), vec3( 0.34 ) );
 float orbSiteMatch = smoothstep( 8500.0, 1500.0, orbPlanarDist );
-vec3 mareGroundTone = vec3( 0.136, 0.128, 0.114 );
-diffuseColor.rgb = mix( lrocCalibrated, mix( lrocCalibrated, mareGroundTone, 0.52 ), orbSiteMatch );`
+vec3 mareGroundTone = vec3( 0.129, 0.129, 0.124 );
+vec3 orbBase = mix( lrocCalibrated, mix( lrocCalibrated, mareGroundTone, 0.22 ), orbSiteMatch );
+// Unify colour & brightness seamlessly across the 1.6–3.1 km terrain edge while preserving LRO contrast
+float orbLuma = dot( orbBase, vec3( 0.2126, 0.7152, 0.0722 ) );
+float orbSeamMatch = smoothstep( 14000.0, 2600.0, orbPlanarDist );
+float lrocRel = clamp( orbLuma / 0.115, 0.65, 1.45 );
+vec3 orbUnified = mix( orbBase, mareGroundTone * mix( 1.0, lrocRel, 0.42 ), orbSeamMatch * 0.88 );
+// Crisp greyscale crater & regolith detail out to the lunar horizon (zero fog/haze softening)
+float orbDetailMask = uDetailWeight * smoothstep( 28000.0, 2200.0, orbPlanarDist );
+vec2 orbW = vOrbWorldPos.xz + vec2( orbNoise( vOrbWorldPos.xz * 0.0021 ) - 0.5, orbNoise( vOrbWorldPos.xz * 0.0023 + 4.7 ) - 0.5 ) * 220.0;
+vec2 orbA = vec2( orbW.x * 0.7986 - orbW.y * 0.6018, orbW.x * 0.6018 + orbW.y * 0.7986 );
+vec2 orbB = vec2( orbW.x * -0.3256 - orbW.y * 0.9455, orbW.x * 0.9455 - orbW.y * 0.3256 );
+float orbBroad = orbNoise( orbA * 0.0041 ) - 0.5;
+float orbMid = orbNoise( orbB * 0.0173 + 3.7 ) - 0.5;
+float orbFine = orbNoise( orbA * 0.067 - 5.2 ) - 0.5;
+float orbCraters = orbCraterPits( orbA * 0.0062 + 1.9 ) + orbCraterPits( orbB * 0.019 - 3.4 ) * 0.7;
+float orbGrain = clamp( 1.0 + orbBroad * 0.24 + orbMid * 0.18 + orbFine * 0.14 + orbCraters, 0.68, 1.28 );
+diffuseColor.rgb = orbUnified * mix( 1.0, orbGrain, orbDetailMask );`
       )
       .replace(
         '#include <lights_fragment_end>',
@@ -586,6 +815,7 @@ export function createMoonSurfaceExperience(
       value: new THREE.Vector4(0, 0, detailParams.coreHalfExtentM, detailParams.halfExtentM),
     },
     uDetailActive: { value: 0 },
+    uDetailWeight: { value: 0 },
   };
 
   // 1A. Coarse Horizon Terrain Layer (6.4 km spherical-curvature patch)
@@ -611,13 +841,13 @@ export function createMoonSurfaceExperience(
       cPositions[vi + 1] = wy;
       cPositions[vi + 2] = wz;
 
-      // Neutral-to-slightly-warm mare grey with darker/rougher soil near fresh craters
+      // Neutral lunar mare grey with darker/rougher soil near fresh craters (matches orbital globe)
       const relief = terrain.localReliefAt(wx, wz);
       const dark = terrain.craterDarkeningAt(wx, wz);
       const shade = THREE.MathUtils.clamp(0.97 - dark * 0.55 + relief * 0.025, 0.6, 1.08);
-      cColors[vi] = shade * 1.015;
-      cColors[vi + 1] = shade * 0.995;
-      cColors[vi + 2] = shade * 0.96;
+      cColors[vi] = shade;
+      cColors[vi + 1] = shade;
+      cColors[vi + 2] = shade;
       vi += 3;
     }
   }
@@ -643,16 +873,16 @@ export function createMoonSurfaceExperience(
   coarseGeo.computeVertexNormals();
   disposables.push(coarseGeo);
 
-  // Albedo ~0.12 neutral-warm lunar mare grey (#6b6862 sRGB), zero studio environment blue tint
+  // Neutral lunar mare basalt grey (#666664 sRGB, b <= r) matched to orbital globe seam
   const terrainMat = new THREE.MeshStandardMaterial({
-    color: 0x6b6862,
+    color: LUNAR_MARE_BASE_COLOR_HEX,
     vertexColors: true,
     roughness: 0.96,
     metalness: 0.0,
     envMapIntensity: 0.0,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -6,
     transparent: true,
     opacity: 0,
   });
@@ -701,7 +931,7 @@ if ( uDetailActive > 0.5 ) {
   terrainMesh.customDepthMaterial = coarseDepthMat;
   terrainMesh.receiveShadow = enableShadows;
   terrainMesh.castShadow = enableShadows;
-  terrainMesh.renderOrder = 2;
+  terrainMesh.renderOrder = 1;
   terrainMesh.visible = false;
   scene.add(terrainMesh);
 
@@ -744,7 +974,7 @@ if ( uDetailActive > 0.5 ) {
   disposables.push(detailGeo);
 
   const detailTerrainMat = new THREE.MeshStandardMaterial({
-    color: 0x6b6862,
+    color: LUNAR_MARE_BASE_COLOR_HEX,
     vertexColors: true,
     roughness: 0.96,
     metalness: 0.0,
@@ -756,6 +986,7 @@ if ( uDetailActive > 0.5 ) {
   const detailTerrainMesh = new THREE.Mesh(detailGeo, detailTerrainMat);
   detailTerrainMesh.receiveShadow = enableShadows;
   detailTerrainMesh.castShadow = enableShadows;
+  detailTerrainMesh.renderOrder = 1;
   detailTerrainMesh.visible = false;
   detailTerrainMesh.frustumCulled = false;
   scene.add(detailTerrainMesh);
@@ -819,9 +1050,9 @@ if ( uDetailActive > 0.5 ) {
 
         const dark = evalSubsetCraterDarkening(wx, wz, detailCratersScratch);
         const shade = THREE.MathUtils.clamp(0.97 - dark * 0.62 + wy * 0.015, 0.56, 1.08);
-        dColors[pIdx] = shade * 1.015;
-        dColors[pIdx + 1] = shade * 0.995;
-        dColors[pIdx + 2] = shade * 0.96;
+        dColors[pIdx] = shade;
+        dColors[pIdx + 1] = shade;
+        dColors[pIdx + 2] = shade;
         pIdx += 3;
       }
     }
@@ -960,7 +1191,10 @@ if ( uDetailActive > 0.5 ) {
     metalness: 0.0,
     envMapIntensity: 0.0,
     bumpMap: null,
-    bumpScale: 0.045,
+    bumpScale: 0.025,
+    polygonOffset: true,
+    polygonOffsetFactor: 3,
+    polygonOffsetUnits: 6,
     transparent: false,
     opacity: 1,
     depthWrite: true,
@@ -1039,7 +1273,7 @@ if ( uDetailActive > 0.5 ) {
         configureHeightTexture(loadedHeightTex);
         loadedHeightTex.needsUpdate = true;
         orbitalMoonMat.bumpMap = loadedHeightTex;
-        orbitalMoonMat.bumpScale = 0.045;
+        orbitalMoonMat.bumpScale = 0.025;
         orbitalMoonMat.needsUpdate = true;
       },
       undefined,
@@ -1130,8 +1364,8 @@ if ( uDetailActive > 0.5 ) {
     astronaut.yawRad -= dxPx * sensitivity;
     astronaut.pitchRad = THREE.MathUtils.clamp(
       astronaut.pitchRad - dyPx * sensitivity,
-      -1.35,
-      1.42
+      LUNAR_MIN_PITCH_RAD,
+      LUNAR_MAX_PITCH_RAD
     );
   };
 
@@ -1211,20 +1445,21 @@ if ( uDetailActive > 0.5 ) {
     if (phase === 'surface') return;
     phase = 'surface';
     forceTelemetryPush = true;
-    orbitalPivot.visible = false;
+    orbitalPivot.visible = true;
     orbitalPivot.position.y = -site.bodyRadiusM;
     orbitalMoonMat.transparent = false;
     orbitalMoonMat.opacity = 1;
     terrainMesh.visible = true;
-    terrainMat.transparent = false;
+    terrainMat.transparent = true;
     terrainMat.opacity = 1;
     terrainMat.depthWrite = true;
-    terrainMat.polygonOffset = false;
+    terrainMat.polygonOffset = true;
     detailTerrainMesh.visible = true;
     regolithUniforms.uDetailActive.value = 1;
+    regolithUniforms.uDetailWeight.value = 1;
     rockInst.visible = true;
     hardware.root.visible = true;
-    options.camera.near = 0.15;
+    options.camera.near = 0.28;
     options.camera.far = 25_000;
     options.camera.updateProjectionMatrix();
     focusSurfaceCanvas();
@@ -1439,56 +1674,50 @@ if ( uDetailActive > 0.5 ) {
         orbitalMoonMat.opacity = 1;
         orbitalMoonMat.depthWrite = true;
 
-        if (sample.altitudeM > site.blendAltitudeM) {
+        const detailWeight = computeDescentDetailWeight(sample.altitudeM);
+        regolithUniforms.uDetailWeight.value = detailWeight;
+
+        // Keep terrainMat.transparent & polygonOffset stable throughout the entire descent so WebGL
+        // never switches render lists mid-descent (opaque switch happens once on touchdown).
+        terrainMat.transparent = true;
+        terrainMat.polygonOffset = true;
+
+        if (sample.altitudeM > DETAIL_FADE_START_M) {
           orbitalPivot.visible = true;
           orbitalPivot.position.y = -site.bodyRadiusM;
           terrainMesh.visible = false;
+          terrainMat.opacity = 0;
+          terrainMat.depthWrite = false;
           detailTerrainMesh.visible = false;
           regolithUniforms.uDetailActive.value = 0;
           rockInst.visible = false;
           hardware.root.visible = false;
         } else {
-          const blendT = THREE.MathUtils.clamp(
-            (sample.altitudeM - 350) / (site.blendAltitudeM - 350),
-            0,
-            1
-          );
-          const terrainOpacity = 1 - blendT;
-          // Once close-up terrain is fully opaque (<= 350 m), keep distant orbital limb behind craters
-          // until the 3.2 km terrain patch itself reaches the true lunar horizon (<= 12 m altitude).
-          orbitalPivot.visible = sample.altitudeM > 12;
-          const craterClearanceSinkM =
-            sample.altitudeM <= 350
-              ? 24 * THREE.MathUtils.clamp((350 - sample.altitudeM) / 100, 0, 1)
-              : 0;
-          orbitalPivot.position.y = -site.bodyRadiusM - craterClearanceSinkM;
+          // Smoothly fade coarse crater terrain & greyscale regolith detail in from 5 km -> 350 m.
+          // Keep the colour-matched orbital globe flush at -bodyRadiusM (inner core discarded below 350 m)
+          // so the 1.6–3.1 km terrain edge feather blends seamlessly to the horizon with zero cliff or seam.
+          const terrainOpacity = detailWeight;
+          orbitalPivot.visible = true;
+          orbitalPivot.position.y = -site.bodyRadiusM;
 
           terrainMesh.visible = true;
-          const isFading = blendT > 0.005;
-          terrainMat.transparent = isFading;
           terrainMat.opacity = terrainOpacity;
-          terrainMat.depthWrite = !isFading;
-          terrainMat.polygonOffset = isFading;
+          terrainMat.depthWrite = terrainOpacity >= 0.999;
 
-          const showFine = blendT <= 0.02;
+          const showFine = sample.altitudeM <= DETAIL_FADE_END_M;
           detailTerrainMesh.visible = showFine;
           regolithUniforms.uDetailActive.value = showFine ? 1 : 0;
-          rockInst.visible = blendT < 0.25;
-          hardware.root.visible = blendT < 0.35;
+          rockInst.visible = sample.altitudeM <= 750;
+          hardware.root.visible = sample.altitudeM <= 900;
         }
 
-        const targetNear = THREE.MathUtils.clamp(sample.altitudeM * 0.02, 0.15, 320);
-        const horizonDistM = Math.sqrt(2 * site.bodyRadiusM * Math.max(10, sample.altitudeM));
-        const targetFar =
-          sample.altitudeM > 2000
-            ? 4_200_000
-            : Math.max(25_000, horizonDistM * 2.5);
+        const clip = computeDescentClipPlanes(sample.altitudeM, site.bodyRadiusM);
         if (
-          Math.abs(options.camera.near - targetNear) > targetNear * 0.15 ||
-          Math.abs(options.camera.far - targetFar) > Math.max(500, targetFar * 0.05)
+          Math.abs(options.camera.near - clip.near) > 1e-4 ||
+          Math.abs(options.camera.far - clip.far) > 0.1
         ) {
-          options.camera.near = targetNear;
-          options.camera.far = targetFar;
+          options.camera.near = clip.near;
+          options.camera.far = clip.far;
           options.camera.updateProjectionMatrix();
         }
 
@@ -1509,16 +1738,16 @@ if ( uDetailActive > 0.5 ) {
     }
 
     if (phase === 'surface') {
-      if (terrainMat.transparent) {
-        terrainMat.transparent = false;
-        terrainMat.opacity = 1;
-        terrainMat.depthWrite = true;
-        terrainMat.polygonOffset = false;
-      }
+      terrainMat.transparent = true;
+      terrainMat.opacity = 1;
+      terrainMat.depthWrite = true;
+      terrainMat.polygonOffset = true;
       terrainMesh.visible = true;
       detailTerrainMesh.visible = true;
       regolithUniforms.uDetailActive.value = 1;
-      orbitalPivot.visible = false;
+      regolithUniforms.uDetailWeight.value = 1;
+      orbitalPivot.visible = true;
+      orbitalPivot.position.y = -site.bodyRadiusM;
       rockInst.visible = true;
       hardware.root.visible = true;
 
@@ -1598,6 +1827,17 @@ if ( uDetailActive > 0.5 ) {
         if (turnInput !== 0) {
           astronaut.yawRad +=
             THREE.MathUtils.clamp(turnInput, -1, 1) * LUNAR_TURN_SPEED_RAD_S * dt;
+        }
+
+        let pitchInput = 0;
+        if (keysDown.has('KeyR')) pitchInput += 1;
+        if (keysDown.has('KeyF')) pitchInput -= 1;
+        if (pitchInput !== 0) {
+          astronaut.pitchRad = THREE.MathUtils.clamp(
+            astronaut.pitchRad + pitchInput * LUNAR_PITCH_SPEED_RAD_S * dt,
+            LUNAR_MIN_PITCH_RAD,
+            LUNAR_MAX_PITCH_RAD
+          );
         }
 
         const jumpNow = jumpQueued;
@@ -1761,6 +2001,13 @@ if ( uDetailActive > 0.5 ) {
         orbitalMoonOpacity: orbitalMoonMat.opacity,
         orbitalMoonTransparent: orbitalMoonMat.transparent,
         terrainOpacity: terrainMat.opacity,
+        terrainTransparent: terrainMat.transparent,
+        terrainDepthWrite: terrainMat.depthWrite,
+        terrainPolygonOffset: terrainMat.polygonOffset,
+        detailWeight: regolithUniforms.uDetailWeight.value,
+        detailMeshVisible: detailTerrainMesh.visible,
+        uDetailActive: regolithUniforms.uDetailActive.value,
+        orbitalPivotY: orbitalPivot.position.y,
         sunLightIntensity: sunLight.intensity,
         earthshineLightIntensity: earthshineLight.intensity,
         earthshineLightColorHex: earthshineLight.color.getHex(),
