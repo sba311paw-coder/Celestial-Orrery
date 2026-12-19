@@ -455,6 +455,11 @@ import {
 } from '../three/planetInteriorDive';
 import { resolveInteriorTarget } from '../data/planetaryInteriors';
 import {
+  CHASE_ATMOSPHERE_CLEARANCE_FACTOR,
+  CHASE_CAMERA_EASE_DURATION_SEC,
+  CHASE_CAMERA_USER_RETURN_DELAY_SEC,
+  clampCameraOutsidePlanetAtmosphere,
+  computeSpacecraftChaseCameraPose,
   computeSpacecraftScreenDiameterPx,
   evaluateSpacecraftFollowState,
   pickSpacecraftAtScreenPoint,
@@ -657,6 +662,7 @@ export interface OrreryViewportProps {
   voyagerFocusSignal?: number;
   onSelectVoyager?: (voyagerId: VoyagerId | null) => void;
   selectedNasaSpacecraftId?: NasaSpacecraftId | null;
+  craftChaseViewEnabled?: boolean;
   realSizeSpacecraftId?: NasaSpacecraftId | null;
   nasaSpacecraftFocusSignal?: number;
   spacecraftRestoreSignal?: number;
@@ -929,6 +935,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   voyagerFocusSignal = 0,
   onSelectVoyager,
   selectedNasaSpacecraftId = null,
+  craftChaseViewEnabled = true,
   realSizeSpacecraftId = null,
   nasaSpacecraftFocusSignal = 0,
   spacecraftRestoreSignal = 0,
@@ -1340,6 +1347,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedVoyagerId,
     onSelectVoyager,
     selectedNasaSpacecraftId,
+    craftChaseViewEnabled,
     realSizeSpacecraftId,
     fastForwardActive,
     onSelectNasaSpacecraft,
@@ -1423,6 +1431,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     selectedVoyagerId,
     onSelectVoyager,
     selectedNasaSpacecraftId,
+    craftChaseViewEnabled,
     realSizeSpacecraftId,
     fastForwardActive,
     onSelectNasaSpacecraft,
@@ -2388,6 +2397,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         diveStepTransitionActive = false;
       }
       craftToPlanetBlendActive = false;
+      if (prevTrackedNasaCraftId) {
+        chaseUserInteracting = true;
+        chaseEaseActive = false;
+        chaseReturnDelaySec = CHASE_CAMERA_USER_RETURN_DELAY_SEC;
+      }
       const wasFastTravel = cameraFlightRef.current.isFastTravel;
       const wasInterstellar = interstellarStateRef.current.active;
       cancelCameraFlight(cameraFlightRef.current);
@@ -2400,7 +2414,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
     };
+    const handleControlEndForChase = () => {
+      if (chaseUserInteracting) {
+        chaseUserInteracting = false;
+        chaseReturnDelaySec = CHASE_CAMERA_USER_RETURN_DELAY_SEC;
+      }
+    };
     controls.addEventListener('start', cancelTransitionOnUserDrag);
+    controls.addEventListener('end', handleControlEndForChase);
 
     const applyRealSizeDesktopFraming = (showcase: BuiltRealSizeShowcase) => {
       const combined = showcase.getCombinedBoundingBox(_rsBoxScratch);
@@ -2467,6 +2488,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         -1.15,
         1.15
       );
+      if (prevTrackedNasaCraftId && (propsRef.current.craftChaseViewEnabled ?? true)) {
+        chaseEaseActive = false;
+        chaseReturnDelaySec = CHASE_CAMERA_USER_RETURN_DELAY_SEC;
+      }
     };
 
     // Prevent Safari / iPadOS / Apple visionOS browser-level page zoom on trackpad/touch pinch gestures
@@ -2943,6 +2968,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let craftToPlanetBlendActive = false;
     let craftToPlanetBlendElapsedSec = 0;
     const CRAFT_TO_PARENT_BLEND_DURATION_SEC = 1.0;
+    let chaseUserInteracting = false;
+    let chaseReturnDelaySec = 0;
+    let chaseEaseActive = false;
+    let chaseEaseElapsedSec = 0;
+    let prevChaseViewEnabled = true;
+    const _chaseStartRelOffset = new THREE.Vector3();
+    const _chaseStartTargetOffset = new THREE.Vector3();
+    const _chaseGoalTarget = new THREE.Vector3();
+    const _chaseGoalPos = new THREE.Vector3();
+    const _chaseDesiredOffset = new THREE.Vector3();
+    const _chaseVelDir = new THREE.Vector3();
+    const _chaseTmpVec = new THREE.Vector3();
     let prevXrCraftFollowMode: SpacecraftFollowMode | null = null;
     let prevXrTrackedCraftId: NasaSpacecraftId | null = null;
     let orbitAnimElapsedSec = 0;
@@ -4991,6 +5028,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         selectedBeltAsteroidId: curSelectedBeltAsteroidId,
         selectedVoyagerId: curSelectedVoyagerId,
         selectedNasaSpacecraftId: curSelectedNasaSpacecraftId,
+        craftChaseViewEnabled: curCraftChaseViewEnabled = true,
         customSmallBodies: curCustomSmallBodies,
         customBodyDraftPreview: curCustomBodyDraftPreview,
         selectedCustomBodyId: curSelectedCustomBodyId,
@@ -7629,32 +7667,64 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 prevTrackedNasaCraftId = craftReqId;
                 prevTrackedNasaCraftMode = 'parent-planet';
               } else {
-                cameraFlightRef.current.customGoalTarget.copy(_nasaCraftFocusPos);
-                if (_nasaCraftRelPos.lengthSq() > 1e-4) {
-                  _galaxyDirScratch.copy(_nasaCraftRelPos).normalize();
-                } else {
-                  _galaxyDirScratch.copy(_nasaCraftFocusPos);
-                  if (_galaxyDirScratch.lengthSq() < 0.001) {
-                    _galaxyDirScratch.set(0.5, 0.25, 0.8).normalize();
-                  } else {
-                    _galaxyDirScratch.normalize();
+                const standoff = Math.max(2.1, asset.sceneScale * 3.9);
+                const useChaseOnFocus =
+                  curCraftChaseViewEnabled &&
+                  asset.hostType === 'planet' &&
+                  !isLagrangeCraft &&
+                  Boolean(nasaMissionsOverlay);
+                if (useChaseOnFocus) {
+                  cancelCameraFlight(cameraFlightRef.current);
+                  const hostBuilt = builtPlanets.find((bp) => bp.data.id === asset.hostId);
+                  const hostVisR = hostBuilt ? hostBuilt.data.visualRadius : 1.15;
+                  if (
+                    !nasaMissionsOverlay!.getSpacecraftVelocityDir(craftReqId, _chaseVelDir) ||
+                    _chaseVelDir.lengthSq() < 1e-6
+                  ) {
+                    _chaseVelDir.set(-_nasaCraftRelPos.z, 0, _nasaCraftRelPos.x).normalize();
                   }
-                }
-                _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
-                if (_galaxyTanScratch.lengthSq() < 0.001) {
-                  _galaxyTanScratch.set(1, 0, 0);
+                  computeSpacecraftChaseCameraPose({
+                    hostPos: _nasaCraftHostPos,
+                    craftRelPos: _nasaCraftRelPos,
+                    craftVelDir: _chaseVelDir,
+                    standoff,
+                    hostVisualRadius: hostVisR,
+                    outTarget: _chaseGoalTarget,
+                    outPos: _chaseGoalPos,
+                  });
+                  _chaseStartTargetOffset.subVectors(controls.target, _nasaCraftFocusPos);
+                  _chaseStartRelOffset.subVectors(camera.position, _nasaCraftFocusPos);
+                  chaseUserInteracting = false;
+                  chaseReturnDelaySec = 0;
+                  chaseEaseActive = true;
+                  chaseEaseElapsedSec = prefersReducedMotion ? CHASE_CAMERA_EASE_DURATION_SEC : 0;
                 } else {
-                  _galaxyTanScratch.normalize();
+                  cameraFlightRef.current.customGoalTarget.copy(_nasaCraftFocusPos);
+                  if (_nasaCraftRelPos.lengthSq() > 1e-4) {
+                    _galaxyDirScratch.copy(_nasaCraftRelPos).normalize();
+                  } else {
+                    _galaxyDirScratch.copy(_nasaCraftFocusPos);
+                    if (_galaxyDirScratch.lengthSq() < 0.001) {
+                      _galaxyDirScratch.set(0.5, 0.25, 0.8).normalize();
+                    } else {
+                      _galaxyDirScratch.normalize();
+                    }
+                  }
+                  _galaxyTanScratch.set(-_galaxyDirScratch.z, 0, _galaxyDirScratch.x);
+                  if (_galaxyTanScratch.lengthSq() < 0.001) {
+                    _galaxyTanScratch.set(1, 0, 0);
+                  } else {
+                    _galaxyTanScratch.normalize();
+                  }
+                  cameraFlightRef.current.customGoalPos
+                    .copy(_nasaCraftFocusPos)
+                    .addScaledVector(_galaxyDirScratch, standoff * 0.65)
+                    .addScaledVector(_galaxyTanScratch, standoff * 0.72);
+                  cameraFlightRef.current.customGoalPos.y += standoff * 0.36;
+                  cameraFlightRef.current.flightKind = 'interplanetary';
+                  cameraFlightRef.current.useCustomGoal = true;
+                  cameraFlightRef.current.pendingInit = true;
                 }
-                const standoff = Math.max(2.1, asset.sceneScale * 3.8);
-                cameraFlightRef.current.customGoalPos
-                  .copy(_nasaCraftFocusPos)
-                  .addScaledVector(_galaxyDirScratch, standoff * 0.65)
-                  .addScaledVector(_galaxyTanScratch, standoff * 0.72);
-                cameraFlightRef.current.customGoalPos.y += standoff * 0.36;
-                cameraFlightRef.current.flightKind = 'interplanetary';
-                cameraFlightRef.current.useCustomGoal = true;
-                cameraFlightRef.current.pendingInit = true;
                 prevNasaCraftPos.copy(_nasaCraftFocusPos);
                 prevNasaCraftHostPos.copy(_nasaCraftHostPos);
                 prevNasaCraftRelPos.copy(_nasaCraftRelPos);
@@ -7840,6 +7910,114 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   }
                 }
               }
+
+              // Chase camera behind planet-orbiting craft (ease 1.5s, drag/zoom pause & return, never cross planet/atmosphere)
+              const craftAsset = NASA_SPACECRAFT_ASSETS[curSelectedNasaSpacecraftId];
+              const isPlanetOrbiterChase =
+                curCraftChaseViewEnabled &&
+                craftAsset?.hostType === 'planet' &&
+                !isTrackedLagrangeCraft &&
+                Boolean(nasaMissionsOverlay);
+              if (isPlanetOrbiterChase && !cameraFlightRef.current.active && !cameraFlightRef.current.pendingInit) {
+                const hostBuilt = builtPlanets.find((bp) => bp.data.id === craftAsset.hostId);
+                const hostVisR = hostBuilt ? hostBuilt.data.visualRadius : 1.15;
+                const clearR = hostVisR * CHASE_ATMOSPHERE_CLEARANCE_FACTOR;
+                const standoff = Math.max(2.1, craftAsset.sceneScale * 3.9);
+                if (
+                  !nasaMissionsOverlay!.getSpacecraftVelocityDir(curSelectedNasaSpacecraftId, _chaseVelDir) ||
+                  _chaseVelDir.lengthSq() < 1e-6
+                ) {
+                  _chaseVelDir.set(-_nasaCraftRelPos.z, 0, _nasaCraftRelPos.x).normalize();
+                }
+                computeSpacecraftChaseCameraPose({
+                  hostPos: _nasaCraftHostPos,
+                  craftRelPos: _nasaCraftRelPos,
+                  craftVelDir: _chaseVelDir,
+                  standoff,
+                  hostVisualRadius: hostVisR,
+                  outTarget: _chaseGoalTarget,
+                  outPos: _chaseGoalPos,
+                });
+                _chaseDesiredOffset.subVectors(_chaseGoalPos, _chaseGoalTarget);
+
+                // Toggling Chase view back on triggers a smooth 1.5 s ease into the chase angle
+                if (!prevChaseViewEnabled && curCraftChaseViewEnabled) {
+                  _chaseStartTargetOffset.subVectors(controls.target, _nasaCraftFocusPos);
+                  _chaseStartRelOffset.subVectors(camera.position, _nasaCraftFocusPos);
+                  chaseUserInteracting = false;
+                  chaseReturnDelaySec = 0;
+                  chaseEaseActive = true;
+                  chaseEaseElapsedSec = prefersReducedMotion ? CHASE_CAMERA_EASE_DURATION_SEC : 0;
+                }
+
+                if (chaseUserInteracting) {
+                  // Keep user's drag/zoom angle, only guard line-of-sight outside the planet atmosphere shell
+                  clampCameraOutsidePlanetAtmosphere(
+                    _nasaCraftHostPos,
+                    _nasaCraftFocusPos,
+                    camera.position,
+                    clearR,
+                    camera.position
+                  );
+                } else if (chaseReturnDelaySec > 0) {
+                  chaseReturnDelaySec = Math.max(0, chaseReturnDelaySec - Math.min(dt, 0.05));
+                  clampCameraOutsidePlanetAtmosphere(
+                    _nasaCraftHostPos,
+                    _nasaCraftFocusPos,
+                    camera.position,
+                    clearR,
+                    camera.position
+                  );
+                  if (chaseReturnDelaySec <= 0) {
+                    _chaseStartTargetOffset.subVectors(controls.target, _nasaCraftFocusPos);
+                    _chaseStartRelOffset.subVectors(camera.position, _nasaCraftFocusPos);
+                    chaseEaseActive = true;
+                    chaseEaseElapsedSec = prefersReducedMotion ? CHASE_CAMERA_EASE_DURATION_SEC : 0;
+                  }
+                } else if (chaseEaseActive) {
+                  const clampedDt = Math.min(dt, 0.05);
+                  chaseEaseElapsedSec = prefersReducedMotion
+                    ? CHASE_CAMERA_EASE_DURATION_SEC
+                    : chaseEaseElapsedSec + clampedDt;
+                  const rawT = THREE.MathUtils.clamp(
+                    chaseEaseElapsedSec / CHASE_CAMERA_EASE_DURATION_SEC,
+                    0,
+                    1
+                  );
+                  const smoothT = rawT * rawT * (3 - 2 * rawT);
+                  _chaseTmpVec.copy(_chaseStartTargetOffset).multiplyScalar(1 - smoothT);
+                  controls.target.copy(_nasaCraftFocusPos).add(_chaseTmpVec);
+                  _chaseTmpVec.lerpVectors(_chaseStartRelOffset, _chaseDesiredOffset, smoothT);
+                  camera.position.copy(_nasaCraftFocusPos).add(_chaseTmpVec);
+                  clampCameraOutsidePlanetAtmosphere(
+                    _nasaCraftHostPos,
+                    _nasaCraftFocusPos,
+                    camera.position,
+                    clearR,
+                    camera.position
+                  );
+                  if (rawT >= 1) {
+                    chaseEaseActive = false;
+                  }
+                } else {
+                  // Steady chase follow: smoothly keep camera behind velocity and above the planet with zero jitter
+                  const chaseDamp = prefersReducedMotion ? 1 : 1 - Math.exp(-Math.min(dt, 0.05) * 10);
+                  controls.target.lerp(_chaseGoalTarget, chaseDamp);
+                  camera.position.lerp(_chaseGoalPos, chaseDamp);
+                  clampCameraOutsidePlanetAtmosphere(
+                    _nasaCraftHostPos,
+                    _nasaCraftFocusPos,
+                    camera.position,
+                    clearR,
+                    camera.position
+                  );
+                }
+              } else {
+                chaseEaseActive = false;
+                chaseReturnDelaySec = 0;
+              }
+              prevChaseViewEnabled = curCraftChaseViewEnabled;
+
               prevNasaCraftPos.copy(_nasaCraftFocusPos);
               prevNasaCraftHostPos.copy(_nasaCraftHostPos);
               prevNasaCraftRelPos.copy(_nasaCraftRelPos);
@@ -7850,12 +8028,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               prevTrackedNasaCraftMode = null;
               prevTrackedParentBodyId = null;
               craftToPlanetBlendActive = false;
+              chaseEaseActive = false;
+              chaseUserInteracting = false;
+              chaseReturnDelaySec = 0;
             }
           } else if (!curSelectedNasaSpacecraftId || curFocus || activeRealSizeCraftId) {
             prevTrackedNasaCraftId = null;
             prevTrackedNasaCraftMode = null;
             prevTrackedParentBodyId = null;
             craftToPlanetBlendActive = false;
+            chaseEaseActive = false;
+            chaseUserInteracting = false;
+            chaseReturnDelaySec = 0;
           }
 
           // Resolve pending Main Belt Asteroid rock focus flight + continuous orbital tracking + selection reticle
@@ -14500,6 +14684,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);
+      controls.removeEventListener('end', handleControlEndForChase);
       controls.dispose();
       renderer.domElement.removeEventListener('wheel', onCanvasWheel, { capture: true });
       renderer.domElement.removeEventListener('gesturestart', onSafariGestureStart);

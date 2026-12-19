@@ -53,6 +53,8 @@ export interface BuiltNasaMissionsOverlay {
     outRelPos: THREE.Vector3,
     outWorldPos: THREE.Vector3
   ) => boolean;
+  /** Populates unit world-space velocity direction (for chase camera framing behind the craft). */
+  getSpacecraftVelocityDir: (id: NasaSpacecraftId, out: THREE.Vector3) => boolean;
   getSpacecraftPickCandidates: (out: SpacecraftPickCandidate[]) => void;
   /** Populates sampled world-space orbit ring loops for clickable orbit-line picking */
   getSpacecraftOrbitLineCandidates: (out: SpacecraftOrbitLineCandidate[]) => void;
@@ -90,6 +92,7 @@ interface FleetCraftNode {
   hostPos: THREE.Vector3;
   relPos: THREE.Vector3;
   worldPos: THREE.Vector3;
+  velDir: THREE.Vector3;
   pickCandidate: {
     id: NasaSpacecraftId;
     worldPos: THREE.Vector3;
@@ -443,6 +446,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       hostPos,
       relPos,
       worldPos,
+      velDir: new THREE.Vector3(0, 0, 1),
       pickCandidate: {
         id,
         worldPos,
@@ -499,6 +503,12 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       outHostPos.copy(node.hostPos);
       outRelPos.copy(node.relPos);
       outWorldPos.copy(node.worldPos);
+      return true;
+    },
+    getSpacecraftVelocityDir: (id, out) => {
+      const node = nodes.get(id);
+      if (!node || !root.visible) return false;
+      out.copy(node.velDir);
       return true;
     },
     getSpacecraftPickCandidates: (out) => {
@@ -605,6 +615,10 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
               node.orbitGroup.rotation.set(0, 0, 0);
               node.orbitLine.scale.setScalar(rScene);
               node.craftPivot.position.set(ux * rScene, uy * rScene, uz * rScene);
+              const vLen = Math.hypot(jState.vx, jState.vz, jState.vy);
+              if (vLen > 1e-9) {
+                node.velDir.set(jState.vx / vLen, jState.vz / vLen, jState.vy / vLen);
+              }
               const ang = Math.atan2(uz, ux);
               craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
               usedHorizons = true;
@@ -641,6 +655,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             node.orbitLine.scale.setScalar(orbitR);
             craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
             node.craftPivot.position.set(Math.cos(ang) * orbitR, 0, Math.sin(ang) * orbitR);
+            const dirSign = simSpeedDaysPerSec < 0 ? -1 : 1;
+            node.velDir.set(-Math.sin(ang) * dirSign, 0, Math.cos(ang) * dirSign).normalize();
           } else {
             // Planet / star orbiters: real NASA period when slowed/paused, calm readable marker when lapping >1/10s
             node.orbitGroup.position.copy(host.position);
@@ -650,7 +666,16 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             const ecc =
               asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.2 : 0.0;
             const r = orbitR * (1 - ecc * Math.cos(ang));
+            const dr = orbitR * ecc * Math.sin(ang);
+            const dirSign = simSpeedDaysPerSec < 0 ? -1 : 1;
             node.craftPivot.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+            node.velDir
+              .set(
+                (-Math.sin(ang) * r + Math.cos(ang) * dr) * dirSign,
+                0,
+                (Math.cos(ang) * r + Math.sin(ang) * dr) * dirSign
+              )
+              .normalize();
           }
         }
 
@@ -659,6 +684,9 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         node.currentOrbitRadiusScene = Math.abs(node.orbitLine.scale.x);
         node.hostPos.copy(node.orbitGroup.position);
         node.relPos.copy(node.craftPivot.position).applyQuaternion(node.orbitGroup.quaternion);
+        if (!usedHorizons) {
+          node.velDir.applyQuaternion(node.orbitGroup.quaternion).normalize();
+        }
         node.worldPos.addVectors(node.hostPos, node.relPos);
         _tmpWorld.copy(node.worldPos);
 

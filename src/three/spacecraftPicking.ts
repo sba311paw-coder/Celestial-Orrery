@@ -22,6 +22,172 @@ export const MIN_FOLLOWABLE_LAP_SECONDS = 10;
  */
 export const CALM_FAST_CRAFT_LAP_SECONDS = 24;
 
+/** Smooth ease duration (seconds) when transitioning into or returning to the spacecraft chase camera. */
+export const CHASE_CAMERA_EASE_DURATION_SEC = 1.5;
+
+/** Short pause (seconds) after the user stops dragging/zooming before easing back to the chase view. */
+export const CHASE_CAMERA_USER_RETURN_DELAY_SEC = 2.0;
+
+/** Minimum host-radius multiplier cleared by the camera-to-craft line (above Earth's 1.036 R atmosphere rim). */
+export const CHASE_ATMOSPHERE_CLEARANCE_FACTOR = 1.08;
+
+const _chaseRadial = new THREE.Vector3();
+const _chaseTangent = new THREE.Vector3();
+const _chaseOffset = new THREE.Vector3();
+const _chaseSegDir = new THREE.Vector3();
+const _chaseToCenter = new THREE.Vector3();
+const _chaseClosest = new THREE.Vector3();
+const _chaseFallbackAxis = new THREE.Vector3();
+
+/**
+ * Returns true if the line segment from `a` to `b` passes within `radius` of `center`.
+ */
+export function segmentIntersectsSphere(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  center: THREE.Vector3,
+  radius: number
+): boolean {
+  _chaseSegDir.subVectors(b, a);
+  const lenSq = _chaseSegDir.lengthSq();
+  if (lenSq < 1e-10) {
+    return a.distanceToSquared(center) < radius * radius;
+  }
+  _chaseToCenter.subVectors(center, a);
+  const t = THREE.MathUtils.clamp(_chaseToCenter.dot(_chaseSegDir) / lenSq, 0, 1);
+  _chaseClosest.copy(a).addScaledVector(_chaseSegDir, t);
+  return _chaseClosest.distanceToSquared(center) < radius * radius;
+}
+
+/**
+ * Ensures the segment between `craftPos` and `camPos` never passes through the sphere
+ * centered at `hostPos` with radius `clearRadius` (planet + atmosphere shell).
+ * Preserves camera distance from the craft when lifting the camera outward along the
+ * radial plane away from the planet.
+ */
+export function clampCameraOutsidePlanetAtmosphere(
+  hostPos: THREE.Vector3,
+  craftPos: THREE.Vector3,
+  camPos: THREE.Vector3,
+  clearRadius: number,
+  outPos: THREE.Vector3
+): THREE.Vector3 {
+  outPos.copy(camPos);
+  _chaseRadial.subVectors(craftPos, hostPos);
+  const craftDist = _chaseRadial.length();
+  if (craftDist < 1e-5) return outPos;
+  _chaseRadial.multiplyScalar(1 / craftDist);
+
+  // Measure desired offset relative to craft
+  _chaseOffset.subVectors(outPos, craftPos);
+  const camDistFromCraft = _chaseOffset.length();
+  if (camDistFromCraft < 1e-5) return outPos;
+
+  const minCamRadius = Math.max(clearRadius + 0.12, craftDist * 1.005);
+  const outDistFromHost = outPos.distanceTo(hostPos);
+  const crossesSphere = segmentIntersectsSphere(outPos, craftPos, hostPos, clearRadius);
+
+  if (!crossesSphere && outDistFromHost >= clearRadius + 0.08) {
+    return outPos;
+  }
+
+  // Lift camera outward along rHat just enough so the segment stays strictly outside clearRadius
+  // For a craft outside clearRadius, requiring dot(offset, rHat) >= 0 guarantees closest point is at craftPos!
+  const radialProj = _chaseOffset.dot(_chaseRadial);
+  const minRadialProj = Math.max(
+    camDistFromCraft * 0.12,
+    minCamRadius - craftDist
+  );
+  if (radialProj < minRadialProj) {
+    _chaseTangent.copy(_chaseOffset).addScaledVector(_chaseRadial, -radialProj);
+    const tanLen = _chaseTangent.length();
+    if (tanLen > 1e-5) {
+      const clampedRadial = Math.min(minRadialProj, camDistFromCraft * 0.96);
+      const targetTan = Math.sqrt(Math.max(0, camDistFromCraft * camDistFromCraft - clampedRadial * clampedRadial));
+      _chaseOffset
+        .copy(_chaseTangent)
+        .multiplyScalar(targetTan / tanLen)
+        .addScaledVector(_chaseRadial, clampedRadial);
+    } else {
+      _chaseOffset.copy(_chaseRadial).multiplyScalar(camDistFromCraft);
+    }
+    outPos.copy(craftPos).add(_chaseOffset);
+  }
+  return outPos;
+}
+
+/**
+ * Computes the cinematic chase camera pose behind a planet-orbiting spacecraft:
+ * - Target sits on the exact craft world position.
+ * - Camera sits behind the craft along its direction of motion (`-tHat`),
+ *   a little above it (`+rHat` away from the planet) so the planet stays below
+ *   the craft and the craft moves away from the viewer.
+ * - Guaranteed camera-to-craft segment never crosses the planet or atmosphere shell.
+ */
+export function computeSpacecraftChaseCameraPose(params: {
+  hostPos: THREE.Vector3;
+  craftRelPos: THREE.Vector3;
+  craftVelDir: THREE.Vector3;
+  standoff: number;
+  hostVisualRadius: number;
+  atmosphereClearanceFactor?: number;
+  backFactor?: number;
+  upFactor?: number;
+  outTarget: THREE.Vector3;
+  outPos: THREE.Vector3;
+}): { target: THREE.Vector3; position: THREE.Vector3 } {
+  const {
+    hostPos,
+    craftRelPos,
+    craftVelDir,
+    standoff,
+    hostVisualRadius,
+    atmosphereClearanceFactor = CHASE_ATMOSPHERE_CLEARANCE_FACTOR,
+    backFactor = 0.9,
+    upFactor = 0.38,
+    outTarget,
+    outPos,
+  } = params;
+
+  outTarget.addVectors(hostPos, craftRelPos);
+
+  if (craftRelPos.lengthSq() > 1e-8) {
+    _chaseRadial.copy(craftRelPos).normalize();
+  } else {
+    _chaseRadial.set(0, 1, 0);
+  }
+
+  // Project velocity tangent perpendicular to radial outward vector so motion is strictly along horizon
+  _chaseTangent.copy(craftVelDir).addScaledVector(_chaseRadial, -craftVelDir.dot(_chaseRadial));
+  if (_chaseTangent.lengthSq() < 1e-6) {
+    _chaseFallbackAxis.set(0, 1, 0);
+    if (Math.abs(_chaseRadial.dot(_chaseFallbackAxis)) > 0.9) {
+      _chaseFallbackAxis.set(1, 0, 0);
+    }
+    _chaseTangent.crossVectors(_chaseFallbackAxis, _chaseRadial).normalize();
+  } else {
+    _chaseTangent.normalize();
+  }
+
+  _chaseOffset
+    .set(0, 0, 0)
+    .addScaledVector(_chaseTangent, -backFactor)
+    .addScaledVector(_chaseRadial, upFactor)
+    .normalize()
+    .multiplyScalar(Math.max(0.5, standoff));
+
+  outPos.copy(outTarget).add(_chaseOffset);
+  clampCameraOutsidePlanetAtmosphere(
+    hostPos,
+    outTarget,
+    outPos,
+    hostVisualRadius * atmosphereClearanceFactor,
+    outPos
+  );
+
+  return { target: outTarget, position: outPos };
+}
+
 export type SpacecraftFollowMode = 'craft' | 'parent-planet';
 
 export interface SpacecraftParentBodyInfo {

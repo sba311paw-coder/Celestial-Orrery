@@ -1,5 +1,5 @@
 import React from 'react';
-import { Crosshair, Maximize2, Minimize2, Orbit, Satellite, X } from 'lucide-react';
+import { Crosshair, Maximize2, Minimize2, Navigation, Orbit, Satellite, X } from 'lucide-react';
 import { NasaSpacecraftAsset } from '../data/nasa3dResources';
 import { formatSpacecraftInfoCard } from '../data/infoCardFormatter';
 import { useHudContainer } from './HudContainerContext';
@@ -7,6 +7,8 @@ import { useHudContainer } from './HudContainerContext';
 interface NasaSpacecraftInspectorCardProps {
   asset: NasaSpacecraftAsset;
   inRealSize?: boolean;
+  chaseViewEnabled?: boolean;
+  onToggleChaseView?: () => void;
   onToggleRealSize?: () => void;
   onRecenter: () => void;
   onFocusHost: () => void;
@@ -16,6 +18,8 @@ interface NasaSpacecraftInspectorCardProps {
 export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardProps> = ({
   asset,
   inRealSize = false,
+  chaseViewEnabled = true,
+  onToggleChaseView,
   onToggleRealSize,
   onRecenter,
   onFocusHost,
@@ -194,6 +198,27 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
                   </span>
                 </>
               )}
+            </button>
+          )}
+          {onToggleChaseView && asset.hostType === 'planet' && !inRealSize && (
+            <button
+              type="button"
+              onClick={onToggleChaseView}
+              aria-pressed={chaseViewEnabled}
+              data-testid="spacecraft-chase-view-toggle"
+              className={`w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                chaseViewEnabled
+                  ? 'border-sky-400/55 bg-sky-500/20 hover:bg-sky-500/30 text-sky-100'
+                  : 'border-slate-700/90 bg-slate-900/80 hover:border-slate-500 text-slate-300 hover:text-white'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Navigation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Chase view</span>
+              </span>
+              <span className="text-[10px] font-semibold uppercase tracking-wide">
+                {chaseViewEnabled ? 'On' : 'Off'}
+              </span>
             </button>
           )}
           <div className="flex items-center gap-2">

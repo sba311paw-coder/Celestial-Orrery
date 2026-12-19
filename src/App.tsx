@@ -618,6 +618,7 @@ export default function App() {
   const [liveEclipsePanelOpen, setLiveEclipsePanelOpen] = useState<boolean>(false);
   const [selectedNasaSpacecraftId, setSelectedNasaSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
+  const [craftChaseViewEnabled, setCraftChaseViewEnabled] = useState<boolean>(true);
   const [realSizeSpacecraftId, setRealSizeSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
   const [nasaSpacecraftFocusSignal, setNasaSpacecraftFocusSignal] = useState<number>(0);
@@ -5422,6 +5423,7 @@ export default function App() {
         voyagerFocusSignal={voyagerFocusSignal}
         onSelectVoyager={setSelectedVoyagerId}
         selectedNasaSpacecraftId={selectedNasaSpacecraftId}
+        craftChaseViewEnabled={craftChaseViewEnabled}
         realSizeSpacecraftId={realSizeSpacecraftId}
         nasaSpacecraftFocusSignal={nasaSpacecraftFocusSignal}
         spacecraftRestoreSignal={spacecraftRestoreSignal}
@@ -7206,6 +7208,8 @@ export default function App() {
                 <NasaSpacecraftInspectorCard
                   asset={activeNasaCraftAsset}
                   inRealSize={realSizeSpacecraftId === activeNasaCraftAsset.id}
+                  chaseViewEnabled={craftChaseViewEnabled}
+                  onToggleChaseView={() => setCraftChaseViewEnabled((prev) => !prev)}
                   onToggleRealSize={() =>
                     setRealSizeSpacecraftId((prev) =>
                       prev === activeNasaCraftAsset.id ? null : activeNasaCraftAsset.id
