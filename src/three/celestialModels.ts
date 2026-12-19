@@ -370,6 +370,7 @@ export interface PlanetShadowUniforms {
   uDynamicLighting: { value: number };
   uStarRadius: { value: number };
   uPlanetPos: { value: THREE.Vector3 };
+  uStarWorldPos: { value: THREE.Vector3 };
   uMoonOccluders: { value: THREE.Vector4[] };
   uRingNormal: { value: THREE.Vector3 };
 }
@@ -844,6 +845,7 @@ export function buildPlanetGroup(
     uDynamicLighting: { value: 1.0 },
     uStarRadius: { value: 4.0 },
     uPlanetPos: { value: new THREE.Vector3() },
+    uStarWorldPos: { value: new THREE.Vector3() },
     uMoonOccluders: {
       value: [
         new THREE.Vector4(0, 0, 0, 0),
@@ -877,6 +879,7 @@ export function buildPlanetGroup(
     shader.uniforms.uDynamicLighting = planetShadowUniforms.uDynamicLighting;
     shader.uniforms.uStarRadius = planetShadowUniforms.uStarRadius;
     shader.uniforms.uPlanetPos = planetShadowUniforms.uPlanetPos;
+    shader.uniforms.uStarWorldPos = planetShadowUniforms.uStarWorldPos;
     shader.uniforms.uMoonOccluders = planetShadowUniforms.uMoonOccluders;
     if (nightTex && nightLightsUniform && nightLightsMapUniform) {
       shader.uniforms.uNightLightsMap = nightLightsMapUniform;
@@ -917,6 +920,7 @@ export function buildPlanetGroup(
          uniform float uDynamicLighting;
          uniform float uStarRadius;
          uniform vec3 uPlanetPos;
+         uniform vec3 uStarWorldPos;
          uniform vec4 uMoonOccluders[4];
          varying vec3 vWorldPosSurf;
          ${
@@ -943,7 +947,7 @@ export function buildPlanetGroup(
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-         float sunFacing = dot(normalize(vWorldNormalCity), normalize(-vWorldPosSurf));
+         float sunFacing = dot(normalize(vWorldNormalCity), normalize(uStarWorldPos - vWorldPosSurf));
          float nightFactor = smoothstep(0.06, -0.24, sunFacing);
          vec3 cityGlow = texture2D(uNightLightsMap, vCityUv).rgb;
          totalEmissiveRadiance += cityGlow * nightFactor * uNightLightsEnabled * 1.25;`
@@ -955,8 +959,8 @@ export function buildPlanetGroup(
       `#include <lights_fragment_end>
        if (uDynamicLighting > 0.5) {
          float rayShadow = 1.0;
-         vec3 rayDirToStar = normalize(-vWorldPosSurf);
-         float rayDistToStar = length(vWorldPosSurf);
+         vec3 rayDirToStar = normalize(uStarWorldPos - vWorldPosSurf);
+         float rayDistToStar = length(uStarWorldPos - vWorldPosSurf);
          for (int mi = 0; mi < 4; mi++) {
            float mRad = uMoonOccluders[mi].w;
            if (mRad > 0.001) {

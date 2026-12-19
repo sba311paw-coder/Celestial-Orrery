@@ -5940,6 +5940,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         bp.planetShadowUniforms.uDynamicLighting.value = curDynamicLighting ? 1.0 : 0.0;
         bp.planetShadowUniforms.uStarRadius.value = starVisR;
         bp.planetShadowUniforms.uPlanetPos.value.set(kState.x, kState.y, kState.z);
+        if (builtStar) {
+          builtStar.root.getWorldPosition(bp.planetShadowUniforms.uStarWorldPos.value);
+        } else {
+          bp.planetShadowUniforms.uStarWorldPos.value.set(0, 0, 0);
+        }
 
         // Subtle orbital-path Transit / Occultation indicator relative to star & observer sightline
         const horizDist = Math.hypot(kState.x, kState.z);
