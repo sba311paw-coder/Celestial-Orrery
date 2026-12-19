@@ -141,6 +141,7 @@ import {
 } from './data/infoCardFormatter';
 import type { XrInfoPanelActionResult } from './three/xrInfoPanel';
 import {
+  computeSpacecraftFocusTimeScale,
   evaluateSpacecraftFollowState,
   focusSpacecraftAction,
   formatSpacecraftSlowChipText,
@@ -643,10 +644,33 @@ export default function App() {
 
   const handleManualTimeScaleChange = useCallback(
     (nextSpeed: number) => {
+      if (selectedNasaSpacecraftId && isPlaying) {
+        const followEval = evaluateSpacecraftFollowState({
+          craftId: selectedNasaSpacecraftId,
+          timeScaleDaysPerSec: nextSpeed,
+          isPlaying: true,
+        });
+        if (followEval?.tooFastToFollow) {
+          const plan = computeSpacecraftFocusTimeScale(selectedNasaSpacecraftId, nextSpeed);
+          if (plan.shouldSlow) {
+            const nextOverride: SpacecraftSpeedOverride = {
+              craftId: selectedNasaSpacecraftId,
+              craftName: plan.craftName,
+              orbitPeriodLabel: plan.orbitPeriodLabel,
+              previousTimeScaleDaysPerSec: nextSpeed,
+              slowedTimeScaleDaysPerSec: plan.targetTimeScaleDaysPerSec,
+            };
+            spacecraftSpeedOverrideRef.current = nextOverride;
+            setSpacecraftSpeedOverride(nextOverride);
+            setTimeScaleDaysPerSec(plan.targetTimeScaleDaysPerSec);
+            return;
+          }
+        }
+      }
       clearSpacecraftSpeedOverride();
       setTimeScaleDaysPerSec(nextSpeed);
     },
-    [clearSpacecraftSpeedOverride]
+    [clearSpacecraftSpeedOverride, isPlaying, selectedNasaSpacecraftId]
   );
 
   useEffect(() => {
@@ -660,7 +684,37 @@ export default function App() {
     if (realSizeSpacecraftId !== selectedNasaSpacecraftId) {
       setRealSizeSpacecraftId(null);
     }
-  }, [selectedNasaSpacecraftId, realSizeSpacecraftId, restoreSpacecraftSpeedIfNeeded]);
+    if (isPlaying) {
+      const followEval = evaluateSpacecraftFollowState({
+        craftId: selectedNasaSpacecraftId,
+        timeScaleDaysPerSec,
+        isPlaying: true,
+      });
+      if (followEval?.tooFastToFollow) {
+        const plan = computeSpacecraftFocusTimeScale(selectedNasaSpacecraftId, timeScaleDaysPerSec);
+        if (plan.shouldSlow) {
+          const prevSaved =
+            spacecraftSpeedOverrideRef.current?.previousTimeScaleDaysPerSec ?? timeScaleDaysPerSec;
+          const nextOverride: SpacecraftSpeedOverride = {
+            craftId: selectedNasaSpacecraftId,
+            craftName: plan.craftName,
+            orbitPeriodLabel: plan.orbitPeriodLabel,
+            previousTimeScaleDaysPerSec: prevSaved,
+            slowedTimeScaleDaysPerSec: plan.targetTimeScaleDaysPerSec,
+          };
+          spacecraftSpeedOverrideRef.current = nextOverride;
+          setSpacecraftSpeedOverride(nextOverride);
+          setTimeScaleDaysPerSec(plan.targetTimeScaleDaysPerSec);
+        }
+      }
+    }
+  }, [
+    selectedNasaSpacecraftId,
+    realSizeSpacecraftId,
+    isPlaying,
+    timeScaleDaysPerSec,
+    restoreSpacecraftSpeedIfNeeded,
+  ]);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() =>
     loadDockCollapsedPreference()
   );
@@ -6765,9 +6819,12 @@ export default function App() {
               </span>
               <button
                 type="button"
-                onClick={restoreSpacecraftSpeedIfNeeded}
+                onClick={() => {
+                  setSelectedNasaSpacecraftId(null);
+                  restoreSpacecraftSpeedIfNeeded();
+                }}
                 className="min-h-[36px] sm:min-h-[32px] px-2.5 py-1 rounded-md border border-amber-300/65 bg-amber-500/20 hover:bg-amber-500/35 text-[11px] sm:text-xs font-semibold text-amber-50 transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
-                title={`Restore simulation speed to ${spacecraftSpeedOverride.previousTimeScaleDaysPerSec.toFixed(1)} d/s`}
+                title={`Stop following and restore simulation speed to ${spacecraftSpeedOverride.previousTimeScaleDaysPerSec.toFixed(1)} d/s`}
               >
                 Restore speed
               </button>

@@ -133,8 +133,8 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
     expect(currentSpeed).toBe(1.2);
   });
 
-  it('switches follow to parent planet when craft laps faster than once every 10 s and formats exact chip note', () => {
-    // Hubble at default 5 d/s (~75.8 laps/sec -> 0.013 s/lap < 10 s) -> follows Earth
+  it('keeps camera locked on picked craft at every speed while signalling slow-down note when lapping faster than once every 10 s', () => {
+    // Hubble at default 5 d/s (~75.8 laps/sec -> 0.013 s/lap < 10 s) -> stays locked on Hubble and signals slow-down
     const hubbleFast = evaluateSpacecraftFollowState({
       craftId: 'hubble',
       timeScaleDaysPerSec: 5.0,
@@ -142,14 +142,12 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
     });
     expect(hubbleFast).not.toBeNull();
     expect(hubbleFast!.tooFastToFollow).toBe(true);
-    expect(hubbleFast!.followMode).toBe('parent-planet');
+    expect(hubbleFast!.followMode).toBe('craft');
     expect(hubbleFast!.parentBodyId).toBe('earth');
     expect(hubbleFast!.parentBodyName).toBe('Earth');
-    expect(hubbleFast!.noteText).toBe(
-      'Following Earth, Hubble is too fast to follow at this speed'
-    );
+    expect(hubbleFast!.noteText).toBe('Time slowed to follow Hubble');
 
-    // Hubble while slowed (~60 s/lap >= 10 s) -> follows Hubble directly
+    // Hubble while slowed (~60 s/lap >= 10 s) -> follows Hubble directly with no slowdown note
     const hubbleSlow = evaluateSpacecraftFollowState({
       craftId: 'hubble',
       timeScaleDaysPerSec: 95 / 1440 / 60,
@@ -159,25 +157,25 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
     expect(hubbleSlow!.followMode).toBe('craft');
     expect(hubbleSlow!.noteText).toBeNull();
 
-    // Juno at 5 d/s (33 / 5 = 6.6 s/lap < 10 s) -> follows Jupiter
+    // Juno at 5 d/s (33 / 5 = 6.6 s/lap < 10 s) -> stays locked on Juno and signals slow-down
     const junoFast = evaluateSpacecraftFollowState({
       craftId: 'juno',
       timeScaleDaysPerSec: 5.0,
       isPlaying: true,
     });
-    expect(junoFast!.followMode).toBe('parent-planet');
+    expect(junoFast!.followMode).toBe('craft');
+    expect(junoFast!.tooFastToFollow).toBe(true);
     expect(junoFast!.parentBodyId).toBe('jupiter');
-    expect(junoFast!.noteText).toBe(
-      formatSpacecraftParentFollowNote('Juno', 'Jupiter')
-    );
+    expect(junoFast!.noteText).toBe('Time slowed to follow Juno');
 
-    // TESS (13.7 d) at 5 d/s -> follows Earth; Cassini (6.5 d) at 5 d/s -> follows Saturn
+    // TESS (13.7 d) and Cassini (6.5 d) at 5 d/s -> stay locked on the craft
     const tessFast = evaluateSpacecraftFollowState({
       craftId: 'tess',
       timeScaleDaysPerSec: 5.0,
       isPlaying: true,
     });
-    expect(tessFast!.followMode).toBe('parent-planet');
+    expect(tessFast!.followMode).toBe('craft');
+    expect(tessFast!.tooFastToFollow).toBe(true);
     expect(tessFast!.parentBodyId).toBe('earth');
 
     const cassiniFast = evaluateSpacecraftFollowState({
@@ -185,7 +183,8 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
       timeScaleDaysPerSec: 5.0,
       isPlaying: true,
     });
-    expect(cassiniFast!.followMode).toBe('parent-planet');
+    expect(cassiniFast!.followMode).toBe('craft');
+    expect(cassiniFast!.tooFastToFollow).toBe(true);
     expect(cassiniFast!.parentBodyId).toBe('saturn');
 
     // Parker (88 d -> 17.6 s/lap), Kepler (372.5 d -> 74.5 s/lap), JWST (180 d -> 36 s/lap), Voyager at 5 d/s -> follow craft
@@ -207,7 +206,7 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
     });
     expect(hubblePaused!.followMode).toBe('craft');
 
-    // Parent-follow chip appears when override is cleared and Hubble is still selected at 5 d/s
+    // Parent-follow note chip helper stays consistent when override is absent
     expect(
       shouldShowSpacecraftSlowChip({
         override: null,
@@ -226,7 +225,10 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
       })
     ).toBe(true);
 
-    // XR spacecraft card displays the parent-follow camera note without a stale Restore speed button
+    // XR spacecraft card displays the calm follow note without a stale Restore speed button
+    expect(formatSpacecraftParentFollowNote('Hubble', 'Earth')).toBe(
+      'Following Earth, Hubble is too fast to follow at this speed'
+    );
     const xrCard = formatSpacecraftInfoCard(NASA_SPACECRAFT_ASSETS.hubble, {
       inRealSize: false,
       timeSlowedNotice: null,
@@ -234,7 +236,7 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
     });
     expect(
       xrCard.facts.some(
-        (f) => f.label === 'Camera' && f.value === 'Following Earth, Hubble is too fast to follow at this speed'
+        (f) => f.label === 'Camera' && f.value === 'Time slowed to follow Hubble'
       )
     ).toBe(true);
     expect(xrCard.actions.some((a) => a.id === 'restore-speed')).toBe(false);

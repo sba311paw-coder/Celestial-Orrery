@@ -107,7 +107,34 @@ interface FleetCraftNode {
 }
 
 const ORBIT_RING_SEGMENTS = 96;
-const CRAFT_TARGET_RADIUS = 0.85;
+export const CRAFT_TARGET_RADIUS = 0.85;
+/** Earth's atmosphere rim is 1.036 R; keep every planet orbiter's drawn inner edge strictly >= 1.08 R (Hubble real altitude ratio ~515/6371 = 1.081 R). */
+export const MIN_CRAFT_ATMOSPHERE_CLEARANCE_FACTOR = 1.08;
+
+/**
+ * Clamps a planet-orbiting spacecraft's visual scale so its rendered inner edge
+ * (`orbitDist - CRAFT_TARGET_RADIUS * scale`) never touches or enters the host's
+ * atmosphere shell at any camera zoom.
+ */
+export function computeSafeCraftModelScale(params: {
+  desiredScale: number;
+  craftOrbitRadiusScene: number;
+  hostVisualRadius: number;
+  clearanceFactor?: number;
+  minScale?: number;
+}): number {
+  const {
+    desiredScale,
+    craftOrbitRadiusScene,
+    hostVisualRadius,
+    clearanceFactor = MIN_CRAFT_ATMOSPHERE_CLEARANCE_FACTOR,
+    minScale = 0.08,
+  } = params;
+  const maxSafeRadius = Math.max(0.05, craftOrbitRadiusScene - hostVisualRadius * clearanceFactor);
+  const maxSafeScale = maxSafeRadius / CRAFT_TARGET_RADIUS;
+  return Math.max(minScale, Math.min(desiredScale, maxSafeScale));
+}
+
 const _origin = new THREE.Vector3(0, 0, 0);
 const _tmpWorld = new THREE.Vector3();
 const _hCraftScratch: HorizonsStateVector = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
@@ -392,7 +419,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       depthWrite: false,
     });
     const beaconSprite = new THREE.Sprite(beaconMat);
-    beaconSprite.scale.set(2.2, 2.2, 1);
+    beaconSprite.scale.set(1.45, 1.45, 1);
     craftPivot.add(beaconSprite);
 
     orbitGroup.add(craftPivot);
@@ -429,8 +456,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         orbitalPeriodDays: asset.orbitalPeriodDays ?? 10,
       },
       currentOrbitRadiusScene: 1,
-      phaseOffsetRad: idx * 1.17 + 0.45,
-      calmAngleRad: idx * 1.17 + 0.45,
+      phaseOffsetRad: id === 'tess' ? idx * 1.17 + 3.6 : idx * 1.17 + 0.45,
+      calmAngleRad: id === 'tess' ? idx * 1.17 + 3.6 : idx * 1.17 + 0.45,
       inCalmMode: false,
       baseRotX,
       baseRotZ,
@@ -621,7 +648,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             node.orbitLine.scale.setScalar(orbitR);
             craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
             const ecc =
-              asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.26 : 0.0;
+              asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.2 : 0.0;
             const r = orbitR * (1 - ecc * Math.cos(ang));
             node.craftPivot.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
           }
@@ -677,9 +704,21 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         const isSelected = selectedId === asset.id;
         const camDist = Math.max(1.2, camera.position.distanceTo(_tmpWorld));
         const distFactor = isSelected
-          ? THREE.MathUtils.clamp(camDist * 0.045, 0.58, 1.45)
-          : THREE.MathUtils.clamp(camDist * 0.015, 0.34, 1.35);
-        const s = asset.sceneScale * distFactor;
+          ? THREE.MathUtils.clamp(camDist * 0.045, 0.56, 1.35)
+          : THREE.MathUtils.clamp(camDist * 0.015, 0.32, 1.25);
+        const rawScale = asset.sceneScale * distFactor;
+        const craftOrbitDist =
+          asset.hostType === 'planet'
+            ? node.craftPivot.position.length()
+            : node.currentOrbitRadiusScene;
+        const s =
+          asset.hostType === 'planet'
+            ? computeSafeCraftModelScale({
+                desiredScale: rawScale,
+                craftOrbitRadiusScene: craftOrbitDist,
+                hostVisualRadius: host.visualRadius,
+              })
+            : rawScale;
         node.craftPivot.scale.setScalar(s);
 
         // Animate directional orbital pulse & highlight when focused (frozen on pause / reduced motion; calm when fast-orbiting)
@@ -703,16 +742,16 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             ? 0.45
             : 1.0;
 
-        // Fade beacon glow sprite to 0 when camera is within ~8x model radius so it never obscures the spacecraft
+        // Fade beacon glow sprite to 0 when camera is close so no glowing halo hovers beside the spacecraft
         const modelWorldRadius = CRAFT_TARGET_RADIUS * s;
         node.pickCandidate.radiusScene = modelWorldRadius;
         node.pickCandidate.meshRoot = node.nasaModel ?? node.placeholder;
         const beaconCloseFade = THREE.MathUtils.smoothstep(
           camDist,
-          modelWorldRadius * 7.0,
-          modelWorldRadius * 13.0
+          modelWorldRadius * 9.0,
+          modelWorldRadius * 15.0
         );
-        const baseBeaconOpacity = isSelected ? 0.92 : 0.32 + nearBoost * 0.56;
+        const baseBeaconOpacity = isSelected ? 0.85 : 0.28 + nearBoost * 0.48;
         node.beaconMat.opacity = baseBeaconOpacity * beaconCloseFade;
         node.beaconSprite.visible = node.beaconMat.opacity > 0.01;
       });

@@ -127,9 +127,19 @@ export function formatSpacecraftParentFollowNote(
 }
 
 /**
- * Evaluates whether the camera should follow the selected spacecraft directly or
- * stay calmly on its parent planet (whenever the craft would lap faster than once
- * every ~10 seconds at the active simulation speed).
+ * Formats the short calm note shown when time is automatically slowed so the
+ * camera stays smoothly locked on the picked spacecraft.
+ */
+export function formatSpacecraftAutoSlowNote(craftName: string): string {
+  return `Time slowed to follow ${craftName}`;
+}
+
+/**
+ * Evaluates spacecraft follow state.
+ * Always keeps `followMode: 'craft'` so the camera stays locked on the picked
+ * spacecraft at every time speed; when a craft would lap faster than once every
+ * ~10 seconds, `tooFastToFollow` signals the app to slow time smoothly and show
+ * a short note instead of switching to the parent planet.
  */
 export function evaluateSpacecraftFollowState(params: {
   craftId: NasaSpacecraftId | null;
@@ -172,14 +182,12 @@ export function evaluateSpacecraftFollowState(params: {
   return {
     craftId,
     craftName,
-    followMode: tooFastToFollow ? 'parent-planet' : 'craft',
+    followMode: 'craft',
     tooFastToFollow,
     secondsPerLap,
     parentBodyId: parent.bodyId,
     parentBodyName: parent.displayName,
-    noteText: tooFastToFollow
-      ? formatSpacecraftParentFollowNote(craftName, parent.displayName)
-      : null,
+    noteText: tooFastToFollow ? formatSpacecraftAutoSlowNote(craftName) : null,
   };
 }
 

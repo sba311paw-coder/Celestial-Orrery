@@ -149,6 +149,74 @@ function configureAlbedoTexture(
  * on an equirectangular image canvas so rotating 3D globes never display a vertical seam,
  * and simultaneously extracts matched photometric relief (bump) and roughness maps.
  */
+/**
+ * Corrects the bundled NASA bathymetry/relief Earth texture (`public/nasa/maps/earth.jpg`)
+ * into natural orbital Earth colours without adding extra files in `public/`:
+ * - Shifts violet/purple-blue deep-ocean trenches to natural sapphire/marine blue.
+ * - Restores rust-orange/brown Antarctica and high-latitude Greenland relief toward snow/ice white.
+ * - Gently calms harsh neon-green/rust-orange hypsometric continent relief.
+ */
+export function correctEarthAlbedoRgb(
+  r: number,
+  g: number,
+  b: number,
+  latDeg: number
+): [number, number, number] {
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+
+  // Detect ocean pixels in the relief/bathymetry map (blue dominant over red and green, or cool blue-grey shelves)
+  const isOcean = b > r * 1.1 + 0.025 && b >= g * 0.94 && luma < 0.68;
+  // Detect purple/indigo cast where red exceeds green in blue-dominant regions
+  const purpleExcess = Math.max(0, Math.min(r, b) - g);
+
+  let nr = r;
+  let ng = g;
+  let nb = b;
+
+  if (isOcean) {
+    // Eliminate violet/purple ocean trench cast by pulling red down toward clean sapphire marine blue
+    const depth = Math.max(0, Math.min(1, 1 - luma * 1.35));
+    const shelf = Math.max(0, Math.min(1, (g - r) * 1.8));
+    nr = Math.min(r - purpleExcess * 0.95, lerp(0.06, 0.14, shelf + (1 - depth) * 0.45));
+    ng = lerp(0.18, 0.41, shelf * 0.65 + (1 - depth) * 0.55);
+    nb = lerp(0.42, 0.64, shelf * 0.45 + (1 - depth) * 0.5);
+    // Keep subtle ocean bathymetry shading from luma while preventing purple hue
+    const shade = 0.8 + luma * 0.52;
+    nr = Math.max(0.02, Math.min(0.42, nr * shade));
+    ng = Math.max(0.09, Math.min(0.62, ng * shade));
+    nb = Math.max(0.24, Math.min(0.76, nb * shade));
+  } else {
+    // Polar snow/ice restoration: Antarctica (lat < -62) and interior Greenland/Arctic ice (lat > 66)
+    const antarcticIce = (1 - smoothstep(-68, -58, latDeg)) * (r > b * 0.95 ? 1 : 0.35);
+    const arcticIce = smoothstep(66, 78, latDeg) * (r > b * 0.95 ? 0.62 : 0.25);
+    const iceMix = Math.max(antarcticIce, arcticIce);
+
+    // Calm over-saturated hypsometric continent relief (neon greens & rust-orange highlands)
+    const desertTone = smoothstep(0.02, 0.22, r - g);
+    nr = lerp(nr, luma * 0.95 + desertTone * 0.08, 0.24);
+    ng = lerp(ng, luma * 1.02 - desertTone * 0.03, 0.22);
+    nb = lerp(nb, luma * 0.88, 0.18);
+
+    // Suppress any remaining faint purple cast on sunlit continents
+    if (purpleExcess > 0.01) {
+      nb = Math.min(nb, Math.max(nr, ng) - 0.01);
+    }
+
+    if (iceMix > 0.001) {
+      const reliefShade = 0.82 + Math.max(0, Math.min(0.22, (luma - 0.32) * 0.5));
+      nr = lerp(nr, 0.88 * reliefShade, iceMix * 0.86);
+      ng = lerp(ng, 0.91 * reliefShade, iceMix * 0.86);
+      nb = lerp(nb, 0.94 * reliefShade, iceMix * 0.86);
+    }
+  }
+
+  return [
+    Math.max(0, Math.min(1, nr)),
+    Math.max(0, Math.min(1, ng)),
+    Math.max(0, Math.min(1, nb)),
+  ];
+}
+
 function processEquirectangularPhotoToMaps(
   img: HTMLImageElement,
   bodyId: string,
@@ -158,10 +226,13 @@ function processEquirectangularPhotoToMaps(
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } | null {
+  const isEarth = bodyId === 'earth';
   const maxWidth = getMaxPlanetTextureWidth();
   const naturalW = img.naturalWidth || img.width || 1024;
-  // Use up to 2048px on mobile and 4096px on desktop without upscaling beyond source width
-  const w = Math.max(512, Math.min(maxWidth, naturalW));
+  // Allow Earth to process at up to 2048px on desktop so close-up views near Hubble stay crisp
+  const w = isEarth
+    ? Math.max(512, Math.min(maxWidth, 2048))
+    : Math.max(512, Math.min(maxWidth, naturalW));
   const h = Math.max(256, Math.round(w / 2));
   const colorCanvas = makeCanvas(w, h);
   const bumpCanvas = makeCanvas(w, h);
@@ -205,6 +276,47 @@ function processEquirectangularPhotoToMaps(
       out[rightIdx + 2] = clampByte(lerp(rb, lb, blend));
     }
   }
+
+  // Earth colour calibration + gentle unsharp mask so coastlines and highlands read crisply up close
+  if (isEarth) {
+    for (let y = 0; y < h; y++) {
+      const latDeg = 90 - ((y + 0.5) / h) * 180;
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        const idx = (rowOff + x) * 4;
+        const [nr, ng, nb] = correctEarthAlbedoRgb(
+          out[idx] / 255,
+          out[idx + 1] / 255,
+          out[idx + 2] / 255,
+          latDeg
+        );
+        out[idx] = clampByte(nr * 255);
+        out[idx + 1] = clampByte(ng * 255);
+        out[idx + 2] = clampByte(nb * 255);
+      }
+    }
+
+    const sharp = new Uint8ClampedArray(out);
+    const amount = 0.35;
+    for (let y = 1; y < h - 1; y++) {
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        const xm = (x - 1 + w) % w;
+        const xp = (x + 1) % w;
+        const cIdx = (rowOff + x) * 4;
+        const lIdx = (rowOff + xm) * 4;
+        const rIdx = (rowOff + xp) * 4;
+        const uIdx = (rowOff - w + x) * 4;
+        const dIdx = (rowOff + w + x) * 4;
+        for (let ch = 0; ch < 3; ch++) {
+          const avg = (out[lIdx + ch] + out[rIdx + ch] + out[uIdx + ch] + out[dIdx + ch]) * 0.25;
+          sharp[cIdx + ch] = clampByte(out[cIdx + ch] + (out[cIdx + ch] - avg) * amount);
+        }
+      }
+    }
+    out.set(sharp);
+  }
+
   srcImg.data.set(out);
   cCtx.putImageData(srcImg, 0, 0);
 
@@ -214,7 +326,6 @@ function processEquirectangularPhotoToMaps(
   const bData = bumpImg.data;
   const rData = roughImg.data;
 
-  const isEarth = bodyId === 'earth';
   const isGasOrCloud =
     bodyId === 'jupiter' ||
     bodyId === 'saturn' ||
@@ -240,19 +351,19 @@ function processEquirectangularPhotoToMaps(
       let roughVal = 0.88;
 
       if (isEarth) {
-        // Distinguish deep & shelf ocean pixels from continents & snow/ice sheets
-        const isOcean = b > r * 1.18 + 0.04 && b > g * 0.98 && luma < 0.58;
-        const isIce = luma > 0.78 && Math.abs(r - b) < 0.14;
+        // Distinguish natural sapphire oceans from continents & snow/ice sheets
+        const isOcean = b > r * 1.35 + 0.04 && b > g * 1.08 && luma < 0.52;
+        const isIce = luma > 0.72 && Math.abs(r - b) < 0.12;
         if (isOcean) {
-          bumpVal = 0.16;
-          roughVal = 0.24; // Specular ocean sun glint
+          bumpVal = 0.12;
+          roughVal = 0.28; // Clean specular ocean sun glint
         } else if (isIce) {
-          bumpVal = 0.62;
-          roughVal = 0.58;
+          bumpVal = 0.6;
+          roughVal = 0.62;
         } else {
-          // Mountains & highland ridges stand out slightly above lowlands
-          bumpVal = 0.34 + luma * 0.62;
-          roughVal = 0.88;
+          // Mountains & highland ridges stand out crisply above lowlands
+          bumpVal = 0.34 + luma * 0.64;
+          roughVal = 0.89;
         }
       } else if (isGasOrCloud) {
         // Subtle cloud-deck altitude modulation (bright cloud zones sit slightly higher)

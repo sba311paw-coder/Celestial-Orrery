@@ -105,9 +105,9 @@ export const PLANETARY_ALBEDO_CATALOG: Readonly<Record<string, PlanetaryAlbedoDe
     pbrCalibration: {
       roughness: 0.88,
       metalness: 0.04,
-      bumpScaleFactor: 0.68,
-      cloudOpacityFactor: 0.48,
-      atmosphereOpacityFactor: 0.95,
+      bumpScaleFactor: 0.85,
+      cloudOpacityFactor: 0.45,
+      atmosphereOpacityFactor: 0.9,
     },
   },
   mars: {

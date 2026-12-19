@@ -1045,9 +1045,9 @@ export function buildPlanetGroup(
     earth: {
       color: '#5bb7ff',
       terminatorTint: '#ff9658',
-      opacity: 0.62,
+      opacity: 0.48,
       shellScale: 1.036,
-      power: 3.4,
+      power: 3.8,
     },
     venus: {
       color: '#f8ebb8',
@@ -1883,7 +1883,7 @@ export function applyPlanetSurfaceMaterial(
             changed = true;
           }
           cloudMat.color.setHex(0xffffff);
-          cloudMat.opacity = 0.88;
+          cloudMat.opacity = 0.72;
           if (changed) cloudMat.needsUpdate = true;
         } else {
           restoreProceduralCloudLayer(planet.baseCloudOpacity * cal.cloudOpacityFactor);
