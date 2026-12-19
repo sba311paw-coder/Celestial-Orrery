@@ -156,30 +156,38 @@ export const StellarLensFlareShader = {
 
       vec3 totalFlare = vec3(0.0);
 
-      // 1. True post-bloom HDR horizontal anamorphic streak convolution directly from bright pixels.
-      //    Naturally respects planetary eclipse silhouettes and bloomed high-luminosity stars.
-      if (uHdrConvGain > 0.003) {
-        float primaryScale = uStarCount > 0 ? uStarPosData[0].w : 1.0;
-        float stretchStep = mix(0.011, 0.027, clamp(primaryScale * 0.52, 0.0, 1.0));
+      // 1. Soft, star-gated post-bloom HDR horizontal streak convolution.
+      //    Uses a tight 25-tap Gaussian kernel (small UV step) and ignores non-star bright
+      //    pixels (sunlit planet limbs, ocean glint) so no row of separate blobs appears.
+      if (uHdrConvGain > 0.003 && uStarCount > 0 && uStarAngleData[0].w > 0.5) {
+        vec2 primaryUv = uStarPosData[0].xy;
+        float primaryScale = uStarPosData[0].w;
+        float stretchStep = mix(0.0022, 0.0038, clamp(primaryScale * 0.52, 0.0, 1.0));
+        float starInnerR = 0.035 * max(0.35, primaryScale);
+        float starOuterR = 0.11 * max(0.35, primaryScale);
         vec3 hdrStreak = vec3(0.0);
         float weightSum = 0.0;
 
-        for (int i = -6; i <= 6; i++) {
+        for (int i = -12; i <= 12; i++) {
           float fi = float(i);
-          float normDist = abs(fi) / 6.0;
-          float w = exp(-normDist * normDist * 2.0);
-          vec2 off = vec2(fi * stretchStep * (0.65 + 0.55 * normDist), 0.0);
-          vec3 s0 = extractBrightHdr(vUv + off, uHdrThreshold);
-          vec3 sUp = extractBrightHdr(vUv + off + vec2(0.0, uTexelSize.y * 2.0), uHdrThreshold);
-          vec3 sDn = extractBrightHdr(vUv + off - vec2(0.0, uTexelSize.y * 2.0), uHdrThreshold);
-          hdrStreak += (s0 * 0.5 + (sUp + sDn) * 0.25) * w;
+          float normDist = abs(fi) / 12.0;
+          float w = exp(-normDist * normDist * 2.4);
+          vec2 sampleUv = vUv + vec2(fi * stretchStep, 0.0);
+          vec2 starDelta = (sampleUv - primaryUv) * vec2(uAspect, 1.0);
+          float starMask = 1.0 - smoothstep(starInnerR, starOuterR, length(starDelta));
+          if (starMask > 0.001) {
+            vec3 s0 = extractBrightHdr(sampleUv, uHdrThreshold);
+            vec3 sUp = extractBrightHdr(sampleUv + vec2(0.0, uTexelSize.y * 1.5), uHdrThreshold);
+            vec3 sDn = extractBrightHdr(sampleUv - vec2(0.0, uTexelSize.y * 1.5), uHdrThreshold);
+            hdrStreak += (s0 * 0.5 + (sUp + sDn) * 0.25) * (w * starMask);
+          }
           weightSum += w;
         }
         hdrStreak /= max(weightSum, 0.001);
 
-        vec3 tintAnchor = uStarCount > 0 ? uStarCoreColors[0] : vec3(1.0, 0.96, 0.88);
-        vec3 opticalTint = mix(tintAnchor, vec3(0.46, 0.8, 1.0), 0.48);
-        totalFlare += hdrStreak * opticalTint * uHdrConvGain * 0.24;
+        vec3 tintAnchor = uStarCoreColors[0];
+        vec3 opticalTint = mix(tintAnchor, vec3(0.46, 0.8, 1.0), 0.42);
+        totalFlare += hdrStreak * opticalTint * uHdrConvGain * 0.09;
       }
 
       // 2. Per-star dynamic lens flares driven by Yerkes luminosity class & camera angle

@@ -68,6 +68,8 @@ export interface DeclutterOptions {
   maxVisible?: number;
   /** Optional screen-space keep-out circles (e.g. black hole shadow disc) that no label may overlap */
   keepOutCircles?: readonly ScreenKeepOutCircle[];
+  /** Optional screen-space keep-out rectangles (e.g. open UI info cards & panels) that no label may overlap */
+  keepOutRects?: readonly ScreenBox[];
   /** Optional viewport width for validating shifted fallback positions */
   viewportWidth?: number;
   /** Optional viewport height for validating shifted fallback positions */
@@ -300,6 +302,14 @@ export function declutterScreenLabels(
       if (options.keepOutCircles && options.keepOutCircles.length > 0) {
         for (let k = 0; k < options.keepOutCircles.length; k++) {
           if (boxOverlapsCircleWithPadding(box, options.keepOutCircles[k], paddingPx)) {
+            collides = true;
+            break;
+          }
+        }
+      }
+      if (!collides && options.keepOutRects && options.keepOutRects.length > 0) {
+        for (let r = 0; r < options.keepOutRects.length; r++) {
+          if (boxesOverlapWithPadding(box, options.keepOutRects[r], paddingPx)) {
             collides = true;
             break;
           }

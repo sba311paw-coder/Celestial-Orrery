@@ -50,6 +50,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
 
   return (
     <section
+      data-label-keepout="true"
       aria-label={`${card.title} Information Card`}
       className={
         inSheet

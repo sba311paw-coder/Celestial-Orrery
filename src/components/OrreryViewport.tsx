@@ -236,6 +236,7 @@ import {
   getCachedLabelDimensions,
   isScreenYInBarZone,
   parseHudBarZonePx,
+  ScreenBox,
   ScreenKeepOutCircle,
 } from '../utils/labelDeclutter';
 import {
@@ -2076,11 +2077,38 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastResizeDpr = initialDpr;
     let cachedHudTopPx = 128;
     let cachedHudBottomPx = 68;
+    let cachedUiKeepOutRects: ScreenBox[] = [];
+    let lastKeepOutMeasureMs = -Infinity;
+    const syncUiKeepOutRects = (force = false) => {
+      if (typeof document === 'undefined' || typeof performance === 'undefined') return;
+      const now = performance.now();
+      if (!force && now - lastKeepOutMeasureMs < 120) return;
+      lastKeepOutMeasureMs = now;
+      const cRect = container.getBoundingClientRect();
+      const nodes = document.querySelectorAll<HTMLElement>(
+        '[data-label-keepout], [data-hud-right-stack] aside, [data-hud-right-stack] section'
+      );
+      const next: ScreenBox[] = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (node.closest('[aria-hidden="true"]')) continue;
+        const r = node.getBoundingClientRect();
+        if (r.width <= 2 || r.height <= 2) continue;
+        next.push({
+          left: r.left - cRect.left,
+          top: r.top - cRect.top,
+          right: r.right - cRect.left,
+          bottom: r.bottom - cRect.top,
+        });
+      }
+      cachedUiKeepOutRects = next;
+    };
     const syncHudBarZones = () => {
       if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return;
       const cs = getComputedStyle(document.documentElement);
       cachedHudTopPx = parseHudBarZonePx(cs.getPropertyValue('--hud-top'), 128);
       cachedHudBottomPx = parseHudBarZonePx(cs.getPropertyValue('--hud-bottom'), 68);
+      syncUiKeepOutRects(true);
     };
     syncHudBarZones();
     window.addEventListener('orrery:hud-metrics', syncHudBarZones);
@@ -13659,6 +13687,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // Apply greedy screen-space decluttering for Solar System labels & telemetry badges
       // Planet names always win; gravity-assist & telemetry badges shift cleanly below or fade out.
       if (solarDeclutterCandidates.length > 0) {
+        syncUiKeepOutRects(false);
         const placements = declutterScreenLabels(solarDeclutterCandidates, {
           paddingPx: 4,
           viewportWidth: cw,
@@ -13666,6 +13695,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           hudTopPx: cachedHudTopPx,
           hudBottomPx: cachedHudBottomPx,
           hideInBarZone: true,
+          keepOutRects: cachedUiKeepOutRects,
         });
         placements.forEach((p, id) => {
           const target = solarDeclutterTargets.get(id);

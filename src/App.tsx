@@ -5643,6 +5643,7 @@ export default function App() {
       >
       <header
         ref={topHeaderRef}
+        data-label-keepout="true"
         className="pointer-events-none relative z-30 w-full flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-4 2xl:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top"
       >
         {/* Top Row Wrapper on Mobile/Tablet/1280px (transparent via min-[1420px]:contents on Wide Desktop) */}
@@ -7439,6 +7440,7 @@ export default function App() {
             {/* Top-Left Telemetry Card or Shrunk Chip on Tablet */}
             {showTelemetryCard && (
               <div
+                data-label-keepout="true"
                 aria-hidden={zenMode}
                 style={{
                   top: 'var(--hud-top, 128px)',
@@ -7471,6 +7473,7 @@ export default function App() {
 
             {/* Top-Right Telemetry Stack (Measured --hud-top / --hud-bottom bounds; never simultaneous with left card on <1024px) */}
             <div
+              data-hud-right-stack="true"
               aria-hidden={zenMode}
               style={{
                 top: 'var(--hud-top, 128px)',

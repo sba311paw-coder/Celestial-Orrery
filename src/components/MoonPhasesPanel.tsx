@@ -239,6 +239,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
 
   return (
     <aside
+      data-label-keepout="true"
       aria-label={`${planet.name} Moon Phases`}
       onPointerEnter={() => setIsHovered(true)}
       onPointerLeave={() => setIsHovered(false)}
