@@ -69,12 +69,12 @@ export function evaluateVenera13EdlSpeedMs(altitudeM: number): number {
   return table[table.length - 1].speedMs;
 }
 
-/** Maps normalized 0..1 descent progress to Venera 13 EDL stage names. */
-export function evaluateVenusDescentStage(progress: number): VenusDescentStageInfo {
-  const t = Math.max(0, Math.min(1, progress));
-  if (t >= 0.99) return { id: 'touchdown', label: 'Touchdown' };
-  if (t >= 0.62) return { id: 'aerobrake', label: 'Aerobrake freefall' };
-  if (t >= 0.30) return { id: 'parachute', label: 'Parachute · Cloud deck' };
+/** Maps altitude (m) to the real Venera 13 EDL sequence by height. */
+export function evaluateVenusDescentStage(altitudeM: number): VenusDescentStageInfo {
+  const alt = Math.max(0, altitudeM);
+  if (alt <= 0) return { id: 'touchdown', label: 'Touchdown' };
+  if (alt <= 47_000) return { id: 'aerobrake', label: 'Aerobrake free fall' };
+  if (alt <= 70_000) return { id: 'parachute', label: 'Parachute · Cloud deck' };
   return { id: 'entry', label: 'Entry glow' };
 }
 
@@ -166,7 +166,80 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
   return c;
 }
 
-/** Procedural cracked dark-grey basaltic plates with fine dark soil in the seams. */
+export interface VenusSlabCell {
+  x: number;
+  y: number;
+  tone: number;
+  weight: number;
+  isSoil: boolean;
+}
+
+/** Fast deterministic tiling 2-layer Voronoi cell generator (mixed sizes, angular cracks, soil patches). */
+export function generateVenusSlabGrid(gridN: number, seed: number, soilChance: number): VenusSlabCell[] {
+  const rand = createSeededRandom(seed);
+  const cells: VenusSlabCell[] = new Array(gridN * gridN);
+  for (let gy = 0; gy < gridN; gy++) {
+    for (let gx = 0; gx < gridN; gx++) {
+      const idx = gy * gridN + gx;
+      // Wide mix of weights creates small chips beside large flat slabs
+      const r = rand();
+      const weight = 0.62 + r * r * 1.15;
+      cells[idx] = {
+        x: gx + 0.1 + rand() * 0.8,
+        y: gy + 0.1 + rand() * 0.8,
+        tone: (rand() - 0.5) * 32,
+        weight,
+        isSoil: rand() < soilChance,
+      };
+    }
+  }
+  return cells;
+}
+
+function sampleSlabLayer(
+  u: number,
+  v: number,
+  gridN: number,
+  cells: VenusSlabCell[],
+  angleCos: number,
+  angleSin: number
+): { edge: number; tone: number; isSoil: boolean } {
+  const sx = u * gridN;
+  const sy = v * gridN;
+  const ix = Math.floor(sx);
+  const iy = Math.floor(sy);
+  let d1 = 99;
+  let d2 = 99;
+  let tone = 0;
+  let isSoil = false;
+
+  for (let oy = -1; oy <= 1; oy++) {
+    const cy = ((iy + oy) % gridN + gridN) % gridN;
+    for (let ox = -1; ox <= 1; ox++) {
+      const cx = ((ix + ox) % gridN + gridN) % gridN;
+      const cell = cells[cy * gridN + cx];
+      const rx = cell.x + (ix + ox - cx) - sx;
+      const ry = cell.y + (iy + oy - cy) - sy;
+      // Blend Euclidean with rotated Chebyshev/Manhattan for crisp straight angular cracks
+      const ax = Math.abs(rx * angleCos - ry * angleSin);
+      const ay = Math.abs(rx * angleSin + ry * angleCos);
+      const angDist = Math.max(ax, ay) * 0.72 + (ax + ay) * 0.28;
+      const euclDist = Math.hypot(rx, ry);
+      const dist = (euclDist * 0.45 + angDist * 0.55) / cell.weight;
+      if (dist < d1) {
+        d2 = d1;
+        d1 = dist;
+        tone = cell.tone;
+        isSoil = cell.isSoil;
+      } else if (dist < d2) {
+        d2 = dist;
+      }
+    }
+  }
+  return { edge: d2 - d1, tone, isSoil };
+}
+
+/** Procedural Venera 13 ground: thin flat layered rock slabs of mixed sizes with dark soil patches. */
 function createVenusGroundTextures(maxAnisotropy: number): {
   colorMap: THREE.Texture;
   detailMap: THREE.Texture;
@@ -182,13 +255,11 @@ function createVenusGroundTextures(maxAnisotropy: number): {
     return { colorMap: empty, detailMap: emptyD };
   }
 
-  const rand = createSeededRandom(19820301);
-  // Seeded Voronoi cell centers (tiling torus) for flat cracked rock plates
-  const cellCount = 24;
-  const cells: Array<{ x: number; y: number; tone: number }> = [];
-  for (let i = 0; i < cellCount; i++) {
-    cells.push({ x: rand(), y: rand(), tone: (rand() - 0.5) * 26 });
-  }
+  const macroN = 7;
+  const microN = 12;
+  const macroCells = generateVenusSlabGrid(macroN, 19820301, 0.22);
+  const microCells = generateVenusSlabGrid(microN, 30307513, 0.14);
+  const rand = createSeededRandom(491982);
 
   const ctx = canvas.getContext('2d');
   const dCtx = dCanvas.getContext('2d');
@@ -199,35 +270,34 @@ function createVenusGroundTextures(maxAnisotropy: number): {
       const v = y / size;
       for (let x = 0; x < size; x++) {
         const u = x / size;
-        let d1 = 99;
-        let d2 = 99;
-        let tone = 0;
-        for (let i = 0; i < cellCount; i++) {
-          let dx = Math.abs(u - cells[i].x);
-          let dy = Math.abs(v - cells[i].y);
-          if (dx > 0.5) dx = 1 - dx;
-          if (dy > 0.5) dy = 1 - dy;
-          const dist = Math.hypot(dx, dy);
-          if (dist < d1) {
-            d2 = d1;
-            d1 = dist;
-            tone = cells[i].tone;
-          } else if (dist < d2) {
-            d2 = dist;
-          }
-        }
-        const edge = d2 - d1;
-        const crack = smoothstep(0.008, 0.032, edge);
-        const grain = (rand() - 0.5) * 20;
-        // Dark-grey weathered plates with darker soil seams
-        const base = clamp((42 + crack * 54 + tone * crack + grain) | 0, 22, 132);
+        const m1 = sampleSlabLayer(u, v, macroN, macroCells, 0.94, 0.34);
+        // Non-aligned rotated second layer breaks slabs into mixed-size angular plates
+        const u2 = ((u * 1.0 + v * 0.28) % 1 + 1) % 1;
+        const v2 = ((v * 1.0 - u * 0.17) % 1 + 1) % 1;
+        const m2 = sampleSlabLayer(u2, v2, microN, microCells, 0.78, -0.62);
+
+        const crack1 = smoothstep(0.004, 0.022, m1.edge);
+        const crack2 = smoothstep(0.005, 0.024, m2.edge);
+        const rimStep = smoothstep(0.018, 0.048, m1.edge) * (1 - smoothstep(0.048, 0.095, m1.edge));
+        const slabMask = m1.isSoil ? 0.18 : 1.0;
+        const fineCrack = m1.isSoil ? 1.0 : mixVal(0.62, 1.0, crack2);
+        const grain = (rand() - 0.5) * 14;
+        const soilVal = 52 + grain * 0.7;
+        const slabVal =
+          78 +
+          m1.tone * 0.75 +
+          m2.tone * 0.32 +
+          rimStep * 13 + // slight layered edge lip
+          grain;
+        const shade = mixVal(soilVal, slabVal, crack1 * slabMask) * fineCrack;
+        const base = clamp(shade | 0, 34, 138);
         const idx = (y * size + x) * 4;
-        img.data[idx] = clamp(base + 14, 24, 150);
-        img.data[idx + 1] = clamp(base + 4, 20, 136);
-        img.data[idx + 2] = clamp(base - 8, 16, 118);
+        img.data[idx] = clamp(base + 14, 34, 152);
+        img.data[idx + 1] = clamp(base + 5, 30, 140);
+        img.data[idx + 2] = clamp(base - 6, 24, 122);
         img.data[idx + 3] = 255;
 
-        const dv = clamp((86 + crack * 76 + grain * 1.4) | 0, 24, 236);
+        const dv = clamp((108 + (crack1 * slabMask * fineCrack - 0.5) * 58 + rimStep * 16 + grain * 1.2) | 0, 48, 224);
         dImg.data[idx] = dv;
         dImg.data[idx + 1] = dv;
         dImg.data[idx + 2] = dv;
@@ -242,7 +312,8 @@ function createVenusGroundTextures(maxAnisotropy: number): {
   colorMap.colorSpace = THREE.SRGBColorSpace;
   colorMap.wrapS = THREE.RepeatWrapping;
   colorMap.wrapT = THREE.RepeatWrapping;
-  colorMap.repeat.set(96, 96);
+  // ~10 m per tile -> slabs ~0.2 m–1.5 m and fine angular chips, broken up further in world space
+  colorMap.repeat.set(920, 920);
   colorMap.anisotropy = Math.min(8, maxAnisotropy || 1);
 
   const detailMap = new THREE.CanvasTexture(dCanvas);
@@ -250,6 +321,10 @@ function createVenusGroundTextures(maxAnisotropy: number): {
   detailMap.wrapT = THREE.RepeatWrapping;
   detailMap.anisotropy = Math.min(8, maxAnisotropy || 1);
   return { colorMap, detailMap };
+}
+
+function mixVal(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
 }
 
 /** Simple procedural Venera 13 lander (landing ring, pressure hull, aerobrake disc, camera ports). */
@@ -400,8 +475,9 @@ export function createVenusSurfaceExperience(
   const scene = new THREE.Scene();
   scene.name = 'venus_venera13_surface_scene';
 
-  const surfaceFogColor = new THREE.Color(site.fogColorHex ?? 0xba6b1d);
-  const cloudDeckFogColor = new THREE.Color(0xe6cf8a);
+  const horizonColor = new THREE.Color(site.skyHorizonHex ?? 0xc97622);
+  const surfaceFogColor = horizonColor.clone();
+  const cloudDeckFogColor = new THREE.Color(0xf2e09d);
   const baseFogDensity = site.fogDensity ?? 0.00115;
   const fog = new THREE.FogExp2(surfaceFogColor.getHex(), 0);
   scene.fog = fog;
@@ -410,8 +486,8 @@ export function createVenusSurfaceExperience(
   // Overcast orange sky dome (NO Sun disc, NO stars — thick sulfuric-acid cloud cover)
   const skyUniforms = {
     uZenithColor: { value: new THREE.Color(site.skyZenithHex ?? 0x7c4311) },
-    uHorizonColor: { value: new THREE.Color(site.skyHorizonHex ?? 0xc97622) },
-    uCloudDeckColor: { value: new THREE.Color(0xf2e09d) },
+    uHorizonColor: { value: horizonColor.clone() },
+    uCloudDeckColor: { value: cloudDeckFogColor.clone() },
     uAtmosAlpha: { value: 0.0 },
     uCloudDeckMix: { value: 0.0 },
   };
@@ -441,6 +517,8 @@ export function createVenusSurfaceExperience(
         vec3 overcastSky = mix(surfaceSky, uCloudDeckColor, clamp(uCloudDeckMix, 0.0, 1.0));
         vec3 spaceCol = vec3(0.015, 0.012, 0.01);
         gl_FragColor = vec4(mix(spaceCol, overcastSky, clamp(uAtmosAlpha, 0.0, 1.0)), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -450,10 +528,12 @@ export function createVenusSurfaceExperience(
   skyDome.frustumCulled = false;
   scene.add(skyDome);
 
-  // Even diffuse overcast light from above (no harsh shadows, no directional Sun disc)
-  const hemiLight = new THREE.HemisphereLight(0xe5963e, 0x3b2414, 1.35);
+  // Soft even diffuse overcast light from all directions (no shadows, no harsh dark bands)
+  const ambientFill = new THREE.AmbientLight(0xd99247, 0.42);
+  scene.add(ambientFill);
+  const hemiLight = new THREE.HemisphereLight(0xe69c48, 0x8f6237, 1.25);
   scene.add(hemiLight);
-  const topFill = new THREE.DirectionalLight(0xf0a64c, 0.55);
+  const topFill = new THREE.DirectionalLight(0xf2ae5a, 0.32);
   topFill.position.set(0, 60, 0);
   topFill.castShadow = false;
   scene.add(topFill);
@@ -518,9 +598,9 @@ export function createVenusSurfaceExperience(
   const terrainMat = new THREE.MeshStandardMaterial({
     map: groundColorMap,
     bumpMap: groundDetailMap,
-    bumpScale: 0.25,
-    roughness: 0.94,
-    metalness: 0.04,
+    bumpScale: 0.04,
+    roughness: 0.96,
+    metalness: 0.02,
     transparent: true,
     opacity: 0,
   });
@@ -542,12 +622,16 @@ export function createVenusSurfaceExperience(
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        vec2 wp = vVenusWorldPos.xz;
+        // Two rotated non-aligned world-space octaves break up slab tiling repeat
+        vec2 r1 = vec2(wp.x * 0.80 - wp.y * 0.60, wp.x * 0.60 + wp.y * 0.80) * 0.072;
+        vec2 r2 = vec2(wp.x * 0.93 + wp.y * 0.36, -wp.x * 0.36 + wp.y * 0.93) * 0.019;
+        float mMacro = texture2D(uDetailMap, r1).r - 0.5;
+        float mBroad = texture2D(uDetailMap, r2).r - 0.5;
         float dist = length(cameraPosition - vVenusWorldPos);
-        float dFade = 1.0 - smoothstep(18.0, 95.0, dist);
-        if (dFade > 0.005) {
-          float g1 = texture2D(uDetailMap, vVenusWorldPos.xz * 0.48).r - 0.5;
-          diffuseColor.rgb *= clamp(1.0 + g1 * 0.36 * dFade, 0.68, 1.32);
-        }`
+        float dFade = 1.0 - smoothstep(14.0, 120.0, dist);
+        float dMicro = dFade > 0.005 ? (texture2D(uDetailMap, wp * 0.24 + r1 * 0.2).r - 0.5) * dFade : 0.0;
+        diffuseColor.rgb *= clamp(1.0 + mMacro * 0.26 + mBroad * 0.20 + dMicro * 0.24, 0.72, 1.28);`
       )
       .replace(
         '#include <dithering_fragment>',
@@ -631,6 +715,33 @@ export function createVenusSurfaceExperience(
   lander.rotation.y = 0.4;
   scene.add(lander);
 
+  // Faint soft contact darkening directly beneath the grounded lander
+  const aoCanvas = makeCanvas(64, 64);
+  if (aoCanvas) {
+    const aoCtx = aoCanvas.getContext('2d');
+    if (aoCtx) {
+      const grad = aoCtx.createRadialGradient(32, 32, 4, 32, 32, 30);
+      grad.addColorStop(0, 'rgba(18, 12, 6, 0.32)');
+      grad.addColorStop(0.65, 'rgba(18, 12, 6, 0.14)');
+      grad.addColorStop(1, 'rgba(18, 12, 6, 0.0)');
+      aoCtx.fillStyle = grad;
+      aoCtx.fillRect(0, 0, 64, 64);
+    }
+    const aoTex = new THREE.CanvasTexture(aoCanvas);
+    const aoGeo = new THREE.PlaneGeometry(3.2, 3.2);
+    aoGeo.rotateX(-Math.PI / 2);
+    const aoMat = new THREE.MeshBasicMaterial({
+      map: aoTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.9,
+    });
+    disposables.push(aoTex, aoGeo, aoMat);
+    const aoMesh = new THREE.Mesh(aoGeo, aoMat);
+    aoMesh.position.set(VENUS_LANDER_POS.x, landerGroundY + 0.02, VENUS_LANDER_POS.z);
+    scene.add(aoMesh);
+  }
+
   // Entry plasma glow (high up)
   const entryGlowGeo = new THREE.PlaneGeometry(5.6, 3.6);
   const entryGlowMat = new THREE.ShaderMaterial({
@@ -655,7 +766,7 @@ export function createVenusSurfaceExperience(
   entryGlowMesh.visible = false;
   scene.add(entryGlowMesh);
 
-  // Parachute (yellow-white cloud deck stage, released near 47 km)
+  // Parachute (yellow-white cloud deck stage, ~70 km down to ~47 km)
   const parachuteGroup = new THREE.Group();
   parachuteGroup.name = 'venus_parachute_group';
   const chuteGeo = new THREE.SphereGeometry(8.5, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
@@ -671,12 +782,21 @@ export function createVenusSurfaceExperience(
     linePts.push(new THREE.Vector3(Math.cos(a) * 0.4, -14.5, Math.sin(a) * 0.4));
   }
   const chuteLineGeo = new THREE.BufferGeometry().setFromPoints(linePts);
-  const chuteLineMat = new THREE.LineBasicMaterial({ color: 0xede2c2, transparent: true, opacity: 0.6 });
+  const chuteLineMat = new THREE.LineBasicMaterial({ color: 0xede2c2, transparent: true, opacity: 0.65 });
   disposables.push(chuteGeo, chuteMat, chuteLineGeo, chuteLineMat);
   parachuteGroup.add(new THREE.Mesh(chuteGeo, chuteMat));
   parachuteGroup.add(new THREE.LineSegments(chuteLineGeo, chuteLineMat));
   parachuteGroup.visible = false;
   scene.add(parachuteGroup);
+
+  // Venera 13 descent lander: hangs directly at the chute line ends (~70-47 km),
+  // then falls alone with its aerobrake disc on top during aerobrake free fall (47 km-0 m).
+  const descentLander = buildVenera13Lander(disposables);
+  descentLander.name = 'venus_descent_lander';
+  descentLander.scale.setScalar(1.35);
+  descentLander.visible = false;
+  scene.add(descentLander);
+  const _lineAnchor = new THREE.Vector3();
 
   const astronaut = createInitialAstronautState(SPAWN_POS.x, SPAWN_POS.z, 0.0, 0.02);
   let phase: 'descending' | 'surface' | 'ascending' = 'descending';
@@ -741,7 +861,7 @@ export function createVenusSurfaceExperience(
 
   const coordinatesLabel = formatCoordinatesLabel(site.latDeg, site.lonDeg);
   const emitTelemetry = () => {
-    const stageInfo = evaluateVenusDescentStage(lastDescentProgress);
+    const stageInfo = evaluateVenusDescentStage(phase === 'surface' ? 0 : lastAltitudeM);
     const landerDist = Math.max(0, Math.hypot(astronaut.x - VENUS_LANDER_POS.x, astronaut.z - VENUS_LANDER_POS.z) - 1.15);
     options.onTelemetry({
       siteId: 'venus',
@@ -792,6 +912,7 @@ export function createVenusSurfaceExperience(
         phase = 'surface';
         entryGlowMesh.visible = false;
         parachuteGroup.visible = false;
+        descentLander.visible = false;
         emitTelemetry();
       }
     },
@@ -838,11 +959,11 @@ export function createVenusSurfaceExperience(
       lastVerticalSpeedMs = evaluateVenera13EdlSpeedMs(altM);
       lastDescentProgress = sample.progress;
 
-      const stage = evaluateVenusDescentStage(sample.progress);
+      const stage = evaluateVenusDescentStage(altM);
       atmosBlend = smoothstep(82_000, 45_000, altM);
-      // Bright yellow-white cloud deck spans roughly 70 km down to 48 km
+      // Bright yellow-white cloud deck spans roughly 70 km down to 47 km; fades out cleanly below
       cloudDeckMix =
-        smoothstep(74_000, 62_000, altM) * (1 - smoothstep(50_000, 42_000, altM));
+        smoothstep(74_000, 64_000, altM) * smoothstep(46_500, 52_000, altM);
 
       const terrainAlpha = smoothstep(site.blendAltitudeM * 1.1, site.blendAltitudeM * 0.2, altM);
       terrainMat.opacity = terrainAlpha;
@@ -879,16 +1000,34 @@ export function createVenusSurfaceExperience(
       }
 
       const showChute = stage.id === 'parachute';
+      const showFreefallLander = stage.id === 'aerobrake';
       parachuteGroup.visible = showChute;
+      descentLander.visible = showChute || showFreefallLander;
       if (showChute) {
-        parachuteGroup.position.set(camX + Math.sin(edlClock * 1.3) * 1.6, camY + 12.5, camZ - 16);
-        parachuteGroup.rotation.set(0.28, edlClock * 0.06, Math.sin(edlClock * 1.6) * 0.08);
+        parachuteGroup.position.set(camX + Math.sin(edlClock * 1.3) * 1.6, camY - 11.0, camZ - 36);
+        parachuteGroup.rotation.set(0.2, edlClock * 0.06, Math.sin(edlClock * 1.6) * 0.07);
+        parachuteGroup.updateMatrixWorld(true);
+        // Align lander top aerobrake/antenna right at the chute line convergence (0, -14.5, 0)
+        _lineAnchor.set(0, -14.5 - 1.55 * descentLander.scale.y, 0);
+        parachuteGroup.localToWorld(_lineAnchor);
+        descentLander.position.copy(_lineAnchor);
+        descentLander.quaternion.copy(parachuteGroup.quaternion);
+      } else if (showFreefallLander) {
+        _lineAnchor.set(Math.sin(edlClock * 0.9) * 0.75, -1.6, -12.5);
+        _lineAnchor.applyQuaternion(options.camera.quaternion);
+        descentLander.position.copy(options.camera.position).add(_lineAnchor);
+        descentLander.rotation.set(
+          Math.sin(edlClock * 1.1) * 0.06,
+          edlClock * 0.14,
+          Math.cos(edlClock * 0.9) * 0.06
+        );
       }
 
       if (sample.progress >= 1) {
         phase = 'surface';
         entryGlowMesh.visible = false;
         parachuteGroup.visible = false;
+        descentLander.visible = false;
         emitTelemetry();
       }
     } else if (phase === 'ascending') {
@@ -929,6 +1068,7 @@ export function createVenusSurfaceExperience(
       terrainShaderUniforms.uEdgeFeatherActive.value = 0;
       entryGlowMesh.visible = false;
       parachuteGroup.visible = false;
+      descentLander.visible = false;
 
       const turnInput =
         (pressedCodes.has('KeyQ') || pressedCodes.has('ArrowLeft') ? 1 : 0) -
@@ -983,7 +1123,7 @@ export function createVenusSurfaceExperience(
     skyUniforms.uCloudDeckMix.value = cloudDeckMix;
     fog.color.copy(surfaceFogColor).lerp(cloudDeckFogColor, cloudDeckMix);
     fog.density = baseFogDensity * atmosBlend * (1 + cloudDeckMix * 1.4);
-    hemiLight.intensity = 0.25 + 1.15 * atmosBlend + cloudDeckMix * 0.65;
+    hemiLight.intensity = 0.25 + 1.0 * atmosBlend + cloudDeckMix * 0.55;
 
     telAccum += dt;
     if (telAccum >= 0.12) {

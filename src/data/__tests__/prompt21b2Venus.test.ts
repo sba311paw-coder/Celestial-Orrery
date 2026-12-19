@@ -110,10 +110,10 @@ describe('Prompt 21b2 — Land on Venus at Venera 13 site', () => {
       );
     }
 
-    expect(evaluateVenusDescentStage(0.1).id).toBe('entry');
-    expect(evaluateVenusDescentStage(0.45).id).toBe('parachute');
-    expect(evaluateVenusDescentStage(0.75).id).toBe('aerobrake');
-    expect(evaluateVenusDescentStage(1.0).id).toBe('touchdown');
+    expect(evaluateVenusDescentStage(90_000).id).toBe('entry');
+    expect(evaluateVenusDescentStage(60_000).id).toBe('parachute');
+    expect(evaluateVenusDescentStage(20_000).id).toBe('aerobrake');
+    expect(evaluateVenusDescentStage(0).id).toBe('touchdown');
   });
 
   it('lazy-loads Venus surface scene only on demand without importing Moon or Mars scenes', () => {
@@ -186,15 +186,15 @@ describe('Prompt 21b2 — Land on Venus at Venera 13 site', () => {
     step(0.05);
     expect(orbitalGlobe!.position.length()).toBeLessThan(camera.far);
 
-    // Advance into parachute stage (~45% of 40 s = 18 s -> 360 steps of 0.05 s)
+    // Advance into parachute stage (~60 km -> t ≈ 0.20 of 40 s = 8 s -> 160 steps of 0.05 s)
     const parachute = exp.scene.getObjectByName('venus_parachute_group')!;
-    for (let i = 0; i < 360; i++) {
+    for (let i = 0; i < 160; i++) {
       step(0.05);
     }
     expect(parachute.visible).toBe(true);
 
-    // Advance into aerobrake freefall (~75% of 40 s = 30 s -> 240 more steps)
-    for (let i = 0; i < 240; i++) {
+    // Advance below 47 km into aerobrake free fall (~20 km -> 180 more steps)
+    for (let i = 0; i < 180; i++) {
       step(0.05);
     }
     expect(parachute.visible).toBe(false);
