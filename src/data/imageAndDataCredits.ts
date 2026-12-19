@@ -60,7 +60,7 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     credit: 'NASA (Earth, Moon, Mars, Venus Magellan radar, Jupiter, Saturn, Neptune, Bennu, Kleopatra, Toutatis & spacecraft 3D assets)',
     license: 'NASA Public Domain',
     description:
-      'Self-hosted copies of 29 public-domain NASA global mosaics, spacecraft GLBs, and asteroid STL shape models served from /nasa/ with /api/nasa-3d/* fallback. Exoplanets remain clearly labelled procedural models.',
+      'Self-hosted copies of 29 public-domain NASA global mosaics, spacecraft GLBs, and asteroid STL shape models served from /nasa/ with /api/nasa-3d/* fallback. Earth map: NASA Visible Earth, Blue Marble Next Generation. Exoplanets remain clearly labelled procedural models.',
     url: 'https://github.com/nasa/NASA-3D-Resources',
   },
   {

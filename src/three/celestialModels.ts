@@ -993,6 +993,15 @@ export function buildPlanetGroup(
                 }`
              : ''
          }
+         ${
+           nightTex
+             ? `float sunFacingEnd = dot(normalize(vWorldNormalCity), normalize(uStarWorldPos - vWorldPosSurf));
+                float dayFillMask = smoothstep(-0.18, 0.14, sunFacingEnd);
+                reflectedLight.indirectDiffuse *= mix(0.05, 1.0, dayFillMask);
+                reflectedLight.indirectSpecular *= mix(0.02, 1.0, dayFillMask);
+                reflectedLight.directSpecular *= smoothstep(-0.06, 0.08, sunFacingEnd);`
+             : ''
+         }
          reflectedLight.directDiffuse *= rayShadow;
          reflectedLight.directSpecular *= rayShadow;
        }`
@@ -1887,7 +1896,7 @@ export function applyPlanetSurfaceMaterial(
             changed = true;
           }
           cloudMat.color.setHex(0xffffff);
-          cloudMat.opacity = 0.72;
+          cloudMat.opacity = albedoManager?.hasEarthBlueMarbleLoaded() ? 0.48 : 0.72;
           if (changed) cloudMat.needsUpdate = true;
         } else {
           restoreProceduralCloudLayer(planet.baseCloudOpacity * cal.cloudOpacityFactor);

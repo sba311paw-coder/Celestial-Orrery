@@ -319,11 +319,6 @@ function createHubblePlaceholder(): THREE.Group {
   spar.position.set(0, 0, -0.02);
   g.add(spar);
 
-  // Subtle fill light so the placeholder's shadow side remains legible while loading
-  const fill = new THREE.PointLight(0xdbeafe, 0.55, 8, 1.5);
-  fill.position.set(-1.5, 1.1, -1.4);
-  g.add(fill);
-
   return g;
 }
 
@@ -373,10 +368,6 @@ function createBoxBusPlaceholder(): THREE.Group {
   dish.position.z = 0.27;
   dish.rotation.x = Math.PI / 2;
   g.add(dish);
-
-  const fill = new THREE.PointLight(0xdbeafe, 0.55, 8, 1.5);
-  fill.position.set(-1.4, 1.0, -1.4);
-  g.add(fill);
 
   return g;
 }

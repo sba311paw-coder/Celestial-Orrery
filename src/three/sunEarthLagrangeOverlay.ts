@@ -250,11 +250,6 @@ function createRomanTelescopeModel(): THREE.Group {
     g.add(strut);
   }
 
-  // Subtle fill light so the shadow side remains legible
-  const fillLight = new THREE.PointLight(0xdbeafe, 0.72, 12, 1.5);
-  fillLight.position.set(-1.8, 1.2, -1.8);
-  g.add(fillLight);
-
   return g;
 }
 

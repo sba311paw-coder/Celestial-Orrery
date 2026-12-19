@@ -144,6 +144,91 @@ function configureAlbedoTexture(
   return tex;
 }
 
+export const EARTH_BLUE_MARBLE_5400_URL = '/nasa/maps/earth-blue-marble-5400.jpg';
+
+/** Returns true only when the camera is close to Earth, Earth is focused, or a near-Earth spacecraft is selected. */
+export function isEarthBlueMarbleCloseTrigger(params: {
+  earthDist: number;
+  earthVisualRadius: number;
+  isEarthFocused: boolean;
+  selectedCraftHostId?: string | null;
+}): boolean {
+  if (params.isEarthFocused) return true;
+  const host = params.selectedCraftHostId;
+  if (host === 'earth' || host === 'L1' || host === 'L2') return true;
+  return params.earthDist <= Math.max(4, params.earthVisualRadius * 14);
+}
+
+/**
+ * Builds an untouched true-colour Three.js texture from NASA Blue Marble (no relief colour
+ * correction, no 2048 px downscale, no unsharp mask) with mipmaps and anisotropy, plus
+ * lightweight matched bump/roughness maps for ocean sun glint and terrain relief.
+ */
+function buildBlueMarbleTextureBundle(
+  img: HTMLImageElement,
+  maxAnisotropy: number
+): {
+  map: THREE.Texture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} | null {
+  const w = Math.max(512, Math.min(2048, img.naturalWidth || img.width || 1024));
+  const h = Math.max(256, Math.round(w / 2));
+  const sampleCanvas = makeCanvas(w, h);
+  const bumpCanvas = makeCanvas(w, h);
+  const roughCanvas = makeCanvas(w, h);
+  if (!sampleCanvas || !bumpCanvas || !roughCanvas) return null;
+
+  const sCtx = sampleCanvas.getContext('2d');
+  const bCtx = bumpCanvas.getContext('2d');
+  const rCtx = roughCanvas.getContext('2d');
+  if (!sCtx || !bCtx || !rCtx) return null;
+
+  sCtx.drawImage(img, 0, 0, w, h);
+  const src = sCtx.getImageData(0, 0, w, h).data;
+  const bumpImg = bCtx.createImageData(w, h);
+  const roughImg = rCtx.createImageData(w, h);
+  const bData = bumpImg.data;
+  const rData = roughImg.data;
+
+  for (let i = 0; i < src.length; i += 4) {
+    const r = src[i] / 255;
+    const g = src[i + 1] / 255;
+    const b = src[i + 2] / 255;
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    const isOcean = b > r * 1.28 + 0.035 && b > g * 1.06 && luma < 0.52;
+    const isIce = luma > 0.72 && Math.abs(r - b) < 0.12;
+    const bumpVal = isOcean ? 0.12 : isIce ? 0.58 : 0.34 + luma * 0.62;
+    const roughVal = isOcean ? 0.28 : isIce ? 0.64 : 0.9;
+    const bb = clampByte(bumpVal * 255);
+    const rb = clampByte(roughVal * 255);
+    bData[i] = bb;
+    bData[i + 1] = bb;
+    bData[i + 2] = bb;
+    bData[i + 3] = 255;
+    rData[i] = rb;
+    rData[i + 1] = rb;
+    rData[i + 2] = rb;
+    rData[i + 3] = 255;
+  }
+  bCtx.putImageData(bumpImg, 0, 0);
+  rCtx.putImageData(roughImg, 0, 0);
+
+  return {
+    map: configureAlbedoTexture(new THREE.Texture(img), maxAnisotropy, true),
+    bumpMap: configureAlbedoTexture(
+      new THREE.CanvasTexture(bumpCanvas),
+      maxAnisotropy,
+      false
+    ) as THREE.CanvasTexture,
+    roughnessMap: configureAlbedoTexture(
+      new THREE.CanvasTexture(roughCanvas),
+      maxAnisotropy,
+      false
+    ) as THREE.CanvasTexture,
+  };
+}
+
 /**
  * Applies a subtle 4% cosine cross-fade across the antimeridian (u = 0 / u = 1)
  * on an equirectangular image canvas so rotating 3D globes never display a vertical seam,
@@ -899,6 +984,8 @@ export class PlanetaryAlbedoTextureManager {
   private sscAuxRequested = new Set<SscTextureKey>();
   private sscPlanetUpgradeAttempted = new Set<string>();
   private sscPlanetUpgradedIds = new Set<string>();
+  private earthBlueMarbleAttempted = false;
+  private earthBlueMarbleLoaded = false;
   private disposed = false;
   private maxAnisotropy: number;
   private deviceAnisotropyCap8: number;
@@ -1305,6 +1392,71 @@ export class PlanetaryAlbedoTextureManager {
     return true;
   }
 
+  /**
+   * Loads the full-resolution true-colour NASA Blue Marble map (5400x2700) strictly
+   * on demand when the camera approaches Earth or a near-Earth spacecraft is selected.
+   * Never requested on first load; falls back seamlessly to `earth.jpg` if absent.
+   */
+  public requestEarthBlueMarbleMap(onReady?: () => void): boolean {
+    if (this.disposed || this.earthBlueMarbleLoaded || this.earthBlueMarbleAttempted) {
+      return false;
+    }
+    this.earthBlueMarbleAttempted = true;
+    if (typeof Image === 'undefined') return false;
+
+    const descriptor = getPlanetaryAlbedoDescriptor('earth');
+    if (!descriptor) return false;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+
+    img.onload = () => {
+      if (this.disposed) return;
+      const processed = buildBlueMarbleTextureBundle(img, this.maxAnisotropy);
+      if (!processed) return;
+
+      const prev = this.bundles.get('earth');
+      if (prev) {
+        prev.map.dispose();
+        prev.bumpMap.dispose();
+        prev.roughnessMap.dispose();
+        prev.map = processed.map;
+        prev.bumpMap = processed.bumpMap;
+        prev.roughnessMap = processed.roughnessMap;
+        prev.isPhotographicLoaded = true;
+      } else {
+        this.bundles.set('earth', {
+          bodyId: 'earth',
+          descriptor,
+          map: processed.map,
+          bumpMap: processed.bumpMap,
+          roughnessMap: processed.roughnessMap,
+          isPhotographicLoaded: true,
+        });
+      }
+
+      this.earthBlueMarbleLoaded = true;
+      this.version += 1;
+      onReady?.();
+    };
+
+    img.onerror = () => {
+      // Optional 5400px Blue Marble file not present: keep earth.jpg silently with zero retries.
+    };
+
+    img.src = EARTH_BLUE_MARBLE_5400_URL;
+    return true;
+  }
+
+  public hasEarthBlueMarbleLoaded(): boolean {
+    return this.earthBlueMarbleLoaded;
+  }
+
+  public hasAttemptedEarthBlueMarble(): boolean {
+    return this.earthBlueMarbleAttempted;
+  }
+
   public hasSscPlanetUpgradeLoaded(bodyId: string): boolean {
     return this.sscPlanetUpgradedIds.has(bodyId);
   }
@@ -1320,6 +1472,8 @@ export class PlanetaryAlbedoTextureManager {
     this.sscAuxRequested.clear();
     this.sscPlanetUpgradeAttempted.clear();
     this.sscPlanetUpgradedIds.clear();
+    this.earthBlueMarbleAttempted = false;
+    this.earthBlueMarbleLoaded = false;
     for (const tex of this.sscAuxTextures.values()) {
       tex.dispose();
     }

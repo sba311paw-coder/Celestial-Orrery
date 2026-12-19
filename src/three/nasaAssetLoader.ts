@@ -218,8 +218,9 @@ export async function loadNormalizedGlbModel(
         mat instanceof THREE.MeshPhysicalMaterial
       ) {
         // Authentic spacecraft PBR: preserve glTF base color, roughness, metalness, and normal maps
-        // without overwriting emissiveMap or washing the hull in an artificial tint
-        mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 0.85);
+        // without overwriting emissiveMap or washing the hull in an artificial tint.
+        // Keep shadow sides legible via envMapIntensity instead of a PointLight that could shine on Earth.
+        mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1.0, 1.25);
         if (mat.map) {
           mat.map.colorSpace = THREE.SRGBColorSpace;
         }
@@ -236,25 +237,6 @@ export async function loadNormalizedGlbModel(
   });
 
   wrapper.add(inner);
-
-  // Add a subtle local fill light near spacecraft so the shadow side stays legible in deep space
-  if (!options.volumetricRemnant) {
-    const fillIntensity = options.fillLightIntensity ?? 0.72;
-    if (fillIntensity > 0) {
-      const fillLight = new THREE.PointLight(
-        0xdbeafe,
-        fillIntensity,
-        Math.max(4, options.targetRadius * 14),
-        1.5
-      );
-      fillLight.position.set(
-        -options.targetRadius * 2.2,
-        options.targetRadius * 1.4,
-        -options.targetRadius * 2.2
-      );
-      wrapper.add(fillLight);
-    }
-  }
 
   return wrapper;
 }

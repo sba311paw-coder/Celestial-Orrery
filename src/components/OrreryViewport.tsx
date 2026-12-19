@@ -160,6 +160,7 @@ import {
   stepTimeScaleEaser,
 } from '../data/timeScaleEasing';
 import {
+  isEarthBlueMarbleCloseTrigger,
   isPhoneViewport,
   PlanetaryAlbedoTextureManager,
 } from '../three/planetaryAlbedoTextures';
@@ -6183,6 +6184,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           (isFocused || _camWorldPos.distanceTo(bp.root.position) <= bp.data.visualRadius * 14)
         ) {
           albedoManager.requestHighResSscPlanetMap(bp.data.id);
+        }
+        if (
+          effPlanetSrc !== 'procedural' &&
+          bp.data.id === 'earth' &&
+          isEarthBlueMarbleCloseTrigger({
+            earthDist: _camWorldPos.distanceTo(bp.root.position),
+            earthVisualRadius: bp.data.visualRadius,
+            isEarthFocused: isFocused,
+            selectedCraftHostId: curSelectedNasaSpacecraftId
+              ? NASA_SPACECRAFT_ASSETS[curSelectedNasaSpacecraftId]?.hostId ?? null
+              : null,
+          })
+        ) {
+          albedoManager.requestEarthBlueMarbleMap();
         }
 
         const planetBracketCam: THREE.Camera = isXrPresenting ? renderer.xr.getCamera() : camera;
