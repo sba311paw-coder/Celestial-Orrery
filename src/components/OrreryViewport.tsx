@@ -552,7 +552,9 @@ import { applyTriplanarRegolithToMaterial } from '../three/asteroidBeltSystem';
 import {
   buildNasaMissionsOverlay,
   BuiltNasaMissionsOverlay,
+  isPointOccludedByPlanet,
   NasaFleetHostBodyState,
+  PlanetOccluderSphere,
 } from '../three/nasaMissionsOverlay';
 import {
   NASA_LAGRANGE_SPACECRAFT_IDS,
@@ -11022,6 +11024,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
       }
+      const _planetOccluders: PlanetOccluderSphere[] = [];
+      for (let i = 0; i < builtPlanets.length; i++) {
+        const bp = builtPlanets[i];
+        if (!bp.root.visible) continue;
+        _planetOccluders.push({
+          x: bp.root.position.x,
+          y: bp.root.position.y,
+          z: bp.root.position.z,
+          radius: bp.data.visualRadius,
+          id: bp.data.id,
+        });
+      }
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
         const p = bp.root.position;
@@ -11030,7 +11044,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           curDiscoveryMode && !isDiscoveryMatch && curFocus !== bp.data.id ? 0.28 : 1;
         const pEl = labelRefs.current[bp.data.id];
         if (pEl) {
-          if (!orreryLabelsVis) {
+          const occludedByNearer =
+            curFocus !== bp.data.id &&
+            isPointOccludedByPlanet(camera.position, p, _planetOccluders, bp.data.id);
+          if (!orreryLabelsVis || occludedByNearer) {
             pEl.style.opacity = '0';
             pEl.style.pointerEvents = 'none';
           } else {
@@ -11489,9 +11506,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           : _nasaCraftPickVec.y + Math.max(0.55, craftAsset.sceneScale * 0.9);
         const labelWorldZ = useSteadyOrbitAnchor ? _craftOrbitHostPos.z : _nasaCraftPickVec.z;
 
-        const camDistToCraft = camera.position.distanceTo(
-          useSteadyOrbitAnchor ? _craftOrbitHostPos : _nasaCraftPickVec
-        );
+        const camTarget = useSteadyOrbitAnchor ? _craftOrbitHostPos : _nasaCraftPickVec;
+        if (
+          !isCraftSelected &&
+          isPointOccludedByPlanet(camera.position, camTarget, _planetOccluders)
+        ) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        const camDistToCraft = camera.position.distanceTo(camTarget);
         _projVec.set(labelWorldX, labelWorldY, labelWorldZ).project(camera);
         if (_projVec.z > 1 || _projVec.z < -1) {
           el.style.opacity = '0';

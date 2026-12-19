@@ -138,6 +138,77 @@ export function computeSafeCraftModelScale(params: {
   return Math.max(minScale, Math.min(desiredScale, maxSafeScale));
 }
 
+export const KEPLER_LAUNCH_SIM_DAYS = 3353; // 7 March 2009 relative to J2000
+export const KEPLER_MIN_EARTH_SEPARATION_RAD = 0.65; // ~37 deg clear of Earth
+
+/**
+ * Computes Kepler's heliocentric angle trailing behind Earth's current angle.
+ * Guarantees Kepler always stays on its Earth-trailing Solar orbit, never on Earth.
+ */
+export function computeKeplerTrailingAngleRad(
+  earthPos: { x: number; z: number },
+  simDays: number,
+  periodDays = 372.5
+): number {
+  const EARTH_SIDEREAL_DAYS = 365.256;
+  const earthAng = Math.atan2(earthPos.z, earthPos.x);
+  const synodicDriftRadPerDay =
+    (1 / EARTH_SIDEREAL_DAYS - 1 / Math.max(1e-4, periodDays)) * Math.PI * 2;
+  const rawLag = (simDays - KEPLER_LAUNCH_SIM_DAYS) * synodicDriftRadPerDay;
+  const wrappedLag = ((rawLag % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const safeLag = Math.max(
+    KEPLER_MIN_EARTH_SEPARATION_RAD,
+    Math.min(Math.PI * 2 - KEPLER_MIN_EARTH_SEPARATION_RAD, wrappedLag)
+  );
+  return earthAng - safeLag;
+}
+
+export interface PlanetOccluderSphere {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  id?: string;
+}
+
+/**
+ * Returns true when `targetPos` lies behind a closer occluding planet sphere
+ * along the camera sightline, so distant labels do not pile up on top of nearer planets.
+ */
+export function isPointOccludedByPlanet(
+  cameraPos: { x: number; y: number; z: number },
+  targetPos: { x: number; y: number; z: number },
+  planets: readonly PlanetOccluderSphere[],
+  ignorePlanetId?: string | null,
+  radiusScale = 1.05
+): boolean {
+  const rx = targetPos.x - cameraPos.x;
+  const ry = targetPos.y - cameraPos.y;
+  const rz = targetPos.z - cameraPos.z;
+  const distSq = rx * rx + ry * ry + rz * rz;
+  if (distSq < 1e-6) return false;
+  const dist = Math.sqrt(distSq);
+  const dx = rx / dist;
+  const dy = ry / dist;
+  const dz = rz / dist;
+
+  for (let i = 0; i < planets.length; i++) {
+    const p = planets[i];
+    if (ignorePlanetId && p.id === ignorePlanetId) continue;
+    const ox = p.x - cameraPos.x;
+    const oy = p.y - cameraPos.y;
+    const oz = p.z - cameraPos.z;
+    const proj = ox * dx + oy * dy + oz * dz;
+    if (proj <= 0 || proj >= dist) continue;
+    const perpSq = ox * ox + oy * oy + oz * oz - proj * proj;
+    const r = p.radius * radiusScale;
+    if (perpSq <= r * r) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const _origin = new THREE.Vector3(0, 0, 0);
 const _tmpWorld = new THREE.Vector3();
 const _hCraftScratch: HorizonsStateVector = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
@@ -630,7 +701,10 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         if (!usedHorizons) {
           node.orbitGroup.rotation.set(node.baseRotX, 0, node.baseRotZ);
           const period = Math.max(1e-4, asset.orbitalPeriodDays ?? 10);
-          const realAng = node.phaseOffsetRad + (simDays / period) * Math.PI * 2;
+          const realAng =
+            asset.hostType === 'heliocentric'
+              ? computeKeplerTrailingAngleRad(host.position, simDays, period)
+              : node.phaseOffsetRad + (simDays / period) * Math.PI * 2;
           let ang = realAng;
 
           if (useCalmFastOrbit) {
