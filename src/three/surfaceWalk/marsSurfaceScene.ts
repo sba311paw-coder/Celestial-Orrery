@@ -64,10 +64,10 @@ export function buildMarsRockGeometry(variantIndex: number): THREE.BufferGeometr
   const aspectY = [0.64, 0.50, 0.78][v];
   const aspectZ = [0.96, 1.08, 1.18][v];
 
-  // Subtle dusty top / darker underside palette (multiplied by per-instance tint)
-  const topDust = new THREE.Color(0xc4b6aa);
-  const midRock = new THREE.Color(0x9a897e);
-  const baseDark = new THREE.Color(0x524139);
+  // Dusty butterscotch top / warm tan mid / darker rust-brown underside (paired with bright warm tints)
+  const topDust = new THREE.Color(0xf2d9b8);
+  const midRock = new THREE.Color(0xd6ac82);
+  const baseDark = new THREE.Color(0x7d573e);
   const cTmp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -121,6 +121,42 @@ export type MarsDescentStageId = 'entry' | 'parachute' | 'skycrane' | 'touchdown
 export interface MarsDescentStageInfo {
   id: MarsDescentStageId;
   label: string;
+}
+
+/**
+ * Real Perseverance Mars 2020 EDL speed profile (altitude in m -> speed in m/s),
+ * 18 Feb 2021 mission records: ~5.4 km/s entry, ~420 m/s chute open at 11 km,
+ * ~90 m/s powered descent at 2.1 km, ~0.75 m/s touchdown.
+ */
+export const PERSEVERANCE_EDL_SPEED_TABLE: ReadonlyArray<{ altitudeM: number; speedMs: number }> = [
+  { altitudeM: 125_000, speedMs: 5400 },
+  { altitudeM: 50_000, speedMs: 3200 },
+  { altitudeM: 20_000, speedMs: 1100 },
+  { altitudeM: 11_000, speedMs: 420 },
+  { altitudeM: 6_000, speedMs: 210 },
+  { altitudeM: 2_100, speedMs: 90 },
+  { altitudeM: 500, speedMs: 35 },
+  { altitudeM: 100, speedMs: 12 },
+  { altitudeM: 20, speedMs: 2.5 },
+  { altitudeM: 0, speedMs: 0.75 },
+];
+
+/** Smoothly interpolates real Perseverance EDL speed (m/s) for any altitude (m). */
+export function evaluatePerseveranceEdlSpeedMs(altitudeM: number): number {
+  const table = PERSEVERANCE_EDL_SPEED_TABLE;
+  const alt = Math.max(0, altitudeM);
+  if (alt >= table[0].altitudeM) return table[0].speedMs;
+  if (alt <= table[table.length - 1].altitudeM) return table[table.length - 1].speedMs;
+  for (let i = 0; i < table.length - 1; i++) {
+    const hi = table[i];
+    const lo = table[i + 1];
+    if (alt <= hi.altitudeM && alt >= lo.altitudeM) {
+      const span = hi.altitudeM - lo.altitudeM || 1;
+      const t = (alt - lo.altitudeM) / span;
+      return lo.speedMs + (hi.speedMs - lo.speedMs) * t;
+    }
+  }
+  return table[table.length - 1].speedMs;
 }
 
 /** Maps normalized 0..1 descent progress to Perseverance EDL stage names. */
@@ -303,9 +339,9 @@ function createMarsGroundTextures(maxAnisotropy: number): {
           Math.cos(nx * 3 - ny * 3) * 9;
         const darkPebble = rand() > 0.992 ? -36 : rand() > 0.982 ? -18 : 0;
 
-        const r = clamp(158 + ripple * 16 + patch + grain * 0.9 + darkPebble, 72, 210);
-        const g = clamp(98 + ripple * 11 + patch * 0.65 + grain * 0.65 + darkPebble * 0.8, 48, 152);
-        const b = clamp(66 + ripple * 7 + patch * 0.45 + grain * 0.45 + darkPebble * 0.6, 30, 112);
+        const r = clamp(188 + ripple * 18 + patch + grain * 0.9 + darkPebble, 96, 228);
+        const g = clamp(128 + ripple * 13 + patch * 0.7 + grain * 0.65 + darkPebble * 0.8, 66, 174);
+        const b = clamp(86 + ripple * 8 + patch * 0.5 + grain * 0.45 + darkPebble * 0.6, 44, 128);
 
         const idx = (y * size + x) * 4;
         cImg.data[idx] = r;
@@ -328,16 +364,110 @@ function createMarsGroundTextures(maxAnisotropy: number): {
   colorMap.colorSpace = THREE.SRGBColorSpace;
   colorMap.wrapS = THREE.RepeatWrapping;
   colorMap.wrapT = THREE.RepeatWrapping;
-  colorMap.repeat.set(64, 64);
+  colorMap.repeat.set(96, 96);
   colorMap.anisotropy = Math.min(8, maxAnisotropy || 1);
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.repeat.set(64, 64);
+  bumpMap.repeat.set(96, 96);
   bumpMap.anisotropy = Math.min(8, maxAnisotropy || 1);
 
   return { colorMap, bumpMap };
+}
+
+/** Crisp tiling fine-sand, small-ripple, and pebble detail texture blended near the walker. */
+function createMarsDetailTexture(maxAnisotropy: number): THREE.Texture {
+  const size = 256;
+  const canvas = makeCanvas(size, size);
+  if (!canvas) {
+    const empty = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    empty.needsUpdate = true;
+    return empty;
+  }
+  const ctx = canvas.getContext('2d');
+  const rand = createSeededRandom(7745118);
+  if (ctx) {
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const ny = (y / size) * Math.PI * 2;
+      for (let x = 0; x < size; x++) {
+        const nx = (x / size) * Math.PI * 2;
+        const microRipple =
+          Math.sin(nx * 5.0 + ny * 2.0 + Math.sin(ny * 2.0) * 0.65) * 0.55 +
+          Math.sin(nx * 13.0 - ny * 4.0) * 0.25;
+        const grit = (rand() - 0.5) * 44;
+        const pebble = rand() > 0.986 ? -48 : rand() > 0.972 ? 32 : 0;
+        const v = clamp(128 + microRipple * 22 + grit + pebble, 28, 232);
+        const idx = (y * size + x) * 4;
+        img.data[idx] = v;
+        img.data[idx + 1] = v;
+        img.data[idx + 2] = v;
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(8, maxAnisotropy || 1);
+  return tex;
+}
+
+/** Simple procedural Perseverance backshell cone (heat shield already dropped) hung below parachute. */
+function buildPerseveranceBackshell(disposables: Disposable[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'perseverance_backshell_procedural';
+
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: 0xe8dfd1,
+    roughness: 0.62,
+    metalness: 0.08,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0x3a2f29,
+    roughness: 0.85,
+    metalness: 0.25,
+  });
+  const bayMat = new THREE.MeshStandardMaterial({
+    color: 0x9b7e50,
+    roughness: 0.45,
+    metalness: 0.65,
+  });
+  const collarMat = new THREE.MeshStandardMaterial({
+    color: 0xb8b0a4,
+    roughness: 0.5,
+    metalness: 0.55,
+  });
+  disposables.push(shellMat, rimMat, bayMat, collarMat);
+
+  // Upper parachute mortar collar where the 12 suspension lines attach
+  const collarGeo = new THREE.CylinderGeometry(0.68, 0.92, 0.42, 20);
+  const coneGeo = new THREE.CylinderGeometry(0.92, 2.28, 1.55, 24);
+  const lowerRimGeo = new THREE.TorusGeometry(2.26, 0.09, 10, 28);
+  lowerRimGeo.rotateX(Math.PI / 2);
+  const innerBayGeo = new THREE.CylinderGeometry(1.15, 0.95, 0.48, 12);
+  disposables.push(collarGeo, coneGeo, lowerRimGeo, innerBayGeo);
+
+  const collar = new THREE.Mesh(collarGeo, collarMat);
+  collar.position.y = 0.05;
+  group.add(collar);
+
+  const cone = new THREE.Mesh(coneGeo, shellMat);
+  cone.position.y = -0.92;
+  group.add(cone);
+
+  const rim = new THREE.Mesh(lowerRimGeo, rimMat);
+  rim.position.y = -1.68;
+  group.add(rim);
+
+  // Exposed underside cavity suggesting rover + descent stage tucked inside after heat shield release
+  const bay = new THREE.Mesh(innerBayGeo, bayMat);
+  bay.position.y = -1.78;
+  group.add(bay);
+
+  return group;
 }
 
 /** Procedural red-and-white Perseverance supersonic parachute canopy stripe texture. */
@@ -873,7 +1003,9 @@ export function createMarsSurfaceExperience(
   const hemiLight = new THREE.HemisphereLight(0xd9a87c, 0x6b3a24, 0.78);
   scene.add(hemiLight);
 
-  // Orbital Mars globe textured with existing public/nasa/maps/mars.jpg
+  // Orbital Mars proxy globe textured with public/nasa/maps/mars.jpg
+  // Uses a 3,200 m proxy sphere aligned exactly so Jezero Crater (18.445°N, 77.451°E)
+  // sits directly beneath the descending camera inside camera.far (no clipped chord / flat block).
   let marsOrbitalTex: THREE.Texture;
   if (typeof document !== 'undefined') {
     const texLoader = new THREE.TextureLoader();
@@ -883,32 +1015,42 @@ export function createMarsSurfaceExperience(
     marsOrbitalTex.needsUpdate = true;
   }
   marsOrbitalTex.colorSpace = THREE.SRGBColorSpace;
+  marsOrbitalTex.generateMipmaps = true;
   marsOrbitalTex.anisotropy = Math.min(8, options.maxAnisotropy || 1);
   disposables.push(marsOrbitalTex);
 
-  const orbitalGeo = new THREE.SphereGeometry(site.bodyRadiusM, 64, 40);
+  const ORBITAL_PROXY_RADIUS_M = 3200;
+  const orbitalGeo = new THREE.SphereGeometry(ORBITAL_PROXY_RADIUS_M, 64, 48);
   const orbitalMat = new THREE.MeshStandardMaterial({
     map: marsOrbitalTex,
-    roughness: 0.92,
+    emissive: new THREE.Color(0x6e432b),
+    emissiveMap: marsOrbitalTex,
+    emissiveIntensity: 0.42,
+    roughness: 0.94,
     metalness: 0.0,
     transparent: true,
     opacity: 1,
   });
   disposables.push(orbitalGeo, orbitalMat);
   const orbitalGlobe = new THREE.Mesh(orbitalGeo, orbitalMat);
-  orbitalGlobe.position.set(0, -site.bodyRadiusM - 120, 0);
-  // Rotate roughly toward Jezero Crater (18.445 N, 77.451 E)
-  orbitalGlobe.rotation.set(
-    site.latDeg * DEG_TO_RAD,
-    -site.lonDeg * DEG_TO_RAD + Math.PI * 0.5,
-    0
-  );
+  orbitalGlobe.name = 'mars_orbital_globe';
+  // Compute exact Three.js SphereGeometry unit normal for Jezero (latDeg, lonDeg) and rotate it to +Y
+  const phi = ((site.lonDeg + 180) / 360) * Math.PI * 2;
+  const theta = (1 - (site.latDeg + 90) / 180) * Math.PI;
+  const jezeroNormal = new THREE.Vector3(
+    -Math.cos(phi) * Math.sin(theta),
+    Math.cos(theta),
+    Math.sin(phi) * Math.sin(theta)
+  ).normalize();
+  orbitalGlobe.quaternion.setFromUnitVectors(jezeroNormal, new THREE.Vector3(0, 1, 0));
+  orbitalGlobe.position.set(0, -ORBITAL_PROXY_RADIUS_M - 180, 0);
   scene.add(orbitalGlobe);
 
   // Local Jezero Crater terrain patch extending well past 3.4 km horizon
   const { colorMap: groundColorMap, bumpMap: groundBumpMap } =
     createMarsGroundTextures(options.maxAnisotropy);
-  disposables.push(groundColorMap, groundBumpMap);
+  const groundDetailMap = createMarsDetailTexture(options.maxAnisotropy);
+  disposables.push(groundColorMap, groundBumpMap, groundDetailMap);
 
   const patchSize = site.patchSizeM;
   const segs = options.isSoftwareGl ? 96 : 168;
@@ -917,10 +1059,10 @@ export function createMarsSurfaceExperience(
 
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(posAttr.count * 3);
-  const cFloor = new THREE.Color(0xbc8867);
-  const cStrataA = new THREE.Color(0xa6613e);
-  const cStrataB = new THREE.Color(0x7c4732);
-  const cStrataC = new THREE.Color(0xd29c70);
+  const cFloor = new THREE.Color(0xcfa078);
+  const cStrataA = new THREE.Color(0xb8744d);
+  const cStrataB = new THREE.Color(0x8e563c);
+  const cStrataC = new THREE.Color(0xdcb084);
   const cTemp = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
@@ -933,7 +1075,7 @@ export function createMarsSurfaceExperience(
     if (vy > 14) {
       const band = Math.sin(vy * 0.31) * 0.5 + 0.5;
       const band2 = Math.cos(vy * 0.14 + vx * 0.002) * 0.5 + 0.5;
-      cTemp.copy(cStrataA).lerp(cStrataB, band * 0.72).lerp(cStrataC, band2 * 0.4);
+      cTemp.copy(cStrataA).lerp(cStrataB, band * 0.65).lerp(cStrataC, band2 * 0.45);
       const blend = smoothstep(14, 48, vy);
       cTemp.lerp(cFloor, 1 - blend);
     } else {
@@ -946,16 +1088,60 @@ export function createMarsSurfaceExperience(
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   terrainGeo.computeVertexNormals();
 
+  const terrainShaderUniforms = {
+    uDetailMap: { value: groundDetailMap },
+    uEdgeFeatherActive: { value: 1.0 },
+  };
   const terrainMat = new THREE.MeshStandardMaterial({
     map: groundColorMap,
     bumpMap: groundBumpMap,
-    bumpScale: 0.28,
+    bumpScale: 0.34,
     vertexColors: true,
     roughness: 0.96,
     metalness: 0.0,
     transparent: true,
     opacity: 0,
   });
+  terrainMat.userData.detailMap = groundDetailMap;
+  terrainMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDetailMap = terrainShaderUniforms.uDetailMap;
+    shader.uniforms.uEdgeFeatherActive = terrainShaderUniforms.uEdgeFeatherActive;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vMarsWorldPos;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>\nvMarsWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nuniform sampler2D uDetailMap;\nuniform float uEdgeFeatherActive;\nvarying vec3 vMarsWorldPos;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float camDist = length(cameraPosition - vMarsWorldPos);
+        float detailFade = 1.0 - smoothstep(22.0, 125.0, camDist);
+        if (detailFade > 0.005) {
+          float gFine = texture2D(uDetailMap, vMarsWorldPos.xz * 0.42).r - 0.5;
+          float gMed = texture2D(uDetailMap, vMarsWorldPos.xz * 0.095 + vec2(0.37, 0.19)).r - 0.5;
+          float micro = (gFine * 0.28 + gMed * 0.18) * detailFade;
+          diffuseColor.rgb *= clamp(1.0 + micro, 0.72, 1.32);
+        }`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `if (uEdgeFeatherActive > 0.01) {
+          float radial = length(vMarsWorldPos.xz);
+          float edgeMask = 1.0 - smoothstep(2500.0, 4400.0, radial);
+          gl_FragColor.a *= mix(1.0, edgeMask, uEdgeFeatherActive);
+        }
+        #include <dithering_fragment>`
+      );
+  };
   disposables.push(terrainGeo, terrainMat);
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
@@ -989,7 +1175,7 @@ export function createMarsSurfaceExperience(
   const variantColors: THREE.Color[][] = Array.from({ length: MARS_ROCK_VARIANT_COUNT }, () => []);
   const dummy = new THREE.Object3D();
   const scatterRand = createSeededRandom(1844577451);
-  const marsRockTints = [0x9e6f52, 0x8c5e44, 0x7a4f38, 0xb08060, 0x6b4a3a];
+  const marsRockTints = [0xfff3e6, 0xf5ddc2, 0xeccca8, 0xe2be98, 0xd8b28d];
   let placed = 0;
   let attempts = 0;
   while (placed < rockCount && attempts < rockCount * 14) {
@@ -1107,7 +1293,7 @@ export function createMarsSurfaceExperience(
   entryGlowMesh.visible = false;
   scene.add(entryGlowMesh);
 
-  // EDL Stage 2: Supersonic striped parachute canopy overhead during descent
+  // EDL Stage 2: Supersonic striped parachute canopy + Perseverance backshell hanging below
   const parachuteGroup = new THREE.Group();
   const chuteTex = createParachuteTexture();
   const chuteGeo = new THREE.SphereGeometry(
@@ -1134,12 +1320,15 @@ export function createMarsSurfaceExperience(
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     linePts.push(new THREE.Vector3(Math.cos(a) * 10.2, 0.3, Math.sin(a) * 10.2));
-    linePts.push(new THREE.Vector3(0, -18, 0));
+    linePts.push(new THREE.Vector3(Math.cos(a) * 0.62, -17.85, Math.sin(a) * 0.62));
   }
   const chuteLineGeo = new THREE.BufferGeometry().setFromPoints(linePts);
   disposables.push(chuteTex, chuteGeo, chuteMat, chuteLineMat, chuteLineGeo);
   parachuteGroup.add(new THREE.Mesh(chuteGeo, chuteMat));
   parachuteGroup.add(new THREE.LineSegments(chuteLineGeo, chuteLineMat));
+  const backshell = buildPerseveranceBackshell(disposables);
+  backshell.position.set(0, -18, 0);
+  parachuteGroup.add(backshell);
   parachuteGroup.visible = false;
   scene.add(parachuteGroup);
 
@@ -1373,20 +1562,25 @@ export function createMarsSurfaceExperience(
       );
       altM = sample.altitudeM;
       lastAltitudeM = sample.altitudeM;
-      lastVerticalSpeedMs = sample.verticalSpeedMs;
+      lastVerticalSpeedMs = evaluatePerseveranceEdlSpeedMs(sample.altitudeM);
       lastDescentProgress = sample.progress;
 
       const stage = evaluateMarsDescentStage(sample.progress);
       atmosBlend = smoothstep(58_000, 6_500, altM);
 
-      // Smooth crossfade from global orbital Mars map into local Jezero terrain
-      const terrainAlpha = smoothstep(site.blendAltitudeM * 1.4, site.blendAltitudeM * 0.25, altM);
+      // Smooth crossfade from real Jezero orbital Mars globe into radially feathered local terrain
+      const terrainAlpha = smoothstep(site.blendAltitudeM * 1.1, site.blendAltitudeM * 0.18, altM);
       terrainMat.opacity = terrainAlpha;
       terrainMat.transparent = terrainAlpha < 0.99;
       terrainMat.depthWrite = terrainAlpha > 0.35;
+      terrainShaderUniforms.uEdgeFeatherActive.value = 1 - smoothstep(0.65, 0.99, terrainAlpha);
       orbitalMat.opacity = 1 - terrainAlpha;
-      orbitalGlobe.visible = terrainAlpha < 0.98;
-      orbitalGlobe.position.set(0, -site.bodyRadiusM - Math.min(altM * 0.02, 2200), 0);
+      orbitalGlobe.visible = terrainAlpha < 0.985;
+      orbitalGlobe.position.set(
+        0,
+        -ORBITAL_PROXY_RADIUS_M - Math.max(12, Math.min(altM * 0.04, 1600)),
+        0
+      );
 
       // Camera swoops down along approach track toward Jezero landing pad
       const camX = SPAWN_POS.x + Math.sin(sample.progress * 1.4) * Math.min(sample.downrangeOffsetM * 0.02, 160);
@@ -1394,7 +1588,7 @@ export function createMarsSurfaceExperience(
       const camY = marsGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z) + site.eyeHeightM + Math.min(altM, 4200);
 
       options.camera.near = altM > 150 ? 1.5 : 0.15;
-      options.camera.far = altM > 2000 ? 16000 : 9000;
+      options.camera.far = altM > 1800 ? 24000 : 12000;
       options.camera.updateProjectionMatrix();
 
       if (isXrPresenting) {
@@ -1476,9 +1670,14 @@ export function createMarsSurfaceExperience(
       const terrainAlpha = 1 - smoothstep(800, 4800, altM);
       terrainMat.opacity = terrainAlpha;
       terrainMat.transparent = terrainAlpha < 0.99;
+      terrainShaderUniforms.uEdgeFeatherActive.value = 1 - smoothstep(0.65, 0.99, terrainAlpha);
       orbitalMat.opacity = 1 - terrainAlpha;
-      orbitalGlobe.visible = terrainAlpha < 0.98;
-      orbitalGlobe.position.set(0, -site.bodyRadiusM - Math.min(altM * 0.02, 2200), 0);
+      orbitalGlobe.visible = terrainAlpha < 0.985;
+      orbitalGlobe.position.set(
+        0,
+        -ORBITAL_PROXY_RADIUS_M - Math.max(12, Math.min(altM * 0.04, 1600)),
+        0
+      );
 
       const camY = marsGroundHeightAt(astronaut.x, astronaut.z) + site.eyeHeightM + Math.min(altM, 4200);
       if (isXrPresenting) {
@@ -1501,6 +1700,7 @@ export function createMarsSurfaceExperience(
       terrainMat.opacity = 1;
       terrainMat.transparent = false;
       terrainMat.depthWrite = true;
+      terrainShaderUniforms.uEdgeFeatherActive.value = 0;
       entryGlowMesh.visible = false;
       parachuteGroup.visible = false;
       skyCrane.group.visible = false;
