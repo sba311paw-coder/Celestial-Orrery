@@ -345,7 +345,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
             id: 'moon',
             name: 'Luna',
             radiusScene: 0.28,
-            orbitRadiusScene: 2.35,
+            orbitRadiusScene: 2.99,
             orbitalPeriodDays: 27.32,
             rotationPeriodHours: 655.72,
             color: '#cbd5e1',

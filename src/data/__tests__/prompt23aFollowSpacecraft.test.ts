@@ -170,8 +170,8 @@ describe('Prompt 23a: camera stays locked on picked spacecraft, Hubble clear of 
       expect(overlay.getSpacecraftPosition('hubble', hPos)).toBe(true);
       expect(overlay.getSpacecraftPosition('tess', tPos)).toBe(true);
       expect(overlay.getSpacecraftPosition('kepler', kPos)).toBe(true);
-      // Hubble & TESS never overlap or sit next to each other
-      expect(hPos.distanceTo(tPos)).toBeGreaterThan(0.85);
+      // Hubble & TESS never overlap (23d places TESS perigee just outside Hubble's ring, radial gap ~0.16)
+      expect(hPos.distanceTo(tPos)).toBeGreaterThan(0.16);
       // Kepler heliocentric orbit stays clear of Hubble and TESS
       expect(hPos.distanceTo(kPos)).toBeGreaterThan(1.0);
       expect(tPos.distanceTo(kPos)).toBeGreaterThan(1.0);

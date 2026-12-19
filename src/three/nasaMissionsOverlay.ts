@@ -101,6 +101,7 @@ interface FleetCraftNode {
   };
   orbitPickPoints: THREE.Vector3[];
   orbitPickCandidate: SpacecraftOrbitLineCandidate;
+  orbitEcc: number;
   currentOrbitRadiusScene: number;
   phaseOffsetRad: number;
   calmAngleRad: number;
@@ -113,6 +114,35 @@ const ORBIT_RING_SEGMENTS = 96;
 export const CRAFT_TARGET_RADIUS = 0.85;
 /** Earth's atmosphere rim is 1.036 R; keep every planet orbiter's drawn inner edge strictly >= 1.08 R (Hubble real altitude ratio ~515/6371 = 1.081 R). */
 export const MIN_CRAFT_ATMOSPHERE_CLEARANCE_FACTOR = 1.08;
+
+export const HUBBLE_ORBIT_EARTH_RADII = 1.14;
+export const TESS_ORBIT_EARTH_RADII = 1.94;
+export const TESS_ORBIT_ECC = 0.34;
+export const LUNA_ORBIT_EARTH_RADII = 2.6;
+
+/**
+ * Shared Earth-system orbit radii derived from the single drawn Earth radius so
+ * Hubble < TESS perigee < TESS apogee ≈ Luna holds at every zoom and Earth scale.
+ */
+export function computeEarthOrbitRadii(drawnEarthRadius: number): {
+  hubbleRadius: number;
+  tessSemiMajor: number;
+  tessEcc: number;
+  tessPerigee: number;
+  tessApogee: number;
+  lunaRadius: number;
+} {
+  const r = Math.max(0.01, drawnEarthRadius);
+  const tessSemiMajor = r * TESS_ORBIT_EARTH_RADII;
+  return {
+    hubbleRadius: r * HUBBLE_ORBIT_EARTH_RADII,
+    tessSemiMajor,
+    tessEcc: TESS_ORBIT_ECC,
+    tessPerigee: tessSemiMajor * (1 - TESS_ORBIT_ECC),
+    tessApogee: tessSemiMajor * (1 + TESS_ORBIT_ECC),
+    lunaRadius: r * LUNA_ORBIT_EARTH_RADII,
+  };
+}
 
 /**
  * Clamps a planet-orbiting spacecraft's visual scale so its rendered inner edge
@@ -133,9 +163,9 @@ export function computeSafeCraftModelScale(params: {
     clearanceFactor = MIN_CRAFT_ATMOSPHERE_CLEARANCE_FACTOR,
     minScale = 0.08,
   } = params;
-  const maxSafeRadius = Math.max(0.05, craftOrbitRadiusScene - hostVisualRadius * clearanceFactor);
+  const maxSafeRadius = Math.max(0.02, craftOrbitRadiusScene - hostVisualRadius * clearanceFactor);
   const maxSafeScale = maxSafeRadius / CRAFT_TARGET_RADIUS;
-  return Math.max(minScale, Math.min(desiredScale, maxSafeScale));
+  return Math.min(Math.max(minScale, Math.min(desiredScale, maxSafeScale)), maxSafeScale);
 }
 
 export const KEPLER_LAUNCH_SIM_DAYS = 3353; // 7 March 2009 relative to J2000
@@ -381,7 +411,8 @@ function createPlaceholderCraft(id: NasaSpacecraftId): THREE.Group {
 
 function createUnitOrbitLoop(
   colorHex: string,
-  phaseSeed: number
+  phaseSeed: number,
+  ecc = 0
 ): {
   line: THREE.Line;
   material: THREE.ShaderMaterial;
@@ -391,9 +422,10 @@ function createUnitOrbitLoop(
   for (let i = 0; i <= ORBIT_RING_SEGMENTS; i++) {
     const t = i / ORBIT_RING_SEGMENTS;
     const a = t * Math.PI * 2;
-    pts[i * 3] = Math.cos(a);
+    const r = 1 - ecc * Math.cos(a);
+    pts[i * 3] = Math.cos(a) * r;
     pts[i * 3 + 1] = 0;
-    pts[i * 3 + 2] = Math.sin(a);
+    pts[i * 3 + 2] = Math.sin(a) * r;
     phases[i] = t;
   }
   const geo = new THREE.BufferGeometry();
@@ -463,9 +495,11 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     orbitGroup.rotation.x = baseRotX;
     orbitGroup.rotation.z = baseRotZ;
 
+    const orbitEcc = id === 'tess' ? TESS_ORBIT_ECC : 0;
     const { line: orbitLine, material: orbitMat } = createUnitOrbitLoop(
       asset.colorHex,
-      idx * 0.23
+      idx * 0.23,
+      orbitEcc
     );
     orbitGroup.add(orbitLine);
 
@@ -521,6 +555,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         worldPoints: orbitPickPoints,
         orbitalPeriodDays: asset.orbitalPeriodDays ?? 10,
       },
+      orbitEcc,
       currentOrbitRadiusScene: 1,
       phaseOffsetRad: id === 'tess' ? idx * 1.17 + 3.6 : idx * 1.17 + 0.45,
       calmAngleRad: id === 'tess' ? idx * 1.17 + 3.6 : idx * 1.17 + 0.45,
@@ -589,7 +624,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         const n = pts.length;
         for (let i = 0; i < n; i++) {
           const a = (i / n) * Math.PI * 2;
-          pts[i].set(Math.cos(a), 0, Math.sin(a)).applyMatrix4(node.orbitLine.matrixWorld);
+          const r = 1 - node.orbitEcc * Math.cos(a);
+          pts[i].set(Math.cos(a) * r, 0, Math.sin(a) * r).applyMatrix4(node.orbitLine.matrixWorld);
         }
         out.push(node.orbitPickCandidate);
       });
@@ -725,11 +761,22 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
           } else {
             // Planet / star orbiters: real NASA period when slowed/paused, calm readable marker when lapping >1/10s
             node.orbitGroup.position.copy(host.position);
-            const orbitR = host.visualRadius * (asset.orbitRadiusFactor ?? 1.6);
+            const earthRadii =
+              asset.hostId === 'earth' ? computeEarthOrbitRadii(host.visualRadius) : null;
+            const orbitR =
+              asset.id === 'hubble' && earthRadii
+                ? earthRadii.hubbleRadius
+                : asset.id === 'tess' && earthRadii
+                  ? earthRadii.tessSemiMajor
+                  : host.visualRadius * (asset.orbitRadiusFactor ?? 1.6);
             node.orbitLine.scale.setScalar(orbitR);
             craftPhase01 = ((ang / (Math.PI * 2)) % 1 + 1) % 1;
             const ecc =
-              asset.id === 'parker-solar-probe' ? 0.32 : asset.id === 'tess' ? 0.2 : 0.0;
+              asset.id === 'parker-solar-probe'
+                ? 0.32
+                : asset.id === 'tess'
+                  ? TESS_ORBIT_ECC
+                  : 0.0;
             const r = orbitR * (1 - ecc * Math.cos(ang));
             const dr = orbitR * ecc * Math.sin(ang);
             const dirSign = simSpeedDaysPerSec < 0 ? -1 : 1;

@@ -553,6 +553,7 @@ import { applyTriplanarRegolithToMaterial } from '../three/asteroidBeltSystem';
 import {
   buildNasaMissionsOverlay,
   BuiltNasaMissionsOverlay,
+  computeEarthOrbitRadii,
   isPointOccludedByPlanet,
   NasaFleetHostBodyState,
   PlanetOccluderSphere,
@@ -6462,17 +6463,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const bp = builtPlanets[i];
           const pid = bp.data.id;
           if (pid === 'earth' || pid === 'jupiter' || pid === 'saturn') {
+            const drawnHostR =
+              pid === 'earth'
+                ? bp.data.visualRadius * Math.max(bp.root.scale.x, bp.root.scale.z)
+                : bp.data.visualRadius;
             let entry = nasaFleetHosts[pid];
             if (!entry) {
               entry = {
                 position: bp.root.position,
-                visualRadius: bp.data.visualRadius,
+                visualRadius: drawnHostR,
                 orbitRadiusScene: bp.data.orbitRadiusScene,
               };
               nasaFleetHosts[pid] = entry;
             } else {
               entry.position = bp.root.position;
-              entry.visualRadius = bp.data.visualRadius;
+              entry.visualRadius = drawnHostR;
               entry.orbitRadiusScene = bp.data.orbitRadiusScene;
             }
           }
@@ -6528,7 +6533,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             earthEffectiveDays + 0.365,
             curSys.starMassSolar
           );
-          const lunaOrbitR = earthBuilt.data.moons?.[0]?.orbitRadiusScene ?? 2.35;
+          const lunaOrbitR = computeEarthOrbitRadii(
+            earthBuilt.data.visualRadius * Math.max(earthBuilt.root.scale.x, earthBuilt.root.scale.z)
+          ).lunaRadius;
           sunEarthLagrangeActive = sunEarthLagrangeOverlay.update(
             earthBuilt.root.position,
             earthAhead,
