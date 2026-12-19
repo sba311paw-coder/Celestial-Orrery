@@ -11502,7 +11502,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const craftAsset = NASA_SPACECRAFT_ASSETS[craftId];
         const isCraftSelected = curSelectedNasaSpacecraftId === craftId;
         const cand = _spacecraftPickCandidates.find((c) => c.id === craftId);
-        const radiusScene = cand?.radiusScene ?? Math.max(0.45, craftAsset.sceneScale * 0.72);
+        if (!cand) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+        const radiusScene = cand.radiusScene;
         const screenDiamPx = computeSpacecraftScreenDiameterPx(
           _nasaCraftPickVec,
           radiusScene,
@@ -11510,41 +11515,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           cw,
           ch
         );
-        const orbitInfo =
-          !isLagrangeCraft && nasaMissionsOverlay
-            ? nasaMissionsOverlay.getSpacecraftOrbitInfo(craftId, _craftOrbitHostPos)
-            : null;
-        const orbitRingDiamPx = orbitInfo
-          ? computeSpacecraftScreenDiameterPx(
-              _craftOrbitHostPos,
-              orbitInfo.orbitRadiusScene,
-              camera,
-              cw,
-              ch
-            )
-          : 0;
-        if (!isCraftSelected && screenDiamPx < 6 && orbitRingDiamPx < 34) {
+        if (!isCraftSelected && screenDiamPx < 6) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
         }
-        // When a craft orbits faster than ~0.5 laps/sec (e.g. Hubble at 5 d/s), anchor its
-        // clickable label steadily on the top rim of its orbit ring so users can click it easily.
-        const activeSimSpeed = propsRef.current.isPlaying
-          ? Math.abs(propsRef.current.timeScaleDaysPerSec)
-          : 0;
-        const lapsPerSec =
-          orbitInfo && orbitInfo.orbitalPeriodDays > 1e-4
-            ? activeSimSpeed / orbitInfo.orbitalPeriodDays
-            : 0;
-        const useSteadyOrbitAnchor = !isCraftSelected && Boolean(orbitInfo) && lapsPerSec >= 0.45;
-        const labelWorldX = useSteadyOrbitAnchor ? _craftOrbitHostPos.x : _nasaCraftPickVec.x;
-        const labelWorldY = useSteadyOrbitAnchor
-          ? _craftOrbitHostPos.y + (orbitInfo?.orbitRadiusScene ?? 1.0) * 1.0
-          : _nasaCraftPickVec.y + Math.min(0.18, Math.max(0.05, craftAsset.sceneScale * 0.25));
-        const labelWorldZ = useSteadyOrbitAnchor ? _craftOrbitHostPos.z : _nasaCraftPickVec.z;
+        const labelWorldX = _nasaCraftPickVec.x;
+        const labelWorldY =
+          _nasaCraftPickVec.y + Math.min(0.18, Math.max(0.05, craftAsset.sceneScale * 0.25));
+        const labelWorldZ = _nasaCraftPickVec.z;
 
-        const camTarget = useSteadyOrbitAnchor ? _craftOrbitHostPos : _nasaCraftPickVec;
+        const camTarget = _nasaCraftPickVec;
         if (
           !isCraftSelected &&
           isPointOccludedByPlanet(camera.position, camTarget, _planetOccluders)

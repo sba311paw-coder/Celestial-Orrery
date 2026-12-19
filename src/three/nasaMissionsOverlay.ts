@@ -753,15 +753,16 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
           }
         }
 
-        // Compute host-relative world offset directly from local pivot + orbitGroup rotation (avoids float shake)
-        node.orbitGroup.updateMatrixWorld();
+        // Read real world centre directly from craftPivot (includes orbitGroup tilt/scale/position & root transforms)
+        node.craftPivot.updateWorldMatrix(true, false);
+        node.craftPivot.getWorldPosition(node.worldPos);
+        node.orbitGroup.getWorldPosition(node.hostPos);
+        node.relPos.subVectors(node.worldPos, node.hostPos);
         node.currentOrbitRadiusScene = Math.abs(node.orbitLine.scale.x);
-        node.hostPos.copy(node.orbitGroup.position);
-        node.relPos.copy(node.craftPivot.position).applyQuaternion(node.orbitGroup.quaternion);
         if (!usedHorizons) {
-          node.velDir.applyQuaternion(node.orbitGroup.quaternion).normalize();
+          node.orbitGroup.getWorldQuaternion(_parentInvQuat);
+          node.velDir.applyQuaternion(_parentInvQuat).normalize();
         }
-        node.worldPos.addVectors(node.hostPos, node.relPos);
         _tmpWorld.copy(node.worldPos);
 
         // Realistic spacecraft attitude orientation (driven by simDays so paused / reduced-motion craft stay still)
