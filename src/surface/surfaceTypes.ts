@@ -4,7 +4,7 @@
  * (Mars, Venus, Titan, Earth, etc.) via declarative `SurfaceSiteSpec` entries.
  */
 
-export type SurfaceBodyId = 'moon' | 'mars';
+export type SurfaceBodyId = 'moon' | 'mars' | 'venus';
 
 export interface SurfaceSiteSpec {
   id: SurfaceBodyId;
@@ -118,6 +118,8 @@ export interface SurfaceWalkTelemetry {
   hasLightOverride?: boolean;
   /** Optional flag to show/hide stars toggle button (defaults true on Moon). */
   hasStarsToggle?: boolean;
+  /** Optional flag to hide Sun angle readout on thick overcast worlds (e.g., Venus). */
+  hideSunElevation?: boolean;
   /** Optional descent HUD header title. */
   descentTitle?: string;
   /** Optional ascent HUD header title. */

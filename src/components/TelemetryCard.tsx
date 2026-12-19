@@ -1255,7 +1255,17 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               system.id === 'solar' &&
               focusedBodyId === 'mars' &&
               !focusedMoonId;
-            if ((!onStartInteriorJourney || !interiorTarget) && !canLandOnMoon && !canLandOnMars) {
+            const canLandOnVenus =
+              Boolean(onStartSurfaceWalk) &&
+              system.id === 'solar' &&
+              focusedBodyId === 'venus' &&
+              !focusedMoonId;
+            if (
+              (!onStartInteriorJourney || !interiorTarget) &&
+              !canLandOnMoon &&
+              !canLandOnMars &&
+              !canLandOnVenus
+            ) {
               return null;
             }
             return (
@@ -1279,6 +1289,21 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     <Mountain className="w-3.5 h-3.5 text-orange-300" />
                     <span>Land on Mars</span>
                   </button>
+                )}
+                {canLandOnVenus && (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onStartSurfaceWalk?.('venus')}
+                      className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-500/65 bg-amber-600/20 hover:bg-amber-600/30 text-xs font-semibold text-amber-100 transition-colors cursor-pointer shadow-sm"
+                    >
+                      <Mountain className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Land on Venus</span>
+                    </button>
+                    <p className="text-[11px] leading-snug text-amber-200/85 px-0.5">
+                      No human could survive here: about 92 times Earth&apos;s air pressure and 465 °C. This is what the Venera landers saw.
+                    </p>
+                  </div>
                 )}
                 {onStartInteriorJourney && interiorTarget && (
                   <button

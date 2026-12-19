@@ -129,17 +129,20 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
   };
 
   const isMars = telemetry?.siteId === 'mars';
+  const isVenus = telemetry?.siteId === 'venus';
+  const isAtmospheric = isMars || isVenus;
   const isNightMode =
-    !isMars && Boolean(telemetry?.isLunarNight) && !Boolean(telemetry?.apollo11LightActive);
-  const showLightOverride = telemetry?.hasLightOverride ?? !isMars;
-  const showStarsToggle = telemetry?.hasStarsToggle ?? !isMars;
-  const showEarthPhase = !(telemetry?.hideEarthPhase ?? isMars);
+    !isAtmospheric && Boolean(telemetry?.isLunarNight) && !Boolean(telemetry?.apollo11LightActive);
+  const showLightOverride = telemetry?.hasLightOverride ?? !isAtmospheric;
+  const showStarsToggle = telemetry?.hasStarsToggle ?? !isAtmospheric;
+  const showEarthPhase = !(telemetry?.hideEarthPhase ?? isAtmospheric);
+  const showSunElevation = !telemetry?.hideSunElevation;
   const hardwareLabel = telemetry?.hardwareLabel ?? 'Lander';
   const baseAttr = telemetry?.attributionLine ?? TRANQUILITY_BASE_ATTRIBUTION;
-  const craterAttr = isMars
+  const craterAttr = isAtmospheric
     ? telemetry?.craterAttributionLine ?? ''
     : telemetry?.craterAttributionLine ?? TRANQUILITY_BASE_CRATERS_ATTRIBUTION;
-  const mapAttr = isMars
+  const mapAttr = isAtmospheric
     ? telemetry?.mapAttributionLine ?? ''
     : telemetry?.mapAttributionLine ?? NASA_MOON_MAP_ATTRIBUTION;
   const descentTitle =
@@ -154,7 +157,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
         {isDescending || isAscending ? (
           <div
             role="region"
-            aria-label={isMars ? 'Mars entry and descent telemetry' : 'Lunar powered descent telemetry'}
+            aria-label={
+              isVenus
+                ? 'Venus entry and descent telemetry'
+                : isMars
+                ? 'Mars entry and descent telemetry'
+                : 'Lunar powered descent telemetry'
+            }
             className="pointer-events-auto w-full max-w-2xl rounded-xl border border-slate-700/90 bg-[#070d1b]/95 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-2xl text-slate-100"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -262,7 +271,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
         ) : (
           <div
             role="region"
-            aria-label={isMars ? 'Mars surface exploration telemetry' : 'Lunar surface exploration telemetry'}
+            aria-label={
+              isVenus
+                ? 'Venus surface exploration telemetry'
+                : isMars
+                ? 'Mars surface exploration telemetry'
+                : 'Lunar surface exploration telemetry'
+            }
             className="pointer-events-auto w-full max-w-5xl rounded-xl border border-slate-700/85 bg-[#070d1b]/92 px-3 py-2 shadow-2xl text-slate-100 flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs font-mono-tabular min-w-0">
@@ -277,7 +292,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
               </span>
               <span className="text-slate-600">·</span>
               <span className="text-slate-200">
-                {isMars ? `${hardwareLabel}:` : 'Lander:'}{' '}
+                {isAtmospheric ? `${hardwareLabel}:` : 'Lander:'}{' '}
                 <span className="text-white font-semibold">
                   {(telemetry?.landerDistanceM ?? 9.2).toFixed(1)} m
                 </span>
@@ -294,17 +309,26 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 <span className="text-slate-200">
                   Walked <span className="text-white font-semibold">{(telemetry?.distanceWalkedM ?? 0).toFixed(1)} m</span>
                 </span>
-                <span className="text-slate-600">·</span>
-                <span className="text-slate-200">
-                  Sun{' '}
-                  <span className="text-white font-semibold">
-                    {!isMars && telemetry?.apollo11LightActive
-                      ? `${(telemetry.sunElevationDeg ?? 10).toFixed(1)}° E (Apollo 11)`
-                      : !isNightMode
-                      ? `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}°`
-                      : `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}° (Lunar night · Earthshine)`}
-                  </span>
-                </span>
+                {showSunElevation ? (
+                  <>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-200">
+                      Sun{' '}
+                      <span className="text-white font-semibold">
+                        {!isAtmospheric && telemetry?.apollo11LightActive
+                          ? `${(telemetry.sunElevationDeg ?? 10).toFixed(1)}° E (Apollo 11)`
+                          : !isNightMode
+                          ? `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}°`
+                          : `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}° (Lunar night · Earthshine)`}
+                      </span>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-amber-200/85">Overcast · no Sun visible</span>
+                  </>
+                )}
                 {showEarthPhase && (
                   <>
                     <span className="hidden md:inline text-slate-600">·</span>

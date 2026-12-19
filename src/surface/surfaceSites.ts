@@ -74,9 +74,49 @@ export const JEZERO_SITE: SurfaceSiteSpec = {
   ascentTitle: 'Returning to Mars Orbit',
 };
 
+export const VENERA13_ATTRIBUTION =
+  'Ground style from Venera 13 photos; terrain shape is illustrative.';
+
+export const NASA_VENUS_MAP_ATTRIBUTION =
+  'Venus global map: NASA / JPL Magellan.';
+
+export const VENERA13_SITE: SurfaceSiteSpec = {
+  id: 'venus',
+  bodyName: 'Venus',
+  siteName: 'Phoebe Regio (Venera 13)',
+  missionName: 'Venera 13',
+  landingDateLabel: '1 March 1982',
+  latDeg: -7.5,
+  lonDeg: 303.0,
+  bodyRadiusM: 6_051_800,
+  gravityMs2: 8.87,
+  eyeHeightM: 1.7,
+  albedo: 0.06,
+  patchSizeM: 9600,
+  walkableRadiusM: 2200,
+  orbitAltitudeM: 120_000,
+  descentDurationSec: 40,
+  blendAltitudeM: 4_500,
+  skyColorHex: 0xb6691e,
+  skyZenithHex: 0x7c4311,
+  skyHorizonHex: 0xc97622,
+  fogColorHex: 0xba6b1d,
+  fogDensity: 0.00115,
+  groundBaseHex: 0x3a322b,
+  hasAtmosphere: true,
+  globalMapUrl: '/nasa/maps/venus.jpg',
+  attributionLine: VENERA13_ATTRIBUTION,
+  globalMapAttributionLine: NASA_VENUS_MAP_ATTRIBUTION,
+  hardwareLabel: 'Lander',
+  surfaceNotice: VENERA13_ATTRIBUTION,
+  descentTitle: 'Venera 13 Entry · Venus',
+  ascentTitle: 'Returning to Venus Orbit',
+};
+
 export const SURFACE_SITES: Readonly<Record<SurfaceBodyId, SurfaceSiteSpec>> = {
   moon: TRANQUILITY_BASE_SITE,
   mars: JEZERO_SITE,
+  venus: VENERA13_SITE,
 };
 
 export function getSurfaceSiteSpec(id: SurfaceBodyId): SurfaceSiteSpec {
