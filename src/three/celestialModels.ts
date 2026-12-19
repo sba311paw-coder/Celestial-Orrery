@@ -1043,6 +1043,40 @@ export function buildPlanetGroup(
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
+    if (body.id === 'earth' || body.textureType === 'earth') {
+      cloudMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uStarWorldPos = planetShadowUniforms.uStarWorldPos;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             varying vec3 vCloudWorldPos;
+             varying vec3 vCloudWorldNormal;`
+          )
+          .replace(
+            '#include <worldpos_vertex>',
+            `#include <worldpos_vertex>
+             vCloudWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+             vCloudWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             uniform vec3 uStarWorldPos;
+             varying vec3 vCloudWorldPos;
+             varying vec3 vCloudWorldNormal;`
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `float cloudSunFacing = dot(normalize(vCloudWorldNormal), normalize(uStarWorldPos - vCloudWorldPos));
+             float cloudDayFactor = mix(0.03, 1.0, smoothstep(-0.12, 0.12, cloudSunFacing));
+             outgoingLight *= cloudDayFactor;
+             #include <opaque_fragment>`
+          );
+      };
+      cloudMat.customProgramCacheKey = () => 'earth-sun-lit-clouds';
+    }
     cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.018, 48, 36), cloudMat);
     cloudMesh.scale.y = oblateY;
     cloudMesh.renderOrder = PLANET_SURFACE_RENDER_ORDER + 1;
