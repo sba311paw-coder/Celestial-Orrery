@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { StarSystemData } from '../../data/systems';
 import {
   formatCoordinatesLabel,
@@ -22,7 +23,95 @@ const EARTH_SUN_ANGULAR_DIAMETER_DEG = 0.533;
 const MARS_ROVER_POS = { x: -3.2, z: 2.0, exclusionRadiusM: 2.3 };
 const MARS_HELI_POS = { x: 3.1, z: 4.0, exclusionRadiusM: 0.9 };
 const SPAWN_POS = { x: 0, z: 9.5 };
-const MARS_ROCK_BASE_SINK_FRAC = 0.25;
+const MARS_ROCK_BASE_SINK_FRAC = 0.22;
+export const MARS_ROCK_VARIANT_COUNT = 3;
+
+/**
+ * Samples realistic Jezero Crater rock diameter (meters) from u in [0, 1]:
+ * - ~62% small pebbles (0.05 – 0.20 m)
+ * - ~28% mid-sized stones (0.20 – 0.60 m)
+ * - ~10% boulders (0.60 – 1.05 m)
+ */
+export function sampleMarsRockDiameterM(u: number): number {
+  const t = clamp(u, 0, 1);
+  if (t < 0.62) {
+    return 0.05 + (t / 0.62) * 0.15;
+  }
+  if (t < 0.9) {
+    return 0.2 + ((t - 0.62) / 0.28) * 0.4;
+  }
+  return 0.6 + ((t - 0.9) / 0.1) * 0.45;
+}
+
+/**
+ * Builds one of 3 smooth, indexed Jezero sedimentary/rounded rock geometries.
+ * Strips flat normals/UVs before BufferGeometryUtils.mergeVertices so shared corners
+ * move together under smooth positional noise (no cracked shards or flat facets).
+ */
+export function buildMarsRockGeometry(variantIndex: number): THREE.BufferGeometry {
+  const v = ((variantIndex % MARS_ROCK_VARIANT_COUNT) + MARS_ROCK_VARIANT_COUNT) % MARS_ROCK_VARIANT_COUNT;
+  const raw = new THREE.IcosahedronGeometry(0.5, 2);
+  raw.deleteAttribute('normal');
+  raw.deleteAttribute('uv');
+  const geo = mergeVertices(raw, 1e-4);
+  raw.dispose();
+
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const phaseA = v * 2.13 + 0.35;
+  const phaseB = v * 3.07 + 1.15;
+  const aspectX = [1.14, 1.32, 0.96][v];
+  const aspectY = [0.64, 0.50, 0.78][v];
+  const aspectZ = [0.96, 1.08, 1.18][v];
+
+  // Subtle dusty top / darker underside palette (multiplied by per-instance tint)
+  const topDust = new THREE.Color(0xc4b6aa);
+  const midRock = new THREE.Color(0x9a897e);
+  const baseDark = new THREE.Color(0x524139);
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const len = Math.hypot(x, y, z) || 1;
+    const ux = x / len;
+    const uy = y / len;
+    const uz = z / len;
+
+    // Smooth continuous positional noise + gentle sedimentary layering bands
+    const n1 = Math.sin(ux * 2.6 + phaseA) * Math.cos(uy * 2.3 - phaseB) * Math.sin(uz * 2.5 + 0.6);
+    const n2 = Math.cos(ux * 4.9 - uz * 3.8 + phaseB) * Math.sin(uy * 4.2 + phaseA);
+    const strata = Math.sin(uy * 9.5 + phaseA * 0.7) * 0.032;
+    const disp = 1.0 + n1 * 0.16 + n2 * 0.07 + strata;
+
+    let px = x * disp * aspectX;
+    let py = y * disp * aspectY;
+    let pz = z * disp * aspectZ;
+
+    // Gently flatten the underside so each stone rests naturally in sand
+    const basePlane = -0.15 * aspectY;
+    if (py < basePlane) {
+      py = basePlane + (py - basePlane) * 0.38;
+    }
+
+    pos.setXYZ(i, px, py, pz);
+
+    // Lighter dusty ochre-grey top, darker shadowed bottom
+    const hT = clamp((uy + 1) * 0.5, 0, 1);
+    cTmp.copy(baseDark).lerp(midRock, smoothstep(0.05, 0.52, hT));
+    cTmp.lerp(topDust, smoothstep(0.55, 0.96, hT));
+    colors[i * 3] = cTmp.r;
+    colors[i * 3 + 1] = cTmp.g;
+    colors[i * 3 + 2] = cTmp.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  return geo;
+}
+
 const MARS_LOOK_SENSITIVITY_RAD = 0.0032;
 const MARS_KEY_TURN_RATE_RAD_S = 1.45;
 const MARS_KEY_LOOK_RATE_RAD_S = 1.15;
@@ -872,82 +961,100 @@ export function createMarsSurfaceExperience(
   terrainMesh.receiveShadow = true;
   scene.add(terrainMesh);
 
-  // Instanced loose sedimentary & basaltic rocks scattered around Jezero
-  const rockGeo = new THREE.DodecahedronGeometry(0.42, 1);
-  const rPos = rockGeo.attributes.position as THREE.BufferAttribute;
-  const rRand = createSeededRandom(4242);
-  for (let i = 0; i < rPos.count; i++) {
-    const rx = rPos.getX(i);
-    const ry = rPos.getY(i);
-    const rz = rPos.getZ(i);
-    const jitter = 0.8 + rRand() * 0.36;
-    // Slightly flatten bottom-heavy angular rocks
-    rPos.setXYZ(i, rx * jitter * 1.15, ry * jitter * 0.68, rz * jitter * 1.08);
+  // Instanced smooth, rounded dusty Jezero stones & pebbles across 3 shared indexed shapes
+  const rockGeos: THREE.BufferGeometry[] = [];
+  const rockMinYs: number[] = [];
+  const rockHeights: number[] = [];
+  const rockHalfSpans: number[] = [];
+  for (let v = 0; v < MARS_ROCK_VARIANT_COUNT; v++) {
+    const rg = buildMarsRockGeometry(v);
+    const bb = rg.boundingBox!;
+    rockGeos.push(rg);
+    rockMinYs.push(bb.min.y);
+    rockHeights.push(bb.max.y - bb.min.y);
+    rockHalfSpans.push(Math.max(Math.abs(bb.min.x), Math.abs(bb.max.x), Math.abs(bb.min.z), Math.abs(bb.max.z)));
+    disposables.push(rg);
   }
-  rockGeo.computeVertexNormals();
 
   const rockMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.9,
-    metalness: 0.04,
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.0,
   });
-  disposables.push(rockGeo, rockMat);
+  disposables.push(rockMat);
 
   const rockCount = options.isSoftwareGl ? 120 : 220;
-  const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
-  rockMesh.castShadow = !options.isSoftwareGl;
-  rockMesh.receiveShadow = true;
+  const variantMatrices: THREE.Matrix4[][] = Array.from({ length: MARS_ROCK_VARIANT_COUNT }, () => []);
+  const variantColors: THREE.Color[][] = Array.from({ length: MARS_ROCK_VARIANT_COUNT }, () => []);
   const dummy = new THREE.Object3D();
-  const rockColor = new THREE.Color();
   const scatterRand = createSeededRandom(1844577451);
+  const marsRockTints = [0x9e6f52, 0x8c5e44, 0x7a4f38, 0xb08060, 0x6b4a3a];
   let placed = 0;
   let attempts = 0;
-  while (placed < rockCount && attempts < rockCount * 12) {
+  while (placed < rockCount && attempts < rockCount * 14) {
     attempts++;
-    const dist = 4.2 + Math.pow(scatterRand(), 1.65) * 145;
+    // Keep foreground pebbles & stones clearly visible around rover/astronaut
+    const dist = 2.8 + Math.pow(scatterRand(), 1.9) * 130;
     const angle = scatterRand() * Math.PI * 2;
     const rx = Math.cos(angle) * dist;
     const rz = Math.sin(angle) * dist;
     // Keep clear of rover, helicopter, and spawn point
     if (
-      Math.hypot(rx - MARS_ROVER_POS.x, rz - MARS_ROVER_POS.z) < 3.6 ||
-      Math.hypot(rx - MARS_HELI_POS.x, rz - MARS_HELI_POS.z) < 2.2 ||
-      Math.hypot(rx - SPAWN_POS.x, rz - SPAWN_POS.z) < 2.6
+      Math.hypot(rx - MARS_ROVER_POS.x, rz - MARS_ROVER_POS.z) < 3.4 ||
+      Math.hypot(rx - MARS_HELI_POS.x, rz - MARS_HELI_POS.z) < 2.0 ||
+      Math.hypot(rx - SPAWN_POS.x, rz - SPAWN_POS.z) < 2.0
     ) {
       continue;
     }
-    const scale = 0.25 + Math.pow(scatterRand(), 2.2) * 2.15;
-    const gy = marsGroundHeightAt(rx, rz);
-    dummy.position.set(rx, gy + scale * 0.28 * (1 - MARS_ROCK_BASE_SINK_FRAC * 2), rz);
-    dummy.rotation.set(
-      (scatterRand() - 0.5) * 0.35,
-      scatterRand() * Math.PI * 2,
-      (scatterRand() - 0.5) * 0.35
-    );
-    dummy.scale.set(
-      scale * (0.85 + scatterRand() * 0.45),
-      scale * (0.55 + scatterRand() * 0.5),
-      scale * (0.85 + scatterRand() * 0.45)
-    );
-    dummy.updateMatrix();
-    rockMesh.setMatrixAt(placed, dummy.matrix);
 
-    // Subtle dusty ochre to dark basalt tint variation
-    const tone = scatterRand();
-    if (tone < 0.3) {
-      rockColor.setHex(0x4b3b34);
-    } else if (tone < 0.7) {
-      rockColor.setHex(0x88573f);
-    } else {
-      rockColor.setHex(0xa87150);
-    }
-    rockMesh.setColorAt(placed, rockColor);
+    const vIdx = placed % MARS_ROCK_VARIANT_COUNT;
+    const targetDiam = sampleMarsRockDiameterM(scatterRand());
+    const sx = targetDiam * (0.88 + scatterRand() * 0.28);
+    const sy = targetDiam * (0.76 + scatterRand() * 0.34);
+    const sz = targetDiam * (0.88 + scatterRand() * 0.28);
+    const tiltX = (scatterRand() - 0.5) * 0.26;
+    const tiltZ = (scatterRand() - 0.5) * 0.26;
+
+    const gy = marsGroundHeightAt(rx, rz);
+    const localMinY = rockMinYs[vIdx];
+    const rockHeightM = rockHeights[vIdx] * sy;
+    const tiltDropM = Math.max(Math.abs(tiltX), Math.abs(tiltZ)) * rockHalfSpans[vIdx] * Math.max(sx, sz);
+    // Sink rock firmly into the red sand so base stays at or below ground even when tilted
+    const posY = gy - localMinY * sy - rockHeightM * MARS_ROCK_BASE_SINK_FRAC - tiltDropM * 0.5;
+
+    dummy.position.set(rx, posY, rz);
+    dummy.rotation.set(tiltX, scatterRand() * Math.PI * 2, tiltZ);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+
+    variantMatrices[vIdx].push(dummy.matrix.clone());
+    const baseTint = marsRockTints[Math.floor(scatterRand() * marsRockTints.length)];
+    const tint = new THREE.Color(baseTint);
+    tint.offsetHSL(
+      (scatterRand() - 0.5) * 0.02,
+      (scatterRand() - 0.5) * 0.06,
+      (scatterRand() - 0.5) * 0.07
+    );
+    variantColors[vIdx].push(tint);
     placed++;
   }
-  rockMesh.count = placed;
-  rockMesh.instanceMatrix.needsUpdate = true;
-  if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
-  scene.add(rockMesh);
+
+  for (let v = 0; v < MARS_ROCK_VARIANT_COUNT; v++) {
+    const mats = variantMatrices[v];
+    if (mats.length === 0) continue;
+    const mesh = new THREE.InstancedMesh(rockGeos[v], rockMat, mats.length);
+    mesh.name = `mars_rocks_variant_${v}`;
+    mesh.castShadow = !options.isSoftwareGl;
+    mesh.receiveShadow = true;
+    for (let i = 0; i < mats.length; i++) {
+      mesh.setMatrixAt(i, mats[i]);
+      mesh.setColorAt(i, variantColors[v][i]);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    scene.add(mesh);
+  }
 
   // Perseverance rover & Ingenuity helicopter placed a few meters ahead of spawn
   const roverGroundY = marsGroundHeightAt(MARS_ROVER_POS.x, MARS_ROVER_POS.z);
