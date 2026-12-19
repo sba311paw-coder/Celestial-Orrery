@@ -8,6 +8,53 @@ export const EARTH_RADIUS_KM = 6371.0;
 export const EARTH_MOON_MEAN_DISTANCE_KM = 384400.0;
 export const EARTH_SURFACE_GRAVITY_MS2 = 9.80665;
 export const MOON_SURFACE_GRAVITY_MS2 = 1.62;
+export const J2000_EPOCH_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+/** Apollo 11 first step on the Moon: ~02:56 UTC on 21 July 1969. */
+export const APOLLO11_FIRST_STEP_UTC_MS = Date.UTC(1969, 6, 21, 2, 56, 0);
+export const APOLLO11_FIRST_STEP_SIM_DAYS =
+  (APOLLO11_FIRST_STEP_UTC_MS - J2000_EPOCH_UTC_MS) / 86_400_000;
+
+/**
+ * Computes real lunar & opposite Earth illuminated fraction at any UTC timestamp
+ * using Meeus Ch. 47/48 mean elongation and equation of center (zero external libs).
+ */
+export function computeRealEarthLitFractionAtUtcMs(utcMs: number): number {
+  const daysFromJ2000 = (utcMs - J2000_EPOCH_UTC_MS) / 86_400_000;
+  const t = daysFromJ2000 / 36_525;
+  const normDeg = (deg: number) => ((deg % 360) + 360) % 360;
+  const dDeg = normDeg(297.8501921 + 445_267.1114034 * t);
+  const mDeg = normDeg(357.5291092 + 35_999.0502909 * t);
+  const mpDeg = normDeg(134.9633964 + 477_198.8675055 * t);
+  const phaseAngleDeg =
+    180 -
+    dDeg -
+    6.289 * Math.sin(mpDeg * DEG_TO_RAD) +
+    2.1 * Math.sin(mDeg * DEG_TO_RAD) -
+    1.274 * Math.sin((2 * dDeg - mpDeg) * DEG_TO_RAD) -
+    0.658 * Math.sin(2 * dDeg * DEG_TO_RAD);
+  const moonLit = clamp((1 + Math.cos(phaseAngleDeg * DEG_TO_RAD)) * 0.5, 0, 1);
+  return clamp(1 - moonLit, 0, 1);
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Formats the date label shown in SurfaceWalkHud so it always matches the sky actually rendered. */
+export function formatSurfaceSkyDateLabel(
+  simDays: number,
+  apollo11LightActive: boolean,
+  apolloDateLabel: string
+): string {
+  if (apollo11LightActive) {
+    return apolloDateLabel;
+  }
+  const dt = new Date(J2000_EPOCH_UTC_MS + simDays * 86_400_000);
+  const day = dt.getUTCDate();
+  const mon = SHORT_MONTHS[dt.getUTCMonth()] ?? 'Jan';
+  const yr = dt.getUTCFullYear();
+  const hh = String(dt.getUTCHours()).padStart(2, '0');
+  const mm = String(dt.getUTCMinutes()).padStart(2, '0');
+  return `${day} ${mon} ${yr} · ${hh}:${mm} UTC`;
+}
 
 export interface Vec3Tuple {
   x: number;

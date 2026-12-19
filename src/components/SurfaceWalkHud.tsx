@@ -262,7 +262,9 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 className="surface-compact-extra contents"
               >
                 <span className="text-slate-600">·</span>
-                <span className="text-amber-200">{telemetry?.landingDateLabel ?? '20 July 1969'}</span>
+                <span className="text-amber-200">
+                  {telemetry?.landingDateLabel ?? (telemetry?.apollo11LightActive ? '20 July 1969' : 'Live sky')}
+                </span>
                 <span className="text-slate-600">·</span>
                 <span className="text-slate-200">
                   Walked <span className="text-white font-semibold">{(telemetry?.distanceWalkedM ?? 0).toFixed(1)} m</span>
@@ -272,7 +274,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   Sun{' '}
                   <span className="text-white font-semibold">
                     {telemetry?.apollo11LightActive
-                      ? '10.0° E (Apollo 11)'
+                      ? `${(telemetry.sunElevationDeg ?? 10).toFixed(1)}° E (Apollo 11)`
                       : !isNightMode
                       ? `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}°`
                       : `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}° (Lunar night · Earthshine)`}

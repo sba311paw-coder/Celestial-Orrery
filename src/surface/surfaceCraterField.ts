@@ -16,6 +16,14 @@ export interface LunarCraterSpec {
   rimWidthM: number;
   /** Slight ellipticity / floor flatness factor */
   floorFlatness: number;
+  /** 0 = fresh crisp rim, 1 = old eroded soft bowl */
+  age?: number;
+  /** Gaussian exponent controlling outer rim roll-off sharpness */
+  rimSharpness?: number;
+  /** Major/minor axis ratio (~0.80–1.22) for slightly oval craters */
+  ellipticity?: number;
+  /** Orientation angle in radians for oval craters */
+  angleRad?: number;
 }
 
 export interface SurfaceTerrainField {
@@ -138,44 +146,59 @@ export function generateLunarCraterCatalog(patchHalfExtentM: number): LunarCrate
       const distSq =
         minDistM * minDistM + rng() * (maxDistM * maxDistM - minDistM * minDistM);
       const dist = Math.sqrt(distSq);
-      const x = Math.cos(angle) * dist;
-      const z = Math.sin(angle) * dist;
+      const rawX = Math.cos(angle) * dist;
+      const rawZ = Math.sin(angle) * dist;
+      // Gentle non-uniform clustering so craters form natural groups & occasional overlaps
+      const clusterAngle = Math.floor(rng() * 5) * 1.2566 + 0.3;
+      const pull = rng() < 0.38 ? 0.12 + rng() * 0.18 : 0;
+      const cx = rawX + Math.cos(clusterAngle) * radiusM * pull * 4.5;
+      const cz = rawZ + Math.sin(clusterAngle) * radiusM * pull * 4.5;
 
       // Keep landing pad clear within 7.5 m of LM origin, plus Flag, EASEP, & astronaut spawn
-      if (dist < radiusM + 7.5) continue;
-      if (Math.hypot(x + 6.8, z + 4.2) < radiusM + 2.4) continue;
-      if (Math.hypot(x + 15.0, z - 11.2) < radiusM + 3.2) continue;
-      if (Math.hypot(x, z - 11.5) < radiusM + 2.2) continue;
+      if (Math.hypot(cx, cz) < radiusM + 7.5) continue;
+      if (Math.hypot(cx + 6.8, cz + 4.2) < radiusM + 2.4) continue;
+      if (Math.hypot(cx + 15.0, cz - 11.2) < radiusM + 3.2) continue;
+      if (Math.hypot(cx, cz - 11.5) < radiusM + 2.2) continue;
 
       // Preserve Little West (~60 m E) and West Crater (~400 m E) shapes cleanly
-      if (radiusM > 2.5 && Math.hypot(x - littleWest.x, z - littleWest.z) < radiusM + littleWest.radiusM * 0.92) {
+      if (radiusM > 2.5 && Math.hypot(cx - littleWest.x, cz - littleWest.z) < radiusM + littleWest.radiusM * 0.92) {
         continue;
       }
-      if (radiusM > 8.0 && Math.hypot(x - westCrater.x, z - westCrater.z) < radiusM + westCrater.radiusM * 0.85) {
+      if (radiusM > 8.0 && Math.hypot(cx - westCrater.x, cz - westCrater.z) < radiusM + westCrater.radiusM * 0.85) {
         continue;
       }
 
-      const freshness = 0.62 + rng() * 0.38;
-      const depthM = radiusM * 0.36 * freshness;
-      const rimHeightM = radiusM * 0.078 * freshness;
-      const rimWidthM = Math.max(1.1, radiusM * 0.46);
+      // Skewed age distribution: most craters old and soft, a minority fresh with crisp rims
+      const age = Math.pow(rng(), 0.52);
+      const freshness = 1 - age * 0.72;
+      const depthJitter = 0.72 + rng() * 0.62;
+      const depthM = radiusM * (0.12 + 0.30 * freshness) * depthJitter;
+      const rimHeightM = radiusM * (0.012 + 0.088 * freshness * freshness) * (0.78 + rng() * 0.48);
+      const rimWidthM = Math.max(0.85, radiusM * (0.32 + 0.60 * age));
+      const rimSharpness = 1.05 + freshness * 2.85;
+      const ellipticity = rng() < 0.52 ? 0.8 + rng() * 0.44 : 1.0;
+      const angleRad = rng() * Math.PI;
 
       craters.push({
-        x,
-        z,
+        x: cx,
+        z: cz,
         radiusM,
         depthM,
         rimHeightM,
         rimWidthM,
-        floorFlatness: 0.14 + rng() * 0.2,
+        floorFlatness: 0.1 + rng() * 0.28,
+        age,
+        rimSharpness,
+        ellipticity,
+        angleRad,
       });
     }
   };
 
-  // Near-field dense small craters (0.75 m - 6.5 m radius within 180 m -> sharp 1.5 m - 13 m craters!)
-  addPowerLawTier(150, 0.75, 6.5, 180, 8.5, 2.05);
-  // Mid-field 5 m - 22 m radius craters (10 m - 44 m diameter) around 32 - 480 m
-  addPowerLawTier(75, 5.0, 22.0, 480, 32, 2.05);
+  // Near-field dense small craters (0.45 m - 6.8 m radius within 180 m -> wide variety of sizes & ages!)
+  addPowerLawTier(175, 0.45, 6.8, 180, 8.2, 2.05);
+  // Mid-field 4.5 m - 22 m radius craters (9 m - 44 m diameter) around 32 - 480 m
+  addPowerLawTier(75, 4.5, 22.0, 480, 32, 2.05);
   // Outer horizon mare craters (22 m - 185 m radius)
   addPowerLawTier(65, 22.0, 185.0, Math.max(1500, patchHalfExtentM - 150), 240, 2.05);
 
@@ -183,22 +206,32 @@ export function generateLunarCraterCatalog(patchHalfExtentM: number): LunarCrate
 }
 
 function evalCraterHeight(crater: LunarCraterSpec, dx: number, dz: number): number {
-  const outerBound = crater.radiusM + crater.rimWidthM * 1.65;
+  const outerBound = (crater.radiusM + crater.rimWidthM * 1.65) * 1.25;
   const distSq = dx * dx + dz * dz;
   if (distSq >= outerBound * outerBound) return 0;
 
-  const r = Math.sqrt(distSq);
-  const normR = r / crater.radiusM;
+  let effDist = Math.sqrt(distSq);
+  const ellip = crater.ellipticity;
+  if (ellip !== undefined && ellip !== 1) {
+    const ang = crater.angleRad ?? 0;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    const lx = (dx * ca + dz * sa) / ellip;
+    const lz = (-dx * sa + dz * ca) * ellip;
+    effDist = Math.hypot(lx, lz);
+  }
+  const normR = effDist / crater.radiusM;
+  const rimStart = crater.age !== undefined ? 0.68 + (1 - crater.age) * 0.14 : 0.75;
 
   if (normR < 1.0) {
     const t = Math.max(0, (normR - crater.floorFlatness) / (1 - crater.floorFlatness));
     const bowl = -crater.depthM * (1 - t * t);
-    const rimBlend = smoothstep(0.75, 1.0, normR) * crater.rimHeightM;
+    const rimBlend = smoothstep(rimStart, 1.0, normR) * crater.rimHeightM;
     return bowl + rimBlend;
   }
 
-  const rimDist = (r - crater.radiusM) / crater.rimWidthM;
-  return crater.rimHeightM * Math.exp(-rimDist * rimDist * 2.2);
+  const rimDist = (effDist - crater.radiusM) / crater.rimWidthM;
+  return crater.rimHeightM * Math.exp(-rimDist * rimDist * (crater.rimSharpness ?? 2.2));
 }
 
 /**
@@ -303,19 +336,27 @@ export function createLunarTerrainField(
     let dark = 0;
     for (let i = 0; i < craters.length; i++) {
       const c = craters[i];
-      const maxR = c.radiusM + c.rimWidthM * 1.25;
+      const maxR = (c.radiusM + c.rimWidthM * 1.25) * 1.25;
       const dx = x - c.x;
       const dz = z - c.z;
       const dSq = dx * dx + dz * dz;
       if (dSq >= maxR * maxR) continue;
-      const r = Math.sqrt(dSq);
+      let r = Math.sqrt(dSq);
+      const ellip = c.ellipticity;
+      if (ellip !== undefined && ellip !== 1) {
+        const ang = c.angleRad ?? 0;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        r = Math.hypot((dx * ca + dz * sa) / ellip, (-dx * sa + dz * ca) * ellip);
+      }
       const norm = r / c.radiusM;
       const rimRatio = (r - c.radiusM) / Math.max(0.8, c.rimWidthM);
-      // Bowls slightly darker & fresh rim ejecta noticeably darker than undisturbed mare dust
+      const freshWeight = 1 - (c.age ?? 0.35) * 0.58;
+      // Bowls slightly darker & fresh rim ejecta noticeably darker than old worn mare dust
       const w =
-        norm < 1.0
+        (norm < 1.0
           ? 0.24 * (1 - norm * 0.55)
-          : 0.28 * Math.exp(-rimRatio * rimRatio * 2.4);
+          : 0.28 * Math.exp(-rimRatio * rimRatio * (c.rimSharpness ?? 2.4))) * freshWeight;
       if (w > dark) dark = w;
     }
     return Math.min(0.35, dark);

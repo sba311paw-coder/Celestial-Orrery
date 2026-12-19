@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { StarSystemData } from '../../data/systems';
 import {
+  APOLLO11_FIRST_STEP_SIM_DAYS,
+  APOLLO11_FIRST_STEP_UTC_MS,
   computeLunarSurfaceSkyState,
+  computeRealEarthLitFractionAtUtcMs,
+  formatSurfaceSkyDateLabel,
   LunarSurfaceSkyState,
 } from '../../surface/surfaceAstronomy';
 import {
@@ -42,6 +46,14 @@ export const LUNAR_MAX_PITCH_RAD = 1.42;
 export const DETAIL_FADE_START_M = 5_000;
 export const DETAIL_FADE_END_M = 350;
 export const LUNAR_MARE_BASE_COLOR_HEX = 0x666664;
+export const LUNAR_ROCK_BASE_COLOR_HEX = 0x62615d;
+export const LUNAR_ROCK_BASE_SINK_FRAC = 0.075;
+export const LUNAR_ROCK_RING_SCALE_MULT = 1.18;
+export const LUNAR_ROCK_RING_MIN_SCALE = 0.45;
+export const LUNAR_ROCK_RING_COLOR_HEX = 0x5d5c59;
+export const LUNAR_ROCK_RING_DAY_OPACITY = 0.16;
+export const LUNAR_ROCK_RING_NIGHT_OPACITY = 0.06;
+export const LUNAR_ROCK_VARIANT_COUNT = 4;
 export const LUNAR_MARE_TONE_LINEAR: readonly [number, number, number] = [0.129, 0.129, 0.124];
 export const TERRAIN_EDGE_FADE_INNER_M = 1_600;
 export const TERRAIN_EDGE_FADE_OUTER_M = 3_100;
@@ -258,8 +270,118 @@ export interface MoonSurfaceExperienceHandle {
     shadowTargetX: number;
     shadowTargetZ: number;
     shadowCastingLightCount: number;
+    rockMaterialColorHex: number;
+    rockVariantCount: number;
+    rockCount: number;
+    rockHasFlatFacets: boolean;
+    rockSinkFrac: number;
+    rockHasSoilRings: boolean;
+    rockSoilRingCount: number;
+    rockSoilRingScaleMult: number;
+    rockSoilRingOpacity: number;
+    rockSoilRingColorHex: number;
+    rockRoughness: number;
   };
   dispose: () => void;
+}
+
+/**
+ * Builds one of 4 smooth, noise-displaced lunar basalt/breccia rock geometries
+ * (indexed sphere base -> smooth normals, flattened bottom, dusty lighter top vertex colors).
+ */
+export function buildLunarRockGeometry(variantIndex: number): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.18, 16, 12);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const p = ((variantIndex % LUNAR_ROCK_VARIANT_COUNT) + LUNAR_ROCK_VARIANT_COUNT) % LUNAR_ROCK_VARIANT_COUNT;
+  const phaseA = p * 2.17 + 0.4;
+  const phaseB = p * 3.41 + 1.1;
+  const aspectX = [1.14, 1.36, 0.92, 1.28][p];
+  const aspectY = [0.72, 0.52, 0.84, 0.60][p];
+  const aspectZ = [0.95, 1.06, 1.22, 0.80][p];
+
+  // Three broken cleavage planes per rock shape remove any rounded soap look
+  const planes: Array<[number, number, number, number]> = [
+    [
+      Math.cos(phaseA) * 0.82,
+      0.56,
+      Math.sin(phaseA) * 0.82,
+      0.66 + (p % 2) * 0.08,
+    ],
+    [
+      Math.cos(phaseB + 2.0),
+      -0.18,
+      Math.sin(phaseB + 2.0),
+      0.62 + ((p + 1) % 3) * 0.05,
+    ],
+    [
+      Math.sin(phaseA + phaseB),
+      0.32,
+      -Math.cos(phaseA + phaseB),
+      0.70 + (p === 2 ? -0.08 : 0.04),
+    ],
+  ];
+  for (const pl of planes) {
+    const l = Math.hypot(pl[0], pl[1], pl[2]) || 1;
+    pl[0] /= l;
+    pl[1] /= l;
+    pl[2] /= l;
+  }
+
+  for (let i = 0; i < pos.count; i++) {
+    const ux = pos.getX(i) / 0.18;
+    const uy = pos.getY(i) / 0.18;
+    const uz = pos.getZ(i) / 0.18;
+    // Craggy multi-frequency displacement with ridged folds & small edge chips
+    const n1 = Math.sin(ux * 2.8 + phaseA) * Math.cos(uy * 2.5 - phaseB) * Math.sin(uz * 2.6 + 0.7);
+    const n2 = Math.cos(ux * 5.7 - uz * 4.3 + phaseB) * Math.sin(uy * 5.1 + phaseA);
+    const ridge = 0.5 - Math.abs(Math.sin((ux - uy) * 4.4 + uz * 3.8 + p * 1.7));
+    const chipA = Math.exp(-((ux - 0.65) * (ux - 0.65) + (uy - 0.45) * (uy - 0.45) + (uz - 0.35) * (uz - 0.35)) * 11.0);
+    const chipB = Math.exp(-((ux + 0.55) * (ux + 0.55) + (uy - 0.25) * (uy - 0.25) + (uz + 0.52) * (uz + 0.52)) * 9.5);
+    let disp = 1 + n1 * 0.22 + n2 * 0.12 + ridge * 0.10 - chipA * 0.16 - chipB * 0.13;
+
+    // Slice gently along seeded cleavage planes to produce broken basalt faces & edges
+    for (let k = 0; k < planes.length; k++) {
+      const pl = planes[k];
+      const dot = ux * pl[0] + uy * pl[1] + uz * pl[2];
+      const over = dot - pl[3];
+      if (over > 0) {
+        disp -= over * 0.78;
+      }
+    }
+    disp = Math.max(0.56, disp);
+
+    // Flatten underside firmly so stones seat deep into the lunar soil
+    const bottomFlatten = uy < 0 ? 1 + uy * 0.28 : 1;
+    pos.setXYZ(i, ux * 0.18 * aspectX * disp, uy * 0.18 * aspectY * disp * bottomFlatten, uz * 0.18 * aspectZ * disp);
+  }
+  geo.computeVertexNormals();
+
+  const norm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    let nx = norm.getX(i);
+    let ny = norm.getY(i);
+    let nz = norm.getZ(i);
+    if (nx * nx + ny * ny + nz * nz < 1e-6) {
+      nx = 0;
+      ny = pos.getY(i) >= 0 ? 1 : -1;
+      nz = 0;
+      norm.setXYZ(i, nx, ny, nz);
+    }
+    const grain =
+      Math.sin(nx * 19.3 + nz * 13.7 + phaseA) * Math.cos(ny * 15.1 - nx * 11.3 + phaseB) * 0.085 +
+      Math.sin(nx * 37.1 + ny * 29.3 - nz * 23.7) * 0.045;
+    // Slight dusty lightness on upper faces without glowing bright white
+    const dustTop = Math.max(0, ny) * 0.08;
+    const baseShade = Math.max(0, -ny) * 0.14;
+    const v = THREE.MathUtils.clamp(0.84 + dustTop - baseShade + grain, 0.62, 0.98);
+    colors[i * 3] = v;
+    colors[i * 3 + 1] = v;
+    colors[i * 3 + 2] = Math.max(0, v - 0.01);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 /**
@@ -375,17 +497,29 @@ float soilNoise( vec2 p ) {
 }
 
 float soilPitsCell( vec2 p ) {
-  // Strictly interior-contained, smooth rounded micro-pits (never clipped by cell boundaries)
+  // Varied lunar craters: wide size range, slight ovalness, mostly old/soft with a few fresh/crisp, uneven clustering
+  float cluster = smoothstep( 0.28, 0.72, soilNoise( p * 0.27 + vec2( 3.7, -8.2 ) ) );
   vec2 cell = floor( p );
   vec2 f = fract( p ) - 0.5;
   float h0 = soilHash( cell * 1.13 + 0.7 );
-  float presence = smoothstep( 0.34, 0.62, h0 );
-  vec2 jitter = ( vec2( soilHash( cell + 19.3 ), soilHash( cell + 47.1 ) ) - 0.5 ) * 0.24;
-  float rad = 0.09 + 0.12 * soilHash( cell + 83.7 );
-  float d = length( f - jitter ) / rad;
-  float bowl = -smoothstep( 1.0, 0.0, d ) * ( 1.0 - smoothstep( 1.0, 0.0, d ) * 0.35 );
-  float rim = exp( -( d - 1.06 ) * ( d - 1.06 ) * 16.0 ) * smoothstep( 1.38, 1.02, d ) * 0.22;
-  float cellMask = smoothstep( 0.49, 0.38, max( abs( f.x ), abs( f.y ) ) );
+  float presence = smoothstep( 0.30, 0.68, h0 ) * ( 0.35 + 0.65 * cluster );
+  vec2 jitter = ( vec2( soilHash( cell + 19.3 ), soilHash( cell + 47.1 ) ) - 0.5 ) * 0.22;
+  float hSize = soilHash( cell + 83.7 );
+  float rad = 0.05 + 0.17 * hSize * hSize;
+  float hAge = soilHash( cell + 127.4 );
+  float freshness = 1.0 - pow( max( hAge, 0.0001 ), 0.55 ) * 0.72;
+  float ang = soilHash( cell + 61.9 ) * 6.28318;
+  float ca = cos( ang );
+  float sa = sin( ang );
+  float oval = mix( 0.80, 1.24, soilHash( cell + 151.3 ) );
+  vec2 q = f - jitter;
+  vec2 qr = vec2( ( q.x * ca + q.y * sa ) * oval, ( -q.x * sa + q.y * ca ) / oval );
+  float d = length( qr ) / rad;
+  float bowl = -smoothstep( 1.0, 0.0, d ) * ( 1.0 - smoothstep( 1.0, 0.0, d ) * 0.35 ) * ( 0.36 + 0.88 * freshness );
+  float rimSharp = mix( 4.5, 22.0, freshness * freshness );
+  float rimAmp = mix( 0.05, 0.30, freshness * freshness );
+  float rim = exp( -( d - 1.05 ) * ( d - 1.05 ) * rimSharp ) * smoothstep( 1.48, 1.01, d ) * rimAmp;
+  float cellMask = smoothstep( 0.49, 0.34, max( abs( f.x ), abs( f.y ) ) );
   return ( bowl * 0.62 + rim ) * presence * cellMask;
 }
 
@@ -396,7 +530,7 @@ vec2 soilWarp( vec2 xz ) {
 }
 
 float soilMicroRelief( vec2 xz, float camDist ) {
-  // Smooth interpolated multi-scale noise + soft rounded pits (zero floor-block edges or straight lines)
+  // Smooth interpolated multi-scale noise + 3 overlapping rotated crater layers (no polka-dot grid)
   vec2 w = soilWarp( xz );
   vec2 p1 = vec2( w.x * 0.7986 - w.y * 0.6018, w.x * 0.6018 + w.y * 0.7986 );
   vec2 p2 = vec2( w.x * -0.3256 - w.y * 0.9455, w.x * 0.9455 - w.y * 0.3256 );
@@ -408,10 +542,11 @@ float soilMicroRelief( vec2 xz, float camDist ) {
   float micro = soilNoise( p4 * 4.77 + vec2( -1.2, 9.3 ) ) - 0.5;
   float fineFade = smoothstep( 32.0, 2.5, camDist );
   float fineDust = ( soilNoise( p4 * 10.9 + vec2( 3.7, -4.1 ) ) - 0.5 ) * fineFade;
-  float pitA = soilPitsCell( p1 * 0.88 + vec2( 2.3, 6.1 ) );
-  float pitB = soilPitsCell( p2 * 1.97 + vec2( -4.9, 1.7 ) ) * fineFade;
+  float pitA = soilPitsCell( p1 * 0.52 + vec2( 2.3, 6.1 ) );
+  float pitB = soilPitsCell( p2 * 1.09 + vec2( -4.9, 1.7 ) );
+  float pitC = soilPitsCell( p3 * 2.27 + vec2( 7.2, -3.4 ) ) * fineFade;
   float nearFade = smoothstep( 140.0, 10.0, camDist );
-  return ( broad * 0.018 + clods * 0.015 + grain * 0.012 + micro * 0.009 + fineDust * 0.007 + pitA * 0.026 + pitB * 0.018 ) * nearFade;
+  return ( broad * 0.018 + clods * 0.015 + grain * 0.012 + micro * 0.009 + fineDust * 0.007 + pitA * 0.032 + pitB * 0.024 + pitC * 0.015 ) * nearFade;
 }`
       )
       .replace(
@@ -439,7 +574,7 @@ float soilPatch = soilNoise( soilR1 * 0.21 + vec2( 3.1, -1.7 ) ) - 0.5;
 float soilClod = soilNoise( soilR2 * 0.67 + vec2( -2.9, 4.3 ) ) - 0.5;
 float soilCrumb = soilNoise( soilR3 * 2.13 + vec2( 7.7, -5.1 ) ) - 0.5;
 float soilDustFade = smoothstep( 32.0, 2.5, soilCamDist );
-float soilPitShade = soilPitsCell( soilR1 * 0.88 + vec2( 2.3, 6.1 ) ) + soilPitsCell( soilR2 * 1.97 + vec2( -4.9, 1.7 ) ) * 0.65 * soilDustFade;
+float soilPitShade = soilPitsCell( soilR1 * 0.52 + vec2( 2.3, 6.1 ) ) + soilPitsCell( soilR2 * 1.09 + vec2( -4.9, 1.7 ) ) * 0.75 + soilPitsCell( soilR3 * 2.27 + vec2( 7.2, -3.4 ) ) * 0.55 * soilDustFade;
 float soilGrit = ( soilNoise( soilR4 * 9.7 + vec2( -3.4, 2.8 ) ) - 0.5 ) * soilDustFade;
 float soilDetailMask = smoothstep( 5000.0, 2000.0, soilCamDist );
 float effectiveDetailMask = max( soilDetailMask, uDetailWeight );
@@ -1125,31 +1260,164 @@ if ( uDetailActive > 0.5 ) {
 
   updateDetailPatchCenter(0, 0);
 
-  // 2. Scattered Lunar Rocks (InstancedMesh, neutral basalt grey, zero blue tint)
+  // 2. Scattered Lunar Rocks (4 broken dusty basalt/breccia shapes matching mare soil tone + soft base collars)
+  const createRockSoilRingTexture = (): THREE.CanvasTexture => {
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const img = ctx.createImageData(size, size);
+      const data = img.data;
+      const half = size * 0.5;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const dx = (x + 0.5 - half) / half;
+          const dy = (y + 0.5 - half) / half;
+          const r = Math.hypot(dx, dy);
+          // Smooth radial alpha falloff with zero visible outer edge; colour comes from lit material
+          const alpha = r >= 0.92 ? 0 : Math.pow(1 - smoothstepJS(0.1, 0.92, r), 2.1);
+          const idx = (y * size + x) * 4;
+          data[idx] = 255;
+          data[idx + 1] = 255;
+          data[idx + 2] = 255;
+          data[idx + 3] = Math.round(alpha * 255);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
   const rockCount = options.isSoftwareGl ? 240 : 480;
-  const rockGeo = new THREE.DodecahedronGeometry(0.18, 0);
-  const rPos = rockGeo.attributes.position;
-  for (let i = 0; i < rPos.count; i++) {
-    const px = rPos.getX(i);
-    const py = rPos.getY(i);
-    const pz = rPos.getZ(i);
-    const k = 0.85 + 0.3 * Math.abs(Math.sin(px * 19.3 + py * 7.1 + pz * 13.7));
-    rPos.setXYZ(i, px * k, py * (0.65 + 0.25 * k), pz * k);
+  const rockGeos: THREE.BufferGeometry[] = [];
+  for (let v = 0; v < LUNAR_ROCK_VARIANT_COUNT; v++) {
+    const rg = buildLunarRockGeometry(v);
+    rockGeos.push(rg);
+    disposables.push(rg);
   }
-  rockGeo.computeVertexNormals();
-  disposables.push(rockGeo);
 
   const rockMat = new THREE.MeshStandardMaterial({
-    color: 0x625f5a,
-    roughness: 0.94,
-    metalness: 0.02,
+    color: LUNAR_ROCK_BASE_COLOR_HEX,
+    vertexColors: true,
+    roughness: 0.99,
+    metalness: 0.0,
     envMapIntensity: 0.0,
   });
+  rockMat.customProgramCacheKey = () => 'lunar-rock-basalt-v2';
+  rockMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vRockWorldPos;
+varying vec3 vRockWorldNorm;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `vec4 rwPos = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  rwPos = instanceMatrix * rwPos;
+#endif
+rwPos = modelMatrix * rwPos;
+vRockWorldPos = rwPos.xyz;
+vec3 rwNorm = objectNormal;
+#ifdef USE_INSTANCING
+  rwNorm = mat3( instanceMatrix ) * rwNorm;
+#endif
+vRockWorldNorm = normalize( mat3( modelMatrix ) * rwNorm );
+#include <project_vertex>`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vRockWorldPos;
+varying vec3 vRockWorldNorm;
+float rockHash( vec2 p ) {
+  vec3 p3 = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) );
+  p3 += dot( p3, p3.yzx + 33.33 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
+float rockNoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  return mix(
+    mix( rockHash( i ), rockHash( i + vec2( 1.0, 0.0 ) ), u.x ),
+    mix( rockHash( i + vec2( 0.0, 1.0 ) ), rockHash( i + vec2( 1.0, 1.0 ) ), u.x ),
+    u.y
+  );
+}
+float rockRelief( vec3 wp ) {
+  float a = rockNoise( wp.xz * 19.3 + wp.y * 13.7 );
+  float b = rockNoise( wp.zy * 37.1 - wp.x * 23.3 );
+  float c = rockNoise( wp.xy * 61.7 + wp.z * 41.9 );
+  return a * 0.55 + b * 0.30 + c * 0.15;
+}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+float rockDist = length( vRockWorldPos - cameraPosition );
+float rockFade = smoothstep( 52.0, 2.5, rockDist );
+float rGrainA = rockNoise( vRockWorldPos.xz * 16.3 + vRockWorldPos.y * 11.7 ) - 0.5;
+float rGrainB = rockNoise( vRockWorldPos.zy * 34.1 - vRockWorldPos.x * 21.3 ) - 0.5;
+float rPore = smoothstep( 0.28, 0.08, rockNoise( vRockWorldPos.xy * 48.0 + vRockWorldPos.z * 31.0 ) );
+float rDustTop = smoothstep( 0.20, 0.88, vRockWorldNorm.y );
+// Blend dusty top toward actual linear mare soil tone (0.129, 0.129, 0.124) — never bright white
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.129, 0.129, 0.124 ), rDustTop * 0.28 );
+diffuseColor.rgb *= clamp( 1.0 + ( rGrainA * 0.22 + rGrainB * 0.16 - rPore * 0.18 ) * rockFade, 0.68, 1.24 );`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = clamp( 0.95 + ( rockRelief( vRockWorldPos ) - 0.5 ) * 0.09, 0.94, 1.0 );`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+float rEps = clamp( rockDist * 0.004, 0.005, 0.03 );
+float rhC = rockRelief( vRockWorldPos );
+float rhX = rockRelief( vRockWorldPos + vec3( rEps, 0.0, 0.0 ) );
+float rhY = rockRelief( vRockWorldPos + vec3( 0.0, rEps, 0.0 ) );
+float rhZ = rockRelief( vRockWorldPos + vec3( 0.0, 0.0, rEps ) );
+vec3 rGradWorld = vec3( ( rhC - rhX ) / rEps, ( rhC - rhY ) / rEps, ( rhC - rhZ ) / rEps );
+vec3 rGradView = ( viewMatrix * vec4( rGradWorld, 0.0 ) ).xyz;
+normal = normalize( normal + rGradView * 0.34 * rockFade );`
+      );
+  };
   disposables.push(rockMat);
 
-  const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
-  rockInst.castShadow = enableShadows;
-  rockInst.receiveShadow = enableShadows;
+  const rockSoilRingTex = createRockSoilRingTexture();
+  const rockSoilRingGeo = new THREE.PlaneGeometry(1, 1);
+  rockSoilRingGeo.rotateX(-Math.PI / 2);
+  const rockSoilRingMat = new THREE.MeshStandardMaterial({
+    color: LUNAR_ROCK_RING_COLOR_HEX,
+    map: rockSoilRingTex,
+    roughness: 1.0,
+    metalness: 0.0,
+    envMapIntensity: 0.0,
+    transparent: true,
+    opacity: LUNAR_ROCK_RING_DAY_OPACITY,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
+  });
+  disposables.push(rockSoilRingTex, rockSoilRingGeo, rockSoilRingMat);
+
+  const rocksGroup = new THREE.Group();
+  rocksGroup.name = 'LunarRocksGroup';
+  const rockBuckets: Array<Array<{ matrix: THREE.Matrix4; tint: number }>> = Array.from(
+    { length: LUNAR_ROCK_VARIANT_COUNT },
+    () => []
+  );
+  const ringMatrices: THREE.Matrix4[] = [];
   {
     let rSeed = 20190720;
     const rRand = () => {
@@ -1157,6 +1425,9 @@ if ( uDetailActive > 0.5 ) {
       return rSeed / 4294967296;
     };
     const dummy = new THREE.Object3D();
+    const ringDummy = new THREE.Object3D();
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const surfNorm = new THREE.Vector3();
     for (let i = 0; i < rockCount; i++) {
       const ang = rRand() * Math.PI * 2;
       const dist = 4.8 + Math.pow(rRand(), 1.45) * 260;
@@ -1164,18 +1435,59 @@ if ( uDetailActive > 0.5 ) {
       const rz = Math.sin(ang) * dist;
       const gy = terrain.groundHeightAt(rx, rz);
       const scaleBase = rRand() < 0.82 ? 0.22 + rRand() * 0.65 : 0.9 + rRand() * 1.9;
-      dummy.position.set(rx, gy + scaleBase * 0.04, rz);
+      // Deeper buried base so rocks sit naturally in the lunar dust instead of resting on top
+      dummy.position.set(rx, gy - scaleBase * LUNAR_ROCK_BASE_SINK_FRAC, rz);
       dummy.rotation.set(rRand() * 0.6, rRand() * Math.PI * 2, rRand() * 0.6);
-      dummy.scale.set(
-        scaleBase * (0.8 + rRand() * 0.5),
-        scaleBase * (0.55 + rRand() * 0.5),
-        scaleBase * (0.8 + rRand() * 0.5)
-      );
+      const sx = scaleBase * (0.8 + rRand() * 0.5);
+      const sy = scaleBase * (0.55 + rRand() * 0.5);
+      const sz = scaleBase * (0.8 + rRand() * 0.5);
+      dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
-      rockInst.setMatrixAt(i, dummy.matrix);
+      rockBuckets[i % LUNAR_ROCK_VARIANT_COUNT].push({
+        matrix: dummy.matrix.clone(),
+        tint: 0.78 + ((i * 37) % 23) * 0.0095,
+      });
+
+      if (scaleBase >= LUNAR_ROCK_RING_MIN_SCALE) {
+        const nrm = terrain.groundNormalAt(rx, rz);
+        surfNorm.set(nrm.x, nrm.y, nrm.z).normalize();
+        ringDummy.position.set(rx, gy + 0.008, rz);
+        ringDummy.quaternion.setFromUnitVectors(upVec, surfNorm);
+        const baseDia = 0.36 * LUNAR_ROCK_RING_SCALE_MULT;
+        ringDummy.scale.set(sx * baseDia, 1, sz * baseDia);
+        ringDummy.updateMatrix();
+        ringMatrices.push(ringDummy.matrix.clone());
+      }
     }
-    rockInst.instanceMatrix.needsUpdate = true;
   }
+  const _rockColorScratch = new THREE.Color();
+  for (let v = 0; v < LUNAR_ROCK_VARIANT_COUNT; v++) {
+    const items = rockBuckets[v];
+    if (items.length === 0) continue;
+    const inst = new THREE.InstancedMesh(rockGeos[v], rockMat, items.length);
+    inst.castShadow = enableShadows;
+    inst.receiveShadow = enableShadows;
+    for (let i = 0; i < items.length; i++) {
+      inst.setMatrixAt(i, items[i].matrix);
+      const tv = items[i].tint;
+      _rockColorScratch.setRGB(tv, tv, tv * 0.985);
+      inst.setColorAt(i, _rockColorScratch);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    rocksGroup.add(inst);
+  }
+  const rockSoilRingInst = new THREE.InstancedMesh(rockSoilRingGeo, rockSoilRingMat, ringMatrices.length);
+  rockSoilRingInst.name = 'LunarRockSoilRings';
+  rockSoilRingInst.castShadow = false;
+  rockSoilRingInst.receiveShadow = false;
+  rockSoilRingInst.renderOrder = 2;
+  for (let i = 0; i < ringMatrices.length; i++) {
+    rockSoilRingInst.setMatrixAt(i, ringMatrices[i]);
+  }
+  rockSoilRingInst.instanceMatrix.needsUpdate = true;
+  rocksGroup.add(rockSoilRingInst);
+  const rockInst = rocksGroup;
   rockInst.visible = false;
   scene.add(rockInst);
 
@@ -1562,6 +1874,13 @@ if ( uDetailActive > 0.5 ) {
   const _xrRaycaster = new THREE.Raycaster();
   const _worldUp = new THREE.Vector3(0, 1, 0);
   const apollo11SunDir = computeApollo11SunDirLocal();
+  const apollo11EphemerisSky = computeLunarSurfaceSkyState(
+    options.system,
+    APOLLO11_FIRST_STEP_SIM_DAYS,
+    site.latDeg,
+    site.lonDeg
+  );
+  const apollo11EarthLitFraction = computeRealEarthLitFractionAtUtcMs(APOLLO11_FIRST_STEP_UTC_MS);
   const _effectiveSkyState: LunarSurfaceSkyState = {
     ...initialSky,
     sunDirLocal: { ...initialSky.sunDirLocal },
@@ -1574,25 +1893,30 @@ if ( uDetailActive > 0.5 ) {
     isLunarNight: boolean;
   } => {
     const isRealNight = skyState.sunElevationDeg <= 0.5;
+    if (apollo11LightActive) {
+      _effectiveSkyState.earthDirLocal.x = apollo11EphemerisSky.earthDirLocal.x;
+      _effectiveSkyState.earthDirLocal.y = apollo11EphemerisSky.earthDirLocal.y;
+      _effectiveSkyState.earthDirLocal.z = apollo11EphemerisSky.earthDirLocal.z;
+      _effectiveSkyState.earthAngularDiameterDeg = apollo11EphemerisSky.earthAngularDiameterDeg;
+      _effectiveSkyState.earthLitFraction = apollo11EarthLitFraction;
+      _effectiveSkyState.moonLitFraction = 1 - apollo11EarthLitFraction;
+      _effectiveSkyState.sunDirLocal.x = apollo11SunDir.x;
+      _effectiveSkyState.sunDirLocal.y = apollo11SunDir.y;
+      _effectiveSkyState.sunDirLocal.z = apollo11SunDir.z;
+      _effectiveSkyState.sunElevationDeg = APOLLO11_SUN_ELEVATION_DEG;
+      _effectiveSkyState.sunAzimuthDeg = 84;
+      _effectiveSkyState.sunFromEarthDirLocal.x = apollo11SunDir.x;
+      _effectiveSkyState.sunFromEarthDirLocal.y = apollo11SunDir.y;
+      _effectiveSkyState.sunFromEarthDirLocal.z = apollo11SunDir.z;
+      return { effective: _effectiveSkyState, isLunarNight: isRealNight };
+    }
+
     _effectiveSkyState.earthDirLocal.x = skyState.earthDirLocal.x;
     _effectiveSkyState.earthDirLocal.y = skyState.earthDirLocal.y;
     _effectiveSkyState.earthDirLocal.z = skyState.earthDirLocal.z;
     _effectiveSkyState.earthAngularDiameterDeg = skyState.earthAngularDiameterDeg;
     _effectiveSkyState.moonLitFraction = skyState.moonLitFraction;
     _effectiveSkyState.earthLitFraction = skyState.earthLitFraction;
-
-    if (apollo11LightActive) {
-      _effectiveSkyState.sunDirLocal.x = apollo11SunDir.x;
-      _effectiveSkyState.sunDirLocal.y = apollo11SunDir.y;
-      _effectiveSkyState.sunDirLocal.z = apollo11SunDir.z;
-      _effectiveSkyState.sunElevationDeg = APOLLO11_SUN_ELEVATION_DEG;
-      _effectiveSkyState.sunAzimuthDeg = 84;
-      _effectiveSkyState.sunFromEarthDirLocal.x = skyState.sunFromEarthDirLocal.x;
-      _effectiveSkyState.sunFromEarthDirLocal.y = skyState.sunFromEarthDirLocal.y;
-      _effectiveSkyState.sunFromEarthDirLocal.z = skyState.sunFromEarthDirLocal.z;
-      return { effective: _effectiveSkyState, isLunarNight: isRealNight };
-    }
-
     _effectiveSkyState.sunDirLocal.x = skyState.sunDirLocal.x;
     _effectiveSkyState.sunDirLocal.y = skyState.sunDirLocal.y;
     _effectiveSkyState.sunDirLocal.z = skyState.sunDirLocal.z;
@@ -1640,11 +1964,12 @@ if ( uDetailActive > 0.5 ) {
       bounceLight.color.setHex(0x282622);
       bounceLight.groundColor.setHex(0x1a1816);
       bounceLight.intensity = 0.18;
+      rockSoilRingMat.opacity = LUNAR_ROCK_RING_DAY_OPACITY;
     } else {
-      // Lunar night only: dim cool blue-grey Earthshine from Earth's sky direction (far dimmer than sunlight)
+      // Lunar night only: dim cool blue-grey Earthshine scaled directly by the Earth phase shown
       sunLight.intensity = 0;
       earthshineLight.color.setHex(0x7ea6dc);
-      earthshineLight.intensity = 0.40 + 0.42 * Math.max(0.25, effective.earthLitFraction);
+      earthshineLight.intensity = 0.24 + 0.58 * effective.earthLitFraction;
       earthshineLight.position.set(
         shadowAnchorX + effective.earthDirLocal.x * 220,
         anchorY + Math.max(24, effective.earthDirLocal.y * 220),
@@ -1661,6 +1986,7 @@ if ( uDetailActive > 0.5 ) {
       bounceLight.color.setHex(0x2a3e5c);
       bounceLight.groundColor.setHex(0x121926);
       bounceLight.intensity = 0.24;
+      rockSoilRingMat.opacity = LUNAR_ROCK_RING_NIGHT_OPACITY;
     }
     sunLight.target.position.set(shadowAnchorX, anchorY, shadowAnchorZ);
     sunLight.target.updateMatrixWorld();
@@ -1978,7 +2304,11 @@ if ( uDetailActive > 0.5 ) {
         siteId: site.id,
         siteLabel: site.siteName,
         coordinatesLabel: formatCoordinatesLabel(site.latDeg, site.lonDeg),
-        landingDateLabel: site.landingDateLabel,
+        landingDateLabel: formatSurfaceSkyDateLabel(
+          simDays,
+          apollo11LightActive,
+          site.landingDateLabel
+        ),
         attributionLine: site.attributionLine,
         craterAttributionLine: site.craterAttributionLine,
         phase,
@@ -2099,6 +2429,17 @@ if ( uDetailActive > 0.5 ) {
         shadowTargetX: sunLight.target.position.x,
         shadowTargetZ: sunLight.target.position.z,
         shadowCastingLightCount: (sunLight.castShadow ? 1 : 0) + (earthshineLight.castShadow ? 1 : 0),
+        rockMaterialColorHex: rockMat.color.getHex(),
+        rockVariantCount: rockGeos.length,
+        rockCount,
+        rockHasFlatFacets: rockGeos.some((g) => !g.index),
+        rockSinkFrac: LUNAR_ROCK_BASE_SINK_FRAC,
+        rockHasSoilRings: true,
+        rockSoilRingCount: ringMatrices.length,
+        rockSoilRingScaleMult: LUNAR_ROCK_RING_SCALE_MULT,
+        rockSoilRingOpacity: rockSoilRingMat.opacity,
+        rockSoilRingColorHex: rockSoilRingMat.color.getHex(),
+        rockRoughness: rockMat.roughness,
       };
     },
     dispose,
