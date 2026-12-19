@@ -6047,41 +6047,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (dot > 0.72 && sinDelta < threshold * 1.85) {
             transitPhaseNorm = THREE.MathUtils.clamp(signedSinDelta / threshold, -1.85, 1.85);
           }
-
-          if (sinDelta < threshold && Math.abs(dot) > 0.85) {
-            const factor = THREE.MathUtils.smoothstep(threshold - sinDelta, 0, threshold);
-            if (factor > 0.02) {
-              const isTransit = dot > 0;
-              const markerColor = isTransit ? 0x22d3ee : 0xfb7185;
-              const dist3D = Math.hypot(kState.x, kState.y, kState.z);
-
-              bp.alignmentGroup.visible = true;
-              bp.alignmentGroup.lookAt(0, 0, 0);
-
-              const reticleMat = bp.alignmentReticle.material as THREE.MeshBasicMaterial;
-              reticleMat.color.setHex(markerColor);
-              reticleMat.opacity = (isTransit ? 0.78 : 0.66) * factor;
-              bp.alignmentReticle.rotation.y = isTransit ? 0 : Math.PI / 4;
-
-              const rayMat = bp.alignmentRay.material as THREE.LineBasicMaterial;
-              rayMat.color.setHex(markerColor);
-              rayMat.opacity = (isTransit ? 0.42 : 0.28) * factor;
-
-              const rayPos = bp.alignmentRay.geometry.getAttribute('position') as THREE.BufferAttribute;
-              const startZ = bp.data.visualRadius * 1.38;
-              const endZ = Math.max(startZ + 0.1, dist3D - starVisR * 1.06);
-              rayPos.setXYZ(0, 0, 0, startZ);
-              rayPos.setXYZ(1, 0, 0, endZ);
-              rayPos.needsUpdate = true;
-            } else {
-              bp.alignmentGroup.visible = false;
-            }
-          } else {
-            bp.alignmentGroup.visible = false;
-          }
-        } else {
-          bp.alignmentGroup.visible = false;
         }
+        bp.alignmentGroup.visible = false;
 
         if (shouldResetTrails || isBeingDragged) {
           resetOrbitalTrail(bp.trail, kState.x, kState.y, kState.z);

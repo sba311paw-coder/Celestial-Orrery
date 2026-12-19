@@ -409,10 +409,75 @@ function createPlaceholderCraft(id: NasaSpacecraftId): THREE.Group {
   return createBoxBusPlaceholder();
 }
 
+/** Slightly outside Earth's calibrated 1.036 * R atmosphere rim so back arcs never leak through. */
+export const EARTH_ATMO_OCCLUSION_SCALE = 1.04;
+/** Opacity multiplier applied where an Earth-orbiting craft ring passes in front of Earth's disk. */
+export const EARTH_DISK_FRONT_OPACITY_MULT = 0.3;
+/** Slightly softer front multiplier when an orbit (e.g. TESS) is viewed nearly edge-on across Earth. */
+export const EARTH_DISK_EDGE_ON_OPACITY_MULT = 0.2;
+
+/**
+ * Analytic occlusion & disk-fade factor shared by Earth-orbiting craft ring shader & tests:
+ * - 0.0 when behind Earth's solid globe or atmosphere shell (`hostVisualRadius * atmoScale`)
+ * - ~0.30 (down to 0.20 near edge-on) when passing in front of Earth's disk
+ * - 1.0 when clear against open space
+ */
+export function evaluateEarthOrbitRingVisibility(
+  point: { x: number; y: number; z: number },
+  hostPos: { x: number; y: number; z: number },
+  cameraPos: { x: number; y: number; z: number },
+  hostVisualRadius: number,
+  atmoScale = EARTH_ATMO_OCCLUSION_SCALE,
+  edgeOnFactor = 0
+): number {
+  const r = hostVisualRadius * atmoScale;
+  if (r <= 0.0001) return 1;
+  const ocX = cameraPos.x - hostPos.x;
+  const ocY = cameraPos.y - hostPos.y;
+  const ocZ = cameraPos.z - hostPos.z;
+  const ocLenSq = ocX * ocX + ocY * ocY + ocZ * ocZ;
+  if (ocLenSq <= r * r) return 1;
+
+  const toX = point.x - cameraPos.x;
+  const toY = point.y - cameraPos.y;
+  const toZ = point.z - cameraPos.z;
+  const distToPt = Math.hypot(toX, toY, toZ);
+  const invDist = 1 / Math.max(distToPt, 1e-5);
+  const dirX = toX * invDist;
+  const dirY = toY * invDist;
+  const dirZ = toZ * invDist;
+
+  const tClosest = -(ocX * dirX + ocY * dirY + ocZ * dirZ);
+  if (tClosest <= 0) return 1;
+
+  const dSq = Math.max(0, ocLenSq - tClosest * tClosest);
+  const d = Math.sqrt(dSq);
+  if (d < r) {
+    const halfChord = Math.sqrt(Math.max(0, r * r - dSq));
+    const tNear = tClosest - halfChord;
+    if (distToPt > tNear) {
+      return 0;
+    }
+  }
+  const e0 = r * 0.94;
+  const e1 = r * 1.04;
+  const tRaw = Math.max(0, Math.min(1, (d - e0) / (e1 - e0 || 1e-6)));
+  const diskMask = 1 - tRaw * tRaw * (3 - 2 * tRaw);
+  const edge = Math.max(0, Math.min(1, edgeOnFactor));
+  const frontMult =
+    EARTH_DISK_FRONT_OPACITY_MULT +
+    (EARTH_DISK_EDGE_ON_OPACITY_MULT - EARTH_DISK_FRONT_OPACITY_MULT) * edge;
+  return 1 + (frontMult - 1) * diskMask;
+}
+
+const _earthRingNormalScratch = new THREE.Vector3();
+const _earthRingToCamScratch = new THREE.Vector3();
+
 function createUnitOrbitLoop(
   colorHex: string,
   phaseSeed: number,
-  ecc = 0
+  ecc = 0,
+  enableHostOcclusion = false
 ): {
   line: THREE.Line;
   material: THREE.ShaderMaterial;
@@ -439,13 +504,20 @@ function createUnitOrbitLoop(
       uTime: { value: 0.0 },
       uAnimStrength: { value: 1.0 },
       uPhaseSeed: { value: phaseSeed },
+      uOcclusionEnabled: { value: enableHostOcclusion ? 1.0 : 0.0 },
+      uHostPos: { value: new THREE.Vector3() },
+      uHostOccRadius: { value: 0.0 },
+      uEdgeOnFactor: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       attribute float aPhase;
       varying float vPhase;
+      varying vec3 vWorldPos;
       void main() {
         vPhase = aPhase;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -455,15 +527,46 @@ function createUnitOrbitLoop(
       uniform float uTime;
       uniform float uAnimStrength;
       uniform float uPhaseSeed;
+      uniform float uOcclusionEnabled;
+      uniform vec3 uHostPos;
+      uniform float uHostOccRadius;
+      uniform float uEdgeOnFactor;
       varying float vPhase;
+      varying vec3 vWorldPos;
       void main() {
+        float occMult = 1.0;
+        if (uOcclusionEnabled > 0.5 && uHostOccRadius > 0.0001) {
+          vec3 oc = cameraPosition - uHostPos;
+          float ocLenSq = dot(oc, oc);
+          float r = uHostOccRadius;
+          if (ocLenSq > r * r) {
+            vec3 toPt = vWorldPos - cameraPosition;
+            float distToPt = length(toPt);
+            vec3 rayDir = toPt / max(distToPt, 1e-5);
+            float tClosest = dot(-oc, rayDir);
+            if (tClosest > 0.0) {
+              float dSq = max(ocLenSq - tClosest * tClosest, 0.0);
+              float d = sqrt(dSq);
+              if (d < r) {
+                float halfChord = sqrt(max(r * r - dSq, 0.0));
+                float tNear = tClosest - halfChord;
+                if (distToPt > tNear) {
+                  discard;
+                }
+              }
+              float diskMask = 1.0 - smoothstep(r * 0.94, r * 1.04, d);
+              float frontMult = mix(${EARTH_DISK_FRONT_OPACITY_MULT.toFixed(2)}, ${EARTH_DISK_EDGE_ON_OPACITY_MULT.toFixed(2)}, clamp(uEdgeOnFactor, 0.0, 1.0));
+              occMult = mix(1.0, frontMult, diskMask);
+            }
+          }
+        }
         const float TAU = 6.28318530718;
         float trailAge = fract(uCraftPhase - vPhase);
         float wake = exp(-trailAge * 4.2);
         float flowWave = pow(0.5 + 0.5 * cos(TAU * (vPhase * 2.0 - uTime * 0.28 + uPhaseSeed)), 5.0);
         float pulse = uAnimStrength * (0.55 * wake + 0.45 * flowWave);
-        vec3 col = mix(uColor, vec3(1.0), pulse * 0.42);
-        float alpha = clamp(uOpacity * (0.52 + 0.85 * wake + 0.55 * uAnimStrength * flowWave), 0.0, 0.96);
+        vec3 col = mix(uColor, vec3(1.0), pulse * 0.42) * mix(0.76, 1.0, occMult);
+        float alpha = clamp(uOpacity * (0.52 + 0.85 * wake + 0.55 * uAnimStrength * flowWave) * occMult, 0.0, 0.96);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -496,10 +599,12 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     orbitGroup.rotation.z = baseRotZ;
 
     const orbitEcc = id === 'tess' ? TESS_ORBIT_ECC : 0;
+    const isEarthOrbiter = asset.hostType === 'planet' && asset.hostId === 'earth';
     const { line: orbitLine, material: orbitMat } = createUnitOrbitLoop(
       asset.colorHex,
       idx * 0.23,
-      orbitEcc
+      orbitEcc,
+      isEarthOrbiter
     );
     orbitGroup.add(orbitLine);
 
@@ -882,6 +987,19 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
           : usedCalmFastPace
             ? 0.45
             : 1.0;
+
+        if (asset.hostType === 'planet' && asset.hostId === 'earth') {
+          node.orbitMat.uniforms.uOcclusionEnabled.value = 1.0;
+          node.orbitMat.uniforms.uHostPos.value.copy(node.hostPos);
+          node.orbitMat.uniforms.uHostOccRadius.value =
+            host.visualRadius * EARTH_ATMO_OCCLUSION_SCALE;
+          _earthRingNormalScratch.set(0, 1, 0).applyQuaternion(node.orbitGroup.quaternion).normalize();
+          _earthRingToCamScratch.subVectors(camera.position, node.hostPos).normalize();
+          const absSinTilt = Math.abs(_earthRingToCamScratch.dot(_earthRingNormalScratch));
+          // Fade crossing slightly more when TESS/Hubble ring is viewed near edge-on
+          node.orbitMat.uniforms.uEdgeOnFactor.value =
+            1.0 - THREE.MathUtils.smoothstep(absSinTilt, 0.04, 0.24);
+        }
 
         // Fade beacon glow sprite to 0 when camera is close so no glowing halo hovers beside the spacecraft
         const modelWorldRadius = CRAFT_TARGET_RADIUS * s;
