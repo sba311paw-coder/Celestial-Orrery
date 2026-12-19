@@ -105,19 +105,19 @@ export function computeClampedSmallBodyScale(params: {
     };
   }
 
-  // Hard upper bound leaves >58% clear gap between small-body sphere and planet/moon surface
-  const maxSafeRadius = minClearance * 0.42;
+  // Hard upper bound leaves >72% clear gap between small-body sphere and planet/moon surface
+  const maxSafeRadius = minClearance * 0.28;
 
   // Smooth shrink zone around planets & moons so close-approach asteroids shrink gracefully
-  const shrinkZone = Math.max(nearestObsRadius * 5.0, baseR * 8.0, 2.5);
+  const shrinkZone = Math.max(nearestObsRadius * 6.0, baseR * 10.0, 3.5);
   const t = Math.max(0, Math.min(1, minClearance / shrinkZone));
   const smoothT = t * t * (3 - 2 * t);
-  const minRockRadius = Math.min(baseR, 0.026);
+  const minRockRadius = Math.min(baseR, 0.014);
   const proximityTarget = minRockRadius + (baseR - minRockRadius) * smoothT;
 
   const effectiveRadius = Math.max(0, Math.min(baseR, proximityTarget, maxSafeRadius));
   const scaleFactor = effectiveRadius / baseR;
-  const usePointOfLight = effectiveRadius > 0 && effectiveRadius < 0.055;
+  const usePointOfLight = effectiveRadius > 0 && effectiveRadius < 0.075;
 
   return {
     effectiveRadius,
@@ -1131,24 +1131,31 @@ export function buildCustomSmallBodiesOverlay(): BuiltCustomSmallBodiesOverlay {
         obstacles: activeObstacles,
       });
       node.effectiveRadius = clamp.effectiveRadius;
+      const isSelected = selectedBodyId === body.id;
+      const isHovered = hoveredBodyId === body.id;
       if (clamp.scaleFactor <= 0.001) {
         node.nucleusPivot.visible = false;
         node.pointSprite.visible = false;
+      } else if (clamp.usePointOfLight && !isSelected) {
+        node.nucleusPivot.visible = false;
+        node.pointSprite.visible = true;
+        const spriteDiameter = Math.min(
+          clamp.nearestSurfaceClearance * 0.35,
+          Math.max(0.025, clamp.effectiveRadius * 1.4)
+        );
+        node.pointSprite.scale.setScalar(spriteDiameter);
       } else {
         node.nucleusPivot.visible = true;
         node.nucleusPivot.scale.setScalar(clamp.scaleFactor);
         node.pointSprite.visible = clamp.usePointOfLight;
         if (clamp.usePointOfLight) {
           const spriteDiameter = Math.min(
-            clamp.nearestSurfaceClearance * 0.72,
-            Math.max(0.04, clamp.effectiveRadius * 2.2)
+            clamp.nearestSurfaceClearance * 0.35,
+            Math.max(0.025, clamp.effectiveRadius * 1.4)
           );
           node.pointSprite.scale.setScalar(spriteDiameter);
         }
       }
-
-      const isSelected = selectedBodyId === body.id;
-      const isHovered = hoveredBodyId === body.id;
       node.focusRing.visible = isSelected && clamp.scaleFactor > 0.001;
       if (node.focusRing.visible && camera) {
         updateCornerBracketMesh(node.focusRing, {

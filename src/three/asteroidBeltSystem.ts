@@ -833,7 +833,7 @@ export function computeBeltLodState(params: {
 
   const beltWidth = Math.max(2.0, outerRadius - innerRadius);
   // 3D rocks appear only when camera is close to the belt annulus (or inspecting a rock)
-  const closeThreshold = (smoothMode ? 2.6 : 3.4) * beltWidth;
+  const closeThreshold = (smoothMode ? 1.1 : 1.35) * beltWidth;
   const fullDetailDist = closeThreshold * 0.45;
 
   const show3dRocks = hasSelectedBeltAsteroid || distToBelt <= closeThreshold;

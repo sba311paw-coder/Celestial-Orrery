@@ -3326,6 +3326,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let pointerDownY = 0;
     let lastHoverCheck = 0;
     let hoveredOrbitBodyId: string | null = null;
+    let hoveredCustomBodyId: string | null = null;
 
     const orbitDrag = {
       active: false,
@@ -4392,9 +4393,37 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 lastBeltHoverId = hoveredOrbitBodyId
                   ? null
                   : pickBeltAsteroidAtPointer(relX, relY, rect.width, rect.height);
+                hoveredCustomBodyId = null;
+                if (
+                  customSmallBodiesOverlay &&
+                  customSmallBodiesOverlay.root.visible &&
+                  !propsRef.current.displaySettings.galaxyView &&
+                  !propsRef.current.displaySettings.starClusterView
+                ) {
+                  const curCustom = propsRef.current.customSmallBodies ?? [];
+                  let bestCId: string | null = null;
+                  let bestCDist = 28;
+                  for (let i = 0; i < curCustom.length; i++) {
+                    const cb = curCustom[i];
+                    if (cb.systemId !== propsRef.current.system.id || !cb.visible) continue;
+                    if (!customSmallBodiesOverlay.getBodyPosition(cb.id, _customBodyPickVec)) continue;
+                    _customBodyPickVec.project(camera);
+                    if (_customBodyPickVec.z >= -1 && _customBodyPickVec.z <= 1) {
+                      const csx = ((_customBodyPickVec.x + 1) / 2) * rect.width;
+                      const csy = ((-_customBodyPickVec.y + 1) / 2) * rect.height;
+                      const d = Math.hypot(csx - relX, csy - relY);
+                      if (d < bestCDist) {
+                        bestCDist = d;
+                        bestCId = cb.id;
+                      }
+                    }
+                  }
+                  hoveredCustomBodyId = bestCId;
+                }
               } else {
                 hoveredOrbitBodyId = null;
                 lastBeltHoverId = null;
+                hoveredCustomBodyId = null;
               }
             } else {
               lastHoverHit = null;
@@ -6387,6 +6416,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           dt,
           elapsedSec: elapsed,
           selectedBodyId: curSelectedCustomBodyId ?? null,
+          hoveredBodyId: hoveredCustomBodyId,
           camera: isXrPresenting ? renderer.xr.getCamera() : camera,
           isXrActive: isXrPresenting,
           showOrbits: orbitsVis,
@@ -11051,7 +11081,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             pEl.style.opacity = '0';
             pEl.style.pointerEvents = 'none';
           } else {
-            _projVec.set(p.x, p.y + bp.data.visualRadius * 1.35 + 0.35, p.z).project(camera);
+            _projVec.set(p.x, p.y + bp.data.visualRadius * 1.06 + 0.06, p.z).project(camera);
             const sx = ((_projVec.x + 1) / 2) * cw;
             const sy = ((-_projVec.y + 1) / 2) * ch;
             if (
@@ -11101,7 +11131,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               continue;
             }
             bm.mesh.getWorldPosition(_vec3C);
-            _projVec.set(_vec3C.x, _vec3C.y + bm.spec.radiusScene * 1.45 + 0.14, _vec3C.z);
+            if (
+              curMoonFocus !== bm.spec.id &&
+              isPointOccludedByPlanet(camera.position, _vec3C, _planetOccluders)
+            ) {
+              mEl.style.opacity = '0';
+              mEl.style.pointerEvents = 'none';
+              continue;
+            }
+            _projVec.set(_vec3C.x, _vec3C.y + bm.spec.radiusScene * 1.08 + 0.05, _vec3C.z);
             _projVec.project(camera);
             if (_projVec.z > 1 || _projVec.z < -1) {
               mEl.style.opacity = '0';
@@ -11129,7 +11167,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               0.5,
               1.0,
               'translate(-50%, -100%)',
-              [22, -22],
+              [28, -28],
               true
             );
           }
@@ -11502,8 +11540,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const useSteadyOrbitAnchor = !isCraftSelected && Boolean(orbitInfo) && lapsPerSec >= 0.45;
         const labelWorldX = useSteadyOrbitAnchor ? _craftOrbitHostPos.x : _nasaCraftPickVec.x;
         const labelWorldY = useSteadyOrbitAnchor
-          ? _craftOrbitHostPos.y + (orbitInfo?.orbitRadiusScene ?? 1.0) * 1.05
-          : _nasaCraftPickVec.y + Math.max(0.55, craftAsset.sceneScale * 0.9);
+          ? _craftOrbitHostPos.y + (orbitInfo?.orbitRadiusScene ?? 1.0) * 1.0
+          : _nasaCraftPickVec.y + Math.min(0.18, Math.max(0.05, craftAsset.sceneScale * 0.25));
         const labelWorldZ = useSteadyOrbitAnchor ? _craftOrbitHostPos.z : _nasaCraftPickVec.z;
 
         const camTarget = useSteadyOrbitAnchor ? _craftOrbitHostPos : _nasaCraftPickVec;
@@ -11543,7 +11581,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           0.5,
           1.0,
           'translate(-50%, -100%)',
-          [32, 58, -32],
+          [28, -28],
           isCraftSelected
         );
       }
@@ -11566,13 +11604,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           el.style.pointerEvents = 'none';
           continue;
         }
+        const isCustomSelected = curSelectedCustomBodyId === cb.id;
+        const isCustomHovered = hoveredCustomBodyId === cb.id;
+        if (!isCustomSelected && !isCustomHovered) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
         if (!customSmallBodiesOverlay.getBodyPosition(cb.id, _customBodyPickVec)) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
         }
+        if (
+          !isCustomSelected &&
+          isPointOccludedByPlanet(camera.position, _customBodyPickVec, _planetOccluders)
+        ) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
         _projVec
-          .set(_customBodyPickVec.x, _customBodyPickVec.y + 1.55, _customBodyPickVec.z)
+          .set(_customBodyPickVec.x, _customBodyPickVec.y + 0.14, _customBodyPickVec.z)
           .project(camera);
         if (_projVec.z > 1 || _projVec.z < -1) {
           el.style.opacity = '0';
@@ -11599,7 +11652,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           sx,
           sy,
           camera.position.distanceTo(_customBodyPickVec),
-          500,
+          isCustomSelected ? 920 : 500,
           '1',
           true,
           126,
@@ -11607,7 +11660,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           0.5,
           1.0,
           'translate(-50%, -100%)',
-          [26, -26]
+          [28, -28]
         );
       }
 
