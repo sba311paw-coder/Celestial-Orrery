@@ -22,6 +22,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import type { SurfaceBodyId } from '../surface/surfaceTypes';
 import {
   getBodyFieldNote,
   getMoonDetail,
@@ -109,7 +110,7 @@ interface TelemetryCardProps {
   onStartInteriorJourney?: () => void;
   onExitInteriorJourney?: () => void;
   isInteriorJourneyActive?: boolean;
-  onStartSurfaceWalk?: () => void;
+  onStartSurfaceWalk?: (siteId?: SurfaceBodyId) => void;
   shareUrl?: string;
   onOpenShareQr?: () => void;
   usingHorizonsPositions?: boolean;
@@ -1249,17 +1250,34 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               system.id === 'solar' &&
               focusedBodyId === 'earth' &&
               focusedMoonId === 'moon';
-            if ((!onStartInteriorJourney || !interiorTarget) && !canLandOnMoon) return null;
+            const canLandOnMars =
+              Boolean(onStartSurfaceWalk) &&
+              system.id === 'solar' &&
+              focusedBodyId === 'mars' &&
+              !focusedMoonId;
+            if ((!onStartInteriorJourney || !interiorTarget) && !canLandOnMoon && !canLandOnMars) {
+              return null;
+            }
             return (
               <div className="space-y-2">
                 {canLandOnMoon && (
                   <button
                     type="button"
-                    onClick={onStartSurfaceWalk}
+                    onClick={() => onStartSurfaceWalk?.('moon')}
                     className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-sky-400/60 bg-sky-500/20 hover:bg-sky-500/30 text-xs font-semibold text-sky-100 transition-colors cursor-pointer shadow-sm"
                   >
                     <Moon className="w-3.5 h-3.5 text-sky-300" />
                     <span>Land on the Moon</span>
+                  </button>
+                )}
+                {canLandOnMars && (
+                  <button
+                    type="button"
+                    onClick={() => onStartSurfaceWalk?.('mars')}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-orange-400/60 bg-orange-500/20 hover:bg-orange-500/30 text-xs font-semibold text-orange-100 transition-colors cursor-pointer shadow-sm"
+                  >
+                    <Mountain className="w-3.5 h-3.5 text-orange-300" />
+                    <span>Land on Mars</span>
                   </button>
                 )}
                 {onStartInteriorJourney && interiorTarget && (

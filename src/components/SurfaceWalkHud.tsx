@@ -128,9 +128,24 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
     fn();
   };
 
-  const isNightMode = Boolean(telemetry?.isLunarNight) && !Boolean(telemetry?.apollo11LightActive);
+  const isMars = telemetry?.siteId === 'mars';
+  const isNightMode =
+    !isMars && Boolean(telemetry?.isLunarNight) && !Boolean(telemetry?.apollo11LightActive);
+  const showLightOverride = telemetry?.hasLightOverride ?? !isMars;
+  const showStarsToggle = telemetry?.hasStarsToggle ?? !isMars;
+  const showEarthPhase = !(telemetry?.hideEarthPhase ?? isMars);
+  const hardwareLabel = telemetry?.hardwareLabel ?? 'Lander';
   const baseAttr = telemetry?.attributionLine ?? TRANQUILITY_BASE_ATTRIBUTION;
-  const craterAttr = telemetry?.craterAttributionLine ?? TRANQUILITY_BASE_CRATERS_ATTRIBUTION;
+  const craterAttr = isMars
+    ? telemetry?.craterAttributionLine ?? ''
+    : telemetry?.craterAttributionLine ?? TRANQUILITY_BASE_CRATERS_ATTRIBUTION;
+  const mapAttr = isMars
+    ? telemetry?.mapAttributionLine ?? ''
+    : telemetry?.mapAttributionLine ?? NASA_MOON_MAP_ATTRIBUTION;
+  const descentTitle =
+    telemetry?.descentTitle ?? 'Apollo 11 Descent · Tranquility Base';
+  const ascentTitle =
+    telemetry?.ascentTitle ?? 'Ascending to Lunar Orbit';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-40 select-none flex flex-col justify-between pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:pt-[max(1.25rem,env(safe-area-inset-top,0px))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] sm:pl-[max(1.25rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.25rem,env(safe-area-inset-right,0px))]">
@@ -139,14 +154,14 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
         {isDescending || isAscending ? (
           <div
             role="region"
-            aria-label="Lunar powered descent telemetry"
+            aria-label={isMars ? 'Mars entry and descent telemetry' : 'Lunar powered descent telemetry'}
             className="pointer-events-auto w-full max-w-2xl rounded-xl border border-slate-700/90 bg-[#070d1b]/95 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-2xl text-slate-100"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Compass className="w-4 h-4 text-amber-300 shrink-0" />
                 <span className="font-display text-xs sm:text-sm font-semibold tracking-tight text-white truncate">
-                  {isAscending ? 'Ascending to Lunar Orbit' : 'Apollo 11 Descent · Tranquility Base'}
+                  {isAscending ? ascentTitle : descentTitle}
                 </span>
                 <span className="surface-compact-only font-mono-tabular text-[11px] text-amber-200 font-semibold shrink-0">
                   {formatAltitudeLabel(telemetry?.altitudeM ?? 110_000)}
@@ -156,7 +171,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-                {isDescending && (
+                {isDescending && showLightOverride && (
                   <button
                     type="button"
                     aria-pressed={Boolean(telemetry?.apollo11LightActive)}
@@ -204,8 +219,18 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
 
             <div
               data-expanded={moreOpen ? 'true' : 'false'}
-              className="surface-compact-extra mt-2 grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono-tabular text-[11px] text-slate-300"
+              className={`surface-compact-extra mt-2 grid grid-cols-2 ${
+                telemetry?.descentStageLabel ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+              } gap-2 font-mono-tabular text-[11px] text-slate-300`}
             >
+              {telemetry?.descentStageLabel && (
+                <div>
+                  <span className="text-slate-400 mr-1.5">Stage</span>
+                  <span className="text-orange-200 font-semibold">
+                    {telemetry.descentStageLabel}
+                  </span>
+                </div>
+              )}
               <div>
                 <span className="text-slate-400 mr-1.5">Altitude</span>
                 <span className="text-white font-semibold">
@@ -237,7 +262,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
         ) : (
           <div
             role="region"
-            aria-label="Lunar surface exploration telemetry"
+            aria-label={isMars ? 'Mars surface exploration telemetry' : 'Lunar surface exploration telemetry'}
             className="pointer-events-auto w-full max-w-5xl rounded-xl border border-slate-700/85 bg-[#070d1b]/92 px-3 py-2 shadow-2xl text-slate-100 flex flex-wrap items-center justify-between gap-2"
           >
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs font-mono-tabular min-w-0">
@@ -252,7 +277,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
               </span>
               <span className="text-slate-600">·</span>
               <span className="text-slate-200">
-                Lander:{' '}
+                {isMars ? `${hardwareLabel}:` : 'Lander:'}{' '}
                 <span className="text-white font-semibold">
                   {(telemetry?.landerDistanceM ?? 9.2).toFixed(1)} m
                 </span>
@@ -273,49 +298,57 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 <span className="text-slate-200">
                   Sun{' '}
                   <span className="text-white font-semibold">
-                    {telemetry?.apollo11LightActive
+                    {!isMars && telemetry?.apollo11LightActive
                       ? `${(telemetry.sunElevationDeg ?? 10).toFixed(1)}° E (Apollo 11)`
                       : !isNightMode
                       ? `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}°`
                       : `${(telemetry?.sunElevationDeg ?? 0).toFixed(1)}° (Lunar night · Earthshine)`}
                   </span>
                 </span>
-                <span className="hidden md:inline text-slate-600">·</span>
-                <span className="hidden md:inline text-sky-200">
-                  Earth {Math.round((telemetry?.earthLitFraction ?? 0.5) * 100)}% lit
-                </span>
+                {showEarthPhase && (
+                  <>
+                    <span className="hidden md:inline text-slate-600">·</span>
+                    <span className="hidden md:inline text-sky-200">
+                      Earth {Math.round((telemetry?.earthLitFraction ?? 0.5) * 100)}% lit
+                    </span>
+                  </>
+                )}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-              <button
-                type="button"
-                aria-pressed={Boolean(telemetry?.apollo11LightActive)}
-                onClick={blurAndCall(onToggleApollo11Light)}
-                className={`hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                  telemetry?.apollo11LightActive
-                    ? 'border-amber-300/80 bg-amber-500/25 text-amber-100'
-                    : isNightMode
-                    ? 'border-amber-400/75 bg-amber-500/18 hover:bg-amber-500/28 text-amber-100'
-                    : 'border-slate-700 bg-slate-900/90 hover:border-slate-500 text-slate-200'
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5 text-amber-300" />
-                <span>Apollo 11 light</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={Boolean(telemetry?.starsVisible)}
-                onClick={blurAndCall(onToggleStars)}
-                className={`hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                  telemetry?.starsVisible
-                    ? 'border-amber-300/70 bg-amber-500/20 text-amber-100'
-                    : 'border-slate-700 bg-slate-900/90 hover:border-slate-500 text-slate-200'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{telemetry?.starsVisible ? 'Hide stars' : 'Show stars'}</span>
-              </button>
+              {showLightOverride && (
+                <button
+                  type="button"
+                  aria-pressed={Boolean(telemetry?.apollo11LightActive)}
+                  onClick={blurAndCall(onToggleApollo11Light)}
+                  className={`hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    telemetry?.apollo11LightActive
+                      ? 'border-amber-300/80 bg-amber-500/25 text-amber-100'
+                      : isNightMode
+                      ? 'border-amber-400/75 bg-amber-500/18 hover:bg-amber-500/28 text-amber-100'
+                      : 'border-slate-700 bg-slate-900/90 hover:border-slate-500 text-slate-200'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Apollo 11 light</span>
+                </button>
+              )}
+              {showStarsToggle && (
+                <button
+                  type="button"
+                  aria-pressed={Boolean(telemetry?.starsVisible)}
+                  onClick={blurAndCall(onToggleStars)}
+                  className={`hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    telemetry?.starsVisible
+                      ? 'border-amber-300/70 bg-amber-500/20 text-amber-100'
+                      : 'border-slate-700 bg-slate-900/90 hover:border-slate-500 text-slate-200'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{telemetry?.starsVisible ? 'Hide stars' : 'Show stars'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={blurAndCall(onBackToOrbit)}
@@ -434,7 +467,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 Lunar night here: lit by Earthshine — press Apollo 11 light for morning sun.
               </span>
             ) : null}
-            {baseAttr} {craterAttr} {NASA_MOON_MAP_ATTRIBUTION}
+            {[telemetry?.surfaceNotice ?? baseAttr, craterAttr, mapAttr].filter(Boolean).join(' ')}
           </p>
         </div>
       </div>

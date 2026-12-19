@@ -13,6 +13,7 @@ import type {
   SurfaceWalkTelemetry,
 } from '../surface/surfaceTypes';
 import type { MoonSurfaceExperienceHandle } from '../three/surfaceWalk/moonSurfaceScene';
+import type { MarsSurfaceExperienceHandle } from '../three/surfaceWalk/marsSurfaceScene';
 import {
   applyXrThumbstickLocomotion,
   buildArPlacementReticle,
@@ -2264,7 +2265,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const loadMoonSurfaceModule = lazyFeature(
       () => import('../three/surfaceWalk/moonSurfaceScene')
     );
-    let activeSurfaceWalk: MoonSurfaceExperienceHandle | null = null;
+    const loadMarsSurfaceModule = lazyFeature(
+      () => import('../three/surfaceWalk/marsSurfaceScene')
+    );
+    let activeSurfaceWalk: MoonSurfaceExperienceHandle | MarsSurfaceExperienceHandle | null = null;
     let activeSurfaceWalkId: SurfaceBodyId | null = null;
     let surfaceWalkLoading = false;
     let hasSavedPreSurfaceCam = false;
@@ -5323,28 +5327,50 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         controls.enabled = false;
         cancelCameraFlight(cameraFlightRef.current);
 
-        void loadMoonSurfaceModule
-          .load()
-          .then((mod) => {
+        const createPromise =
+          curSurfaceWalkId === 'mars'
+            ? loadMarsSurfaceModule.load().then((mod) =>
+                mod.createMarsSurfaceExperience({
+                  system: curSys,
+                  simDays: simDaysRef.current,
+                  camera,
+                  domElement: renderer.domElement,
+                  maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+                  isSoftwareGl,
+                  environmentTexture: scene.environment,
+                  onTelemetry: (snap) => {
+                    propsRef.current.onSurfaceWalkTelemetry?.(snap);
+                  },
+                  onCompleteExit: () => {
+                    propsRef.current.onExitSurfaceWalk?.();
+                  },
+                })
+              )
+            : loadMoonSurfaceModule.load().then((mod) =>
+                mod.createMoonSurfaceExperience({
+                  system: curSys,
+                  simDays: simDaysRef.current,
+                  camera,
+                  domElement: renderer.domElement,
+                  maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+                  isSoftwareGl,
+                  environmentTexture: scene.environment,
+                  onTelemetry: (snap) => {
+                    propsRef.current.onSurfaceWalkTelemetry?.(snap);
+                  },
+                  onCompleteExit: () => {
+                    propsRef.current.onExitSurfaceWalk?.();
+                  },
+                })
+              );
+
+        void createPromise
+          .then((exp) => {
             surfaceWalkLoading = false;
             if (disposed || propsRef.current.surfaceWalkBodyId !== curSurfaceWalkId) {
+              exp.dispose();
               return;
             }
-            const exp = mod.createMoonSurfaceExperience({
-              system: curSys,
-              simDays: simDaysRef.current,
-              camera,
-              domElement: renderer.domElement,
-              maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
-              isSoftwareGl,
-              environmentTexture: scene.environment,
-              onTelemetry: (snap) => {
-                propsRef.current.onSurfaceWalkTelemetry?.(snap);
-              },
-              onCompleteExit: () => {
-                propsRef.current.onExitSurfaceWalk?.();
-              },
-            });
             activeSurfaceWalk = exp;
             if (propsRef.current.surfaceWalkCommandRef) {
               propsRef.current.surfaceWalkCommandRef.current = exp.commands;

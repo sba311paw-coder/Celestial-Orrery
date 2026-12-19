@@ -923,11 +923,11 @@ export default function App() {
     null
   );
   const surfaceWalkCommandRef = useRef<SurfaceWalkCommandBridge | null>(null);
-  const handleStartSurfaceWalk = useCallback(() => {
+  const handleStartSurfaceWalk = useCallback((siteId?: SurfaceBodyId) => {
     setInteriorJourneyStep(null);
     setHighlightedInteriorLayerId(null);
     setSurfaceWalkTelemetry(null);
-    setSurfaceWalkBodyId('moon');
+    setSurfaceWalkBodyId(siteId ?? 'moon');
   }, []);
   const handleExitSurfaceWalk = useCallback(() => {
     setSurfaceWalkBodyId(null);

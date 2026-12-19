@@ -34,8 +34,49 @@ export const TRANQUILITY_BASE_SITE: SurfaceSiteSpec = {
   craterAttributionLine: TRANQUILITY_BASE_CRATERS_ATTRIBUTION,
 };
 
+export const JEZERO_CRATER_ATTRIBUTION =
+  'Ground style from Perseverance photos; terrain shape is illustrative.';
+
+export const NASA_MARS_MAP_ATTRIBUTION =
+  'Mars global map: NASA / JPL / USGS.';
+
+export const JEZERO_SITE: SurfaceSiteSpec = {
+  id: 'mars',
+  bodyName: 'Mars',
+  siteName: 'Jezero Crater',
+  missionName: 'Perseverance',
+  landingDateLabel: '18 Feb 2021',
+  latDeg: 18.445,
+  lonDeg: 77.451,
+  bodyRadiusM: 3_389_500,
+  gravityMs2: 3.71,
+  eyeHeightM: 1.7,
+  albedo: 0.25,
+  patchSizeM: 9600,
+  walkableRadiusM: 3200,
+  orbitAltitudeM: 120_000,
+  descentDurationSec: 40,
+  blendAltitudeM: 3_500,
+  skyColorHex: 0xc89a6c,
+  skyZenithHex: 0x7d5a3f,
+  skyHorizonHex: 0xcfa072,
+  fogColorHex: 0xc99c6e,
+  fogDensity: 0.00024,
+  sunDiskScale: 0.66,
+  groundBaseHex: 0x9b5a3c,
+  hasAtmosphere: true,
+  globalMapUrl: '/nasa/maps/mars.jpg',
+  attributionLine: JEZERO_CRATER_ATTRIBUTION,
+  globalMapAttributionLine: NASA_MARS_MAP_ATTRIBUTION,
+  hardwareLabel: 'Rover',
+  surfaceNotice: JEZERO_CRATER_ATTRIBUTION,
+  descentTitle: 'Perseverance Entry · Jezero Crater',
+  ascentTitle: 'Returning to Mars Orbit',
+};
+
 export const SURFACE_SITES: Readonly<Record<SurfaceBodyId, SurfaceSiteSpec>> = {
   moon: TRANQUILITY_BASE_SITE,
+  mars: JEZERO_SITE,
 };
 
 export function getSurfaceSiteSpec(id: SurfaceBodyId): SurfaceSiteSpec {

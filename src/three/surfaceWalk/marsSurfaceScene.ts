@@ -1,0 +1,1522 @@
+import * as THREE from 'three';
+import type { StarSystemData } from '../../data/systems';
+import {
+  formatCoordinatesLabel,
+  getSurfaceSiteSpec,
+} from '../../surface/surfaceSites';
+import {
+  createInitialAstronautState,
+  evaluateDescentProfile,
+  LUNAR_BOUNCE_PUSH_MS,
+  LUNAR_WALK_SPEED_MS,
+  stepAstronautLocomotion,
+} from '../../surface/surfaceLocomotion';
+import {
+  SurfaceWalkCommandBridge,
+  SurfaceWalkTelemetry,
+} from '../../surface/surfaceTypes';
+import { isSurfaceWalkMovementCode } from '../../surface/surfaceWalkKeys';
+
+const DEG_TO_RAD = Math.PI / 180;
+const EARTH_SUN_ANGULAR_DIAMETER_DEG = 0.533;
+const MARS_ROVER_POS = { x: -3.2, z: 2.0, exclusionRadiusM: 2.3 };
+const MARS_HELI_POS = { x: 3.1, z: 4.0, exclusionRadiusM: 0.9 };
+const SPAWN_POS = { x: 0, z: 9.5 };
+const MARS_ROCK_BASE_SINK_FRAC = 0.25;
+const MARS_LOOK_SENSITIVITY_RAD = 0.0032;
+const MARS_KEY_TURN_RATE_RAD_S = 1.45;
+const MARS_KEY_LOOK_RATE_RAD_S = 1.15;
+
+export type MarsDescentStageId = 'entry' | 'parachute' | 'skycrane' | 'touchdown';
+
+export interface MarsDescentStageInfo {
+  id: MarsDescentStageId;
+  label: string;
+}
+
+/** Maps normalized 0..1 descent progress to Perseverance EDL stage names. */
+export function evaluateMarsDescentStage(progress: number): MarsDescentStageInfo {
+  const t = Math.max(0, Math.min(1, progress));
+  if (t >= 0.99) {
+    return { id: 'touchdown', label: 'Touchdown' };
+  }
+  if (t >= 0.72) {
+    return { id: 'skycrane', label: 'Sky crane' };
+  }
+  if (t >= 0.34) {
+    return { id: 'parachute', label: 'Parachute' };
+  }
+  return { id: 'entry', label: 'Entry glow' };
+}
+
+/** Deterministic PRNG for rocks, ripples, and terrain relief. */
+function createSeededRandom(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0 || 1e-6), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Deterministic Jezero Crater heightfield in meters:
+ * - Level landing pad around Perseverance, Ingenuity, and spawn origin
+ * - Gentle dusty wind ripples & low sandy swells across crater floor
+ * - Ancient Jezero river delta cliff/scarp rising north-northwest (z < -700 m)
+ * - Soft distant crater rim hills framing the 3.4 km horizon
+ */
+export function marsGroundHeightAt(x: number, z: number): number {
+  // Flat clearing around rover, helicopter, and spawn so hardware seats cleanly
+  const dOrigin = Math.hypot(x, z - 4.5);
+  const padMask = smoothstep(10, 42, dOrigin);
+
+  // Rolling floor undulations and wind-blown sand dunes
+  const dunes =
+    Math.sin(x * 0.021 + z * 0.011) * 0.65 +
+    Math.sin(x * 0.008 - z * 0.016 + 1.2) * 1.15 +
+    Math.cos(x * 0.052 + z * 0.044) * 0.18;
+
+  const macro =
+    Math.sin(x * 0.0019 + 0.4) * Math.cos(z * 0.0021 - 0.7) * 8.5 +
+    Math.sin(x * 0.0041 - z * 0.0033) * 3.2;
+
+  let h = (dunes + macro * 0.45) * padMask;
+
+  // Jezero ancient river delta cliff/scarp curving across north-northwest
+  const deltaArcZ =
+    -1120 +
+    Math.sin(x * 0.0016 + 0.3) * 190 +
+    Math.cos(x * 0.0037 - 0.5) * 65 +
+    (x * x) * 0.00014;
+  const distPastScarp = deltaArcZ - z;
+  if (distPastScarp > -140) {
+    const face = smoothstep(-140, 210, distPastScarp);
+    // Stepped sedimentary benches along the delta front
+    const stepLedge =
+      Math.floor(face * 4.5) * 0.08 + smoothstep(0.35, 0.48, face) * 0.16;
+    const lobeVar =
+      0.86 +
+      0.22 * Math.sin(x * 0.0031 + 0.8) +
+      0.1 * Math.cos(x * 0.0085 - 0.4);
+    const deltaMask = smoothstep(-2600, -1400, x) * (1 - smoothstep(1300, 2500, x));
+    const ridgeTop =
+      Math.sin(x * 0.005 + z * 0.004) * 11 + Math.cos(x * 0.011) * 4.5;
+    h += (face * 138 + stepLedge * 22 + face * ridgeTop) * lobeVar * deltaMask;
+  }
+
+  // Broad distant crater rim hills around perimeter beyond ~2.1 km
+  const r = Math.hypot(x, z);
+  if (r > 1950) {
+    const rimT = smoothstep(1950, 3950, r);
+    const az = Math.atan2(z, x);
+    const rimUndulation =
+      0.7 +
+      0.32 * Math.sin(az * 3.0 + 0.6) +
+      0.18 * Math.cos(az * 7.0 - 1.1) +
+      0.12 * Math.sin(az * 13.0 + 2.0);
+    h += rimT * rimT * 115 * rimUndulation;
+  }
+
+  return h;
+}
+
+export interface MarsSurfaceExperienceOptions {
+  system: StarSystemData;
+  simDays: number;
+  camera: THREE.PerspectiveCamera;
+  domElement: HTMLElement;
+  maxAnisotropy: number;
+  isSoftwareGl: boolean;
+  environmentTexture: THREE.Texture | null;
+  onTelemetry: (snapshot: SurfaceWalkTelemetry) => void;
+  onCompleteExit: () => void;
+}
+
+export interface MarsSurfaceExperienceHandle {
+  scene: THREE.Scene;
+  commands: SurfaceWalkCommandBridge;
+  updateFrame: (params: {
+    dtSec: number;
+    simDays: number;
+    system: StarSystemData;
+    isXrPresenting: boolean;
+    xrSession: XRSession | null;
+    xrRig: THREE.Group;
+    xrCamera: THREE.Camera | null;
+  }) => void;
+  raycastXrAction: (ray: THREE.Ray) => 'back-to-orbit' | 'bounce' | null;
+  getCameraSnapshotForDebug?: () => {
+    x: number;
+    y: number;
+    z: number;
+    yawRad: number;
+    pitchRad: number;
+    phase: string;
+  };
+  dispose: () => void;
+}
+
+interface Disposable {
+  dispose: () => void;
+}
+
+function makeCanvas(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  return canvas;
+}
+
+/** Procedural red-brown Martian sand/regolith albedo & bump maps (zero network cost). */
+function createMarsGroundTextures(maxAnisotropy: number): {
+  colorMap: THREE.Texture;
+  bumpMap: THREE.Texture;
+} {
+  const size = 512;
+  const colorCanvas = makeCanvas(size, size);
+  const bumpCanvas = makeCanvas(size, size);
+
+  if (!colorCanvas || !bumpCanvas) {
+    const empty = new THREE.DataTexture(new Uint8Array([156, 98, 66, 255]), 1, 1);
+    empty.needsUpdate = true;
+    const emptyBump = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    emptyBump.needsUpdate = true;
+    return { colorMap: empty, bumpMap: emptyBump };
+  }
+
+  const cCtx = colorCanvas.getContext('2d');
+  const bCtx = bumpCanvas.getContext('2d');
+  const rand = createSeededRandom(20210218);
+
+  if (cCtx && bCtx) {
+    const cImg = cCtx.createImageData(size, size);
+    const bImg = bCtx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const ny = (y / size) * Math.PI * 2;
+      for (let x = 0; x < size; x++) {
+        const nx = (x / size) * Math.PI * 2;
+        const ripple =
+          Math.sin(nx * 6 + ny * 2 + Math.sin(ny * 3) * 0.8) * 0.5 +
+          Math.sin(nx * 14 - ny * 4) * 0.25;
+        const grain = (rand() - 0.5) * 28;
+        const patch =
+          Math.sin(nx * 2 + 0.5) * Math.cos(ny * 2 - 0.8) * 14 +
+          Math.cos(nx * 3 - ny * 3) * 9;
+        const darkPebble = rand() > 0.992 ? -36 : rand() > 0.982 ? -18 : 0;
+
+        const r = clamp(158 + ripple * 16 + patch + grain * 0.9 + darkPebble, 72, 210);
+        const g = clamp(98 + ripple * 11 + patch * 0.65 + grain * 0.65 + darkPebble * 0.8, 48, 152);
+        const b = clamp(66 + ripple * 7 + patch * 0.45 + grain * 0.45 + darkPebble * 0.6, 30, 112);
+
+        const idx = (y * size + x) * 4;
+        cImg.data[idx] = r;
+        cImg.data[idx + 1] = g;
+        cImg.data[idx + 2] = b;
+        cImg.data[idx + 3] = 255;
+
+        const hVal = clamp(128 + ripple * 42 + grain * 1.4 + darkPebble * 1.5, 0, 255);
+        bImg.data[idx] = hVal;
+        bImg.data[idx + 1] = hVal;
+        bImg.data[idx + 2] = hVal;
+        bImg.data[idx + 3] = 255;
+      }
+    }
+    cCtx.putImageData(cImg, 0, 0);
+    bCtx.putImageData(bImg, 0, 0);
+  }
+
+  const colorMap = new THREE.CanvasTexture(colorCanvas);
+  colorMap.colorSpace = THREE.SRGBColorSpace;
+  colorMap.wrapS = THREE.RepeatWrapping;
+  colorMap.wrapT = THREE.RepeatWrapping;
+  colorMap.repeat.set(64, 64);
+  colorMap.anisotropy = Math.min(8, maxAnisotropy || 1);
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(64, 64);
+  bumpMap.anisotropy = Math.min(8, maxAnisotropy || 1);
+
+  return { colorMap, bumpMap };
+}
+
+/** Procedural red-and-white Perseverance supersonic parachute canopy stripe texture. */
+function createParachuteTexture(): THREE.Texture {
+  const w = 512;
+  const h = 256;
+  const canvas = makeCanvas(w, h);
+  if (!canvas) {
+    const t = new THREE.DataTexture(new Uint8Array([220, 75, 45, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  }
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#efe6da';
+    ctx.fillRect(0, 0, w, h);
+    const gores = 16;
+    const goreW = w / gores;
+    for (let i = 0; i < gores; i++) {
+      const x = i * goreW;
+      // Outer orange-red ring band
+      if (i % 2 === 0 || i % 5 === 0) {
+        ctx.fillStyle = '#c84b2c';
+        ctx.fillRect(x, h * 0.14, goreW * 0.85, h * 0.24);
+      }
+      if (i % 3 !== 1) {
+        ctx.fillStyle = '#c84b2c';
+        ctx.fillRect(x, h * 0.56, goreW * 0.9, h * 0.28);
+      }
+    }
+    ctx.fillStyle = '#c84b2c';
+    ctx.fillRect(0, h * 0.86, w, h * 0.14);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Simple procedural Perseverance rover model (composite multi-part THREE.Group). */
+function buildPerseveranceRover(disposables: Disposable[]): THREE.Group {
+  const root = new THREE.Group();
+  root.name = 'perseverance_rover_procedural';
+
+  const whiteDeckMat = new THREE.MeshStandardMaterial({
+    color: 0xdccbb6,
+    roughness: 0.48,
+    metalness: 0.18,
+  });
+  const goldFoilMat = new THREE.MeshStandardMaterial({
+    color: 0xb68634,
+    roughness: 0.36,
+    metalness: 0.72,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x2c2b29,
+    roughness: 0.55,
+    metalness: 0.65,
+  });
+  const strutMat = new THREE.MeshStandardMaterial({
+    color: 0x8f877f,
+    roughness: 0.45,
+    metalness: 0.58,
+  });
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0x111722,
+    roughness: 0.12,
+    metalness: 0.9,
+  });
+  const rtgFinMat = new THREE.MeshStandardMaterial({
+    color: 0xbeb5a8,
+    roughness: 0.52,
+    metalness: 0.35,
+  });
+  const trackMat = new THREE.MeshStandardMaterial({
+    color: 0x5c3625,
+    roughness: 0.98,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  disposables.push(whiteDeckMat, goldFoilMat, darkMetalMat, strutMat, lensMat, rtgFinMat, trackMat);
+
+  // Subtle wheel track shadows trailing behind rover
+  const trackGeo = new THREE.PlaneGeometry(0.46, 7.5);
+  trackGeo.rotateX(-Math.PI / 2);
+  disposables.push(trackGeo);
+  for (const side of [-1, 1]) {
+    const track = new THREE.Mesh(trackGeo, trackMat);
+    track.position.set(side * 1.05, 0.015, -3.4);
+    root.add(track);
+  }
+
+  // Main chassis electronics box (WEB)
+  const bodyGeo = new THREE.BoxGeometry(1.55, 0.74, 2.35);
+  const deckGeo = new THREE.BoxGeometry(1.78, 0.1, 2.5);
+  const panelGeo = new THREE.BoxGeometry(1.22, 0.06, 0.75);
+  disposables.push(bodyGeo, deckGeo, panelGeo);
+
+  const body = new THREE.Mesh(bodyGeo, whiteDeckMat);
+  body.position.set(0, 1.02, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  root.add(body);
+
+  const deck = new THREE.Mesh(deckGeo, goldFoilMat);
+  deck.position.set(0, 1.4, 0);
+  deck.castShadow = true;
+  root.add(deck);
+
+  const rearPanel = new THREE.Mesh(panelGeo, whiteDeckMat);
+  rearPanel.position.set(0, 1.46, -0.55);
+  root.add(rearPanel);
+
+  // 6 wheels + rocker-bogie suspension struts
+  const wheelGeo = new THREE.CylinderGeometry(0.265, 0.265, 0.4, 18);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.42, 12);
+  hubGeo.rotateZ(Math.PI / 2);
+  const legGeo = new THREE.BoxGeometry(0.08, 0.68, 0.08);
+  const beamGeo = new THREE.BoxGeometry(0.09, 0.09, 2.18);
+  disposables.push(wheelGeo, hubGeo, legGeo, beamGeo);
+
+  const wheelZPositions = [-1.08, -0.02, 1.06];
+  for (const side of [-1, 1]) {
+    const beam = new THREE.Mesh(beamGeo, strutMat);
+    beam.position.set(side * 0.94, 0.8, 0);
+    beam.castShadow = true;
+    root.add(beam);
+
+    for (const wz of wheelZPositions) {
+      const wheel = new THREE.Mesh(wheelGeo, darkMetalMat);
+      wheel.position.set(side * 1.05, 0.265, wz);
+      wheel.castShadow = true;
+      wheel.receiveShadow = true;
+      root.add(wheel);
+
+      const hub = new THREE.Mesh(hubGeo, strutMat);
+      hub.position.copy(wheel.position);
+      root.add(hub);
+
+      const leg = new THREE.Mesh(legGeo, strutMat);
+      leg.position.set(side * 0.98, 0.56, wz);
+      leg.rotation.z = side * -0.14;
+      leg.castShadow = true;
+      root.add(leg);
+    }
+  }
+
+  // Rear MMRTG nuclear power source
+  const rtgGeo = new THREE.CylinderGeometry(0.28, 0.32, 0.72, 12);
+  const rtgFinGeo = new THREE.BoxGeometry(0.76, 0.64, 0.04);
+  disposables.push(rtgGeo, rtgFinGeo);
+  const rtgGroup = new THREE.Group();
+  rtgGroup.position.set(0, 1.24, -1.48);
+  rtgGroup.rotation.x = 0.52;
+  const rtgCore = new THREE.Mesh(rtgGeo, rtgFinMat);
+  rtgCore.castShadow = true;
+  rtgGroup.add(rtgCore);
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(rtgFinGeo, rtgFinMat);
+    fin.rotation.y = (i * Math.PI) / 4;
+    rtgGroup.add(fin);
+  }
+  root.add(rtgGroup);
+
+  // High-gain antenna dish
+  const hgaGeo = new THREE.CylinderGeometry(0.26, 0.2, 0.08, 16);
+  const hgaStemGeo = new THREE.CylinderGeometry(0.035, 0.04, 0.42, 8);
+  disposables.push(hgaGeo, hgaStemGeo);
+  const hgaStem = new THREE.Mesh(hgaStemGeo, strutMat);
+  hgaStem.position.set(-0.56, 1.62, -0.78);
+  root.add(hgaStem);
+  const hgaDish = new THREE.Mesh(hgaGeo, whiteDeckMat);
+  hgaDish.position.set(-0.56, 1.84, -0.78);
+  hgaDish.rotation.x = -0.35;
+  hgaDish.rotation.z = 0.25;
+  hgaDish.castShadow = true;
+  root.add(hgaDish);
+
+  // Tall Remote Sensing Mast + SuperCam head
+  const mastGeo = new THREE.CylinderGeometry(0.055, 0.072, 0.88, 12);
+  const headGeo = new THREE.BoxGeometry(0.42, 0.26, 0.34);
+  const eyeGeo = new THREE.CylinderGeometry(0.058, 0.058, 0.06, 16);
+  eyeGeo.rotateX(Math.PI / 2);
+  const stereoGeo = new THREE.BoxGeometry(0.08, 0.06, 0.06);
+  disposables.push(mastGeo, headGeo, eyeGeo, stereoGeo);
+
+  const mast = new THREE.Mesh(mastGeo, whiteDeckMat);
+  mast.position.set(0.44, 1.84, 0.72);
+  mast.castShadow = true;
+  root.add(mast);
+
+  const head = new THREE.Mesh(headGeo, whiteDeckMat);
+  head.position.set(0.44, 2.26, 0.76);
+  head.rotation.y = 0.18;
+  head.castShadow = true;
+  root.add(head);
+
+  const superCamEye = new THREE.Mesh(eyeGeo, lensMat);
+  superCamEye.position.set(0.44, 2.28, 0.94);
+  root.add(superCamEye);
+
+  for (const dx of [-0.12, 0.12]) {
+    const cam = new THREE.Mesh(stereoGeo, lensMat);
+    cam.position.set(0.44 + dx, 2.19, 0.94);
+    root.add(cam);
+  }
+
+  // Front robotic arm + drill turret
+  const armUpperGeo = new THREE.BoxGeometry(0.09, 0.09, 0.92);
+  const armForeGeo = new THREE.BoxGeometry(0.08, 0.08, 0.78);
+  const turretGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.26, 8);
+  disposables.push(armUpperGeo, armForeGeo, turretGeo);
+
+  const armUpper = new THREE.Mesh(armUpperGeo, strutMat);
+  armUpper.position.set(-0.28, 1.0, 1.56);
+  armUpper.rotation.x = 0.24;
+  armUpper.rotation.y = -0.18;
+  armUpper.castShadow = true;
+  root.add(armUpper);
+
+  const armFore = new THREE.Mesh(armForeGeo, whiteDeckMat);
+  armFore.position.set(-0.1, 0.8, 1.98);
+  armFore.rotation.x = 0.55;
+  armFore.rotation.y = 0.26;
+  armFore.castShadow = true;
+  root.add(armFore);
+
+  const turret = new THREE.Mesh(turretGeo, darkMetalMat);
+  turret.position.set(0.05, 0.56, 2.16);
+  turret.rotation.x = Math.PI / 2;
+  turret.castShadow = true;
+  root.add(turret);
+
+  return root;
+}
+
+/** Simple procedural Ingenuity Mars helicopter model (composite multi-part THREE.Group). */
+function buildIngenuityHelicopter(disposables: Disposable[]): {
+  group: THREE.Group;
+  upperRotor: THREE.Mesh;
+  lowerRotor: THREE.Mesh;
+} {
+  const root = new THREE.Group();
+  root.name = 'ingenuity_helicopter_procedural';
+
+  const foilMat = new THREE.MeshStandardMaterial({
+    color: 0xc99c42,
+    roughness: 0.34,
+    metalness: 0.78,
+  });
+  const carbonMat = new THREE.MeshStandardMaterial({
+    color: 0x1e1f22,
+    roughness: 0.45,
+    metalness: 0.5,
+  });
+  const solarMat = new THREE.MeshStandardMaterial({
+    color: 0x162c4a,
+    roughness: 0.24,
+    metalness: 0.65,
+  });
+  disposables.push(foilMat, carbonMat, solarMat);
+
+  const bodyGeo = new THREE.BoxGeometry(0.22, 0.2, 0.22);
+  const mastGeo = new THREE.CylinderGeometry(0.014, 0.016, 0.44, 8);
+  const solarGeo = new THREE.BoxGeometry(0.38, 0.014, 0.19);
+  const bladeGeo = new THREE.BoxGeometry(1.22, 0.008, 0.068);
+  const legGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.48, 6);
+  const footGeo = new THREE.CylinderGeometry(0.025, 0.032, 0.018, 8);
+  disposables.push(bodyGeo, mastGeo, solarGeo, bladeGeo, legGeo, footGeo);
+
+  const fuselage = new THREE.Mesh(bodyGeo, foilMat);
+  fuselage.position.set(0, 0.38, 0);
+  fuselage.castShadow = true;
+  root.add(fuselage);
+
+  const mast = new THREE.Mesh(mastGeo, carbonMat);
+  mast.position.set(0, 0.62, 0);
+  root.add(mast);
+
+  const solarPanel = new THREE.Mesh(solarGeo, solarMat);
+  solarPanel.position.set(0, 0.85, 0);
+  solarPanel.castShadow = true;
+  root.add(solarPanel);
+
+  const upperRotor = new THREE.Mesh(bladeGeo, carbonMat);
+  upperRotor.position.set(0, 0.77, 0);
+  upperRotor.rotation.y = 0.4;
+  upperRotor.castShadow = true;
+  root.add(upperRotor);
+
+  const lowerRotor = new THREE.Mesh(bladeGeo, carbonMat);
+  lowerRotor.position.set(0, 0.67, 0);
+  lowerRotor.rotation.y = 1.95;
+  lowerRotor.castShadow = true;
+  root.add(lowerRotor);
+
+  const legOffsets = [
+    { x: 0.18, z: 0.18 },
+    { x: -0.18, z: 0.18 },
+    { x: 0.18, z: -0.18 },
+    { x: -0.18, z: -0.18 },
+  ];
+  for (const lo of legOffsets) {
+    const leg = new THREE.Mesh(legGeo, carbonMat);
+    leg.position.set(lo.x * 0.7, 0.21, lo.z * 0.7);
+    leg.rotation.z = lo.x > 0 ? 0.56 : -0.56;
+    leg.rotation.x = lo.z > 0 ? -0.56 : 0.56;
+    root.add(leg);
+
+    const foot = new THREE.Mesh(footGeo, carbonMat);
+    foot.position.set(lo.x * 1.32, 0.01, lo.z * 1.32);
+    root.add(foot);
+  }
+
+  return { group: root, upperRotor, lowerRotor };
+}
+
+/** Sky crane descent stage + bridle lines + thruster glow cones for final EDL stage. */
+function buildSkyCraneAssembly(disposables: Disposable[]): {
+  group: THREE.Group;
+  plumeMats: THREE.MeshBasicMaterial[];
+  dustRing: THREE.Mesh;
+  dustRingMat: THREE.MeshBasicMaterial;
+} {
+  const group = new THREE.Group();
+  group.name = 'mars_sky_crane_procedural';
+
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: 0xc2b9ae,
+    roughness: 0.46,
+    metalness: 0.62,
+  });
+  const tankMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3835,
+    roughness: 0.55,
+    metalness: 0.6,
+  });
+  const lineMat = new THREE.LineBasicMaterial({
+    color: 0xe6ddd2,
+    transparent: true,
+    opacity: 0.72,
+  });
+  disposables.push(frameMat, tankMat, lineMat);
+
+  const deckGeo = new THREE.CylinderGeometry(1.4, 1.55, 0.55, 8);
+  const tankGeo = new THREE.SphereGeometry(0.45, 12, 10);
+  const plumeGeo = new THREE.ConeGeometry(0.32, 4.6, 12, 1, true);
+  disposables.push(deckGeo, tankGeo, plumeGeo);
+
+  const deck = new THREE.Mesh(deckGeo, frameMat);
+  deck.position.y = 0;
+  group.add(deck);
+
+  const plumeMats: THREE.MeshBasicMaterial[] = [];
+  const thrusterOffsets = [
+    { x: 1.55, z: 1.05 },
+    { x: -1.55, z: 1.05 },
+    { x: 1.55, z: -1.05 },
+    { x: -1.55, z: -1.05 },
+  ];
+  for (const off of thrusterOffsets) {
+    const tank = new THREE.Mesh(tankGeo, tankMat);
+    tank.position.set(off.x * 0.65, 0.1, off.z * 0.65);
+    group.add(tank);
+
+    const pMat = new THREE.MeshBasicMaterial({
+      color: 0xbde0ff,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    disposables.push(pMat);
+    plumeMats.push(pMat);
+
+    const plume = new THREE.Mesh(plumeGeo, pMat);
+    plume.position.set(off.x, -2.5, off.z);
+    plume.rotation.z = off.x > 0 ? 0.24 : -0.24;
+    plume.rotation.x = off.z > 0 ? -0.18 : 0.18;
+    group.add(plume);
+  }
+
+  // Three nylon bridle lines connecting down to rover (rover Y offset dynamically updated via scale)
+  const bridleCoords = [
+    new THREE.Vector3(0.45, -0.25, 0.45),
+    new THREE.Vector3(0.45, -7.2, 0.45),
+    new THREE.Vector3(-0.45, -0.25, 0.45),
+    new THREE.Vector3(-0.45, -7.2, 0.45),
+    new THREE.Vector3(0, -0.25, -0.5),
+    new THREE.Vector3(0, -7.2, -0.5),
+  ];
+  const bridleGeo = new THREE.BufferGeometry().setFromPoints(bridleCoords);
+  disposables.push(bridleGeo);
+  const bridles = new THREE.LineSegments(bridleGeo, lineMat);
+  group.add(bridles);
+
+  // Expanding dusty swirl ring on the sand directly below
+  const ringGeo = new THREE.RingGeometry(1.2, 5.2, 32);
+  ringGeo.rotateX(-Math.PI / 2);
+  const dustRingMat = new THREE.MeshBasicMaterial({
+    color: 0xc89162,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  disposables.push(ringGeo, dustRingMat);
+  const dustRing = new THREE.Mesh(ringGeo, dustRingMat);
+
+  return { group, plumeMats, dustRing, dustRingMat };
+}
+
+/**
+ * Creates the isolated, lazy-loaded Mars Jezero Crater landing & surface walk scene.
+ * Reuses shared locomotion, key guard, and HUD bridge contracts from the Moon walk.
+ */
+export function createMarsSurfaceExperience(
+  options: MarsSurfaceExperienceOptions
+): MarsSurfaceExperienceHandle {
+  const site = getSurfaceSiteSpec('mars');
+  const disposables: Disposable[] = [];
+  const scene = new THREE.Scene();
+  scene.name = 'mars_jezero_surface_scene';
+
+  const fogColor = new THREE.Color(site.fogColorHex ?? 0xc99c6e);
+  const baseFogDensity = site.fogDensity ?? 0.00024;
+  const fog = new THREE.FogExp2(fogColor.getHex(), 0);
+  scene.fog = fog;
+  scene.background = new THREE.Color(0x040304);
+
+  // Sun geometry on Mars: dramatic late-afternoon elevation (~14.5°) in NNW sky above delta cliff
+  // so butterscotch sky, bluish forward-scattering Mie halo around Sun, and 2/3-size Sun disc show clearly.
+  const sunElevationDeg = 14.5;
+  const sunAzimuthDeg = 334; // NNW clockwise from North
+  const sunElevRad = sunElevationDeg * DEG_TO_RAD;
+  const sunAzRad = sunAzimuthDeg * DEG_TO_RAD;
+  const sunDir = new THREE.Vector3(
+    Math.cos(sunElevRad) * Math.sin(sunAzRad),
+    Math.sin(sunElevRad),
+    -Math.cos(sunElevRad) * Math.cos(sunAzRad)
+  ).normalize();
+
+  // Mars apparent Sun diameter is ~0.66x Earth's (~0.352 deg)
+  const marsSunAngularDiamDeg =
+    EARTH_SUN_ANGULAR_DIAMETER_DEG * (site.sunDiskScale ?? 0.66);
+  const sunAngularRadiusRad = (marsSunAngularDiamDeg * 0.5) * DEG_TO_RAD;
+  const sunCosInner = Math.cos(sunAngularRadiusRad * 0.85);
+  const sunCosOuter = Math.cos(sunAngularRadiusRad * 1.45);
+
+  // Butterscotch dusty sky dome with bluish Mie scattering halo around the Sun near sunset
+  const skyUniforms = {
+    uZenithColor: { value: new THREE.Color(site.skyZenithHex ?? 0x7d5a3f) },
+    uHorizonColor: { value: new THREE.Color(site.skyHorizonHex ?? 0xcfa072) },
+    uSunDir: { value: sunDir.clone() },
+    uAtmosAlpha: { value: 0.0 },
+    uSunCosInner: { value: sunCosInner },
+    uSunCosOuter: { value: sunCosOuter },
+  };
+  const skyGeo = new THREE.SphereGeometry(7200, 48, 28);
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: skyUniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uZenithColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uSunDir;
+      uniform float uAtmosAlpha;
+      uniform float uSunCosInner;
+      uniform float uSunCosOuter;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float elev = clamp(d.y, 0.0, 1.0);
+        float grad = pow(elev, 0.58);
+        vec3 marsSky = mix(uHorizonColor, uZenithColor, grad);
+
+        // Warm dust glow near the horizon
+        float horizonBand = exp(-max(d.y, 0.0) * 6.5);
+        marsSky += vec3(0.11, 0.06, 0.02) * horizonBand;
+
+        // Real Mars fine-dust forward scattering creates a soft bluish halo around the Sun near sunset
+        float cosSun = dot(d, normalize(uSunDir));
+        float sunsetBoost = 1.0 - smoothstep(0.05, 0.45, max(uSunDir.y, 0.0));
+        float blueHalo = pow(max(cosSun, 0.0), 16.0) * (0.42 + 0.55 * sunsetBoost);
+        float innerBlue = pow(max(cosSun, 0.0), 64.0) * (0.35 + 0.4 * sunsetBoost);
+        vec3 coolGlow = vec3(0.54, 0.72, 0.94);
+        marsSky = mix(marsSky, coolGlow * 1.15, clamp(blueHalo * 0.58 + innerBlue * 0.4, 0.0, 0.72));
+
+        // Subtle pale cool-cream Sun disc scaled to ~2/3 of Earth's apparent size
+        float sunDisc = smoothstep(uSunCosOuter, uSunCosInner, cosSun);
+        vec3 sunColor = vec3(1.0, 0.96, 0.90) * 1.65;
+        vec3 spaceSky = mix(vec3(0.015, 0.012, 0.014), sunColor, sunDisc);
+        vec3 finalCol = mix(spaceSky, mix(marsSky, sunColor, sunDisc), clamp(uAtmosAlpha, 0.0, 1.0));
+        gl_FragColor = vec4(finalCol, 1.0);
+      }
+    `,
+  });
+  disposables.push(skyGeo, skyMat);
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  skyDome.frustumCulled = false;
+  scene.add(skyDome);
+
+  // Lighting: dusty warm directional sunlight + warm butterscotch hemisphere fill
+  const sunLight = new THREE.DirectionalLight(0xffdfb8, 2.35);
+  sunLight.position.copy(sunDir).multiplyScalar(90);
+  sunLight.castShadow = !options.isSoftwareGl;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.camera.near = 10;
+  sunLight.shadow.camera.far = 220;
+  sunLight.shadow.camera.left = -26;
+  sunLight.shadow.camera.right = 26;
+  sunLight.shadow.camera.top = 26;
+  sunLight.shadow.camera.bottom = -26;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.04;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+
+  const hemiLight = new THREE.HemisphereLight(0xd9a87c, 0x6b3a24, 0.78);
+  scene.add(hemiLight);
+
+  // Orbital Mars globe textured with existing public/nasa/maps/mars.jpg
+  let marsOrbitalTex: THREE.Texture;
+  if (typeof document !== 'undefined') {
+    const texLoader = new THREE.TextureLoader();
+    marsOrbitalTex = texLoader.load(site.globalMapUrl);
+  } else {
+    marsOrbitalTex = new THREE.DataTexture(new Uint8Array([186, 102, 68, 255]), 1, 1);
+    marsOrbitalTex.needsUpdate = true;
+  }
+  marsOrbitalTex.colorSpace = THREE.SRGBColorSpace;
+  marsOrbitalTex.anisotropy = Math.min(8, options.maxAnisotropy || 1);
+  disposables.push(marsOrbitalTex);
+
+  const orbitalGeo = new THREE.SphereGeometry(site.bodyRadiusM, 64, 40);
+  const orbitalMat = new THREE.MeshStandardMaterial({
+    map: marsOrbitalTex,
+    roughness: 0.92,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 1,
+  });
+  disposables.push(orbitalGeo, orbitalMat);
+  const orbitalGlobe = new THREE.Mesh(orbitalGeo, orbitalMat);
+  orbitalGlobe.position.set(0, -site.bodyRadiusM - 120, 0);
+  // Rotate roughly toward Jezero Crater (18.445 N, 77.451 E)
+  orbitalGlobe.rotation.set(
+    site.latDeg * DEG_TO_RAD,
+    -site.lonDeg * DEG_TO_RAD + Math.PI * 0.5,
+    0
+  );
+  scene.add(orbitalGlobe);
+
+  // Local Jezero Crater terrain patch extending well past 3.4 km horizon
+  const { colorMap: groundColorMap, bumpMap: groundBumpMap } =
+    createMarsGroundTextures(options.maxAnisotropy);
+  disposables.push(groundColorMap, groundBumpMap);
+
+  const patchSize = site.patchSizeM;
+  const segs = options.isSoftwareGl ? 96 : 168;
+  const terrainGeo = new THREE.PlaneGeometry(patchSize, patchSize, segs, segs);
+  terrainGeo.rotateX(-Math.PI / 2);
+
+  const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(posAttr.count * 3);
+  const cFloor = new THREE.Color(0xbc8867);
+  const cStrataA = new THREE.Color(0xa6613e);
+  const cStrataB = new THREE.Color(0x7c4732);
+  const cStrataC = new THREE.Color(0xd29c70);
+  const cTemp = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vz = posAttr.getZ(i);
+    const vy = marsGroundHeightAt(vx, vz);
+    posAttr.setY(i, vy);
+
+    // Subtle sedimentary strata bands on elevated delta cliff & distant rim
+    if (vy > 14) {
+      const band = Math.sin(vy * 0.31) * 0.5 + 0.5;
+      const band2 = Math.cos(vy * 0.14 + vx * 0.002) * 0.5 + 0.5;
+      cTemp.copy(cStrataA).lerp(cStrataB, band * 0.72).lerp(cStrataC, band2 * 0.4);
+      const blend = smoothstep(14, 48, vy);
+      cTemp.lerp(cFloor, 1 - blend);
+    } else {
+      cTemp.copy(cFloor);
+    }
+    colors[i * 3] = cTemp.r;
+    colors[i * 3 + 1] = cTemp.g;
+    colors[i * 3 + 2] = cTemp.b;
+  }
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  terrainGeo.computeVertexNormals();
+
+  const terrainMat = new THREE.MeshStandardMaterial({
+    map: groundColorMap,
+    bumpMap: groundBumpMap,
+    bumpScale: 0.28,
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0,
+  });
+  disposables.push(terrainGeo, terrainMat);
+  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.receiveShadow = true;
+  scene.add(terrainMesh);
+
+  // Instanced loose sedimentary & basaltic rocks scattered around Jezero
+  const rockGeo = new THREE.DodecahedronGeometry(0.42, 1);
+  const rPos = rockGeo.attributes.position as THREE.BufferAttribute;
+  const rRand = createSeededRandom(4242);
+  for (let i = 0; i < rPos.count; i++) {
+    const rx = rPos.getX(i);
+    const ry = rPos.getY(i);
+    const rz = rPos.getZ(i);
+    const jitter = 0.8 + rRand() * 0.36;
+    // Slightly flatten bottom-heavy angular rocks
+    rPos.setXYZ(i, rx * jitter * 1.15, ry * jitter * 0.68, rz * jitter * 1.08);
+  }
+  rockGeo.computeVertexNormals();
+
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  disposables.push(rockGeo, rockMat);
+
+  const rockCount = options.isSoftwareGl ? 120 : 220;
+  const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+  rockMesh.castShadow = !options.isSoftwareGl;
+  rockMesh.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  const rockColor = new THREE.Color();
+  const scatterRand = createSeededRandom(1844577451);
+  let placed = 0;
+  let attempts = 0;
+  while (placed < rockCount && attempts < rockCount * 12) {
+    attempts++;
+    const dist = 4.2 + Math.pow(scatterRand(), 1.65) * 145;
+    const angle = scatterRand() * Math.PI * 2;
+    const rx = Math.cos(angle) * dist;
+    const rz = Math.sin(angle) * dist;
+    // Keep clear of rover, helicopter, and spawn point
+    if (
+      Math.hypot(rx - MARS_ROVER_POS.x, rz - MARS_ROVER_POS.z) < 3.6 ||
+      Math.hypot(rx - MARS_HELI_POS.x, rz - MARS_HELI_POS.z) < 2.2 ||
+      Math.hypot(rx - SPAWN_POS.x, rz - SPAWN_POS.z) < 2.6
+    ) {
+      continue;
+    }
+    const scale = 0.25 + Math.pow(scatterRand(), 2.2) * 2.15;
+    const gy = marsGroundHeightAt(rx, rz);
+    dummy.position.set(rx, gy + scale * 0.28 * (1 - MARS_ROCK_BASE_SINK_FRAC * 2), rz);
+    dummy.rotation.set(
+      (scatterRand() - 0.5) * 0.35,
+      scatterRand() * Math.PI * 2,
+      (scatterRand() - 0.5) * 0.35
+    );
+    dummy.scale.set(
+      scale * (0.85 + scatterRand() * 0.45),
+      scale * (0.55 + scatterRand() * 0.5),
+      scale * (0.85 + scatterRand() * 0.45)
+    );
+    dummy.updateMatrix();
+    rockMesh.setMatrixAt(placed, dummy.matrix);
+
+    // Subtle dusty ochre to dark basalt tint variation
+    const tone = scatterRand();
+    if (tone < 0.3) {
+      rockColor.setHex(0x4b3b34);
+    } else if (tone < 0.7) {
+      rockColor.setHex(0x88573f);
+    } else {
+      rockColor.setHex(0xa87150);
+    }
+    rockMesh.setColorAt(placed, rockColor);
+    placed++;
+  }
+  rockMesh.count = placed;
+  rockMesh.instanceMatrix.needsUpdate = true;
+  if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
+  scene.add(rockMesh);
+
+  // Perseverance rover & Ingenuity helicopter placed a few meters ahead of spawn
+  const roverGroundY = marsGroundHeightAt(MARS_ROVER_POS.x, MARS_ROVER_POS.z);
+  const rover = buildPerseveranceRover(disposables);
+  rover.position.set(MARS_ROVER_POS.x, roverGroundY, MARS_ROVER_POS.z);
+  rover.rotation.y = 0.58;
+  scene.add(rover);
+
+  const heliGroundY = marsGroundHeightAt(MARS_HELI_POS.x, MARS_HELI_POS.z);
+  const helicopter = buildIngenuityHelicopter(disposables);
+  helicopter.group.position.set(MARS_HELI_POS.x, heliGroundY, MARS_HELI_POS.z);
+  helicopter.group.rotation.y = -0.45;
+  scene.add(helicopter.group);
+
+  // EDL Stage 1: Atmospheric entry plasma bow-shock glow shell attached to camera rig
+  const entryGlowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uIntensity: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uIntensity;
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        vec2 c = vUv * 2.0 - 1.0;
+        float r = length(c);
+        float ring = smoothstep(0.42, 0.96, r) * (1.0 - smoothstep(0.95, 1.18, r));
+        float flicker = 0.85 + 0.15 * sin(uTime * 19.0 + c.x * 7.0 + c.y * 5.0);
+        vec3 col = mix(vec3(1.0, 0.52, 0.12), vec3(1.0, 0.86, 0.55), smoothstep(0.55, 0.92, r));
+        gl_FragColor = vec4(col * flicker, ring * uIntensity);
+      }
+    `,
+  });
+  const entryGlowGeo = new THREE.PlaneGeometry(5.6, 3.6);
+  disposables.push(entryGlowGeo, entryGlowMat);
+  const entryGlowMesh = new THREE.Mesh(entryGlowGeo, entryGlowMat);
+  entryGlowMesh.position.set(0, 0, -2.1);
+  entryGlowMesh.visible = false;
+  scene.add(entryGlowMesh);
+
+  // EDL Stage 2: Supersonic striped parachute canopy overhead during descent
+  const parachuteGroup = new THREE.Group();
+  const chuteTex = createParachuteTexture();
+  const chuteGeo = new THREE.SphereGeometry(
+    10.5,
+    32,
+    14,
+    0,
+    Math.PI * 2,
+    0,
+    Math.PI * 0.48
+  );
+  const chuteMat = new THREE.MeshStandardMaterial({
+    map: chuteTex,
+    roughness: 0.82,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  const chuteLineMat = new THREE.LineBasicMaterial({
+    color: 0xe8dfd4,
+    transparent: true,
+    opacity: 0.65,
+  });
+  const linePts: THREE.Vector3[] = [];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    linePts.push(new THREE.Vector3(Math.cos(a) * 10.2, 0.3, Math.sin(a) * 10.2));
+    linePts.push(new THREE.Vector3(0, -18, 0));
+  }
+  const chuteLineGeo = new THREE.BufferGeometry().setFromPoints(linePts);
+  disposables.push(chuteTex, chuteGeo, chuteMat, chuteLineMat, chuteLineGeo);
+  parachuteGroup.add(new THREE.Mesh(chuteGeo, chuteMat));
+  parachuteGroup.add(new THREE.LineSegments(chuteLineGeo, chuteLineMat));
+  parachuteGroup.visible = false;
+  scene.add(parachuteGroup);
+
+  // EDL Stage 3: Sky crane descent stage + thruster cones + dust ring
+  const skyCrane = buildSkyCraneAssembly(disposables);
+  skyCrane.group.visible = false;
+  skyCrane.dustRing.visible = false;
+  scene.add(skyCrane.group);
+  scene.add(skyCrane.dustRing);
+
+  // Locomotion & phase state
+  const astronaut = createInitialAstronautState(
+    SPAWN_POS.x,
+    SPAWN_POS.z,
+    0.04,
+    0.04
+  );
+  let phase: 'descending' | 'surface' | 'ascending' = 'descending';
+  let descentElapsedSec = 0;
+  let ascentElapsedSec = 0;
+  const ascentDurationSec = 4.2;
+  let lastAltitudeM = site.orbitAltitudeM;
+  let lastVerticalSpeedMs = 0;
+  let lastDescentProgress = 0;
+
+  // Input state (matching Moon walk bindings: WASD/Arrows, Q/E turn, R/F look, Space hop, drag look, touch stick)
+  const pressedCodes = new Set<string>();
+  let pendingBounce = false;
+  let touchMoveX = 0;
+  let touchMoveY = 0;
+  let activePointerId: number | null = null;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
+
+  const isTypingTarget = (ev: Event): boolean => {
+    const t = ev.target as HTMLElement | null;
+    if (!t) return false;
+    const tag = t.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+  };
+
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (isTypingTarget(ev)) return;
+    if (isSurfaceWalkMovementCode(ev.code)) {
+      ev.preventDefault();
+      pressedCodes.add(ev.code);
+      if (ev.code === 'Space' && !ev.repeat) {
+        pendingBounce = true;
+      }
+    }
+  };
+  const onKeyUp = (ev: KeyboardEvent) => {
+    pressedCodes.delete(ev.code);
+  };
+  const onWindowBlur = () => {
+    pressedCodes.clear();
+    touchMoveX = 0;
+    touchMoveY = 0;
+    activePointerId = null;
+  };
+  const onPointerDown = (ev: PointerEvent) => {
+    if (ev.button !== 0 || phase !== 'surface') return;
+    activePointerId = ev.pointerId;
+    lastPointerX = ev.clientX;
+    lastPointerY = ev.clientY;
+  };
+  const onPointerMove = (ev: PointerEvent) => {
+    if (activePointerId !== ev.pointerId || phase !== 'surface') return;
+    const dx = ev.clientX - lastPointerX;
+    const dy = ev.clientY - lastPointerY;
+    lastPointerX = ev.clientX;
+    lastPointerY = ev.clientY;
+    astronaut.yawRad -= dx * MARS_LOOK_SENSITIVITY_RAD;
+    astronaut.pitchRad = clamp(
+      astronaut.pitchRad - dy * MARS_LOOK_SENSITIVITY_RAD,
+      -1.28,
+      1.28
+    );
+  };
+  const onPointerUp = (ev: PointerEvent) => {
+    if (activePointerId === ev.pointerId) {
+      activePointerId = null;
+    }
+  };
+
+  const prevTabIndex = options.domElement.getAttribute?.('tabindex') ?? null;
+  options.domElement.setAttribute?.('tabindex', '0');
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  }
+  options.domElement.addEventListener('pointerdown', onPointerDown);
+
+  const coordinatesLabel = formatCoordinatesLabel(site.latDeg, site.lonDeg);
+
+  const emitTelemetry = (force = false) => {
+    const stageInfo = evaluateMarsDescentStage(lastDescentProgress);
+    const roverDistM = Math.max(
+      0,
+      Math.hypot(astronaut.x - MARS_ROVER_POS.x, astronaut.z - MARS_ROVER_POS.z) - 1.5
+    );
+    const snapshot: SurfaceWalkTelemetry = {
+      siteId: 'mars',
+      siteLabel: `${site.siteName} · ${site.bodyName}`,
+      coordinatesLabel,
+      landingDateLabel: site.landingDateLabel,
+      attributionLine: site.attributionLine,
+      phase,
+      altitudeM: phase === 'surface' ? 0 : lastAltitudeM,
+      verticalSpeedMs: phase === 'surface' ? 0 : lastVerticalSpeedMs,
+      descentProgress: lastDescentProgress,
+      distanceWalkedM: astronaut.distanceWalkedM,
+      landerDistanceM: roverDistM,
+      sunElevationDeg,
+      sunAzimuthDeg,
+      earthLitFraction: 0,
+      moonLitFraction: 0,
+      isAirborne: !astronaut.grounded,
+      starsVisible: false,
+      apollo11LightActive: false,
+      isLunarNight: false,
+      descentStageLabel: phase === 'descending' ? stageInfo.label : undefined,
+      hardwareLabel: site.hardwareLabel ?? 'Rover',
+      surfaceNotice: site.surfaceNotice,
+      mapAttributionLine: site.globalMapAttributionLine,
+      hideEarthPhase: true,
+      hasLightOverride: false,
+      hasStarsToggle: false,
+      descentTitle: site.descentTitle,
+      ascentTitle: site.ascentTitle,
+    };
+    if (force || typeof options.onTelemetry === 'function') {
+      options.onTelemetry(snapshot);
+    }
+  };
+
+  let telemetryAccumSec = 0;
+  let edlClockSec = 0;
+  emitTelemetry(true);
+
+  const _lookQuat = new THREE.Quaternion();
+  const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const _camForward = new THREE.Vector3();
+
+  const commands: SurfaceWalkCommandBridge = {
+    skipToSurface: () => {
+      if (phase === 'descending') {
+        descentElapsedSec = site.descentDurationSec;
+        lastDescentProgress = 1;
+        lastAltitudeM = 0;
+        lastVerticalSpeedMs = 0;
+        phase = 'surface';
+        entryGlowMesh.visible = false;
+        parachuteGroup.visible = false;
+        skyCrane.group.visible = false;
+        skyCrane.dustRing.visible = false;
+        rover.position.y = roverGroundY;
+        emitTelemetry(true);
+      }
+    },
+    triggerBounce: () => {
+      if (phase === 'surface') {
+        pendingBounce = true;
+      }
+    },
+    toggleStars: () => false,
+    toggleApollo11Light: () => false,
+    requestBackToOrbit: () => {
+      if (phase === 'ascending') {
+        options.onCompleteExit();
+        return;
+      }
+      if (phase === 'descending') {
+        options.onCompleteExit();
+        return;
+      }
+      phase = 'ascending';
+      ascentElapsedSec = 0;
+      emitTelemetry(true);
+    },
+    setTouchMoveVector: (x: number, y: number) => {
+      touchMoveX = clamp(x, -1, 1);
+      touchMoveY = clamp(y, -1, 1);
+    },
+    addLookDelta: (dxPx: number, dyPx: number) => {
+      if (phase !== 'surface') return;
+      astronaut.yawRad -= dxPx * MARS_LOOK_SENSITIVITY_RAD;
+      astronaut.pitchRad = clamp(
+        astronaut.pitchRad - dyPx * MARS_LOOK_SENSITIVITY_RAD,
+        -1.28,
+        1.28
+      );
+    },
+  };
+
+  // Optional XR "Back to orbit" action chip for WebXR sessions
+  const xrBackGeo = new THREE.PlaneGeometry(0.46, 0.14);
+  const xrBackMat = new THREE.MeshBasicMaterial({
+    color: 0x0f2a44,
+    transparent: true,
+    opacity: 0.85,
+  });
+  disposables.push(xrBackGeo, xrBackMat);
+  const xrBackHit = new THREE.Mesh(xrBackGeo, xrBackMat);
+  xrBackHit.visible = false;
+  scene.add(xrBackHit);
+  const _xrRaycaster = new THREE.Raycaster();
+
+  const updateFrame: MarsSurfaceExperienceHandle['updateFrame'] = ({
+    dtSec,
+    isXrPresenting,
+    xrRig,
+  }) => {
+    const dt = clamp(dtSec, 0, 0.05);
+    edlClockSec += dt;
+
+    let altM = 0;
+    let atmosBlend = 1;
+
+    if (phase === 'descending') {
+      descentElapsedSec = Math.min(site.descentDurationSec, descentElapsedSec + dt);
+      const sample = evaluateDescentProfile(
+        descentElapsedSec,
+        site.descentDurationSec,
+        site.orbitAltitudeM
+      );
+      altM = sample.altitudeM;
+      lastAltitudeM = sample.altitudeM;
+      lastVerticalSpeedMs = sample.verticalSpeedMs;
+      lastDescentProgress = sample.progress;
+
+      const stage = evaluateMarsDescentStage(sample.progress);
+      atmosBlend = smoothstep(58_000, 6_500, altM);
+
+      // Smooth crossfade from global orbital Mars map into local Jezero terrain
+      const terrainAlpha = smoothstep(site.blendAltitudeM * 1.4, site.blendAltitudeM * 0.25, altM);
+      terrainMat.opacity = terrainAlpha;
+      terrainMat.transparent = terrainAlpha < 0.99;
+      terrainMat.depthWrite = terrainAlpha > 0.35;
+      orbitalMat.opacity = 1 - terrainAlpha;
+      orbitalGlobe.visible = terrainAlpha < 0.98;
+      orbitalGlobe.position.set(0, -site.bodyRadiusM - Math.min(altM * 0.02, 2200), 0);
+
+      // Camera swoops down along approach track toward Jezero landing pad
+      const camX = SPAWN_POS.x + Math.sin(sample.progress * 1.4) * Math.min(sample.downrangeOffsetM * 0.02, 160);
+      const camZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.12, 850) + (1 - sample.progress) * 18;
+      const camY = marsGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z) + site.eyeHeightM + Math.min(altM, 4200);
+
+      options.camera.near = altM > 150 ? 1.5 : 0.15;
+      options.camera.far = altM > 2000 ? 16000 : 9000;
+      options.camera.updateProjectionMatrix();
+
+      if (isXrPresenting) {
+        xrRig.position.set(camX, camY - site.eyeHeightM, camZ);
+      } else {
+        options.camera.position.set(camX, camY, camZ);
+        _euler.set(-sample.pitchDownRad, 0.04, 0, 'YXZ');
+        _lookQuat.setFromEuler(_euler);
+        options.camera.quaternion.copy(_lookQuat);
+      }
+
+      // EDL Stage 1: Entry plasma glow
+      const showEntry = stage.id === 'entry';
+      entryGlowMesh.visible = showEntry;
+      if (showEntry) {
+        const entryPulse = Math.sin(smoothstep(0, 0.34, sample.progress) * Math.PI);
+        entryGlowMat.uniforms.uIntensity.value = 0.72 * entryPulse;
+        entryGlowMat.uniforms.uTime.value = edlClockSec;
+        _camForward.set(0, 0, -2.1).applyQuaternion(options.camera.quaternion);
+        entryGlowMesh.position.copy(options.camera.position).add(_camForward);
+        entryGlowMesh.quaternion.copy(options.camera.quaternion);
+      }
+
+      // EDL Stage 2: Supersonic parachute canopy visible overhead/ahead
+      const showChute = stage.id === 'parachute';
+      parachuteGroup.visible = showChute;
+      if (showChute) {
+        const chuteSway = Math.sin(edlClockSec * 1.8) * 0.09;
+        parachuteGroup.position.set(
+          camX + Math.sin(edlClockSec * 1.1) * 2.2,
+          camY + 14.5,
+          camZ - 18
+        );
+        parachuteGroup.rotation.set(0.32, edlClockSec * 0.08, chuteSway);
+      }
+
+      // EDL Stage 3: Sky crane hovering & lowering Perseverance on bridle lines
+      const showCrane = stage.id === 'skycrane';
+      skyCrane.group.visible = showCrane;
+      skyCrane.dustRing.visible = showCrane && altM < 90;
+      if (showCrane) {
+        const craneProgress = smoothstep(0.72, 0.99, sample.progress);
+        const roverDropOffset = (1 - craneProgress) * 6.5;
+        rover.position.set(MARS_ROVER_POS.x, roverGroundY + roverDropOffset, MARS_ROVER_POS.z);
+        skyCrane.group.position.set(
+          MARS_ROVER_POS.x,
+          roverGroundY + roverDropOffset + 7.2,
+          MARS_ROVER_POS.z
+        );
+        for (const pMat of skyCrane.plumeMats) {
+          pMat.opacity = 0.35 + Math.sin(edlClockSec * 38.0) * 0.12;
+        }
+        const dustAlpha = smoothstep(90, 6, altM) * 0.45;
+        skyCrane.dustRingMat.opacity = dustAlpha;
+        skyCrane.dustRing.position.set(MARS_ROVER_POS.x, roverGroundY + 0.08, MARS_ROVER_POS.z);
+        const ringScale = 0.7 + smoothstep(90, 0, altM) * 2.4;
+        skyCrane.dustRing.scale.set(ringScale, 1, ringScale);
+      } else {
+        rover.position.y = roverGroundY;
+      }
+
+      if (sample.progress >= 1) {
+        phase = 'surface';
+        entryGlowMesh.visible = false;
+        parachuteGroup.visible = false;
+        skyCrane.group.visible = false;
+        skyCrane.dustRing.visible = false;
+        rover.position.y = roverGroundY;
+        emitTelemetry(true);
+      }
+    } else if (phase === 'ascending') {
+      ascentElapsedSec += dt;
+      const t = clamp(ascentElapsedSec / ascentDurationSec, 0, 1);
+      altM = site.orbitAltitudeM * Math.pow(t, 2.4);
+      lastAltitudeM = altM;
+      lastVerticalSpeedMs = altM / Math.max(0.1, ascentElapsedSec);
+      atmosBlend = 1 - smoothstep(8_000, 60_000, altM);
+
+      const terrainAlpha = 1 - smoothstep(800, 4800, altM);
+      terrainMat.opacity = terrainAlpha;
+      terrainMat.transparent = terrainAlpha < 0.99;
+      orbitalMat.opacity = 1 - terrainAlpha;
+      orbitalGlobe.visible = terrainAlpha < 0.98;
+      orbitalGlobe.position.set(0, -site.bodyRadiusM - Math.min(altM * 0.02, 2200), 0);
+
+      const camY = marsGroundHeightAt(astronaut.x, astronaut.z) + site.eyeHeightM + Math.min(altM, 4200);
+      if (isXrPresenting) {
+        xrRig.position.set(astronaut.x, camY - site.eyeHeightM, astronaut.z);
+      } else {
+        options.camera.position.set(astronaut.x, camY, astronaut.z);
+        _euler.set(-0.2 - t * 0.5, astronaut.yawRad, 0, 'YXZ');
+        options.camera.quaternion.setFromEuler(_euler);
+      }
+
+      if (t >= 1) {
+        options.onCompleteExit();
+        return;
+      }
+    } else {
+      // Surface walking at eye height (1.7 m, horizon ~3.4 km)
+      altM = 0;
+      atmosBlend = 1;
+      orbitalGlobe.visible = false;
+      terrainMat.opacity = 1;
+      terrainMat.transparent = false;
+      terrainMat.depthWrite = true;
+      entryGlowMesh.visible = false;
+      parachuteGroup.visible = false;
+      skyCrane.group.visible = false;
+      skyCrane.dustRing.visible = false;
+      rover.position.y = roverGroundY;
+
+      // Keyboard turn (Q/E or Left/Right) & look (R/F)
+      const turnInput =
+        (pressedCodes.has('KeyQ') || pressedCodes.has('ArrowLeft') ? 1 : 0) -
+        (pressedCodes.has('KeyE') || pressedCodes.has('ArrowRight') ? 1 : 0);
+      if (turnInput !== 0) {
+        astronaut.yawRad += turnInput * MARS_KEY_TURN_RATE_RAD_S * dt;
+      }
+      const lookInput =
+        (pressedCodes.has('KeyR') ? 1 : 0) - (pressedCodes.has('KeyF') ? 1 : 0);
+      if (lookInput !== 0) {
+        astronaut.pitchRad = clamp(
+          astronaut.pitchRad + lookInput * MARS_KEY_LOOK_RATE_RAD_S * dt,
+          -1.28,
+          1.28
+        );
+      }
+
+      // Walk input (WASD + Up/Down + touch thumbstick)
+      const keyFwd =
+        (pressedCodes.has('KeyW') || pressedCodes.has('ArrowUp') ? 1 : 0) -
+        (pressedCodes.has('KeyS') || pressedCodes.has('ArrowDown') ? 1 : 0);
+      const keyRight =
+        (pressedCodes.has('KeyD') ? 1 : 0) - (pressedCodes.has('KeyA') ? 1 : 0);
+
+      stepAstronautLocomotion(astronaut, {
+        dtSec: dt,
+        gravityMs2: site.gravityMs2,
+        walkSpeedMs: LUNAR_WALK_SPEED_MS,
+        jumpPushVelocityMs: LUNAR_BOUNCE_PUSH_MS,
+        moveForward: clamp(keyFwd + touchMoveY, -1, 1),
+        moveRight: clamp(keyRight + touchMoveX, -1, 1),
+        jumpRequested: pendingBounce,
+        walkableRadiusM: site.walkableRadiusM,
+        lmCenter: MARS_ROVER_POS,
+      });
+      pendingBounce = false;
+
+      const groundY = marsGroundHeightAt(astronaut.x, astronaut.z);
+      const eyeY = groundY + site.eyeHeightM + astronaut.airborneOffsetM;
+
+      options.camera.near = 0.15;
+      options.camera.far = 9000;
+      options.camera.updateProjectionMatrix();
+
+      if (isXrPresenting) {
+        xrRig.position.set(astronaut.x, groundY + astronaut.airborneOffsetM, astronaut.z);
+        xrBackHit.visible = true;
+        xrBackHit.position.set(astronaut.x, eyeY + 0.35, astronaut.z - 2.2);
+      } else {
+        xrBackHit.visible = false;
+        options.camera.position.set(astronaut.x, eyeY, astronaut.z);
+        _euler.set(astronaut.pitchRad, astronaut.yawRad, 0, 'YXZ');
+        options.camera.quaternion.setFromEuler(_euler);
+      }
+    }
+
+    // Keep sky dome & shadow frustum centered near viewer
+    skyDome.position.copy(options.camera.position);
+    skyUniforms.uAtmosAlpha.value = atmosBlend;
+    fog.density = baseFogDensity * atmosBlend;
+    hemiLight.intensity = 0.12 + 0.72 * atmosBlend;
+
+    sunLight.target.position.set(astronaut.x, roverGroundY, astronaut.z - 4);
+    sunLight.position
+      .copy(sunLight.target.position)
+      .addScaledVector(sunDir, 90);
+
+    telemetryAccumSec += dt;
+    if (telemetryAccumSec >= 0.12) {
+      telemetryAccumSec = 0;
+      emitTelemetry();
+    }
+  };
+
+  const raycastXrAction: MarsSurfaceExperienceHandle['raycastXrAction'] = (ray) => {
+    if (!xrBackHit.visible) return null;
+    xrBackHit.updateMatrixWorld(true);
+    _xrRaycaster.ray.copy(ray);
+    return _xrRaycaster.intersectObject(xrBackHit, false).length > 0
+      ? 'back-to-orbit'
+      : null;
+  };
+
+  const dispose = () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    }
+    options.domElement.removeEventListener('pointerdown', onPointerDown);
+    if (prevTabIndex === null) {
+      options.domElement.removeAttribute?.('tabindex');
+    } else {
+      options.domElement.setAttribute?.('tabindex', prevTabIndex);
+    }
+    scene.clear();
+    for (const d of disposables) {
+      d.dispose();
+    }
+  };
+
+  return {
+    scene,
+    commands,
+    updateFrame,
+    raycastXrAction,
+    getCameraSnapshotForDebug: () => ({
+      x: astronaut.x,
+      y: marsGroundHeightAt(astronaut.x, astronaut.z) + site.eyeHeightM + astronaut.airborneOffsetM,
+      z: astronaut.z,
+      yawRad: astronaut.yawRad,
+      pitchRad: astronaut.pitchRad,
+      phase,
+    }),
+    dispose,
+  };
+}
