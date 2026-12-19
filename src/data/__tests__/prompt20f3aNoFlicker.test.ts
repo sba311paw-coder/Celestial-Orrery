@@ -106,8 +106,8 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
     });
   });
 
-  describe('2. Clean follow view — corner brackets (0.3 s fade)', () => {
-    it('keeps brackets visible for normal distant non-followed selections', () => {
+  describe('2. Selection corner brackets disabled (Prompt 23b3)', () => {
+    it('keeps brackets hidden even for distant non-followed selections', () => {
       const marker = createSelectionBracketMarker({ baseRadius: 1.0, name: 'distant-planet' });
       marker.mesh.visible = true;
       const cam = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 1000);
@@ -137,19 +137,20 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
           dt: 0.016,
         });
       }
-      expect(marker.mesh.visible).toBe(true);
-      expect(marker.material.opacity).toBeCloseTo(0.94, 3);
+      expect(marker.mesh.visible).toBe(false);
+      expect(marker.material.opacity).toBe(0);
+      expect(marker.material.visible).toBe(false);
+      expect(marker.mesh.geometry.getAttribute('position')?.count ?? 0).toBe(0);
       marker.dispose();
     });
 
-    it('fades corner brackets smoothly to invisible over 0.3 s while following an object', () => {
+    it('keeps corner brackets hidden while following an object', () => {
       const marker = createSelectionBracketMarker({ baseRadius: 1.0, name: 'followed-planet' });
       marker.mesh.visible = true;
       const cam = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 1000);
       cam.position.set(0, 0, 40);
       cam.updateProjectionMatrix();
 
-      // Halfway through 0.3 s fade -> roughly half opacity, still fading
       marker.updateFrame({
         camera: cam,
         radiusScene: 1.0,
@@ -157,10 +158,9 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
         isFollowing: true,
         dt: SELECTION_BRACKET_FOLLOW_FADE_DURATION_SEC * 0.5,
       });
-      expect(marker.material.opacity).toBeCloseTo(0.94 * 0.5, 3);
-      expect(marker.mesh.visible).toBe(true);
+      expect(marker.material.opacity).toBe(0);
+      expect(marker.mesh.visible).toBe(false);
 
-      // Completes 0.3 s fade -> opacity 0 and mesh hidden
       marker.updateFrame({
         camera: cam,
         radiusScene: 1.0,
@@ -173,7 +173,7 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
       marker.dispose();
     });
 
-    it('hides corner brackets over 0.3 s when object is close enough to exceed ~1/4 screen span', () => {
+    it('keeps corner brackets hidden at close-up and after updateCornerBracketMesh calls', () => {
       const marker = createSelectionBracketMarker({ baseRadius: 2.0, name: 'closeup-planet' });
       marker.mesh.visible = true;
       const cam = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 1000);
@@ -187,7 +187,6 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
       });
       expect(frac).toBeGreaterThan(SELECTION_BRACKET_MAX_SCREEN_FRACTION);
 
-      // Even with isFollowing: false, close-up > ~1/4 screen triggers 0.3 s fade out
       updateCornerBracketMesh(marker.mesh, {
         camera: cam,
         radiusScene: 2.0,
@@ -195,19 +194,9 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
         isFollowing: false,
         dt: 0.15,
       });
-      expect(marker.material.opacity).toBeCloseTo(0.94 * 0.5, 3);
-
-      updateCornerBracketMesh(marker.mesh, {
-        camera: cam,
-        radiusScene: 2.0,
-        elapsedSinceSelectSec: 0.35,
-        isFollowing: false,
-        dt: 0.15,
-      });
       expect(marker.material.opacity).toBe(0);
       expect(marker.mesh.visible).toBe(false);
 
-      // Selecting a fresh distant target resets the fade cleanly to full strength
       expect(stepSelectionBracketHideFade(0, false, 0.3)).toBe(1);
       marker.mesh.visible = true;
       cam.position.set(0, 0, 60);
@@ -218,7 +207,8 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
         isFollowing: false,
         dt: 0.016,
       });
-      expect(marker.material.opacity).toBeCloseTo(0.94, 3);
+      expect(marker.material.opacity).toBe(0);
+      expect(marker.mesh.visible).toBe(false);
       marker.dispose();
     });
   });

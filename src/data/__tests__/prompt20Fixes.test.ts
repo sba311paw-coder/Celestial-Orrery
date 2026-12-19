@@ -300,8 +300,10 @@ describe('Prompt 20: smooth glows, galaxy core & bubbles, selection brackets, 2K
       const marker = createSelectionBracketMarker({ baseRadius: 2.0, name: 'test-brackets' });
       expect(marker.mesh.userData.selectionMarkerKind).toBe('corner-brackets');
       expect(marker.mesh.userData.usesSharedGeometry).toBe(true);
+      expect(marker.mesh.geometry.getAttribute('position')?.count ?? 0).toBe(0);
       const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
       cam.position.set(0, 0, 10);
+      marker.mesh.visible = true;
       marker.updateFrame({
         camera: cam,
         radiusScene: 2.0,
@@ -309,7 +311,9 @@ describe('Prompt 20: smooth glows, galaxy core & bubbles, selection brackets, 2K
         isHovered: false,
         isXr: false,
       });
-      expect(marker.material.opacity).toBeCloseTo(0.94 * 0.3, 4);
+      expect(marker.mesh.visible).toBe(false);
+      expect(marker.material.opacity).toBe(0);
+      expect(marker.material.visible).toBe(false);
       marker.updateFrame({
         camera: cam,
         radiusScene: 2.0,
@@ -317,7 +321,9 @@ describe('Prompt 20: smooth glows, galaxy core & bubbles, selection brackets, 2K
         isHovered: true,
         isXr: true,
       });
-      expect(marker.material.opacity).toBeCloseTo(0.94, 4);
+      expect(marker.mesh.visible).toBe(false);
+      expect(marker.material.opacity).toBe(0);
+      expect(marker.material.visible).toBe(false);
       marker.dispose();
     });
 

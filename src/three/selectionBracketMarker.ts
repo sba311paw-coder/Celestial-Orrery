@@ -241,28 +241,21 @@ export function buildCornerBracketGeometry(
   return geo;
 }
 
-let _sharedDesktopBracketGeo: THREE.BufferGeometry | null = null;
-let _sharedXrBracketGeo: THREE.BufferGeometry | null = null;
+let _sharedEmptyBracketGeo: THREE.BufferGeometry | null = null;
 
-function getSharedDesktopBracketGeometry(): THREE.BufferGeometry {
-  if (!_sharedDesktopBracketGeo) {
-    _sharedDesktopBracketGeo = buildCornerBracketGeometry(0.34, 0.036);
+function getSharedEmptyBracketGeometry(): THREE.BufferGeometry {
+  if (!_sharedEmptyBracketGeo) {
+    _sharedEmptyBracketGeo = new THREE.BufferGeometry();
+    _sharedEmptyBracketGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
   }
-  return _sharedDesktopBracketGeo;
-}
-
-function getSharedXrBracketGeometry(): THREE.BufferGeometry {
-  if (!_sharedXrBracketGeo) {
-    _sharedXrBracketGeo = buildCornerBracketGeometry(0.36, 0.095);
-  }
-  return _sharedXrBracketGeo;
+  return _sharedEmptyBracketGeo;
 }
 
 export interface SelectionBracketMarkerHandle {
-  /** Camera-facing mesh (tagged with userData.selectionMarkerKind = 'corner-brackets') */
+  /** Permanently hidden placeholder mesh (tagged with userData.selectionMarkerKind = 'corner-brackets') */
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
-  /** Call every frame when visible: orients to camera, swaps thick XR geometry if needed, applies fade */
+  /** No-op: corner-bracket markers are disabled (Prompt 23b3) */
   updateFrame: (params: {
     camera: THREE.Camera;
     radiusScene: number;
@@ -291,12 +284,10 @@ export interface CreateSelectionBracketMarkerOptions {
   name?: string;
 }
 
-const _markerWorldPos = new THREE.Vector3();
-const _camWorldPos = new THREE.Vector3();
-
 /**
- * Creates a lightweight shared corner-bracket selection/hover marker backed by
- * shared pre-built unit geometries (zero per-frame allocations).
+ * Creates a disabled placeholder corner-bracket marker so existing callers that
+ * attach, show, hide, scale, or update it keep working without drawing anything
+ * or doing per-frame work.
  */
 export function createSelectionBracketMarker(
   options: CreateSelectionBracketMarkerOptions = {}
@@ -306,110 +297,35 @@ export function createSelectionBracketMarker(
     color: SELECTION_BRACKET_COLOR_INT,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0,
+    visible: false,
     depthWrite: false,
     depthTest: options.depthTest ?? true,
     fog: false,
   });
 
-  const mesh = new THREE.Mesh(getSharedDesktopBracketGeometry(), material);
+  const mesh = new THREE.Mesh(getSharedEmptyBracketGeometry(), material);
   mesh.name = options.name ?? 'selection-corner-brackets';
   mesh.visible = false;
+  Object.defineProperty(mesh, 'visible', {
+    configurable: true,
+    enumerable: true,
+    get: () => false,
+    set: () => {
+      // Corner-bracket selection markers are permanently hidden (Prompt 23b3).
+    },
+  });
   mesh.renderOrder = options.renderOrder ?? 22;
   mesh.scale.setScalar(baseRadius);
   mesh.userData.selectionMarkerKind = 'corner-brackets';
   mesh.userData.isSharedSelectionMarker = true;
   mesh.userData.baseRadius = baseRadius;
   mesh.userData.usesSharedGeometry = true;
-  mesh.userData._bracketHideFade = 1.0;
+  mesh.userData.selectionBracketsDisabled = true;
+  mesh.userData._bracketHideFade = 0;
 
-  const updateFrame: SelectionBracketMarkerHandle['updateFrame'] = ({
-    camera,
-    radiusScene,
-    elapsedSinceSelectSec,
-    isHovered = false,
-    hoverOnly = false,
-    layerOpacity = 1.0,
-    isXr = false,
-    isFollowing = false,
-    dt,
-    worldPosition,
-  }) => {
-    if (worldPosition) {
-      mesh.position.copy(worldPosition);
-    }
-
-    // Billboard cleanly toward camera (handle parent rotation if parented under a rotating body/pivot)
-    if (mesh.parent && mesh.parent.parent) {
-      mesh.parent.getWorldQuaternion(_parentWorldQuat);
-      _invParentQuat.copy(_parentWorldQuat).invert();
-      mesh.quaternion.copy(_invParentQuat).multiply(camera.quaternion);
-    } else {
-      mesh.quaternion.copy(camera.quaternion);
-    }
-
-    // Swap pre-built desktop vs thick XR geometry with zero per-frame allocation
-    const desiredGeo = isXr ? getSharedXrBracketGeometry() : getSharedDesktopBracketGeometry();
-    if (mesh.geometry !== desiredGeo) {
-      mesh.geometry = desiredGeo;
-    }
-
-    if (worldPosition) {
-      _markerWorldPos.copy(worldPosition);
-    } else {
-      mesh.getWorldPosition(_markerWorldPos);
-    }
-    if (camera.parent) {
-      camera.getWorldPosition(_camWorldPos);
-    } else {
-      _camWorldPos.copy(camera.position);
-    }
-    const dist = Math.max(0.05, _camWorldPos.distanceTo(_markerWorldPos));
-
-    let finalScale = Math.max(1e-4, radiusScene);
-    if (isXr) {
-      // Guarantee stroke thickness >= 4 mm at 1 m viewing distance in WebXR
-      const minRadiusFor4mmStroke = (SELECTION_BRACKET_XR_MIN_ANGULAR_WIDTH * dist) / 0.095;
-      if (finalScale < minRadiusFor4mmStroke) {
-        finalScale = minRadiusFor4mmStroke;
-      }
-    }
-    mesh.scale.setScalar(finalScale);
-
-    const screenFraction = computeBracketViewportFraction({
-      camera,
-      distanceToCamera: dist,
-      radiusScene: finalScale,
-    });
-    const shouldHide = shouldHideSelectionBrackets({
-      isFollowing,
-      screenFraction,
-      hoverOnly,
-    });
-    const prevSelElapsed =
-      typeof mesh.userData._lastBracketSelElapsed === 'number'
-        ? mesh.userData._lastBracketSelElapsed
-        : elapsedSinceSelectSec;
-    mesh.userData._lastBracketSelElapsed = elapsedSinceSelectSec;
-    const isNewSelection = elapsedSinceSelectSec + 0.05 < prevSelElapsed;
-    const prevFade = isNewSelection
-      ? 1.0
-      : typeof mesh.userData._bracketHideFade === 'number'
-        ? mesh.userData._bracketHideFade
-        : 1.0;
-    const hideFade = stepSelectionBracketHideFade(prevFade, shouldHide, dt);
-    mesh.userData._bracketHideFade = hideFade;
-
-    const alpha = computeSelectionBracketOpacity({
-      elapsedSinceSelectSec,
-      isHovered,
-      hoverOnly,
-      layerOpacity,
-    });
-    material.opacity = alpha * 0.94 * hideFade;
-    if (hideFade <= 0.001) {
-      mesh.visible = false;
-    }
+  const updateFrame: SelectionBracketMarkerHandle['updateFrame'] = () => {
+    material.opacity = 0;
   };
 
   return {
@@ -422,17 +338,12 @@ export function createSelectionBracketMarker(
   };
 }
 
-const _parentWorldQuat = new THREE.Quaternion();
-const _invParentQuat = new THREE.Quaternion();
-
 /**
- * Helper to orient and fade any `selection-corner-brackets` mesh that lives inside a
- * built celestial model (star, planet, moon, custom small body) without needing to hold
- * the wrapper handle separately.
+ * No-op helper kept for API compatibility while corner-bracket markers are disabled.
  */
 export function updateCornerBracketMesh(
   mesh: THREE.Mesh,
-  params: {
+  _params: {
     camera: THREE.Camera;
     radiusScene?: number;
     elapsedSinceSelectSec: number;
@@ -444,76 +355,10 @@ export function updateCornerBracketMesh(
     dt?: number;
   }
 ): void {
-  const mat = mesh.material as THREE.MeshBasicMaterial;
-  const baseRadius =
-    params.radiusScene ??
-    (typeof mesh.userData.baseRadius === 'number' ? mesh.userData.baseRadius : 1.0);
-  const isXr = Boolean(params.isXr);
-
-  if (mesh.parent && mesh.parent.parent) {
-    mesh.parent.getWorldQuaternion(_parentWorldQuat);
-    _invParentQuat.copy(_parentWorldQuat).invert();
-    mesh.quaternion.copy(_invParentQuat).multiply(params.camera.quaternion);
-  } else {
-    mesh.quaternion.copy(params.camera.quaternion);
-  }
-
-  const desiredGeo = isXr ? getSharedXrBracketGeometry() : getSharedDesktopBracketGeometry();
-  if (mesh.geometry !== desiredGeo) {
-    mesh.geometry = desiredGeo;
-  }
-
-  mesh.getWorldPosition(_markerWorldPos);
-  if (params.camera.parent) {
-    params.camera.getWorldPosition(_camWorldPos);
-  } else {
-    _camWorldPos.copy(params.camera.position);
-  }
-  const dist = Math.max(0.05, _camWorldPos.distanceTo(_markerWorldPos));
-
-  let finalScale = Math.max(1e-4, baseRadius);
-  if (isXr) {
-    const minRadiusFor4mmStroke = (SELECTION_BRACKET_XR_MIN_ANGULAR_WIDTH * dist) / 0.095;
-    if (finalScale < minRadiusFor4mmStroke) {
-      finalScale = minRadiusFor4mmStroke;
-    }
-  }
-  mesh.scale.setScalar(finalScale);
-
-  const screenFraction = computeBracketViewportFraction({
-    camera: params.camera,
-    distanceToCamera: dist,
-    radiusScene: finalScale,
-  });
-  const shouldHide = shouldHideSelectionBrackets({
-    isFollowing: params.isFollowing,
-    screenFraction,
-    hoverOnly: params.hoverOnly,
-  });
-  const prevSelElapsed =
-    typeof mesh.userData._lastBracketSelElapsed === 'number'
-      ? mesh.userData._lastBracketSelElapsed
-      : params.elapsedSinceSelectSec;
-  mesh.userData._lastBracketSelElapsed = params.elapsedSinceSelectSec;
-  const isNewSelection = params.elapsedSinceSelectSec + 0.05 < prevSelElapsed;
-  const prevFade = isNewSelection
-    ? 1.0
-    : typeof mesh.userData._bracketHideFade === 'number'
-      ? mesh.userData._bracketHideFade
-      : 1.0;
-  const hideFade = stepSelectionBracketHideFade(prevFade, shouldHide, params.dt);
-  mesh.userData._bracketHideFade = hideFade;
-
-  mat.opacity =
-    computeSelectionBracketOpacity({
-      elapsedSinceSelectSec: params.elapsedSinceSelectSec,
-      isHovered: params.isHovered,
-      hoverOnly: params.hoverOnly,
-      layerOpacity: params.layerOpacity,
-    }) *
-    0.94 *
-    hideFade;
-  if (hideFade <= 0.001) {
-    mesh.visible = false;
+  mesh.visible = false;
+  const mat = mesh.material as THREE.MeshBasicMaterial | undefined;
+  if (mat && typeof mat.opacity === 'number') {
+    mat.opacity = 0;
+    mat.visible = false;
   }
 }

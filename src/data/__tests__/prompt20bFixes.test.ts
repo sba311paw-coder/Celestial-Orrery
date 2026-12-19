@@ -533,7 +533,7 @@ describe('Prompt 20b: Honest spacecraft orbital speeds, focus follow, XR comfort
       const debug1 = layer.getBracketDebugState();
       expect(debug1.inPlaceBhFragmentShader).not.toContain('sin(hr');
       expect(debug1.inPlaceBhFragmentShader).toContain('segMinR');
-      expect(debug1.selectionVisible).toBe(true);
+      expect(debug1.selectionVisible).toBe(false);
       expect(debug1.hoverVisible).toBe(false);
 
       // Also check hovering mw-euclid-bulge at the same galactic core while bh-sgr-a is selected
@@ -559,7 +559,7 @@ describe('Prompt 20b: Honest spacecraft orbital speeds, focus follow, XR comfort
       });
 
       const debug2 = layer.getBracketDebugState();
-      expect(debug2.selectionVisible).toBe(true);
+      expect(debug2.selectionVisible).toBe(false);
       expect(debug2.hoverVisible).toBe(false);
 
       // Also check selecting mw-sgr-a while hovering bh-sgr-a
@@ -585,7 +585,7 @@ describe('Prompt 20b: Honest spacecraft orbital speeds, focus follow, XR comfort
       });
 
       const debug3 = layer.getBracketDebugState();
-      expect(debug3.selectionVisible).toBe(true);
+      expect(debug3.selectionVisible).toBe(false);
       expect(debug3.hoverVisible).toBe(false);
 
       layer.dispose();
