@@ -21,6 +21,8 @@ import {
   formatTransitAlertTiming,
   TransitAlertSettings,
 } from '../data/transitOrbitAlerts';
+import type { ActiveResonanceNotification } from '../data/resonanceNotifications';
+import type { ActiveLagrangeNotification } from '../data/lagrangeNotifications';
 
 interface OrbitalEventTickerProps {
   systemLabel: string;
@@ -35,15 +37,22 @@ interface OrbitalEventTickerProps {
   fastForwardActive?: boolean;
   transitAlertSettings?: TransitAlertSettings;
   activeTransitAlertCount?: number;
+  activeAlertCount?: number;
   recentTransitAlerts?: ActiveTransitOrbitAlert[];
+  recentResonanceAlerts?: ActiveResonanceNotification[];
+  recentLagrangeAlerts?: ActiveLagrangeNotification[];
+  showAlertPopups?: boolean;
   formatEpochDate: (simDays: number) => string;
   onJumpToEvent: (event: OrbitalEvent) => void;
   onSelectActiveEclipse?: (eclipse: ActiveEclipseTelemetry) => void;
   onOpenTransitLog?: () => void;
   onToggleFastForwardPanel?: () => void;
   onUpdateTransitAlertSettings?: (patch: Partial<TransitAlertSettings>) => void;
+  onToggleShowAlertPopups?: (enabled: boolean) => void;
   onJumpToNextTransit?: () => void;
   onSelectTransitAlert?: (alert: ActiveTransitOrbitAlert) => void;
+  onSelectResonanceAlert?: (alert: ActiveResonanceNotification) => void;
+  onSelectLagrangeAlert?: (alert: ActiveLagrangeNotification) => void;
   onAlertsPopoverOpenChange?: (open: boolean) => void;
   onFilterMenuOpenChange?: (open: boolean) => void;
   tickerMeasureRef?: React.RefObject<HTMLElement | null>;
@@ -100,6 +109,8 @@ function getEclipseIdentity(ae: ActiveEclipseTelemetry): string {
 }
 
 const EMPTY_RECENT_TRANSIT_ALERTS: ActiveTransitOrbitAlert[] = [];
+const EMPTY_RECENT_RESONANCE_ALERTS: ActiveResonanceNotification[] = [];
+const EMPTY_RECENT_LAGRANGE_ALERTS: ActiveLagrangeNotification[] = [];
 
 export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   systemLabel,
@@ -114,19 +125,31 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   fastForwardActive = false,
   transitAlertSettings,
   activeTransitAlertCount = 0,
+  activeAlertCount,
   recentTransitAlerts = EMPTY_RECENT_TRANSIT_ALERTS,
+  recentResonanceAlerts = EMPTY_RECENT_RESONANCE_ALERTS,
+  recentLagrangeAlerts = EMPTY_RECENT_LAGRANGE_ALERTS,
+  showAlertPopups = false,
   formatEpochDate,
   onJumpToEvent,
   onSelectActiveEclipse,
   onOpenTransitLog,
   onToggleFastForwardPanel,
   onUpdateTransitAlertSettings,
+  onToggleShowAlertPopups,
   onJumpToNextTransit,
   onSelectTransitAlert,
+  onSelectResonanceAlert,
+  onSelectLagrangeAlert,
   onAlertsPopoverOpenChange,
   onFilterMenuOpenChange,
   tickerMeasureRef,
 }) => {
+  const displayedAlertCount = activeAlertCount ?? activeTransitAlertCount;
+  const combinedRecentCount =
+    recentTransitAlerts.length +
+    recentResonanceAlerts.length +
+    recentLagrangeAlerts.length;
   const [filter, setFilter] = useState<TickerFilter>('all');
   const [tickerPaused, setTickerPaused] = useState<boolean>(false);
   const [badgeHovered, setBadgeHovered] = useState<boolean>(false);
@@ -615,10 +638,12 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               }
               className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 transitAlertSettings.enabled
-                  ? activeTransitAlertCount > 0 || alertsPopoverOpen
+                  ? displayedAlertCount > 0 || alertsPopoverOpen
                     ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
                     : 'border-amber-500/40 bg-amber-500/12 hover:bg-amber-500/22 text-amber-200'
-                  : 'border-slate-700/80 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                  : displayedAlertCount > 0
+                    ? 'border-amber-500/50 bg-amber-500/12 text-amber-200'
+                    : 'border-slate-700/80 bg-slate-900/80 text-slate-400 hover:text-slate-200'
               }`}
             >
               {transitAlertSettings.enabled ? (
@@ -627,9 +652,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                 <BellOff className="w-3 h-3 shrink-0" aria-hidden="true" />
               )}
               <span>Alerts</span>
-              {transitAlertSettings.enabled && activeTransitAlertCount > 0 && (
+              {displayedAlertCount > 0 && (
                 <span className="font-mono-tabular text-[11px] sm:text-[9.5px] text-amber-300">
-                  · {activeTransitAlertCount}
+                  · {displayedAlertCount}
                 </span>
               )}
             </button>
@@ -716,18 +741,64 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                       </button>
                     );
                   })}
+                  {onToggleShowAlertPopups && (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={showAlertPopups}
+                      data-testid="toggle-show-alert-popups"
+                      onClick={() => onToggleShowAlertPopups(!showAlertPopups)}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        showAlertPopups
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-100 hover:border-amber-400/70'
+                          : 'border-slate-800/80 bg-[#070b14] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium leading-tight">
+                          Show alert pop-ups
+                        </div>
+                        <div className="text-[10px] text-slate-400 leading-snug">
+                          {showAlertPopups
+                            ? 'On · Pop-ups show for new alerts'
+                            : 'Off · Focused body only (quiet)'}
+                        </div>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1.5 shrink-0 text-[10px] font-semibold ${
+                          showAlertPopups ? 'text-amber-200' : 'text-slate-400'
+                        }`}
+                      >
+                        <span>{showAlertPopups ? 'On' : 'Off'}</span>
+                        <span
+                          aria-hidden="true"
+                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
+                            showAlertPopups
+                              ? 'bg-amber-500/80 border-amber-300/70'
+                              : 'bg-slate-800 border-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-2.5 w-2.5 rounded-full bg-white transition-transform ${
+                              showAlertPopups ? 'translate-x-3.5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </span>
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Recent Alerts Feed */}
                 <div className="px-3 py-2 border-t border-slate-800/80 bg-[#080d19] space-y-1.5">
                   <div className="text-[10px] font-medium text-slate-400">Recent Alerts</div>
-                  {recentTransitAlerts.length === 0 ? (
+                  {combinedRecentCount === 0 ? (
                     <p className="text-[10px] text-slate-500">
-                      Monitoring Keplerian orbits for transits and eclipses.
+                      Monitoring orbits for transits, eclipses, resonances, and Lagrange crossings.
                     </p>
                   ) : (
-                    <div className="space-y-1 max-h-24 overflow-y-auto orrery-scroll">
-                      {recentTransitAlerts.slice(0, 3).map((alert) => (
+                    <div className="space-y-1 max-h-36 overflow-y-auto orrery-scroll">
+                      {recentTransitAlerts.slice(0, 4).map((alert) => (
                         <button
                           key={alert.toastId}
                           type="button"
@@ -745,6 +816,48 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                           </span>
                           <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
                             {formatTransitAlertTiming(alert)}
+                          </span>
+                        </button>
+                      ))}
+                      {recentResonanceAlerts.slice(0, 4).map((res) => (
+                        <button
+                          key={res.toastId}
+                          type="button"
+                          onClick={() => {
+                            onSelectResonanceAlert?.(res);
+                            setAlertsPopoverOpen(false);
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
+                        >
+                          <span className="text-[10px] text-slate-200 truncate">
+                            <span style={{ color: res.accentHex }} className="font-semibold">
+                              {res.ratioLabel}
+                            </span>{' '}
+                            · {res.bodies.map((b) => b.shortName).join(' · ')}
+                          </span>
+                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                            {res.phase === 'exact' ? 'Exact' : 'Approach'}
+                          </span>
+                        </button>
+                      ))}
+                      {recentLagrangeAlerts.slice(0, 4).map((lag) => (
+                        <button
+                          key={lag.toastId}
+                          type="button"
+                          onClick={() => {
+                            onSelectLagrangeAlert?.(lag);
+                            setAlertsPopoverOpen(false);
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
+                        >
+                          <span className="text-[10px] text-slate-200 truncate">
+                            <span style={{ color: lag.accentHex }} className="font-semibold">
+                              {lag.pointId}
+                            </span>{' '}
+                            · {lag.entityName}
+                          </span>
+                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                            {lag.phase === 'captured' ? 'Captured' : 'Crossing'}
                           </span>
                         </button>
                       ))}

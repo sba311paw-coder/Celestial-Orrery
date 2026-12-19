@@ -159,7 +159,13 @@ const SurfaceWalkHud = lazy(() =>
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { computeRow1Layout } from './data/topBarResponsive';
-import { shouldHoldAlertPopups } from './data/alertPopupVisibility';
+import {
+  dedupeAlertsByKeyAndSignature,
+  loadAlertPopupsEnabled,
+  saveAlertPopupsEnabled,
+  selectVisibleAlertPopups,
+  shouldHoldAlertPopups,
+} from './data/alertPopupVisibility';
 import { countActiveSoundscapeLayers } from './data/soundscapeEngine';
 import {
   getMoreSystemsList,
@@ -1177,6 +1183,15 @@ export default function App() {
   );
   const [transitAlerts, setTransitAlerts] = useState<ActiveTransitOrbitAlert[]>([]);
   const [recentTransitAlerts, setRecentTransitAlerts] = useState<ActiveTransitOrbitAlert[]>([]);
+  const [recentResonanceAlerts, setRecentResonanceAlerts] = useState<
+    ActiveResonanceNotification[]
+  >([]);
+  const [recentLagrangeAlerts, setRecentLagrangeAlerts] = useState<ActiveLagrangeNotification[]>(
+    []
+  );
+  const [showAlertPopups, setShowAlertPopups] = useState<boolean>(() =>
+    loadAlertPopupsEnabled()
+  );
   const transitAlertTrackerRef = useRef(createTransitAlertTracker());
   const zenModeRef = useRef(zenMode);
   zenModeRef.current = zenMode;
@@ -1563,6 +1578,11 @@ export default function App() {
           const kept = prev.filter((item) => !incomingKeys.has(item.key));
           return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_LAGRANGE_NOTIFICATIONS);
         });
+        setRecentLagrangeAlerts((prev) => {
+          const incomingKeys = new Set(newlyTriggered.map((n) => n.key));
+          const kept = prev.filter((item) => !incomingKeys.has(item.key));
+          return [...newlyTriggered, ...kept].slice(0, 6);
+        });
       }
     },
     []
@@ -1620,16 +1640,20 @@ export default function App() {
           performance.now()
         );
         if (newlyTriggered.length > 0) {
-          setTransitAlerts((prev) => {
-            const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
-            const kept = prev.filter((item) => !incomingKeys.has(item.key));
-            return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_TRANSIT_ALERTS);
-          });
-          setRecentTransitAlerts((prev) => {
-            const incomingKeys = new Set(newlyTriggered.map((a) => a.key));
-            const kept = prev.filter((item) => !incomingKeys.has(item.key));
-            return [...newlyTriggered, ...kept].slice(0, 6);
-          });
+          setTransitAlerts((prev) =>
+            dedupeAlertsByKeyAndSignature(
+              [...prev, ...newlyTriggered],
+              (a) => a.key,
+              (a) => `${a.badgeLabel}|${a.title}`
+            ).slice(-MAX_VISIBLE_TRANSIT_ALERTS)
+          );
+          setRecentTransitAlerts((prev) =>
+            dedupeAlertsByKeyAndSignature(
+              [...newlyTriggered, ...prev],
+              (a) => a.key,
+              (a) => `${a.badgeLabel}|${a.title}`
+            ).slice(0, 6)
+          );
         }
       }
 
@@ -1659,6 +1683,11 @@ export default function App() {
             const incomingKeys = new Set(newlyTriggered.map((n) => n.key));
             const kept = prev.filter((item) => !incomingKeys.has(item.key));
             return [...kept, ...newlyTriggered].slice(-MAX_VISIBLE_RESONANCE_NOTIFICATIONS);
+          });
+          setRecentResonanceAlerts((prev) => {
+            const incomingKeys = new Set(newlyTriggered.map((n) => n.key));
+            const kept = prev.filter((item) => !incomingKeys.has(item.key));
+            return [...newlyTriggered, ...kept].slice(0, 6);
           });
         }
       }
@@ -1720,6 +1749,8 @@ export default function App() {
     transitAlertTrackerRef.current = createTransitAlertTracker();
     setTransitAlerts((prev) => (prev.length === 0 ? prev : []));
     setRecentTransitAlerts((prev) => (prev.length === 0 ? prev : []));
+    setRecentResonanceAlerts((prev) => (prev.length === 0 ? prev : []));
+    setRecentLagrangeAlerts((prev) => (prev.length === 0 ? prev : []));
     setSelectedResonanceChainLinkId(null);
     setHoveredResonanceChainLinkId(null);
   }, [activeSystem.id]);
@@ -1757,6 +1788,11 @@ export default function App() {
 
   const handleDismissTransitAlert = useCallback((toastId: string) => {
     setTransitAlerts((prev) => prev.filter((a) => a.toastId !== toastId));
+  }, []);
+
+  const handleToggleShowAlertPopups = useCallback((enabled: boolean) => {
+    setShowAlertPopups(enabled);
+    saveAlertPopupsEnabled(enabled);
   }, []);
 
   const handleSelectSystem = useCallback(
@@ -3441,6 +3477,27 @@ export default function App() {
     );
     setFocusSignal((n) => n + 1);
   }, []);
+
+  const handleFocusLagrangeAlert = useCallback(
+    (item: ActiveLagrangeNotification) => {
+      setDisplaySettings((prev) =>
+        prev.showLagrangePath ? prev : { ...prev, showLagrangePath: true }
+      );
+      if (item.entityKind === 'moon' && item.parentPlanetId) {
+        const moonId = item.entityId.includes(':')
+          ? item.entityId.split(':')[1]
+          : item.entityId;
+        handleSelectMoon(item.parentPlanetId, moonId);
+      } else if (item.entityKind === 'planet') {
+        handleSelectBody(item.entityId);
+      } else if (item.entityKind === 'asteroid' || item.entityKind === 'comet') {
+        handleSelectAndFocusCustomBody(item.entityId);
+      } else {
+        handleSelectBody(item.secondaryBodyId);
+      }
+    },
+    [handleSelectAndFocusCustomBody, handleSelectBody, handleSelectMoon]
+  );
 
   const handleSelectParallaxStar = useCallback((starId: string | null) => {
     setFocusedParallaxStarId(starId);
@@ -6270,22 +6327,6 @@ export default function App() {
                     type="button"
                     role="menuitem"
                     onClick={() => {
-                      setExtraDimensionsOpen(true);
-                      setToolsMenuOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Layers className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Extra Dimensions &amp; String Theory</span>
-                    </span>
-                    <span className="font-mono-tabular text-[10px] text-amber-300/90">Theory</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
                       setShareQrIncludeOrbitPath(true);
                       setShareQrOpen(true);
                       setToolsMenuOpen(false);
@@ -7611,13 +7652,29 @@ export default function App() {
           fastForwardActive={Boolean(activeFastForward)}
           transitAlertSettings={transitAlertSettings}
           activeTransitAlertCount={transitAlerts.length}
+          activeAlertCount={
+            (liveEclipsePanelOpen
+              ? transitAlerts.length
+              : transitAlerts.filter(
+                  (a) =>
+                    a.kind !== 'solar-eclipse' &&
+                    a.kind !== 'lunar-eclipse' &&
+                    a.kind !== 'secondary-eclipse'
+                ).length) +
+            resonanceNotifications.length +
+            lagrangeNotifications.length
+          }
           recentTransitAlerts={recentTransitAlerts}
+          recentResonanceAlerts={recentResonanceAlerts}
+          recentLagrangeAlerts={recentLagrangeAlerts}
+          showAlertPopups={showAlertPopups}
           formatEpochDate={formatSimEpoch}
           onJumpToEvent={handleJumpToEvent}
           onSelectActiveEclipse={handleSelectActiveEclipse}
           onOpenTransitLog={() => setTransitLogOpen(true)}
           onToggleFastForwardPanel={() => setFastForwardOpen((o) => !o)}
           onUpdateTransitAlertSettings={handleUpdateTransitAlertSettings}
+          onToggleShowAlertPopups={handleToggleShowAlertPopups}
           onJumpToNextTransit={() => {
             const nextEv = findNextAlertableTransitEvent(
               visibleUpcomingEvents,
@@ -7638,6 +7695,8 @@ export default function App() {
               handleSelectBody(alert.primaryBodyId);
             }
           }}
+          onSelectResonanceAlert={(alert) => handleSelectBody(alert.focusBodyId)}
+          onSelectLagrangeAlert={handleFocusLagrangeAlert}
           onAlertsPopoverOpenChange={setTickerAlertsPopoverOpen}
           onFilterMenuOpenChange={setTickerFilterMenuOpen}
           tickerMeasureRef={tickerMeasureRef}
@@ -7854,29 +7913,8 @@ export default function App() {
         )}
 
       {/* Bottom-Right Transit Orbit Alerts, Orbital Resonance & Lagrange Stability Stack */}
-      {!surfaceWalkBodyId && (
-      <ResonanceNotificationPanel
-        notifications={resonanceNotifications}
-        lagrangeNotifications={lagrangeNotifications}
-        lagrangeCrossingGlowIntensity={displaySettings.lagrangeCrossingGlowIntensity}
-        transitAlerts={
-          liveEclipsePanelOpen
-            ? transitAlerts
-            : transitAlerts.filter(
-                (a) =>
-                  a.kind !== 'solar-eclipse' &&
-                  a.kind !== 'lunar-eclipse' &&
-                  a.kind !== 'secondary-eclipse'
-              )
-        }
-        dockCollapsed={dockCollapsed}
-        zenMode={zenMode}
-        blockedByPhoneSheet={
-          hudMetrics.layoutMode === 'phone-sheet' &&
-          openHudPanelsMeta.length > 0 &&
-          hudSheetSnap !== 'collapsed'
-        }
-        blockedByMenu={shouldHoldAlertPopups({
+      {!surfaceWalkBodyId && (() => {
+        const blockedByMenu = shouldHoldAlertPopups({
           toolsMenuOpen: toolsMenuOpen && !zenMode,
           moreSystemsMenuOpen,
           alertsPopoverOpen: tickerAlertsPopoverOpen,
@@ -7888,7 +7926,39 @@ export default function App() {
             hudMetrics.layoutMode === 'phone-sheet' &&
             openHudPanelsMeta.length > 0 &&
             hudSheetSnap !== 'collapsed',
-        })}
+        });
+        const filteredTransitAlerts = liveEclipsePanelOpen
+          ? transitAlerts
+          : transitAlerts.filter(
+              (a) =>
+                a.kind !== 'solar-eclipse' &&
+                a.kind !== 'lunar-eclipse' &&
+                a.kind !== 'secondary-eclipse'
+            );
+        const visiblePopups = selectVisibleAlertPopups({
+          resonanceNotifications,
+          lagrangeNotifications,
+          transitAlerts: filteredTransitAlerts,
+          showAlertPopups,
+          focusedBodyId,
+          focusedMoonId,
+          isXrPresenting: webXrStatus.isPresenting,
+          blockedByMenu,
+        });
+        return (
+      <ResonanceNotificationPanel
+        notifications={visiblePopups.resonanceNotifications}
+        lagrangeNotifications={visiblePopups.lagrangeNotifications}
+        lagrangeCrossingGlowIntensity={displaySettings.lagrangeCrossingGlowIntensity}
+        transitAlerts={visiblePopups.transitAlerts}
+        dockCollapsed={dockCollapsed}
+        zenMode={zenMode}
+        blockedByPhoneSheet={
+          hudMetrics.layoutMode === 'phone-sheet' &&
+          openHudPanelsMeta.length > 0 &&
+          hudSheetSnap !== 'collapsed'
+        }
+        blockedByMenu={blockedByMenu}
         collapsedSheetOffsetPx={
           hudMetrics.layoutMode === 'phone-sheet' &&
           openHudPanelsMeta.length > 0 &&
@@ -7899,23 +7969,7 @@ export default function App() {
         onDismiss={handleDismissResonanceNotification}
         onFocusBody={handleSelectBody}
         onDismissLagrange={handleDismissLagrangeNotification}
-        onFocusLagrangeNotification={(item) => {
-          setDisplaySettings((prev) =>
-            prev.showLagrangePath ? prev : { ...prev, showLagrangePath: true }
-          );
-          if (item.entityKind === 'moon' && item.parentPlanetId) {
-            const moonId = item.entityId.includes(':')
-              ? item.entityId.split(':')[1]
-              : item.entityId;
-            handleSelectMoon(item.parentPlanetId, moonId);
-          } else if (item.entityKind === 'planet') {
-            handleSelectBody(item.entityId);
-          } else if (item.entityKind === 'asteroid' || item.entityKind === 'comet') {
-            handleSelectAndFocusCustomBody(item.entityId);
-          } else {
-            handleSelectBody(item.secondaryBodyId);
-          }
-        }}
+        onFocusLagrangeNotification={handleFocusLagrangeAlert}
         onDismissTransitAlert={handleDismissTransitAlert}
         onFocusTransitAlert={(alert) => {
           if (alert.moonId) {
@@ -7929,7 +7983,8 @@ export default function App() {
           setLightCurveOpen(true);
         }}
       />
-      )}
+        );
+      })()}
 
       {/* D3 Planetary Scale Comparison Floating Overlay */}
       <div

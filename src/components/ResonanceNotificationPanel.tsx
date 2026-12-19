@@ -11,6 +11,10 @@ import {
   formatTransitAlertTiming,
 } from '../data/transitOrbitAlerts';
 import { formatLagrangeDistanceKm } from '../data/lagrangePath';
+import {
+  ALERT_POPUP_AUTO_CLOSE_MS,
+  dedupeAlertsByKeyAndSignature,
+} from '../data/alertPopupVisibility';
 
 interface ResonanceNotificationPanelProps {
   notifications: ActiveResonanceNotification[];
@@ -45,13 +49,15 @@ const NotificationToastItem: React.FC<NotificationToastItemProps> = ({
   const [hovered, setHovered] = useState(false);
   const [closing, setClosing] = useState(false);
 
+  const effectiveDurationMs = Math.min(item.durationMs, ALERT_POPUP_AUTO_CLOSE_MS);
+
   useEffect(() => {
     if (hovered || closing) return;
     const timer = window.setTimeout(() => {
       setClosing(true);
-    }, item.durationMs);
+    }, effectiveDurationMs);
     return () => window.clearTimeout(timer);
-  }, [hovered, closing, item.durationMs]);
+  }, [hovered, closing, effectiveDurationMs]);
 
   useEffect(() => {
     if (!closing) return;
@@ -157,7 +163,7 @@ const NotificationToastItem: React.FC<NotificationToastItemProps> = ({
           }`}
           style={{
             backgroundColor: item.accentHex,
-            animationDuration: `${item.durationMs}ms`,
+            animationDuration: `${effectiveDurationMs}ms`,
           }}
         />
       </div>
@@ -181,13 +187,15 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
   const [hovered, setHovered] = useState(false);
   const [closing, setClosing] = useState(false);
 
+  const effectiveDurationMs = Math.min(item.durationMs, ALERT_POPUP_AUTO_CLOSE_MS);
+
   useEffect(() => {
     if (hovered || closing) return;
     const timer = window.setTimeout(() => {
       setClosing(true);
-    }, item.durationMs);
+    }, effectiveDurationMs);
     return () => window.clearTimeout(timer);
-  }, [hovered, closing, item.durationMs]);
+  }, [hovered, closing, effectiveDurationMs]);
 
   useEffect(() => {
     if (!closing) return;
@@ -350,7 +358,7 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
           }`}
           style={{
             backgroundColor: item.accentHex,
-            animationDuration: `${item.durationMs}ms`,
+            animationDuration: `${effectiveDurationMs}ms`,
           }}
         />
       </div>
@@ -374,13 +382,15 @@ const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
   const [hovered, setHovered] = useState(false);
   const [closing, setClosing] = useState(false);
 
+  const effectiveDurationMs = Math.min(item.durationMs, ALERT_POPUP_AUTO_CLOSE_MS);
+
   useEffect(() => {
     if (hovered || closing) return;
     const timer = window.setTimeout(() => {
       setClosing(true);
-    }, item.durationMs);
+    }, effectiveDurationMs);
     return () => window.clearTimeout(timer);
-  }, [hovered, closing, item.durationMs]);
+  }, [hovered, closing, effectiveDurationMs]);
 
   useEffect(() => {
     if (!closing) return;
@@ -489,7 +499,7 @@ const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
           }`}
           style={{
             backgroundColor: item.accentHex,
-            animationDuration: `${item.durationMs}ms`,
+            animationDuration: `${effectiveDurationMs}ms`,
           }}
         />
       </div>
@@ -528,6 +538,22 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
     return null;
   }
 
+  const uniqueTransitAlerts = dedupeAlertsByKeyAndSignature(
+    transitAlerts,
+    (a) => a.key,
+    (a) => `${a.badgeLabel}|${a.title}`
+  );
+  const uniqueLagrange = dedupeAlertsByKeyAndSignature(
+    lagrangeNotifications,
+    (n) => n.key,
+    (n) => `${n.pointId}|${n.entityId}|${n.secondaryBodyId}`
+  );
+  const uniqueResonances = dedupeAlertsByKeyAndSignature(
+    notifications,
+    (n) => n.key,
+    (n) => `${n.ratioLabel}|${n.bodies.map((b) => b.id).sort().join(',')}`
+  );
+
   return (
     <section
       aria-label="Transit orbit alerts, orbital resonance, and Lagrange stability notifications"
@@ -541,7 +567,7 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
         zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'
       }`}
     >
-      {transitAlerts.map((item) => (
+      {uniqueTransitAlerts.map((item) => (
         <TransitAlertToastItem
           key={item.toastId}
           item={item}
@@ -552,7 +578,7 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
           onOpenLightCurve={onOpenTransitLightCurve}
         />
       ))}
-      {lagrangeNotifications.map((item) => (
+      {uniqueLagrange.map((item) => (
         <LagrangeNotificationToastItem
           key={item.toastId}
           item={item}
@@ -565,7 +591,7 @@ export const ResonanceNotificationPanel: React.FC<ResonanceNotificationPanelProp
           }
         />
       ))}
-      {notifications.map((item) => (
+      {uniqueResonances.map((item) => (
         <NotificationToastItem
           key={item.toastId}
           item={item}

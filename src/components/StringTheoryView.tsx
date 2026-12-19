@@ -172,11 +172,12 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
         <button
           type="button"
           onClick={onOpenScientificDossier}
+          title="About Extra Dimensions & String Theory — scientific evidence & limits"
           className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-violet-400/35 bg-[#0a0f1d]/95 px-3 py-2 text-xs font-medium text-violet-200 hover:bg-violet-500/20 hover:text-white transition-colors shadow-lg cursor-pointer"
         >
           <BookOpen className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Scientific Evidence &amp; Limits</span>
-          <span className="sm:hidden">Evidence</span>
+          <span className="hidden sm:inline">About string theory</span>
+          <span className="sm:hidden">About</span>
         </button>
 
         <button
