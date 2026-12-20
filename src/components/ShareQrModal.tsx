@@ -21,6 +21,7 @@ import {
 import { STAR_SYSTEMS } from '../data/systems';
 import { hasCustomOrbitColor, resolveOrbitColorHex } from '../data/orbitAppearance';
 import { QrCodeCanvas } from './QrCodeCanvas';
+import { shareBaseHref } from '../native/viewEvent';
 
 interface ShareQrModalProps {
   isOpen: boolean;
@@ -63,9 +64,7 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
   const descriptor = useMemo(() => describeSharedView(snapshot), [snapshot]);
 
   const shareUrl = useMemo(() => {
-    const baseHref =
-      typeof window !== 'undefined' ? window.location.href : 'https://celestial-orrery.local/';
-    return buildViewShareUrl(baseHref, snapshot, {
+    return buildViewShareUrl(shareBaseHref(), snapshot, {
       includeOrbitPath: supportsOrbitPathShare && includeOrbitPath,
     });
   }, [snapshot, supportsOrbitPathShare, includeOrbitPath]);

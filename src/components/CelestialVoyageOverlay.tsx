@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { QrCodeCanvas } from './QrCodeCanvas';
+import { shareBaseHref } from '../native/viewEvent';
 import {
   buildVoyageShareSummary,
   buildVoyageShareUrl,
@@ -103,9 +104,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const shareUrl = useMemo(() => {
-    const baseHref =
-      typeof window !== 'undefined' ? window.location.href : 'https://celestial-orrery.local/';
-    return buildVoyageShareUrl(baseHref, shareScope === 'stop' ? stop.id : null);
+    return buildVoyageShareUrl(shareBaseHref(), shareScope === 'stop' ? stop.id : null);
   }, [shareScope, stop.id]);
 
   const sharePayload = useMemo(

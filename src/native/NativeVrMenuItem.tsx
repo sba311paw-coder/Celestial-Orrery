@@ -1,0 +1,24 @@
+import { Glasses } from 'lucide-react';
+import { isNativeApp } from './viewEvent';
+
+/** Tools menu entry that opens the live site for VR. Renders nothing on the website. */
+export function NativeVrMenuItem({ onSelect }: { onSelect: () => void }) {
+  if (!isNativeApp()) return null;
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        window.__orreryOpenVr?.();
+        onSelect();
+      }}
+      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+    >
+      <span className="flex items-center gap-2">
+        <Glasses className="w-3.5 h-3.5 text-violet-400" />
+        <span>VR Mode</span>
+      </span>
+      <span className="font-mono-tabular text-[10px] text-slate-500">Safari</span>
+    </button>
+  );
+}

@@ -15,6 +15,7 @@ import {
   WebXrStatusSnapshot,
   XrPlatformId,
 } from '../three/webXrController';
+import { isNativeApp } from '../native/viewEvent';
 
 type SetupGuidePlatformTab = 'apple-vision-os' | 'meta-quest' | 'google-xr' | 'pc-vr';
 
@@ -309,6 +310,8 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
   const activeGuide =
     PLATFORM_SETUP_GUIDES.find((g) => g.id === selectedTab) ?? PLATFORM_SETUP_GUIDES[0];
 
+  const inApp = isNativeApp();
+
   const isSecureContext =
     typeof window !== 'undefined' ? window.isSecureContext : true;
 
@@ -367,7 +370,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
             <span>
               <span className="text-slate-500">Environment: </span>
               <span className="font-medium text-slate-100">
-                {getXrPlatformLabel(webXrStatus.platform)}
+                {inApp ? 'iOS app' : getXrPlatformLabel(webXrStatus.platform)}
               </span>
             </span>
             <span className="text-slate-700" aria-hidden="true">
@@ -574,9 +577,11 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
             >
               <Glasses className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>
-                {webXrStatus.isPresenting && webXrStatus.activeMode === 'vr'
-                  ? 'Exit VR Session'
-                  : 'Launch WebXR VR'}
+                {inApp
+                  ? 'Open in Safari for VR'
+                  : webXrStatus.isPresenting && webXrStatus.activeMode === 'vr'
+                    ? 'Exit VR Session'
+                    : 'Launch WebXR VR'}
               </span>
             </button>
 

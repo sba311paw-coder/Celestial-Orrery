@@ -152,6 +152,9 @@ import {
   type SpacecraftSpeedOverride,
 } from './three/spacecraftPicking';
 import { OfflineBanner } from './components/OfflineBanner';
+import { isNativeApp, publishView, shareBaseHref } from './native/viewEvent';
+import { NativeShareButton } from './native/NativeShareButton';
+import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 
 const SurfaceWalkHud = lazy(() =>
   import('./components/SurfaceWalkHud').then((m) => ({ default: m.SurfaceWalkHud }))
@@ -3092,9 +3095,7 @@ export default function App() {
   );
 
   const handleCopyOrbitPathUrl = useCallback(async () => {
-    const baseHref =
-      typeof window !== 'undefined' ? window.location.href : 'https://celestial-orrery.local/';
-    const url = buildOrbitPathShareUrl(baseHref, orbitPathShareState);
+    const url = buildOrbitPathShareUrl(shareBaseHref(), orbitPathShareState);
     return copyShareText(url);
   }, [orbitPathShareState]);
 
@@ -3139,10 +3140,17 @@ export default function App() {
   );
 
   const telemetryShareUrl = useMemo(() => {
-    const baseHref =
-      typeof window !== 'undefined' ? window.location.href : 'https://celestial-orrery.local/';
-    return buildViewShareUrl(baseHref, shareViewSnapshot, { includeOrbitPath: true });
+    return buildViewShareUrl(shareBaseHref(), shareViewSnapshot, { includeOrbitPath: true });
   }, [shareViewSnapshot]);
+
+  // Lets the iOS app share this view and tap haptics on selection.
+  useEffect(() => {
+    publishView({
+      shareUrl: telemetryShareUrl,
+      planetId: focusedBodyId,
+      craftId: selectedNasaSpacecraftId,
+    });
+  }, [telemetryShareUrl, focusedBodyId, selectedNasaSpacecraftId]);
 
   useEffect(() => {
     return () => {
@@ -4472,6 +4480,8 @@ export default function App() {
   }, []);
 
   const handleToggleVrMode = useCallback(() => {
+    // Set only in the iOS app, where WebXR is unavailable.
+    if (window.__orreryOpenVr) return window.__orreryOpenVr();
     const toggle = toggleVrSessionRef.current;
     if (!toggle) return;
     void toggle();
@@ -5621,7 +5631,8 @@ export default function App() {
           countActiveSoundscapeLayers(soundscapeSettings) > 0 &&
           soundscapeSettings.masterVolume > 0;
         const row1Layout = computeRow1Layout({
-          rowWidthPx: topRow1Width,
+          // The iOS app adds a Share button that the layout helper does not know about.
+          rowWidthPx: isNativeApp() ? topRow1Width - 80 : topRow1Width,
           isWideDesktop: isWideHeaderRow,
           hasInstallButton: hasHeaderInstallButton,
           activeToolsCount,
@@ -5701,6 +5712,8 @@ export default function App() {
                 )}
               </button>
               )}
+
+              <NativeShareButton showLabel={!row1Layout.iconsOnly} />
 
               {visibleRow1Set.has('shareQr') && (
               <button
@@ -6152,6 +6165,8 @@ export default function App() {
                   <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
                     Export &amp; Reference
                   </div>
+
+                  <NativeVrMenuItem onSelect={() => setToolsMenuOpen(false)} />
 
                   <button
                     type="button"
