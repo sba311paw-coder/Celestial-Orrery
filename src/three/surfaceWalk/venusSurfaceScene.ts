@@ -107,6 +107,35 @@ export function evaluateVenusDescentAltitudeM(elapsedSec: number, durationSec: n
   return 2_000 * Math.pow(1 - u, 1.65);
 }
 
+/**
+ * Smooth monotonic camera height curve for the final stretch (30..37 s -> 25 m hold -> 1.7 m eye):
+ * Uses a convex log-height curve from 2 km at 30 s down to holdCamY at 37 s so both physical
+ * downward speed (m/s) and on-screen expansion rate (-d(ln y)/dt) strictly decrease with no lurch.
+ */
+export function evaluateVenusDescentCamY(
+  elapsedSec: number,
+  durationSec: number,
+  groundYSpawn: number,
+  eyeHeightM: number,
+  holdCamY: number
+): number {
+  const dur = Math.max(1, durationSec);
+  const tFinalStart = dur * (30 / 40);
+  const tHoldStart = dur * (37 / 40);
+  const tTouchVisual = dur * (38.4 / 40);
+  const eyeY = groundYSpawn + eyeHeightM;
+  if (elapsedSec <= tFinalStart) {
+    return eyeY + Math.min(evaluateVenusDescentAltitudeM(elapsedSec, dur), 4200);
+  }
+  if (elapsedSec <= tHoldStart) {
+    const startY = eyeY + evaluateVenusDescentAltitudeM(tFinalStart, dur);
+    const u = clamp((elapsedSec - tFinalStart) / (tHoldStart - tFinalStart || 1), 0, 1);
+    return holdCamY * Math.pow(startY / holdCamY, Math.pow(1 - u, 1.2));
+  }
+  if (elapsedSec <= tTouchVisual) return holdCamY;
+  return mixVal(holdCamY, eyeY, smoothstep(tTouchVisual, dur, elapsedSec));
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
@@ -867,6 +896,9 @@ export function createVenusSurfaceExperience(
   descentLander.visible = false;
   scene.add(descentLander);
   const _lineAnchor = new THREE.Vector3();
+  const _chuteReleasePos = new THREE.Vector3();
+  const CHUTE_RELEASE_DRIFT_SEC = 1.5;
+  const CHUTE_RELEASE_HUD_SEC = 2.0;
 
   const astronaut = createInitialAstronautState(SPAWN_POS.x, SPAWN_POS.z, 0.0, 0.02);
   let phase: 'descending' | 'surface' | 'ascending' = 'descending';
@@ -877,6 +909,8 @@ export function createVenusSurfaceExperience(
   let lastVerticalSpeedMs = 0;
   let lastDescentProgress = 0;
   let visualTouchdownDone = false;
+  let chuteReleased = false;
+  let chuteReleaseElapsedSec = -1;
   let dustElapsedSec = -1;
   const DUST_DURATION_SEC = 1.4;
 
@@ -934,7 +968,11 @@ export function createVenusSurfaceExperience(
 
   const coordinatesLabel = formatCoordinatesLabel(site.latDeg, site.lonDeg);
   const emitTelemetry = () => {
-    const stageInfo = evaluateVenusDescentStage(phase === 'surface' ? 0 : lastAltitudeM);
+    const showReleaseStage =
+      phase === 'descending' && chuteReleaseElapsedSec >= 0 && chuteReleaseElapsedSec < CHUTE_RELEASE_HUD_SEC;
+    const stageInfo = showReleaseStage
+      ? { id: 'aerobrake' as const, label: 'Parachute released · 47 km' }
+      : evaluateVenusDescentStage(phase === 'surface' ? 0 : lastAltitudeM);
     const landerDist = Math.max(0, Math.hypot(astronaut.x - VENUS_LANDER_POS.x, astronaut.z - VENUS_LANDER_POS.z) - 1.15);
     options.onTelemetry({
       siteId: 'venus',
@@ -990,6 +1028,8 @@ export function createVenusSurfaceExperience(
         if (aoMesh) aoMesh.visible = true;
         dustMesh.visible = false;
         visualTouchdownDone = true;
+        chuteReleased = true;
+        chuteReleaseElapsedSec = -1;
         dustElapsedSec = -1;
         emitTelemetry();
       }
@@ -1006,6 +1046,7 @@ export function createVenusSurfaceExperience(
       ascentElapsedSec = 0;
       descentLander.visible = false;
       parachuteGroup.visible = false;
+      chuteReleaseElapsedSec = -1;
       lander.visible = true;
       if (aoMesh) aoMesh.visible = true;
       emitTelemetry();
@@ -1059,7 +1100,6 @@ export function createVenusSurfaceExperience(
       const camBaseX = SPAWN_POS.x + Math.sin(sample.progress * 1.2) * Math.min(sample.downrangeOffsetM * 0.015, 110);
       const camBaseZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.08, 600);
       const groundYSpawn = venusGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z);
-      const camBaseY = groundYSpawn + site.eyeHeightM + Math.min(altM, 4200);
       const tHoldStart = site.descentDurationSec * (37 / 40);
       const tTouchVisual = site.descentDurationSec * (38.4 / 40);
       const toHold = smoothstep(site.descentDurationSec * (30 / 40), tHoldStart, descentElapsedSec);
@@ -1069,7 +1109,13 @@ export function createVenusSurfaceExperience(
       const holdCamY = landerGroundY + 25;
       const holdCamZ = SPAWN_POS.z + 24;
       const camX = mixVal(mixVal(camBaseX, holdCamX, toHold), SPAWN_POS.x, toEye);
-      const camY = mixVal(mixVal(camBaseY, holdCamY, toHold), groundYSpawn + site.eyeHeightM, toEye);
+      const camY = evaluateVenusDescentCamY(
+        descentElapsedSec,
+        site.descentDurationSec,
+        groundYSpawn,
+        site.eyeHeightM,
+        holdCamY
+      );
       const camZ = mixVal(mixVal(camBaseZ, holdCamZ, toHold), SPAWN_POS.z, toEye);
       const camPitch = mixVal(mixVal(-sample.pitchDownRad, -0.68, toHold), 0.02, toEye);
 
@@ -1097,6 +1143,20 @@ export function createVenusSurfaceExperience(
 
       const showChute = stage.id === 'parachute';
       const showFreefallLander = stage.id === 'aerobrake' && !visualTouchdownDone;
+      if (showChute) {
+        chuteReleased = false;
+        chuteReleaseElapsedSec = -1;
+      } else if (showFreefallLander) {
+        if (!chuteReleased) {
+          chuteReleased = true;
+          chuteReleaseElapsedSec = 0;
+          telAccum = 1;
+        } else if (chuteReleaseElapsedSec >= 0) {
+          chuteReleaseElapsedSec += dt;
+        }
+      }
+      const showChuteRelease =
+        showFreefallLander && chuteReleaseElapsedSec >= 0 && chuteReleaseElapsedSec < CHUTE_RELEASE_DRIFT_SEC;
       if (showFreefallLander && descentElapsedSec >= tTouchVisual) {
         visualTouchdownDone = true;
         dustElapsedSec = 0;
@@ -1110,9 +1170,13 @@ export function createVenusSurfaceExperience(
       } else {
         lander.visible = false;
         if (aoMesh) aoMesh.visible = false;
-        parachuteGroup.visible = showChute;
+        parachuteGroup.visible = showChute || showChuteRelease;
         descentLander.visible = showChute || showFreefallLander;
         if (showChute) {
+          chuteMat.transparent = false;
+          chuteMat.depthWrite = true;
+          chuteMat.opacity = 1;
+          chuteLineMat.opacity = 0.65;
           descentLander.scale.setScalar(1.35);
           parachuteGroup.position.set(camX + Math.sin(edlClock * 1.3) * 1.6, camY - 11.0, camZ - 36);
           parachuteGroup.rotation.set(0.2, edlClock * 0.06, Math.sin(edlClock * 1.6) * 0.07);
@@ -1123,11 +1187,39 @@ export function createVenusSurfaceExperience(
           descentLander.position.copy(_lineAnchor);
           descentLander.quaternion.copy(parachuteGroup.quaternion);
         } else if (showFreefallLander) {
+          const releaseU = showChuteRelease
+            ? clamp(chuteReleaseElapsedSec / CHUTE_RELEASE_DRIFT_SEC, 0, 1)
+            : 1;
+          if (showChuteRelease) {
+            const fade = 1 - releaseU;
+            chuteMat.transparent = true;
+            chuteMat.depthWrite = fade > 0.4;
+            chuteMat.opacity = fade * fade;
+            chuteLineMat.opacity = 0.65 * fade;
+            parachuteGroup.position.set(
+              camX + Math.sin(edlClock * 1.3) * 1.6 + releaseU * 10,
+              camY - 11.0 + releaseU * 42,
+              camZ - 36 - releaseU * 36
+            );
+            parachuteGroup.rotation.set(
+              0.2 + releaseU * 0.5,
+              edlClock * 0.06 + releaseU * 0.35,
+              Math.sin(edlClock * 1.6) * 0.07 + releaseU * 0.35
+            );
+          }
           const approachFrac = smoothstep(site.descentDurationSec * (30 / 40), tHoldStart, descentElapsedSec);
           const dropFrac = smoothstep(tHoldStart, tTouchVisual, descentElapsedSec);
           _lineAnchor.set(Math.sin(edlClock * 0.9) * 0.75, -1.6, -12.5);
           _lineAnchor.applyQuaternion(options.camera.quaternion);
           descentLander.position.copy(options.camera.position).add(_lineAnchor);
+          if (showChuteRelease) {
+            _chuteReleasePos.set(
+              camX + Math.sin(edlClock * 1.3) * 1.6,
+              camY - 11.0 - (14.5 + 1.55 * 1.35),
+              camZ - 36
+            );
+            descentLander.position.lerpVectors(_chuteReleasePos, descentLander.position, releaseU);
+          }
           const dropStartY = landerGroundY + 18 * (1 - dropFrac);
           _camFwd.set(VENUS_LANDER_POS.x, dropStartY, VENUS_LANDER_POS.z);
           descentLander.position.lerp(_camFwd, approachFrac);
@@ -1146,6 +1238,7 @@ export function createVenusSurfaceExperience(
         entryGlowMesh.visible = false;
         parachuteGroup.visible = false;
         descentLander.visible = false;
+        chuteReleaseElapsedSec = -1;
         lander.visible = true;
         if (aoMesh) aoMesh.visible = true;
         visualTouchdownDone = true;

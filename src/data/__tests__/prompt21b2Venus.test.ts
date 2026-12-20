@@ -193,8 +193,8 @@ describe('Prompt 21b2 — Land on Venus at Venera 13 site', () => {
     }
     expect(parachute.visible).toBe(true);
 
-    // Advance below 47 km into aerobrake free fall (~20 km -> 180 more steps)
-    for (let i = 0; i < 180; i++) {
+    // Advance past the 1.5 s parachute release drift (16..17.5 s) into aerobrake free fall
+    for (let i = 0; i < 220; i++) {
       step(0.05);
     }
     expect(parachute.visible).toBe(false);

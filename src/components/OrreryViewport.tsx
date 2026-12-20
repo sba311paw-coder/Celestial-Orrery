@@ -3928,8 +3928,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       renderer.domElement.style.cursor = propsRef.current.galaxyPositionMode ? 'move' : 'grab';
     };
 
+    const isSurfaceWalkBlocked = () =>
+      Boolean(activeSurfaceWalk || surfaceWalkLoading || propsRef.current.surfaceWalkBodyId);
+
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || isSurfaceWalkBlocked()) return;
       pointerDownActive = true;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
@@ -4041,7 +4044,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
       if (dist > 12) return; // Was an orbit drag, not a click
 
-      if (activeRealSizeShowcase || activeInteriorDive) return;
+      if (activeRealSizeShowcase || activeInteriorDive || isSurfaceWalkBlocked()) return;
       const upRect = renderer.domElement.getBoundingClientRect();
       if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
         const galHit = pickGalacticTargetAtPointer(
@@ -4316,7 +4319,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     let lastBeltHoverId: number | null = null;
     const onPointerMove = (e: PointerEvent) => {
-      if (activeRealSizeShowcase || activeInteriorDive) {
+      if (activeRealSizeShowcase || activeInteriorDive || isSurfaceWalkBlocked()) {
         hoverCursorStateRef.current = null;
         return;
       }
@@ -4586,7 +4589,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     const onDoubleClick = (e: MouseEvent) => {
-      if (activeRealSizeShowcase || activeInteriorDive) return;
+      if (activeRealSizeShowcase || activeInteriorDive || isSurfaceWalkBlocked()) return;
       const rect = renderer.domElement.getBoundingClientRect();
       if (!propsRef.current.displaySettings.galaxyView || smoothedGalaxyOpacity < 0.35) {
         // Double-click any belt asteroid rock to go straight inside / close-up cutaway
