@@ -2,8 +2,9 @@
 
 **Document ID:** CO-DOC-1.0  
 **Application:** Celestial Orrery (`celestial-orrery`)  
+**Live App:** [https://celestial-orrery.pages.dev](https://celestial-orrery.pages.dev) (free on Cloudflare Pages — see [`DEPLOY-CLOUDFLARE.md`](./DEPLOY-CLOUDFLARE.md))  
 **Status:** Production Baseline (Verified & Code-Reviewed)  
-**Test Verification:** 31 Vitest Suites · 288 Automated Tests Passing · 0 TypeScript Strict/Unused Errors · 0 Dependency Vulnerabilities (405 Packages Audited)
+**Test Verification:** 111 Vitest Suites · 705 Automated Tests Passing (3 skipped) · 0 TypeScript Strict Errors · `public/` 79 Files
 
 ---
 
@@ -31,11 +32,11 @@ Starting from high-precision planetary orbital mechanics in our **Solar System (
 1. **Planetary & Lunar Scale** — 3D sidereal rotation, day/night terminators, planetary ring systems, animated 90° interior cutaways, procedural surface topography, and 11 major moons with live eclipse/phase tracking.
 2. **Star System Scale** — 6 built-in star systems (**Solar System**, **TRAPPIST-1**, **Kepler-186**, **55 Cancri**, **HD 189733**, and **Barnard's Star**) plus live import of any of **6,128+ confirmed exoplanet systems** directly from the **NASA Exoplanet Archive**, along with custom asteroids, comets, and interstellar objects fetched live from the **NASA/JPL Small-Body Database (SBDB)**.
 3. **Local Stellar Neighborhood (`Star Cluster View`)** — 51 nearby stars mapped in J2000 ecliptic coordinates from ESA Gaia DR3/Hipparcos with stellar parallax geometry and interactive D3 H-R/bubble exploration.
-4. **Galactic Scale (`Milky Way · 100 kly`)** — 3D barred spiral Milky Way disk modeled from BeSSeL maser spiral arm parameters, 12 major galactic landmarks (Orion Spur, Galactic Bar, Carina Nebula, Omega Centauri, etc.), and public-domain galactic black holes.
-5. **Extragalactic Neighborhood (`36 Galaxies · 140 Mly`)** — 36 clickable 3D galaxies across the Local Group, Sculptor, M81/M82, Centaurus A, M101, Fornax, and Virgo Cluster mapped in Cosmicflows-4 Galactic coordinates with gravitational filaments, relativistic AGN jets, ISM/metallicity data, and extragalactic planet candidates.
-6. **Large-Scale Structure (`Cosmic Web · Horizon`)** — 15 Cosmic Web superclusters, attractors, cosmic voids, and JWST Cosmic Dawn landmarks (Laniakea Supercluster, Great Attractor, Shapley Supercluster, Boötes Void, JADES-GS-z14-0, etc.) with calibrated distance rings and bulk-flow streamlines.
+4. **Galactic Scale (`Milky Way · 100 kly`)** — 3D barred spiral Milky Way disk modeled from BeSSeL maser spiral arm parameters, **18** major galactic landmarks (Orion Spur, Galactic Bar, Carina Nebula, Omega Centauri, etc.), and **15** public-domain black holes.
+5. **Extragalactic Neighborhood (`44 Galaxies · 140 Mly`)** — **44** clickable 3D galaxies across the Local Group, Sculptor, M81/M82, Centaurus A, M101, Fornax, and Virgo Cluster mapped in Cosmicflows-4 Galactic coordinates with gravitational filaments, relativistic AGN jets, ISM/metallicity data, and extragalactic planet candidates.
+6. **Large-Scale Structure (`Cosmic Web · Horizon`)** — **18** Cosmic Web superclusters, attractors, cosmic voids, and JWST Cosmic Dawn landmarks (Laniakea Supercluster, Great Attractor, Shapley Supercluster, Boötes Void, JADES-GS-z14-0, etc.) with calibrated distance rings and bulk-flow streamlines.
 
-All core 3D physics, procedural rendering, audio synthesis, and public NASA/JPL/SIMBAD astronomical queries run out-of-the-box with **no API key required**. An optional server-side Google Search grounded astronomy briefing endpoint (`GEMINI_API_KEY`) enhances the built-in Review Notes library with live scientific discoveries and citations.
+All core 3D physics, procedural rendering, audio synthesis, and public NASA/JPL/SIMBAD astronomical queries run out-of-the-box with **no API key required**, hosted free at [https://celestial-orrery.pages.dev](https://celestial-orrery.pages.dev) on Cloudflare Pages (see [`DEPLOY-CLOUDFLARE.md`](./DEPLOY-CLOUDFLARE.md)). An optional server-side Google Search grounded astronomy briefing endpoint (`AI_BRIEFING_ENABLED=true` + `ORRERY_GEMINI_KEY`) enhances the built-in Review Notes library with live scientific discoveries and citations.
 
 ---
 
@@ -51,13 +52,13 @@ All core 3D physics, procedural rendering, audio synthesis, and public NASA/JPL/
 │  │  App.tsx (State Coordinator) │◄─►│  OrreryViewport.tsx (Three.js Loop) │  │
 │  │  - OrreryDisplaySettings     │   │  - WebGLRenderer + EffectComposer   │  │
 │  │  - Active System / Focus     │   │  - UnrealBloom + Anamorphic Flares  │  │
-│  │  - Time Scale & UTC Epoch    │   │  - 44 Modular 3D Scene/Shader Files │  │
+│  │  - Time Scale & UTC Epoch    │   │  - 61 + 6 Surface Walk 3D Modules │  │
 │  │  - Navigation History        │   │  - Raycasting & WebXR VR/AR Rig     │  │
 │  │  - Celestial Voyage Tour     │   └─────────────────────────────────────┘  │
 │  └──────────────┬───────────────┘                                            │
 │                 │                                                            │
 │  ┌──────────────▼───────────────┐   ┌─────────────────────────────────────┐  │
-│  │  46 HUD, Chart & Modal Views │   │  73 Pure Astrophysics Data Modules  │  │
+│  │  64 HUD, Chart & Modal Views │   │  93 Pure Astrophysics Data Modules  │  │
 │  │  - TelemetryCard, BottomDock │   │  - Keplerian & CR3BP Solvers        │  │
 │  │  - D3 & Recharts Overlays    │   │  - Transit Photometry & SNR         │  │
 │  │  - Galaxy / Voyager / Notes  │   │  - Web Audio Soundscape Synthesizer │  │
@@ -83,16 +84,17 @@ All core 3D physics, procedural rendering, audio synthesis, and public NASA/JPL/
 | :--- | :--- | :--- | :--- |
 | **UI Framework** | React & React DOM | `19.0.1` | Component architecture, concurrent rendering, HUD & modals |
 | **Language** | TypeScript | `7.0.2` | Strict static typing across client, 3D engine, physics, and server |
-| **Build Tool** | Vite (`@vitejs/plugin-react`) | `8.3.0` | Fast ESM bundling, production code-splitting (`dist/`) |
+| **Build Tool** | Vite (`@vitejs/plugin-react`) | `8.3.0` (`6.1.1`) | Fast ESM bundling, production code-splitting (`dist/`) |
 | **Styling** | Tailwind CSS (`@tailwindcss/vite`) | `4.3.3` | Utility-first styling, responsive HUD, smooth overlay transitions |
 | **3D Graphics** | Three.js (`@types/three`) | `0.187.0` | WebGL2/WebGL1 scene graph, custom GLSL shaders, post-processing, WebXR |
 | **Data Visualization** | D3.js (`d3`) & Recharts | `7.9.2` / `3.11.3` | Light curves, SNR simulation, scale comparison, HZ clustering, cluster bubble charts |
 | **Icons** | Lucide React | `0.546.0` | Crisp vector iconography across navigation, telemetry, and tools |
 | **Export & Sharing** | `jspdf`, `qrcode` | `4.2.1` / `1.5.4` | Orbital telemetry PDF report generation and QR deep-link sharing |
-| **Backend Server** | Express (`tsx` dev runtime) | `5.3.0` | Full-stack static + API proxy server on port `3000` |
+| **Hosting & Edge API** | Cloudflare Pages + Functions | Free plan | Static `dist/` CDN + shared `/api/*` handlers (`DEPLOY-CLOUDFLARE.md`) |
+| **Local Dev Server** | Express (`tsx` dev runtime) | `5.3.0` | Full-stack static + API proxy server on port `3000` |
 | **AI Grounding (Optional)** | `@google/genai` | `3.6.1` | Optional server-side Google Search grounded astronomy briefings |
-| **Automated Testing** | Vitest | `5.1.2` | 31 unit & integration test suites (288 tests) |
-| **Runtime** | Node.js | `v20+` (verified `v22.23.5`) | Server execution and build toolchain |
+| **Automated Testing** | Vitest | `5.1.2` | 111 unit & integration test suites (705 passed, 3 skipped) |
+| **Runtime** | Node.js | `v20+` (verified `v22.24.0`) | Server execution and build toolchain |
 
 ### 2.3 3D Rendering & Post-Processing Pipeline
 
@@ -133,18 +135,26 @@ All core 3D physics, procedural rendering, audio synthesis, and public NASA/JPL/
 | Catalog | Verified Count | Primary Scientific Data Sources | Module |
 | :--- | :---: | :--- | :--- |
 | **Nearby Star Cluster** | **51** stars | ESA Gaia DR3, Hipparcos, RECONS (J2000 ecliptic projection) | `src/data/starClusterCatalog.ts` |
-| **Milky Way Landmarks** | **12** landmarks | BeSSeL Maser Survey, ESA Gaia, Spitzer/GLIMPSE | `src/data/galacticCatalog.ts` |
-| **Extragalactic Galaxies** | **36** galaxies | Cosmicflows-4, NED, HyperLEDA, JWST, Hubble (up to 140 Mly) | `src/data/galacticCatalog.ts` |
-| **Cosmic Web Nodes** | **15** structures | Cosmicflows-4 Laniakea/Bulk-Flow, SDSS, JWST JADES/CEERS | `src/data/galacticCatalog.ts` |
+| **Milky Way Landmarks** | **18** landmarks | BeSSeL Maser Survey, ESA Gaia, Spitzer/GLIMPSE | `src/data/galacticCatalog.ts` |
+| **Extragalactic Galaxies** | **44** galaxies | Cosmicflows-4, NED, HyperLEDA, JWST, Hubble (up to 140 Mly) | `src/data/galacticCatalog.ts` |
+| **Cosmic Web Nodes** | **18** structures | Cosmicflows-4 Laniakea/Bulk-Flow, SDSS, JWST JADES/CEERS | `src/data/galacticCatalog.ts` |
 | **Public-Domain Black Holes** | **15** black holes | Event Horizon Telescope (EHT), Gaia BH1/BH2/BH3, Chandra, VLTI | `src/data/blackHoles.ts` |
 | **Full-Sky Constellations** | **26** constellations | IAU Constellation Boundaries & Hipparcos bright stars | `src/data/constellations.ts` |
+| **Surface Landing Sites** | **4** sites | Apollo 11 (NASA SVS/LRO), Perseverance (NASA/JPL-Caltech), Venera 13 (NASA NSSDCA/Magellan), Huygens (ESA/NASA/JPL-Caltech/Cassini) | `src/surface/surfaceSites.ts` |
 | **Custom Small-Body Presets** | **7** presets (+ live JPL) | NASA/JPL Horizons & Small-Body Database (incl. Halley, Apophis, Bennu, 'Oumuamua, Borisov, 3I/ATLAS) | `src/data/customSmallBodies.ts` |
 | **Celestial Voyage Tour** | **25** stops (5 chapters) | Curated narrative tour from Earth to Virgo & Cosmic Dawn | `src/data/celestialVoyage.ts` |
-| **Astronomy Glossary** | **40** entries | NASA, ESA, IAU, JPL, EHT, and JWST official documentation | `src/data/astronomyGlossary.ts` |
+| **Astronomy Glossary** | **44** entries | NASA, ESA, IAU, JPL, EHT, and JWST official documentation | `src/data/astronomyGlossary.ts` |
 | **Real Spacecraft Audio** | **6** recordings | NASA/JPL, Voyager PWS, University of Iowa, Cassini RPWS, Juno | `src/data/realSpaceAudio.ts` |
 | **Transit SNR Observatories** | **5** presets | JWST, Kepler, TESS, PLATO, Ground-Based 1m | `src/data/transitSnr.ts` |
 | **VR Celestial Offices** | **4** environments | Deep Space, Orbital Space Station, Mars Outpost, Lunar Observatory | `src/data/vrEnvironments.ts` |
 | **Lighting Environments** | **3** presets | High Contrast, Soft Diffuse, Twilight | `src/data/lightingEnvironment.ts` |
+
+**Key Surface Landing & Imagery Credits** (full ledger in `src/data/imageAndDataCredits.ts`):
+- **Earth Map**: NASA Visible Earth, Blue Marble Next Generation (NASA Public Domain); clouds & night lights via Solar System Scope (CC BY 4.0).
+- **Moon / Apollo 11 Tranquility Base**: NASA Scientific Visualization Studio, LRO LROC & LOLA.
+- **Mars / Perseverance at Jezero Crater**: NASA/JPL-Caltech & USGS.
+- **Venus / Venera 13**: NASA NSSDCA & NASA/JPL Magellan.
+- **Titan / Huygens Site**: ESA/NASA/JPL-Caltech/Cassini.
 
 ---
 
@@ -184,6 +194,10 @@ All core 3D physics, procedural rendering, audio synthesis, and public NASA/JPL/
 - **3D Constellations (`U`), Celestial Sphere RA/Dec Grid (`Shift+A`) & Stellar Parallax (`P`)**: Full-sky constellations, equatorial/galactic coordinate grids, and Earth-orbit baseline parallax measurements against benchmark stars.
 - **D3 True-Scale Comparison (`=`) & Side-by-Side System Comparison (`C`)**: True-scale diameter silhouettes and logarithmic orbital spacing comparisons across systems (`ScaleComparisonOverlay.tsx`, `SystemComparisonModal.tsx`).
 - **Voyager 1 & 2 Interstellar Mission Tracker**: Live NASA/JPL Horizons heliocentric distance (AU & billion km), speed, one-way light-time, and 3D trajectories piercing the termination shock and heliopause (`VoyagerMissionPanel.tsx`, `src/three/voyagerOverlay.ts`).
+- **Surface Landings & Walks (`src/surface/`, `src/three/surfaceWalk/`)**: Lazy-loaded landing and walking experiences for **Moon (Apollo 11 Tranquility Base)**, **Mars (Perseverance at Jezero Crater)**, **Venus (Venera 13)**, and **Titan (Huygens at Adiri)**. Uses real mission speeds (sped up), altitude-driven stages (with visible parachute release on Mars, Venus, and Titan), a single craft handed to the ground at touchdown, soft site-accurate lighting and low dust puff on Venus, canvas-tap protection so taps never leave the walk, and **Back to orbit** (`Esc`).
+- **NASA Blue Marble Earth with Real Sun Direction**: Loads NASA Visible Earth Blue Marble Next Generation with clouds, atmospheric rim scattering, dark night side, and city lights synced to the real Sun direction.
+- **Spacecraft Chase Camera & Real-Order Earth Orbit Rings**: Picking any spacecraft smoothly follows it from behind along its orbit (`cameraController.ts`). Earth-orbiting craft rings (**Hubble**, **TESS**, **Luna**) sit in real distance order with hidden rear arcs and fainter/thinner front crossings (`nasaMissionsOverlay.ts`).
+- **Quiet Alerts**: Orbital, transit, and Lagrange notifications surface calmly without intrusive pop-ups.
 - **Navigation Breadcrumb History & Celestial Voyage Guided Tour**: Persistent back/forward jump history (`NavigationBreadcrumbBar.tsx`) and a 25-stop, 5-chapter auto-playing guided cosmic tour with shareable deep links (`CelestialVoyageOverlay.tsx`).
 
 ### 4.5 Immersive WebXR (VR / AR), Audio, Voice & Export Tools
@@ -238,7 +252,7 @@ All external network requests are mediated through `server.ts` on the same origi
 
 ### 6.1 Display Settings (`src/types/displaySettings.ts`)
 
-All 61 visual, physical, lighting, overlay, and XR toggles live in a single strongly-typed `OrreryDisplaySettings` interface (`DEFAULT_DISPLAY_SETTINGS`), synchronized between React UI controls (`App.tsx`, `BottomControlDock.tsx`) and the Three.js render loop (`OrreryViewport.tsx` via `propsRef` to avoid tearing down WebGL state on UI changes).
+All 72 visual, physical, lighting, overlay, and XR toggles live in a single strongly-typed `OrreryDisplaySettings` interface (`DEFAULT_DISPLAY_SETTINGS`), synchronized between React UI controls (`App.tsx`, `BottomControlDock.tsx`) and the Three.js render loop (`OrreryViewport.tsx` via `propsRef` to avoid tearing down WebGL state on UI changes).
 
 Key groups include:
 - **Orbits & Trails**: `showOrbits`, `showCircularOrbits`, `showTrails`, `fadeOrbit`, `trailFadeStrength`, `trailLengthFraction`, `depthFadeTrails`, `orbitColors`.
@@ -285,33 +299,35 @@ Celestial Orrery encodes view state into clean URL query parameters (shareable v
 | `README.md` | Quick-start guide and visual gallery |
 | `DOCUMENTATION.md` | This official technical and product documentation |
 
-### 7.2 React Components (`src/components/` — 47 Modules)
+### 7.2 React Components (`src/components/` — 64 Modules)
 
 | Category | Components |
 | :--- | :--- |
 | **Core Shell & 3D Viewport** | `OrreryViewport.tsx`, `AppErrorBoundary.tsx`, `OverlayPresence.tsx`, `BottomControlDock.tsx`, `NavigationBreadcrumbBar.tsx`, `OrbitalEventTicker.tsx` |
-| **Telemetry & Planetary Inspection** | `TelemetryCard.tsx`, `MoonPhasesPanel.tsx`, `MiniTransitLightCurve.tsx`, `PlanetInteriorOverlay.tsx`, `ExoplanetSurfaceModal.tsx`, `ChemicalCompositionModal.tsx`, `ColorTooltip.tsx` |
+| **Telemetry, Landings & Planetary Inspection** | `TelemetryCard.tsx`, `SurfaceWalkHud.tsx`, `MoonPhasesPanel.tsx`, `MiniTransitLightCurve.tsx`, `PlanetInteriorOverlay.tsx`, `ExoplanetSurfaceModal.tsx`, `ChemicalCompositionModal.tsx`, `ColorTooltip.tsx` |
 | **Multi-Scale & Mission Explorers** | `GalaxyExplorerPanel.tsx`, `StarClusterPanel.tsx`, `StarClusterBubbleChart.tsx`, `VoyagerMissionPanel.tsx`, `CelestialVoyageOverlay.tsx`, `CustomBodiesPanel.tsx`, `ExoplanetArchiveModal.tsx` |
 | **Astrophysics Overlays & Charts** | `DiscoveryPanel.tsx`, `HabitableZoneChartModal.tsx`, `ScaleComparisonOverlay.tsx`, `LightCurveModal.tsx`, `TransitSnrOverlay.tsx`, `TransitEventLogModal.tsx`, `BiosignatureOverlay.tsx`, `DopplerSpectrographBar.tsx`, `ParallaxPanel.tsx`, `LagrangePotentialOverlay.tsx`, `LagrangePotentialSparklineOverlay.tsx`, `OrbitalPerturbationOverlay.tsx`, `PeriodHistogramOverlay.tsx`, `ResonanceChainOverlay.tsx`, `ResonanceNotificationPanel.tsx`, `FastForwardEventPanel.tsx` |
 | **Audio, Voice, Reference & Export** | `SoundscapeControl.tsx`, `RealSpaceAudioPlayer.tsx`, `VoiceCommandControl.tsx`, `SolarSystemNotesModal.tsx`, `SystemComparisonModal.tsx`, `GlossaryModal.tsx`, `KeyboardShortcutsModal.tsx`, `XrSetupGuideModal.tsx`, `OrbitalExportModal.tsx`, `ShareQrModal.tsx`, `QrCodeCanvas.tsx` |
 
-### 7.3 Domain & Astrophysics Engine (`src/data/` — 73 Modules + 31 Test Suites)
+### 7.3 Domain & Astrophysics Engine (`src/data/` — 93 Modules + 111 Test Suites; `src/surface/` — 6 Modules)
 
 | Domain | Key Modules |
 | :--- | :--- |
 | **Star Systems & Ephemerides** | `systems.ts`, `customSmallBodies.ts`, `voyagerMissions.ts`, `moonPhases.ts`, `orbitalEvents.ts`, `orbitalPhasing.ts`, `fastForwardEvent.ts`, `fastTravel.ts`, `timeScaleEasing.ts`, `orbitSpeedPresets.ts`, `orbitalAutoTransition.ts` |
+| **Surface Landings (`src/surface/`)** | `surfaceSites.ts`, `surfaceTypes.ts`, `surfaceLocomotion.ts`, `surfaceCraterField.ts`, `surfaceAstronomy.ts`, `surfaceWalkKeys.ts` |
 | **Gravity, Lagrange & Dynamics** | `sunEarthLagrange.ts`, `lagrangePath.ts`, `lagrangePotentialSurface.ts`, `lagrangePotentialHistory.ts`, `lagrangeNotifications.ts`, `haloOrbits.ts`, `hillSphereMetrics.ts`, `orbitalPerturbations.ts`, `tidalForces.ts`, `velocityVectors.ts`, `collisionProximity.ts`, `gravityAssist.ts`, `resonances.ts`, `resonanceChains.ts`, `resonanceNotifications.ts`, `periodHistogram.ts`, `circularOrbitOverlay.ts`, `orbitAppearance.ts` |
 | **Exoplanets, Light & Habitability** | `habitability.ts`, `biosignatures.ts`, `atmosphericComposition.ts`, `planetaryComposition.ts`, `planetaryInteriors.ts`, `planetaryAlbedoMaps.ts`, `surfaceTopography.ts`, `transitLightCurve.ts`, `transitSnr.ts`, `transitOrbitAlerts.ts`, `transitEventLog.ts`, `dopplerShift.ts`, `lightTravelDelay.ts`, `solarEjecta.ts` |
 | **Stars, Galaxies & Cosmic Web** | `starClusterCatalog.ts`, `starClusterChart.ts`, `galacticCatalog.ts`, `blackHoles.ts`, `constellations.ts`, `celestialCoordinates.ts`, `parallax.ts`, `starGlow.ts`, `stellarBloomOptics.ts`, `lightingEnvironment.ts` |
-| **Live APIs, Audio, Tour & Sharing** | `liveAstronomy.ts`, `astronomyBriefing.ts`, `astronomyGlossary.ts`, `planetaryNotes.ts`, `celestialVoyage.ts`, `navigationHistory.ts`, `systemSearch.ts`, `recentSearches.ts`, `soundscapeEngine.ts`, `realSpaceAudio.ts`, `voiceCommands.ts`, `vrEnvironments.ts`, `scaleComparison.ts`, `telemetryFormatters.ts`, `colorTooltips.ts`, `overlayTransition.ts`, `orbitalExport.ts`, `orbitalPdfExport.ts`, `orbitPathShare.ts`, `shareView.ts` |
+| **Live APIs, Credits, Audio, Tour & Sharing** | `liveAstronomy.ts`, `imageAndDataCredits.ts`, `astronomyBriefing.ts`, `astronomyGlossary.ts`, `planetaryNotes.ts`, `celestialVoyage.ts`, `navigationHistory.ts`, `systemSearch.ts`, `recentSearches.ts`, `soundscapeEngine.ts`, `realSpaceAudio.ts`, `voiceCommands.ts`, `vrEnvironments.ts`, `scaleComparison.ts`, `telemetryFormatters.ts`, `colorTooltips.ts`, `overlayTransition.ts`, `orbitalExport.ts`, `orbitalPdfExport.ts`, `orbitPathShare.ts`, `shareView.ts` |
 
-### 7.4 Three.js 3D Scene & Shader Modules (`src/three/` — 44 Modules)
+### 7.4 Three.js 3D Scene & Shader Modules (`src/three/` — 61 Modules + 6 in `surfaceWalk/`)
 
 | Category | Modules |
 | :--- | :--- |
-| **Core Models, Textures & Camera** | `celestialModels.ts`, `proceduralTextures.ts`, `planetaryAlbedoTextures.ts`, `planetaryGeography.ts`, `planetInteriorCutaway.ts`, `surfaceTerrainMesh.ts`, `cameraController.ts`, `pickingController.ts`, `labelProjector.ts`, `interstellarTransition.ts`, `screenshotCompositor.ts` |
+| **Core Models, Textures & Camera** | `celestialModels.ts`, `realSkySphere.ts`, `proceduralTextures.ts`, `planetaryAlbedoTextures.ts`, `planetaryGeography.ts`, `planetInteriorCutaway.ts`, `surfaceTerrainMesh.ts`, `cameraController.ts`, `pickingController.ts`, `labelProjector.ts`, `interstellarTransition.ts`, `screenshotCompositor.ts` |
+| **Surface Walks (`src/three/surfaceWalk/`)** | `moonSurfaceScene.ts`, `apollo11Hardware.ts`, `lunarSkyDome.ts`, `marsSurfaceScene.ts`, `venusSurfaceScene.ts`, `titanSurfaceScene.ts` |
 | **Post-Processing & Lighting** | `stellarLensFlarePass.ts`, `anamorphicFlarePass.ts`, `highSpeedStreakPass.ts`, `sunLensFlare.ts`, `spectralClassHalo.ts` |
-| **Multi-Scale Environments** | `galacticLayer.ts`, `starClusterLayer.ts`, `zodiacConstellations.ts`, `celestialSphereGrid.ts`, `voyagerOverlay.ts`, `customSmallBodiesOverlay.ts` |
+| **Multi-Scale Environments** | `galacticLayer.ts`, `starClusterLayer.ts`, `zodiacConstellations.ts`, `celestialSphereGrid.ts`, `nasaMissionsOverlay.ts`, `voyagerOverlay.ts`, `customSmallBodiesOverlay.ts` |
 | **Physics & Analytical Overlays** | `gravityWell.ts`, `lagrangeContours.ts`, `lagrangePathOverlay.ts`, `lagrangeThresholdCrossingOverlay.ts`, `sunEarthLagrangeOverlay.ts`, `haloOrbitsOverlay.ts`, `allVelocityVectorsOverlay.ts`, `vectorFlowShaders.ts`, `tidalForcesOverlay.ts`, `orbitalResonanceOverlay.ts`, `resonanceMapOverlay.ts`, `resonanceChainOverlay.ts`, `periodVisualizerOverlay.ts`, `collisionProximityOverlay.ts`, `circularOrbitOverlay.ts`, `dopplerShiftOverlay.ts`, `lightDelayOverlay.ts`, `solarEjectaOverlay.ts`, `gravityAssistOverlay.ts`, `rotationCycleOverlay.ts` |
 | **WebXR Spatial VR/AR** | `webXrController.ts`, `vrEnvironmentDome.ts` |
 
@@ -332,8 +348,8 @@ Press `?` anywhere in the application to open the interactive Keyboard Shortcuts
 | | `V` | Cycle camera perspective view |
 | | `Shift+M` | Toggle Orbit Snap camera distance lock |
 | | `Shift+V` | Cycle VR Celestial Office environment |
-| | `\` / `Shift+\` | Toggle Star Cluster View / Expand to Milky Way, 36 Galaxies & Cosmic Web |
-| | `Esc` | Return to system overview or close active modal |
+| | `\` / `Shift+\` | Toggle Star Cluster View / Expand to Milky Way, 44 Galaxies & Cosmic Web |
+| | `Esc` | Leave surface walk, return to system overview, or close active modal |
 | **Overlays & Physics** | `O` / `Shift+O` / `Shift+D` | Toggle orbit paths / Fade Orbit / camera-depth fade |
 | | `Shift+E` / `T` / `L` | Ideal Circular Orbit / orbital trails / 3D labels |
 | | `Z` / `Shift+Z` / `/` | Habitable Zone / Bio-Signatures / Discovery Mode |
@@ -376,7 +392,7 @@ npm run dev
 | `npm start` | `node server.ts` | Runs production Express server serving `dist/` and `/api/*` |
 | `npm run preview` | `vite preview` | Previews static bundle locally |
 | `npm run lint` | `tsc --noEmit` | Full TypeScript type verification across all source & test files |
-| `npm test` | `vitest run` | Executes all 31 unit/integration test suites (288 tests) |
+| `npm test` | `vitest run` | Executes all 111 unit/integration test suites (705 passed, 3 skipped) |
 | `npm run clean` | `rm -rf dist` | Removes build output artifacts |
 
 ### 9.3 Environment Variables
@@ -391,16 +407,16 @@ npm run dev
 
 ## 10. Official Code Review, Security Safeguards & Remediation Record
 
-A comprehensive full-stack engineering review was performed across `server.ts`, all 47 React UI components, 73 astrophysics data modules, 44 Three.js scene/shader modules, and 405 npm dependencies.
+A comprehensive full-stack engineering review was performed across `server.ts`, `src/server/handlers/`, `functions/`, `src/components/` (64 modules), `src/data/` (93 modules), `src/surface/` (6 modules), and `src/three/` (61 modules + 6 surface-walk scenes).
 
 ### 10.1 Audit Summary
 
 | Audit Domain | Result | Notes |
 | :--- | :---: | :--- |
-| **Dependency Vulnerability Scan** | **Pass (0 issues)** | `bun audit` verified 0 vulnerabilities across 405 packages |
-| **TypeScript Type Safety & Dead Code** | **Pass (0 errors)** | `tsc --noEmit --noUnusedLocals` verified clean after remediation |
-| **Automated Unit & Integration Suite** | **Pass (288/288)** | All 31 Vitest suites passing across orbital mechanics, CR3BP, galaxies, live API sanitizers, WebXR, and UI transitions |
-| **Production Build & Lint** | **Pass** | Clean Vite production build and lint verification |
+| **Hosting & Production Deploy** | **Live (Cloudflare Pages)** | Free tier at [https://celestial-orrery.pages.dev](https://celestial-orrery.pages.dev) (see `DEPLOY-CLOUDFLARE.md`) |
+| **TypeScript Type Safety & Lint** | **Pass (0 errors)** | `tsc --noEmit` verified clean |
+| **Automated Unit & Integration Suite** | **Pass (705/705, 3 skipped)** | All 111 Vitest suites passing across orbital mechanics, CR3BP, galaxies, surface walks, docs counts, live APIs, and XR |
+| **Production Build & Assets** | **Pass** | Clean Vite production build; `public/` holds 79 files |
 
 ### 10.2 Issues Identified & Remediated
 
@@ -413,8 +429,8 @@ A comprehensive full-stack engineering review was performed across `server.ts`, 
 | 5 | **WebGL Compositing Performance** (`GlossaryModal.tsx`, `ExoplanetArchiveModal.tsx`, `AppErrorBoundary.tsx`) | Three modal backdrops used CSS `backdrop-blur-*` over the live WebGL canvas, which can stall software WebGL compositing. | Replaced `backdrop-blur-*` with crisp semi-opaque dark backdrops (`bg-[#020409]/85` and `bg-[#0a0f1c]/98`). |
 | 6 | **Download Reliability & Link Validation** (`SolarSystemNotesModal.tsx`) | Synchronous `URL.revokeObjectURL()` immediately after `a.click()` could cancel Markdown downloads on Safari/WebKit; external grounding source links lacked a client-side protocol check. | Deferred `URL.revokeObjectURL()` by `1000 ms` and added a client-side `http:` / `https:` URL protocol guard before rendering clickable citations. |
 | 7 | **Web Audio Graph Cleanup** (`soundscapeEngine.ts`) | `SpaceSoundscapeEngine.dispose()` stopped oscillators but left filter and gain nodes (`droneFilter`, `windFilter`, `droneGain`, `harmonicsGain`, `windGain`, `masterGain`) connected/referenced. | Disconnected and nulled all audio filter, gain, and source nodes during disposal. |
-| 8 | **Configuration & Docs Accuracy** (`.env.example`, `KeyboardShortcutsModal.tsx`, `README.md`) | `.env.example` referenced in setup instructions was missing; keyboard shortcuts listed `1–5` instead of `1–9`; `README.md` cited earlier counts (24 galaxies / 19 test suites). | Created `.env.example`, updated shortcuts modal to `1–9` (built-in + NASA imported systems), updated `README.md`, and published this official `DOCUMENTATION.md`. |
-| 9 | **Unused Locals & Imports Cleanup** (9 source/test files) | 15 unused imports and dead local variables identified under strict `--noUnusedLocals` checks (`OrreryViewport.tsx`, `BottomControlDock.tsx`, `OrbitalEventTicker.tsx`, `TelemetryCard.tsx`, `TransitSnrOverlay.tsx`, `lightTravelDelay.ts`, `celestialModels.ts`, `galacticLayer.ts`, `astrophysics.test.ts`). | Removed all 15 unused bindings cleanly while preserving full runtime behavior and passing all 288 tests. |
+| 8 | **Configuration & Docs Accuracy** (`.env.example`, `KeyboardShortcutsModal.tsx`, `README.md`, `DOCUMENTATION.md`) | `.env.example` referenced in setup instructions was missing; keyboard shortcuts listed `1–5` instead of `1–9`; earlier docs cited outdated galaxy/landmark/test counts. | Created `.env.example`, updated shortcuts modal to `1–9` (built-in + NASA imported systems), synced `README.md` and `DOCUMENTATION.md` with live catalog/test counts (44 galaxies, 18 landmarks, 18 Cosmic Web nodes, 15 black holes, 51 stars, 111 test files), and added `prompt24aDocsCounts.test.ts`. |
+| 9 | **Unused Locals & Imports Cleanup** (9 source/test files) | 15 unused imports and dead local variables identified under strict `--noUnusedLocals` checks (`OrreryViewport.tsx`, `BottomControlDock.tsx`, `OrbitalEventTicker.tsx`, `TelemetryCard.tsx`, `TransitSnrOverlay.tsx`, `lightTravelDelay.ts`, `celestialModels.ts`, `galacticLayer.ts`, `astrophysics.test.ts`). | Removed all 15 unused bindings cleanly while preserving full runtime behavior and passing tests. |
 
 ### 10.3 Verified Security Safeguards
 
