@@ -1,3 +1,5 @@
+import { COSMIC_WEB_NODES, NEIGHBOR_GALAXIES_CATALOG } from './galacticCatalog';
+
 export interface ImageAndDataCreditEntry {
   id: string;
   title: string;
@@ -169,7 +171,7 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     credit: 'NASA/JPL Horizons & SBDB, NASA Exoplanet Archive, ESA Gaia DR3, CDS SIMBAD, Cosmicflows-4, BeSSeL',
     license: 'Public Scientific Archives',
     description:
-      'Heliocentric orbital elements, Voyager 1 & 2 trajectories, 51 nearby stars, 36 extragalactic coordinates, and 15 Cosmic Web / JWST landmarks.',
+      `Heliocentric orbital elements, Voyager 1 & 2 trajectories, 51 nearby stars, ${NEIGHBOR_GALAXIES_CATALOG.length} extragalactic coordinates, and ${COSMIC_WEB_NODES.length} Cosmic Web / JWST landmarks.`,
     url: 'https://exoplanetarchive.ipac.caltech.edu/',
   },
   {
