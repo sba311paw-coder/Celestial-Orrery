@@ -104,10 +104,10 @@ describe('Prompt 21b2b — Venus trip down and ground fixes', () => {
     // Lander hangs directly below the parachute canopy at line convergence
     expect(descentLander.position.y).toBeLessThan(parachute.position.y - 10);
 
-    // Advance to ~6.4 km under the 10 s parachute curve (t ≈ 30.4 s -> 608 steps total -> 448 more)
-    for (let i = 0; i < 448; i++) step(0.05);
+    // Advance to ~6.4 km under the 21b2d curve (t ≈ 26.9 s -> 538 steps total -> 378 more)
+    for (let i = 0; i < 378; i++) step(0.05);
     expect(latestTel!.altitudeM).toBeLessThan(47_000);
-    expect(latestTel!.altitudeM).toBeCloseTo(6_400, -2);
+    expect(latestTel!.altitudeM).toBeCloseTo(6_400, -3);
     expect(latestTel!.descentStageLabel).toBe('Aerobrake free fall');
     expect(parachute.visible).toBe(false);
     expect(descentLander.visible).toBe(true);

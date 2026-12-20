@@ -79,16 +79,18 @@ export function evaluateVenusDescentStage(altitudeM: number): VenusDescentStageI
 }
 
 /**
- * Venus-only piecewise time-to-altitude curve over ~40 s:
- * - Entry glow (120 -> 70 km): ~6 s
- * - Parachute · Cloud deck (70 -> 47 km): ~10 s
- * - Aerobrake free fall (47 -> 0 km): ~24 s
+ * Venus-only piecewise time-to-altitude curve over 40 s:
+ * - Entry glow (120 -> 70 km): 0..6 s
+ * - Parachute · Cloud deck (70 -> 47 km): 6..16 s (~10 s)
+ * - Aerobrake free fall (47 -> 2 km): 16..30 s (14 s)
+ * - Slow final stretch (2 -> 0 km): 30..40 s (10 s)
  */
 export function evaluateVenusDescentAltitudeM(elapsedSec: number, durationSec: number): number {
   const dur = Math.max(1, durationSec);
   const t = clamp(elapsedSec / dur, 0, 1);
   const tEntryEnd = 6 / 40;
   const tChuteEnd = 16 / 40;
+  const tFinalStart = 30 / 40;
   if (t <= tEntryEnd) {
     const u = t / tEntryEnd;
     return 120_000 - (120_000 - 70_000) * (1 - Math.pow(1 - u, 1.35));
@@ -97,8 +99,12 @@ export function evaluateVenusDescentAltitudeM(elapsedSec: number, durationSec: n
     const u = (t - tEntryEnd) / (tChuteEnd - tEntryEnd);
     return 70_000 - (70_000 - 47_000) * u;
   }
-  const u = (t - tChuteEnd) / (1 - tChuteEnd);
-  return 47_000 * Math.pow(1 - u, 2.2);
+  if (t <= tFinalStart) {
+    const u = (t - tChuteEnd) / (tFinalStart - tChuteEnd);
+    return 2_000 + (47_000 - 2_000) * Math.pow(1 - u, 1.55);
+  }
+  const u = (t - tFinalStart) / (1 - tFinalStart);
+  return 2_000 * Math.pow(1 - u, 1.65);
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -779,6 +785,33 @@ export function createVenusSurfaceExperience(
     scene.add(aoMesh);
   }
 
+  // Short subtle touchdown dust puff around the landing ring (lasts ~1.4 s)
+  const dustGeo = new THREE.PlaneGeometry(5.8, 5.8);
+  dustGeo.rotateX(-Math.PI / 2);
+  const dustMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uProgress: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform float uProgress; varying vec2 vUv;
+      void main(){
+        float r = length(vUv * 2.0 - 1.0);
+        float outer = mix(0.26, 0.96, uProgress);
+        float inner = max(0.0, outer - 0.34);
+        float ring = smoothstep(inner, outer - 0.14, r) * (1.0 - smoothstep(outer - 0.14, outer, r));
+        float fade = (1.0 - uProgress) * (1.0 - uProgress) * smoothstep(0.0, 0.12, uProgress);
+        gl_FragColor = vec4(vec3(0.76, 0.50, 0.25), ring * fade * 0.52);
+      }
+    `,
+  });
+  disposables.push(dustGeo, dustMat);
+  const dustMesh = new THREE.Mesh(dustGeo, dustMat);
+  dustMesh.name = 'venus_touchdown_dust';
+  dustMesh.position.set(VENUS_LANDER_POS.x, landerGroundY + 0.08, VENUS_LANDER_POS.z);
+  dustMesh.visible = false;
+  scene.add(dustMesh);
+
   // Entry plasma glow (high up)
   const entryGlowGeo = new THREE.PlaneGeometry(5.6, 3.6);
   const entryGlowMat = new THREE.ShaderMaterial({
@@ -843,6 +876,9 @@ export function createVenusSurfaceExperience(
   let lastAltitudeM = site.orbitAltitudeM;
   let lastVerticalSpeedMs = 0;
   let lastDescentProgress = 0;
+  let visualTouchdownDone = false;
+  let dustElapsedSec = -1;
+  const DUST_DURATION_SEC = 1.4;
 
   const pressedCodes = new Set<string>();
   let pendingBounce = false;
@@ -952,6 +988,9 @@ export function createVenusSurfaceExperience(
         descentLander.visible = false;
         lander.visible = true;
         if (aoMesh) aoMesh.visible = true;
+        dustMesh.visible = false;
+        visualTouchdownDone = true;
+        dustElapsedSec = -1;
         emitTelemetry();
       }
     },
@@ -1017,10 +1056,24 @@ export function createVenusSurfaceExperience(
       orbitalGlobe.visible = terrainAlpha < 0.985;
       orbitalGlobe.position.set(0, -ORBITAL_PROXY_RADIUS_M - Math.max(12, Math.min(altM * 0.04, 1600)), 0);
 
-      const camX = SPAWN_POS.x + Math.sin(sample.progress * 1.2) * Math.min(sample.downrangeOffsetM * 0.015, 110);
-      const camZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.08, 600);
-      const camY = venusGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z) + site.eyeHeightM + Math.min(altM, 4200);
-      options.camera.near = altM > 150 ? 1.5 : 0.15;
+      const camBaseX = SPAWN_POS.x + Math.sin(sample.progress * 1.2) * Math.min(sample.downrangeOffsetM * 0.015, 110);
+      const camBaseZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.08, 600);
+      const groundYSpawn = venusGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z);
+      const camBaseY = groundYSpawn + site.eyeHeightM + Math.min(altM, 4200);
+      const tHoldStart = site.descentDurationSec * (37 / 40);
+      const tTouchVisual = site.descentDurationSec * (38.4 / 40);
+      const toHold = smoothstep(site.descentDurationSec * (30 / 40), tHoldStart, descentElapsedSec);
+      const toEye = smoothstep(tTouchVisual, site.descentDurationSec, descentElapsedSec);
+
+      const holdCamX = VENUS_LANDER_POS.x;
+      const holdCamY = landerGroundY + 25;
+      const holdCamZ = SPAWN_POS.z + 24;
+      const camX = mixVal(mixVal(camBaseX, holdCamX, toHold), SPAWN_POS.x, toEye);
+      const camY = mixVal(mixVal(camBaseY, holdCamY, toHold), groundYSpawn + site.eyeHeightM, toEye);
+      const camZ = mixVal(mixVal(camBaseZ, holdCamZ, toHold), SPAWN_POS.z, toEye);
+      const camPitch = mixVal(mixVal(-sample.pitchDownRad, -0.68, toHold), 0.02, toEye);
+
+      options.camera.near = altM > 150 && toHold < 0.7 ? 1.5 : 0.15;
       options.camera.far = altM > 1800 ? 24000 : 12000;
       options.camera.updateProjectionMatrix();
 
@@ -1028,7 +1081,7 @@ export function createVenusSurfaceExperience(
         xrRig.position.set(camX, camY - site.eyeHeightM, camZ);
       } else {
         options.camera.position.set(camX, camY, camZ);
-        _euler.set(-sample.pitchDownRad, 0, 0, 'YXZ');
+        _euler.set(camPitch, 0, 0, 'YXZ');
         options.camera.quaternion.setFromEuler(_euler);
       }
 
@@ -1043,34 +1096,49 @@ export function createVenusSurfaceExperience(
       }
 
       const showChute = stage.id === 'parachute';
-      const showFreefallLander = stage.id === 'aerobrake';
-      lander.visible = false;
-      if (aoMesh) aoMesh.visible = false;
-      parachuteGroup.visible = showChute;
-      descentLander.visible = showChute || showFreefallLander;
-      if (showChute) {
-        descentLander.scale.setScalar(1.35);
-        parachuteGroup.position.set(camX + Math.sin(edlClock * 1.3) * 1.6, camY - 11.0, camZ - 36);
-        parachuteGroup.rotation.set(0.2, edlClock * 0.06, Math.sin(edlClock * 1.6) * 0.07);
-        parachuteGroup.updateMatrixWorld(true);
-        // Align lander top aerobrake/antenna right at the chute line convergence (0, -14.5, 0)
-        _lineAnchor.set(0, -14.5 - 1.55 * descentLander.scale.y, 0);
-        parachuteGroup.localToWorld(_lineAnchor);
-        descentLander.position.copy(_lineAnchor);
-        descentLander.quaternion.copy(parachuteGroup.quaternion);
-      } else if (showFreefallLander) {
-        const settle = smoothstep(1500, 0, altM);
-        _lineAnchor.set(Math.sin(edlClock * 0.9) * 0.75, -1.6, -12.5);
-        _lineAnchor.applyQuaternion(options.camera.quaternion);
-        descentLander.position.copy(options.camera.position).add(_lineAnchor);
-        descentLander.position.lerp(lander.position, settle);
-        const s = mixVal(1.35, 1.0, settle);
-        descentLander.scale.setScalar(s);
-        descentLander.rotation.set(
-          mixVal(Math.sin(edlClock * 1.1) * 0.06, 0, settle),
-          mixVal(edlClock * 0.14, lander.rotation.y, settle),
-          mixVal(Math.cos(edlClock * 0.9) * 0.06, 0, settle)
-        );
+      const showFreefallLander = stage.id === 'aerobrake' && !visualTouchdownDone;
+      if (showFreefallLander && descentElapsedSec >= tTouchVisual) {
+        visualTouchdownDone = true;
+        dustElapsedSec = 0;
+      }
+
+      if (visualTouchdownDone) {
+        parachuteGroup.visible = false;
+        descentLander.visible = false;
+        lander.visible = true;
+        if (aoMesh) aoMesh.visible = true;
+      } else {
+        lander.visible = false;
+        if (aoMesh) aoMesh.visible = false;
+        parachuteGroup.visible = showChute;
+        descentLander.visible = showChute || showFreefallLander;
+        if (showChute) {
+          descentLander.scale.setScalar(1.35);
+          parachuteGroup.position.set(camX + Math.sin(edlClock * 1.3) * 1.6, camY - 11.0, camZ - 36);
+          parachuteGroup.rotation.set(0.2, edlClock * 0.06, Math.sin(edlClock * 1.6) * 0.07);
+          parachuteGroup.updateMatrixWorld(true);
+          // Align lander top aerobrake/antenna right at the chute line convergence (0, -14.5, 0)
+          _lineAnchor.set(0, -14.5 - 1.55 * descentLander.scale.y, 0);
+          parachuteGroup.localToWorld(_lineAnchor);
+          descentLander.position.copy(_lineAnchor);
+          descentLander.quaternion.copy(parachuteGroup.quaternion);
+        } else if (showFreefallLander) {
+          const approachFrac = smoothstep(site.descentDurationSec * (30 / 40), tHoldStart, descentElapsedSec);
+          const dropFrac = smoothstep(tHoldStart, tTouchVisual, descentElapsedSec);
+          _lineAnchor.set(Math.sin(edlClock * 0.9) * 0.75, -1.6, -12.5);
+          _lineAnchor.applyQuaternion(options.camera.quaternion);
+          descentLander.position.copy(options.camera.position).add(_lineAnchor);
+          const dropStartY = landerGroundY + 18 * (1 - dropFrac);
+          _camFwd.set(VENUS_LANDER_POS.x, dropStartY, VENUS_LANDER_POS.z);
+          descentLander.position.lerp(_camFwd, approachFrac);
+          const s = mixVal(1.35, 1.0, approachFrac);
+          descentLander.scale.setScalar(s);
+          descentLander.rotation.set(
+            mixVal(Math.sin(edlClock * 1.1) * 0.06, 0, approachFrac),
+            mixVal(edlClock * 0.14, lander.rotation.y, approachFrac),
+            mixVal(Math.cos(edlClock * 0.9) * 0.06, 0, approachFrac)
+          );
+        }
       }
 
       if (sample.progress >= 1) {
@@ -1080,6 +1148,7 @@ export function createVenusSurfaceExperience(
         descentLander.visible = false;
         lander.visible = true;
         if (aoMesh) aoMesh.visible = true;
+        visualTouchdownDone = true;
         emitTelemetry();
       }
     } else if (phase === 'ascending') {
@@ -1183,6 +1252,17 @@ export function createVenusSurfaceExperience(
     fog.color.copy(surfaceFogColor).lerp(cloudDeckFogColor, cloudDeckMix);
     fog.density = baseFogDensity * atmosBlend * (1 + cloudDeckMix * 1.4);
     hemiLight.intensity = 0.25 + 1.0 * atmosBlend + cloudDeckMix * 0.55;
+
+    if (dustElapsedSec >= 0) {
+      dustElapsedSec += dt;
+      if (dustElapsedSec >= DUST_DURATION_SEC) {
+        dustMesh.visible = false;
+        dustElapsedSec = -1;
+      } else {
+        dustMesh.visible = true;
+        dustMat.uniforms.uProgress.value = dustElapsedSec / DUST_DURATION_SEC;
+      }
+    }
 
     telAccum += dt;
     if (telAccum >= 0.12) {
