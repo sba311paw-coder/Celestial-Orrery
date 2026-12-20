@@ -101,16 +101,24 @@ export function evaluateVenusDescentAltitudeM(elapsedSec: number, durationSec: n
   }
   if (t <= tFinalStart) {
     const u = (t - tChuteEnd) / (tFinalStart - tChuteEnd);
-    return 2_000 + (47_000 - 2_000) * Math.pow(1 - u, 1.55);
+    const span = (tFinalStart - tChuteEnd) * dur;
+    const r0 = 2_300 / 47_000;
+    const r1 = 1.65 / (dur * (1 - tFinalStart));
+    const E = Math.log(47_000 / 2_000) / span - 0.5 * (r0 + r1);
+    const intR =
+      r0 * u +
+      0.5 * (r1 - r0) * u * u +
+      E * (u - Math.sin(2 * Math.PI * u) / (2 * Math.PI));
+    return Math.exp(Math.log(47_000) - span * intR);
   }
   const u = (t - tFinalStart) / (1 - tFinalStart);
   return 2_000 * Math.pow(1 - u, 1.65);
 }
 
 /**
- * Smooth monotonic camera height curve for the final stretch (30..37 s -> 25 m hold -> 1.7 m eye):
- * Uses a convex log-height curve from 2 km at 30 s down to holdCamY at 37 s so both physical
- * downward speed (m/s) and on-screen expansion rate (-d(ln y)/dt) strictly decrease with no lurch.
+ * 21b2e camera height curve for the final stretch (30..37 s -> 25 m hold -> 1.7 m eye):
+ * Convex log-height descent to 25 m at 37 s, holds at 25 m until 38.4 s so the touchdown
+ * and dust cloud are clearly visible, then eases down to eye height by 40 s.
  */
 export function evaluateVenusDescentCamY(
   elapsedSec: number,
@@ -814,30 +822,61 @@ export function createVenusSurfaceExperience(
     scene.add(aoMesh);
   }
 
-  // Short subtle touchdown dust puff around the landing ring (lasts ~1.4 s)
-  const dustGeo = new THREE.PlaneGeometry(5.8, 5.8);
-  dustGeo.rotateX(-Math.PI / 2);
+  // Low soft touchdown soil dust cloud (18 camera-facing puffs, 1 draw call, no extra textures, ~3 s)
+  const DUST_PUFF_COUNT = 18;
+  const dustRand = createSeededRandom(19820302);
+  const dustPosArr = new Float32Array(DUST_PUFF_COUNT * 3);
+  const dustSizeArr = new Float32Array(DUST_PUFF_COUNT);
+  const dustSeeds: Array<{ cos: number; sin: number; maxR: number; maxH: number; baseSize: number }> = [];
+  for (let i = 0; i < DUST_PUFF_COUNT; i++) {
+    const ang = (i / DUST_PUFF_COUNT) * Math.PI * 2 + (dustRand() - 0.5) * 0.28;
+    dustSeeds.push({
+      cos: Math.cos(ang),
+      sin: Math.sin(ang),
+      maxR: 3.35 + dustRand() * 0.85,
+      maxH: 1.05 + dustRand() * 0.9,
+      baseSize: 1.9 + dustRand() * 1.4,
+    });
+    dustSizeArr[i] = dustSeeds[i].baseSize;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  const dustPosAttr = new THREE.BufferAttribute(dustPosArr, 3);
+  dustGeo.setAttribute('position', dustPosAttr);
+  dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dustSizeArr, 1));
   const dustMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uProgress: { value: 0 } },
-    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    uniforms: {
+      uOpacity: { value: 0 },
+      uScale: { value: 460 },
+    },
+    vertexShader: `
+      attribute float aSize;
+      uniform float uScale;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(uScale * aSize / max(1.0, -mv.z), 8.0, 220.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
     fragmentShader: `
-      uniform float uProgress; varying vec2 vUv;
-      void main(){
-        float r = length(vUv * 2.0 - 1.0);
-        float outer = mix(0.26, 0.96, uProgress);
-        float inner = max(0.0, outer - 0.34);
-        float ring = smoothstep(inner, outer - 0.14, r) * (1.0 - smoothstep(outer - 0.14, outer, r));
-        float fade = (1.0 - uProgress) * (1.0 - uProgress) * smoothstep(0.0, 0.12, uProgress);
-        gl_FragColor = vec4(vec3(0.76, 0.50, 0.25), ring * fade * 0.52);
+      uniform float uOpacity;
+      void main() {
+        vec2 c = gl_PointCoord * 2.0 - 1.0;
+        float r = length(c);
+        if (r > 1.0) discard;
+        float soft = smoothstep(1.0, 0.12, r);
+        // Warm brown-grey Venusian soil dust lit by diffuse orange overcast air
+        vec3 col = mix(vec3(0.46, 0.34, 0.22), vec3(0.66, 0.48, 0.30), soft);
+        gl_FragColor = vec4(col, soft * soft * uOpacity);
       }
     `,
   });
   disposables.push(dustGeo, dustMat);
-  const dustMesh = new THREE.Mesh(dustGeo, dustMat);
+  const dustMesh = new THREE.Points(dustGeo, dustMat);
   dustMesh.name = 'venus_touchdown_dust';
-  dustMesh.position.set(VENUS_LANDER_POS.x, landerGroundY + 0.08, VENUS_LANDER_POS.z);
+  dustMesh.position.set(VENUS_LANDER_POS.x, landerGroundY, VENUS_LANDER_POS.z);
+  dustMesh.frustumCulled = false;
   dustMesh.visible = false;
   scene.add(dustMesh);
 
@@ -912,7 +951,7 @@ export function createVenusSurfaceExperience(
   let chuteReleased = false;
   let chuteReleaseElapsedSec = -1;
   let dustElapsedSec = -1;
-  const DUST_DURATION_SEC = 1.4;
+  const DUST_DURATION_SEC = 3.0;
 
   const pressedCodes = new Set<string>();
   let pendingBounce = false;
@@ -1352,8 +1391,19 @@ export function createVenusSurfaceExperience(
         dustMesh.visible = false;
         dustElapsedSec = -1;
       } else {
+        const u = dustElapsedSec / DUST_DURATION_SEC;
+        const spread = 1 - Math.pow(1 - u, 2.2);
+        const rise = Math.sin(Math.pow(u, 0.72) * Math.PI);
+        for (let i = 0; i < DUST_PUFF_COUNT; i++) {
+          const s = dustSeeds[i];
+          const r = 0.75 + (s.maxR - 0.75) * spread;
+          dustPosArr[i * 3] = s.cos * r;
+          dustPosArr[i * 3 + 1] = 0.22 + s.maxH * rise;
+          dustPosArr[i * 3 + 2] = s.sin * r;
+        }
+        dustPosAttr.needsUpdate = true;
+        dustMat.uniforms.uOpacity.value = 0.62 * smoothstep(0, 0.09, u) * Math.pow(1 - u, 1.35);
         dustMesh.visible = true;
-        dustMat.uniforms.uProgress.value = dustElapsedSec / DUST_DURATION_SEC;
       }
     }
 

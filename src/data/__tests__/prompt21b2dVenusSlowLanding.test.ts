@@ -113,7 +113,7 @@ describe('Prompt 21b2d — Venus slow, visible last stretch of the landing', () 
     expect(touchdownSeen).toBe(true);
     expect(sawHoldHeight).toBe(true);
     expect(sawDust).toBe(true);
-    expect(dustActiveSec).toBeLessThanOrEqual(2.0);
+    expect(dustActiveSec).toBeLessThanOrEqual(3.5);
     expect(dust.visible).toBe(false);
     expect(grounded.visible).toBe(true);
     expect(falling.visible).toBe(false);

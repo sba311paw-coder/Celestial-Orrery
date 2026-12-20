@@ -170,6 +170,8 @@ describe('Prompt 21b2e — Venus parachute release, smooth final approach, and w
 
     const holdY = evaluateVenusDescentCamY(37, 40, 0, 1.7, 25);
     expect(Math.abs(holdY - 25)).toBeLessThanOrEqual(2);
+    expect(Math.abs(evaluateVenusDescentCamY(38.4, 40, 0, 1.7, 25) - 25)).toBeLessThanOrEqual(2);
+    expect(evaluateVenusDescentCamY(40, 40, 0, 1.7, 25)).toBeCloseTo(1.7, 4);
   });
 
   it('ignores short canvas taps during Moon, Mars, Venus, and Titan walks and still exits on Back to orbit', () => {
