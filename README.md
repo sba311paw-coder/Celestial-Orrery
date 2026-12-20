@@ -1,6 +1,6 @@
 # Celestial-Orrery
 
-**Try it:** [https://celestial-orrery.pages.dev](https://celestial-orrery.pages.dev) — free in your web browser, hosted on Cloudflare Pages (updates on every push to `main`).
+**Try it:** [https://celestial-orrery.pages.dev](https://celestial-orrery.pages.dev) — free in your web browser, hosted on Cloudflare Pages (updates on every push to `main`). · [Privacy](https://celestial-orrery.pages.dev/privacy.html)
 
 ![Galaxy panorama spanning 140 million light-years](./celestial-orrery-36-galaxies-2029-02-09.png)
 

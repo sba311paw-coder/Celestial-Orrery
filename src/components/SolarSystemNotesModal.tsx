@@ -1189,7 +1189,15 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                 Image &amp; data credits
               </h3>
               <span className="text-[11px] text-slate-400">
-                Every visual is either a credited real photo/mosaic or clearly labelled as a simulation or model.
+                Every visual is either a credited real photo/mosaic or clearly labelled as a simulation or model.{' '}
+                <a
+                  href="/privacy.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+                >
+                  Privacy
+                </a>
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

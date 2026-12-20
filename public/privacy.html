@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#05070d" />
+    <title>Privacy Policy — Celestial Orrery</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background-color: #05070d;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.6;
+      }
+      body {
+        padding: 32px 20px 56px;
+        background-image: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.1), transparent 52%);
+      }
+      main {
+        width: 100%;
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 28px;
+        border-radius: 16px;
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        background: rgba(15, 23, 42, 0.78);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      }
+      header {
+        margin-bottom: 24px;
+        padding-bottom: 18px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      }
+      .back-link {
+        display: inline-block;
+        margin-bottom: 12px;
+        font-size: 0.875rem;
+        color: #7dd3fc;
+        text-decoration: none;
+      }
+      .back-link:hover,
+      .back-link:focus-visible {
+        text-decoration: underline;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 1.75rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #f8fafc;
+      }
+      .updated {
+        margin: 0;
+        font-size: 0.875rem;
+        color: #94a3b8;
+      }
+      h2 {
+        margin: 26px 0 8px;
+        font-size: 1.125rem;
+        font-weight: 600;
+        color: #67e8f9;
+      }
+      p,
+      li {
+        margin: 0 0 12px;
+        font-size: 0.95rem;
+        color: #cbd5e1;
+      }
+      ul {
+        margin: 0 0 12px;
+        padding-left: 20px;
+      }
+      li {
+        margin-bottom: 6px;
+      }
+      a {
+        color: #7dd3fc;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      a:hover,
+      a:focus-visible {
+        color: #bae6fd;
+      }
+      footer {
+        margin-top: 28px;
+        padding-top: 16px;
+        border-top: 1px solid rgba(148, 163, 184, 0.18);
+        font-size: 0.85rem;
+        color: #94a3b8;
+      }
+      @media (max-width: 520px) {
+        body {
+          padding: 16px 12px 40px;
+        }
+        main {
+          padding: 22px 18px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a class="back-link" href="/">← Back to Celestial Orrery</a>
+        <h1>Privacy Policy</h1>
+        <p class="updated">Last updated: 20 December 2026</p>
+      </header>
+
+      <p>
+        Celestial Orrery has no accounts and does not collect personal information. Your settings
+        and notes stay in your browser on your device.
+      </p>
+
+      <h2>What we collect</h2>
+      <p>
+        Nothing about you personally. Celestial Orrery has no user accounts, no sign-in, no ads,
+        no analytics, and no tracking cookies. We do not sell or share user data.
+      </p>
+      <p>
+        The optional AI briefing route is permanently disabled on the public site hosted on
+        Cloudflare Pages. As with any website, the hosting provider processes standard network
+        requests (such as IP address and browser type) to deliver pages and protect the service.
+      </p>
+
+      <h2>What stays on your device</h2>
+      <p>
+        The app saves your choices only in your browser’s local storage on your device:
+      </p>
+      <ul>
+        <li>Display and camera preferences, alert popup setting, and lighting adjustments.</li>
+        <li>Your notes, recent searches, custom small bodies, imported exoplanet systems, and transit log.</li>
+        <li>Your voice-command permission preference.</li>
+      </ul>
+      <p>
+        Your browser’s offline cache (via the service worker) also stores app files, local NASA
+        media, and viewed space images on your device so pages load faster. Clearing your browser
+        or app storage removes all of this data.
+      </p>
+
+      <h2>Voice commands</h2>
+      <p>
+        Voice commands are off unless you turn them on. When enabled, the app uses your browser’s
+        built-in speech recognition feature (SpeechRecognition). Your browser or phone maker may
+        process that audio under their own privacy policy. Celestial Orrery does not record, store,
+        or upload audio to its own servers.
+      </p>
+
+      <h2>Science data sources</h2>
+      <p>
+        When you look up objects or view images, Celestial Orrery requests public science data
+        through its own <code>/api</code> proxy (and, for some optional features, directly from the
+        source) from:
+      </p>
+      <ul>
+        <li><a href="https://images.nasa.gov/" rel="noopener noreferrer">NASA Image and Video Library</a> (galaxy and space photos, also queried for fallback thumbnails).</li>
+        <li><a href="https://svs.gsfc.nasa.gov/" rel="noopener noreferrer">NASA Scientific Visualization Studio</a> (visualization images).</li>
+        <li><a href="https://ssd.jpl.nasa.gov/" rel="noopener noreferrer">NASA/JPL Solar System Dynamics</a> (small-body data).</li>
+        <li><a href="https://exoplanetarchive.ipac.caltech.edu/" rel="noopener noreferrer">NASA Exoplanet Archive</a> (exoplanet catalogs).</li>
+        <li><a href="https://github.com/nasa/NASA-3D-Resources" rel="noopener noreferrer">NASA 3D Resources</a> (planetary maps and spacecraft models).</li>
+        <li><a href="https://www.eso.org/" rel="noopener noreferrer">European Southern Observatory (ESO)</a> (sky panorama and black hole radio images).</li>
+        <li><a href="https://simbad.cds.unistra.fr/" rel="noopener noreferrer">CDS SIMBAD</a> (astronomical object lookups).</li>
+        <li><a href="https://space.physics.uiowa.edu/" rel="noopener noreferrer">University of Iowa</a> and NASA audio servers (only when you choose to play a real spacecraft recording).</li>
+      </ul>
+      <p>
+        The main app also requests display fonts from Google Fonts when loaded online. This privacy
+        page loads no scripts and no external fonts.
+      </p>
+
+      <h2>Children</h2>
+      <p>
+        Celestial Orrery is an educational space simulator suitable for all ages. Because it has no
+        accounts, no ads, and no tracking, it does not knowingly collect personal information from
+        children or adults.
+      </p>
+
+      <h2>Changes</h2>
+      <p>
+        If the app’s data practices change, we will update this page and change the “Last updated”
+        date at the top.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        If you have questions about privacy in Celestial Orrery, please open an issue on the public
+        GitHub repository:
+        <a href="https://github.com/sba311paw-coder/Celestial-Orrery/issues" rel="noopener noreferrer">
+          github.com/sba311paw-coder/Celestial-Orrery/issues
+        </a>.
+      </p>
+
+      <footer>
+        Celestial Orrery · Static privacy policy (no scripts, no trackers, no external fonts).
+      </footer>
+    </main>
+  </body>
+</html>
