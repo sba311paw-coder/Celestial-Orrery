@@ -15,6 +15,7 @@ import {
   WebXrStatusSnapshot,
   XrPlatformId,
 } from '../three/webXrController';
+import { isAppPhone } from '../native/appPhone';
 import { isNativeApp } from '../native/viewEvent';
 
 type SetupGuidePlatformTab = 'apple-vision-os' | 'meta-quest' | 'google-xr' | 'pc-vr';
@@ -585,6 +586,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
               </span>
             </button>
 
+            {!isAppPhone() && (
             <button
               type="button"
               onClick={() => {
@@ -601,6 +603,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
                   : 'Launch WebXR AR'}
               </span>
             </button>
+            )}
 
             <button
               type="button"

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { appCraftLabelClass, appCraftLabelVisible, isAppPhone } from '../native/appPhone';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -11622,6 +11623,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           el.style.pointerEvents = 'none';
           continue;
         }
+        // iPhone app: planets keep the taps; a craft label waits until the craft is large on screen.
+        if (isAppPhone() && !appCraftLabelVisible(screenDiamPx, isCraftSelected)) {
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
         const labelWorldX = _nasaCraftPickVec.x;
         const labelWorldY =
           _nasaCraftPickVec.y + Math.min(0.18, Math.max(0.05, craftAsset.sceneScale * 0.25));
@@ -15432,7 +15439,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${craft.name} (${craft.orbitDescription}) — Click to open info card`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 min-h-[32px] min-w-[32px] px-2.5 py-1 rounded-md text-[11px] font-mono-tabular whitespace-nowrap cursor-pointer touch-manipulation ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 ${
+                  isAppPhone()
+                    ? appCraftLabelClass()
+                    : 'min-h-[32px] min-w-[32px] px-2.5 py-1 rounded-md text-[11px] font-mono-tabular'
+                } whitespace-nowrap cursor-pointer touch-manipulation ${
                   isSelCraft
                     ? 'bg-[#0b1930]/96 border border-sky-300 text-sky-100'
                     : 'bg-[#070b14]/92 border border-sky-400/50 text-slate-100 hover:border-sky-300'

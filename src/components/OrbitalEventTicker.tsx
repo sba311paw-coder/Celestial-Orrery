@@ -9,8 +9,8 @@ import {
   Filter,
   Pause,
   Play,
-  ScrollText,
-} from 'lucide-react';
+  ScrollText, X } from 'lucide-react';
+import { isAppPhone } from '../native/appPhone';
 import {
   ActiveEclipseTelemetry,
   OrbitalEvent,
@@ -56,6 +56,10 @@ interface OrbitalEventTickerProps {
   onAlertsPopoverOpenChange?: (open: boolean) => void;
   onFilterMenuOpenChange?: (open: boolean) => void;
   tickerMeasureRef?: React.RefObject<HTMLElement | null>;
+  /** iPhone app only: simulation play/pause and the event list opened from Tools. */
+  onTogglePlay?: () => void;
+  eventList?: 'all' | 'transits-eclipses' | null;
+  onCloseEventList?: () => void;
 }
 
 type TickerFilter = 'all' | 'transits-eclipses';
@@ -144,7 +148,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   onAlertsPopoverOpenChange,
   onFilterMenuOpenChange,
   tickerMeasureRef,
+  onTogglePlay,
+  eventList = null,
+  onCloseEventList,
 }) => {
+  // The iPhone app keeps only Pause and Alerts here; the rest is opened from Tools.
+  const appPhone = isAppPhone();
+  const listedFilter = appPhone ? eventList : null;
   const displayedAlertCount = activeAlertCount ?? activeTransitAlertCount;
   const combinedRecentCount =
     recentTransitAlerts.length +
@@ -456,7 +466,26 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       className="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 min-h-9 max-w-full overflow-x-clip flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >
       {/* Left Label Anchor & Transit/Eclipse Geometry Filter */}
-      <div className="flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full">
+      <div
+        className={
+          appPhone
+            ? 'flex items-center justify-center gap-3 px-3 min-h-11 bg-[#0a0f1c] flex-1 min-w-0'
+            : 'flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full'
+        }
+      >
+        {appPhone && onTogglePlay && (
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
+            className="hud-touch-target inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-slate-700 bg-[#060a14] text-xs font-medium text-slate-100 cursor-pointer"
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
+        )}
+        {!appPhone && (
+          <>
         <span className="hidden sm:inline hud-short-hide text-[11px] font-medium text-slate-300 whitespace-nowrap">
           Upcoming Events
         </span>
@@ -586,7 +615,10 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </button>
         </div>
 
-        {onToggleFastForwardPanel && (
+          </>
+        )}
+
+        {!appPhone && onToggleFastForwardPanel && (
           <button
             type="button"
             onClick={onToggleFastForwardPanel}
@@ -604,7 +636,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </button>
         )}
 
-        {onOpenTransitLog && (
+        {!appPhone && onOpenTransitLog && (
           <button
             type="button"
             onClick={onOpenTransitLog}
@@ -885,6 +917,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </div>
         )}
 
+        {!appPhone && (
         <button
           type="button"
           onClick={() => setTickerPaused((p) => !p)}
@@ -899,6 +932,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         >
           {tickerPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
         </button>
+        )}
       </div>
 
       {/* Live Telemetry Eclipse Detector Alert (shown when Live Eclipse tool is enabled) */}
@@ -964,7 +998,41 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         )}
       </div>
 
+      {listedFilter && (
+        <div
+          role="dialog"
+          aria-label="Upcoming events"
+          className="pointer-events-auto fixed inset-x-2 bottom-[calc(var(--hud-ticker-height,40px)+8px)] max-h-[50dvh] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50"
+        >
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800/90">
+            <span className="text-xs font-semibold">
+              Upcoming Events · {listedFilter === 'all' ? 'All' : 'Transits & Eclipses'}
+            </span>
+            <button
+              type="button"
+              onClick={onCloseEventList}
+              aria-label="Close upcoming events"
+              className="hud-touch-target p-1 rounded-md text-slate-300 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {/* Rows keep their one-line form and scroll sideways if long. */}
+          <div
+            className="overflow-auto orrery-scroll flex flex-col items-stretch [&_button]:h-auto [&_button]:min-h-9 [&_button]:flex-wrap [&_button]:whitespace-normal [&_button]:py-1.5 [&_button]:text-left"
+            onClick={(e) => {
+              if ((e.target as Element).closest('button')) onCloseEventList?.();
+            }}
+          >
+            {(listedFilter === 'all' ? events : transitEclipseEvents).map((ev) =>
+              renderEventItem(ev, 'list')
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Continuous Timeline Ticker Track (relaxed speed; pauses on hover/focus/toggle) */}
+      {!appPhone && (
       <div className="orrery-ticker-wrap flex-1 min-w-0 h-full overflow-hidden motion-reduce:overflow-x-auto orrery-scroll">
         {displayedEvents.length === 0 ? (
           <div className="flex items-center h-full px-4 text-xs text-slate-500 whitespace-nowrap">
@@ -989,6 +1057,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </div>
         )}
       </div>
+      )}
     </aside>
   );
 };

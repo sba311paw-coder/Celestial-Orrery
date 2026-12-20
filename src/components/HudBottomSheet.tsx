@@ -10,6 +10,7 @@ import {
   resolveNextSnapOnDrag,
   resolveNextSnapOnTitleTap,
 } from '../data/hudLayout';
+import { appSheetHeights, appSideSheetTop, isAppPhone } from '../native/appPhone';
 
 export interface HudPanelChipItem {
   id: string;
@@ -31,10 +32,24 @@ interface HudBottomSheetProps {
   onCloseActive?: () => void;
   closeLabel?: string;
   zenMode?: boolean;
+  /** iPhone app in landscape: a right-hand sheet instead of the bottom sheet. */
+  side?: boolean;
+  sideWidthPx?: number;
   children: React.ReactNode;
 }
 
 const CHIP_BAR_HEIGHT_PX = 38;
+
+function readTopRowBottomPx(): number {
+  if (typeof document === 'undefined') return 0;
+  return document.querySelector('[data-app-top-row]')?.getBoundingClientRect().bottom ?? 0;
+}
+
+function readBarHeightPx(fallback: number): number {
+  if (typeof document === 'undefined') return fallback;
+  const v = parseFloat(document.documentElement.style.getPropertyValue('--hud-ticker-height'));
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+}
 const TAP_THRESHOLD_PX = 6;
 
 export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
@@ -50,6 +65,8 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   onCloseActive,
   closeLabel = 'Close panel',
   zenMode = false,
+  side = false,
+  sideWidthPx = 380,
   children,
 }) => {
   const hasChips = chips.length > 0;
@@ -58,11 +75,16 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     minFree,
     viewportHeightPx - hudTopPx - hudBottomPx - (hasChips ? CHIP_BAR_HEIGHT_PX : 0)
   );
-  const heights = computeHudSheetHeights(
-    availableFreeHeight + hudTopPx + hudBottomPx,
-    hudTopPx,
-    hudBottomPx
-  );
+  const appPhone = isAppPhone();
+  const appPortrait = appPhone && !side;
+  // App phone: the bar under the card is the slim Pause/Alerts bar, not the hidden controls dock.
+  const barBottomPx = appPhone ? readBarHeightPx(hudBottomPx) : hudBottomPx;
+  const bottomEdge = appPhone
+    ? 'var(--hud-ticker-height, 36px)'
+    : 'calc(var(--hud-bottom, 68px) + env(safe-area-inset-bottom, 0px))';
+  const heights = appPortrait
+    ? appSheetHeights(viewportHeightPx, hudTopPx, barBottomPx)
+    : computeHudSheetHeights(availableFreeHeight + hudTopPx + hudBottomPx, hudTopPx, hudBottomPx);
 
   const [dragState, setDragState] = useState<{
     active: boolean;
@@ -170,7 +192,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     if (cancelled) return;
 
     if (wasTap) {
-      onChangeSnap(resolveNextSnapOnTitleTap(p.startSnap));
+      onChangeSnap(nextSnapOnTap(p.startSnap));
       return;
     }
 
@@ -178,8 +200,61 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     onChangeSnap(nextSnap);
   };
 
+  // App phone: the header toggles between the peek and the expanded card.
+  const nextSnapOnTap = (current: HudSheetSnap): HudSheetSnap =>
+    appPortrait ? (current === 'half' ? 'full' : 'half') : resolveNextSnapOnTitleTap(current);
+
   const snapLabel =
     snap === 'collapsed' ? 'Expand panel' : snap === 'half' ? 'Expand full height' : 'Collapse panel';
+
+  if (side) {
+    return (
+      <div
+        aria-hidden={zenMode}
+        data-hud-side-sheet="true"
+        style={{
+          top: appPhone
+            ? `${appSideSheetTop(readTopRowBottomPx(), hudTopPx)}px`
+            : 'var(--hud-top, 128px)',
+          bottom: bottomEdge,
+          right: 'env(safe-area-inset-right, 0px)',
+          width: `${sideWidthPx}px`,
+        }}
+        className={`pointer-events-none fixed z-20 flex flex-col zen-hud-layer ${
+          zenMode ? 'zen-hud-hidden zen-hud-offset-bottom' : 'zen-hud-visible'
+        }`}
+      >
+        <section
+          aria-label={`${title} side sheet`}
+          className="@container pointer-events-auto flex flex-col min-h-0 h-full rounded-l-2xl border-y border-l border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[-14px_0_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
+        >
+          <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 bg-[#070b14]/98">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: accentColor }}
+              />
+              <span className="font-display text-xs font-semibold text-white truncate">{title}</span>
+            </div>
+            {onCloseActive && (
+              <button
+                type="button"
+                onClick={onCloseActive}
+                aria-label={closeLabel}
+                className="hud-touch-target p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden orrery-scroll">
+            {children}
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -188,8 +263,10 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
       data-hud-sheet-snap={snap}
       style={{
         top: 'var(--hud-top, 128px)',
-        bottom: 'calc(var(--hud-bottom, 68px) + env(safe-area-inset-bottom, 0px))',
-        maxHeight: 'calc(100dvh - var(--hud-top, 128px) - var(--hud-bottom, 68px) - env(safe-area-inset-bottom, 0px))',
+        bottom: bottomEdge,
+        maxHeight: appPhone
+          ? 'calc(100dvh - var(--hud-top, 128px) - var(--hud-ticker-height, 36px))'
+          : 'calc(100dvh - var(--hud-top, 128px) - var(--hud-bottom, 68px) - env(safe-area-inset-bottom, 0px))',
         paddingLeft: 'env(safe-area-inset-left, 0px)',
         paddingRight: 'env(safe-area-inset-right, 0px)',
       }}
@@ -253,7 +330,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onChangeSnap(resolveNextSnapOnTitleTap(snap));
+                onChangeSnap(nextSnapOnTap(snap));
               }
             }}
             style={{ height: `${HUD_SHEET_COLLAPSED_HEIGHT_PX}px` }}

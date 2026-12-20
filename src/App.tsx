@@ -155,6 +155,21 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { isNativeApp, publishView, shareBaseHref } from './native/viewEvent';
 import { NativeShareButton } from './native/NativeShareButton';
 import { NativeVrMenuItem } from './native/NativeVrMenuItem';
+import {
+  APP_PHONE_ROW1_LAYOUT,
+  appInfoSideWidth,
+  appSearchResultsBox,
+  isAppPhone,
+  isAwayFromSol,
+  shouldRestoreSearchFocus,
+} from './native/appPhone';
+import {
+  AppBackArrow,
+  AppSearchButton,
+  AppSearchPanel,
+  AppToolsSection,
+  type AppEventList,
+} from './native/AppPhoneControls';
 
 const SurfaceWalkHud = lazy(() =>
   import('./components/SurfaceWalkHud').then((m) => ({ default: m.SurfaceWalkHud }))
@@ -270,6 +285,7 @@ import {
   NavigationHistoryEntry,
   NavigationHistoryState,
   pushNavigationHistory,
+  canStepBack,
   stepBackNavigation,
   stepForwardNavigation,
 } from './data/navigationHistory';
@@ -505,11 +521,14 @@ export default function App() {
   const [searchDropdownOpen, setSearchDropdownOpen] = useState<boolean>(false);
   const [searchActiveIndex, setSearchActiveIndex] = useState<number>(0);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchTypedRef = useRef<boolean>(false); // a letter was just typed into the box
   const searchDropdownRef = useRef<HTMLDivElement | null>(null);
   const [searchDropdownRect, setSearchDropdownRect] = useState<{
     left: number;
     top: number;
     width: number;
+    maxHeight?: number;
   } | null>(null);
   const [displaySettings, setDisplaySettings] = useState<OrreryDisplaySettings>(() => {
     if (typeof window === 'undefined') return DEFAULT_DISPLAY_SETTINGS;
@@ -2602,13 +2621,23 @@ export default function App() {
   useEffect(() => {
     setSearchActiveIndex(0);
   }, [systemSearchQuery]);
-
   useEffect(() => {
     if (!searchDropdownOpen) return;
     const syncRect = () => {
       const box = searchBoxRef.current;
       if (!box) return;
       const r = box.getBoundingClientRect();
+      if (isAppPhone()) {
+        const vv = window.visualViewport;
+        setSearchDropdownRect(
+          appSearchResultsBox(r, {
+            width: vv?.width ?? window.innerWidth,
+            height: vv?.height ?? window.innerHeight,
+            offsetTop: vv?.offsetTop ?? 0,
+          })
+        );
+        return;
+      }
       const desiredWidth = Math.min(372, window.innerWidth - 24);
       const clampedLeft = Math.max(12, Math.min(r.left, window.innerWidth - desiredWidth - 12));
       setSearchDropdownRect({
@@ -2629,10 +2658,14 @@ export default function App() {
       }
     };
     window.addEventListener('resize', syncRect);
+    window.visualViewport?.addEventListener('resize', syncRect);
+    window.visualViewport?.addEventListener('scroll', syncRect);
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('touchstart', onPointerDown, { passive: true });
     return () => {
       window.removeEventListener('resize', syncRect);
+      window.visualViewport?.removeEventListener('resize', syncRect);
+      window.visualViewport?.removeEventListener('scroll', syncRect);
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('touchstart', onPointerDown);
     };
@@ -5192,6 +5225,74 @@ export default function App() {
       ? focusedTelemetryBody.swatchColor
       : activeSystem.star.swatchColor;
 
+  // iPhone app only: the search panel, the event list and the info panel all start closed.
+  const appPhone = isAppPhone();
+  const [appSearchOpen, setAppSearchOpen] = useState<boolean>(false);
+  const [appEventList, setAppEventList] = useState<AppEventList | null>(null);
+  const [appInfoOpen, setAppInfoOpen] = useState<boolean>(false); // app phone info panel
+  const closeAppSearch = useCallback(() => {
+    setAppSearchOpen(false);
+    setSearchDropdownOpen(false);
+  }, []);
+
+  // iPhone app: if a keystroke leaves the box without focus while the panel is open, give it back.
+  useEffect(() => {
+    const typed = searchTypedRef.current;
+    searchTypedRef.current = false;
+    if (!isAppPhone()) return;
+    const input = searchInputRef.current;
+    if (
+      input &&
+      shouldRestoreSearchFocus({
+        panelOpen: appSearchOpen,
+        boxHadFocus: typed,
+        boxHasFocus: document.activeElement === input,
+      })
+    ) {
+      input.focus();
+    }
+  }, [systemSearchQuery, appSearchOpen]);
+  // Picking a destination, or opening something over the view, puts the search panel away.
+  useEffect(closeAppSearch, [
+    closeAppSearch,
+    activeSystem.id,
+    focusedBodyId,
+    focusedMoonId,
+    focusSignal,
+    galaxyFocusSignal,
+    selectedNasaSpacecraftId,
+    displaySettings.galaxyView,
+    displaySettings.showVoyagerTrajectories,
+    celestialVoyageActive,
+    exoplanetArchiveOpen,
+    toolsMenuOpen,
+    zenMode,
+  ]);
+  // Tapping a planet or moon opens its info; a spacecraft has a card of its own.
+  const appInfoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!appInfoStartedRef.current) {
+      appInfoStartedRef.current = true;
+      return;
+    }
+    const picked = !selectedNasaSpacecraftId && (focusedBodyId !== null || focusedMoonId !== null);
+    setAppInfoOpen(picked);
+    if (picked && appPhone) {
+      setActiveBelowLgPanelId('telemetry');
+      setHudSheetSnap('half');
+    }
+  }, [appPhone, focusedBodyId, focusedMoonId, focusSignal, selectedNasaSpacecraftId]);
+
+  const handleAppBack = () => {
+    if (canStepBack(navigationHistory)) {
+      handleHistoryBack();
+      return;
+    }
+    setCelestialVoyageActive(false);
+    if (activeSystem.id !== 'solar' || displaySettings.galaxyView) handleSelectSystem('solar');
+    handleResetOverview();
+  };
+
   interface OpenHudPanelMeta {
     id: string;
     label: string;
@@ -5201,11 +5302,12 @@ export default function App() {
   }
 
   const openHudPanelsMeta: OpenHudPanelMeta[] = [];
-  if (showTelemetryCard) {
+  if (showTelemetryCard && (!appPhone || appInfoOpen)) {
     openHudPanelsMeta.push({
       id: 'telemetry',
       label: telemetryPanelLabel,
       accentColor: telemetryPanelAccent,
+      ...(appPhone ? { onClose: () => setAppInfoOpen(false), closeLabel: 'Close info panel' } : {}),
     });
   }
   if (showCelestialVoyageCard) {
@@ -5630,7 +5732,7 @@ export default function App() {
           soundscapeSettings.enabled &&
           countActiveSoundscapeLayers(soundscapeSettings) > 0 &&
           soundscapeSettings.masterVolume > 0;
-        const row1Layout = computeRow1Layout({
+        const row1Layout = appPhone ? APP_PHONE_ROW1_LAYOUT : computeRow1Layout({
           // The iOS app adds a Share button that the layout helper does not know about.
           rowWidthPx: isNativeApp() ? topRow1Width - 80 : topRow1Width,
           isWideDesktop: isWideHeaderRow,
@@ -5660,6 +5762,7 @@ export default function App() {
         {/* Top Row Wrapper on Mobile/Tablet/1280px (transparent via min-[1420px]:contents on Wide Desktop) */}
         <div
           ref={topRow1Ref}
+          data-app-top-row=""
           className="@container flex items-center justify-between gap-2 min-w-0 min-[1420px]:contents"
         >
           {/* Zone 1: Brand Wordmark */}
@@ -5687,6 +5790,14 @@ export default function App() {
                 zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
               }`}
             >
+
+              <AppSearchButton
+                open={appSearchOpen}
+                onToggle={() => {
+                  setToolsMenuOpen(false);
+                  setAppSearchOpen((o) => !o);
+                }}
+              />
 
               {visibleRow1Set.has('screenshot') && (
               <button
@@ -5788,6 +5899,8 @@ export default function App() {
               </button>
             </div>
 
+            {/* In the iPhone app this only brings a hidden HUD back; hiding it is in Tools. */}
+            {(!appPhone || zenMode) && (
             <button
               type="button"
               onClick={() => setZenMode((z) => !z)}
@@ -5804,6 +5917,7 @@ export default function App() {
                 <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               )}
             </button>
+            )}
 
             {/* Observatory Tools Popover Menu */}
             {toolsMenuOpen && !zenMode && (
@@ -5856,6 +5970,32 @@ export default function App() {
                     )}
                   </div>
                 </div>
+
+                <AppToolsSection
+                  onShowEvents={(list) => {
+                    setAppEventList(list);
+                    setToolsMenuOpen(false);
+                  }}
+                  onFastForward={() => {
+                    setFastForwardOpen(true);
+                    setToolsMenuOpen(false);
+                  }}
+                  onShowInfo={() => {
+                    setAppInfoOpen(true);
+                    setActiveBelowLgPanelId('telemetry');
+                    setHudSheetSnap('half');
+                    setToolsMenuOpen(false);
+                  }}
+                  controlsShown={!dockCollapsed}
+                  onToggleControls={() => {
+                    setDockCollapsed((c) => !c);
+                    setToolsMenuOpen(false);
+                  }}
+                  onHideHud={() => {
+                    setZenMode(true);
+                    setToolsMenuOpen(false);
+                  }}
+                />
 
                 {/* Section 1: Science & Analysis */}
                 <div className="p-2.5 border-b border-slate-800/80 space-y-1.5">
@@ -6471,6 +6611,7 @@ export default function App() {
         </div>
 
         {/* Zone 2: Star System Switcher Ribbon with Name & Spectral Class Filter */}
+        <AppSearchPanel open={appSearchOpen} onClose={closeAppSearch}>
         <nav
           ref={navBarRef}
           aria-label="Star Systems"
@@ -6483,6 +6624,7 @@ export default function App() {
           <div
             ref={searchBoxRef}
             className="hud-touch-target flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-950/85 focus-within:border-cyan-400/65 focus-within:ring-1 focus-within:ring-cyan-400/25 w-[96px] sm:w-[132px] min-[1420px]:w-[122px] 2xl:w-[156px] shrink-0 transition-colors"
+            style={appPhone ? { width: 160 } : undefined}
           >
             <Search className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
             <input
@@ -6491,9 +6633,11 @@ export default function App() {
               aria-expanded={searchDropdownOpen && systemSearchQuery.trim().length > 0}
               aria-controls="celestial-search-results"
               aria-autocomplete="list"
+              ref={searchInputRef}
               value={systemSearchQuery}
               onFocus={() => setSearchDropdownOpen(true)}
               onChange={(e) => {
+                searchTypedRef.current = true;
                 setSystemSearchQuery(e.target.value);
                 setSearchDropdownOpen(true);
               }}
@@ -6803,9 +6947,20 @@ export default function App() {
             );
           })()}
         </nav>
+        {appPhone && (
+          <NavigationBreadcrumbBar
+            history={navigationHistory}
+            onStepBack={handleHistoryBack}
+            onStepForward={handleHistoryForward}
+            onJumpToIndex={handleHistoryJumpToIndex}
+            onClearHistory={handleClearNavigationHistory}
+          />
+        )}
+        </AppSearchPanel>
       </header>
 
       {/* Navigation History Breadcrumb Bar (Directly Below Top Header) */}
+      {!appPhone && (
       <div
         aria-hidden={zenMode}
         className={`pointer-events-none relative z-20 px-3 sm:px-6 flex items-center zen-hud-layer ${
@@ -6820,6 +6975,24 @@ export default function App() {
           onClearHistory={handleClearNavigationHistory}
         />
       </div>
+      )}
+      {appPhone && !zenMode && (
+        <div className="pointer-events-none relative z-20 px-3 flex items-center">
+          <AppBackArrow
+            away={isAwayFromSol({
+              systemId: activeSystem.id,
+              bodyId: focusedBodyId,
+              moonId: focusedMoonId,
+              craftId: selectedNasaSpacecraftId,
+              galaxyView: displaySettings.galaxyView,
+              starClusterView: displaySettings.starClusterView,
+              voyagerView: displaySettings.showVoyagerTrajectories,
+              voyageActive: celestialVoyageActive,
+            })}
+            onBack={handleAppBack}
+          />
+        </div>
+      )}
       </div>
         );
       })()}
@@ -7427,6 +7600,8 @@ export default function App() {
                 onCloseActive={activePanel.onClose}
                 closeLabel={activePanel.closeLabel}
                 zenMode={zenMode}
+                side={appPhone && hudMetrics.viewportWidth > hudMetrics.viewportHeight}
+                sideWidthPx={appInfoSideWidth(hudMetrics.viewportWidth)}
               >
                 {activePanel.id === 'telemetry'
                   ? telemetryEl
@@ -7691,6 +7866,9 @@ export default function App() {
           onSelectActiveEclipse={handleSelectActiveEclipse}
           onOpenTransitLog={() => setTransitLogOpen(true)}
           onToggleFastForwardPanel={() => setFastForwardOpen((o) => !o)}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          eventList={appEventList}
+          onCloseEventList={() => setAppEventList(null)}
           onUpdateTransitAlertSettings={handleUpdateTransitAlertSettings}
           onToggleShowAlertPopups={handleToggleShowAlertPopups}
           onJumpToNextTransit={() => {
@@ -7851,8 +8029,9 @@ export default function App() {
               left: `${searchDropdownRect.left}px`,
               top: `${searchDropdownRect.top}px`,
               width: `${searchDropdownRect.width}px`,
+              ...(searchDropdownRect.maxHeight ? { maxHeight: `${searchDropdownRect.maxHeight}px` } : {}),
             }}
-            className="fixed z-[80] rounded-xl border border-cyan-400/45 bg-[#080d1a] text-slate-100 shadow-2xl overflow-hidden"
+            className={`fixed z-[80] rounded-xl border border-cyan-400/45 bg-[#080d1a] text-slate-100 shadow-2xl overflow-hidden ${appPhone ? 'flex flex-col' : ''}`}
           >
             <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/90 bg-[#060a14] text-[10px] text-slate-400">
               <span>
@@ -7884,7 +8063,7 @@ export default function App() {
                 <span className="text-slate-200">Andromeda</span>.
               </div>
             ) : (
-              <div className="max-h-[340px] overflow-y-auto orrery-scroll divide-y divide-slate-800/70">
+              <div className={`${appPhone ? 'min-h-0 flex-1' : 'max-h-[340px]'} overflow-y-auto orrery-scroll divide-y divide-slate-800/70`}>
                 {celestialSearchResults.map((item, idx) => {
                   const isActive = idx === searchActiveIndex;
                   return (
