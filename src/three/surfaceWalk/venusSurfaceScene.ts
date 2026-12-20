@@ -78,6 +78,29 @@ export function evaluateVenusDescentStage(altitudeM: number): VenusDescentStageI
   return { id: 'entry', label: 'Entry glow' };
 }
 
+/**
+ * Venus-only piecewise time-to-altitude curve over ~40 s:
+ * - Entry glow (120 -> 70 km): ~6 s
+ * - Parachute · Cloud deck (70 -> 47 km): ~10 s
+ * - Aerobrake free fall (47 -> 0 km): ~24 s
+ */
+export function evaluateVenusDescentAltitudeM(elapsedSec: number, durationSec: number): number {
+  const dur = Math.max(1, durationSec);
+  const t = clamp(elapsedSec / dur, 0, 1);
+  const tEntryEnd = 6 / 40;
+  const tChuteEnd = 16 / 40;
+  if (t <= tEntryEnd) {
+    const u = t / tEntryEnd;
+    return 120_000 - (120_000 - 70_000) * (1 - Math.pow(1 - u, 1.35));
+  }
+  if (t <= tChuteEnd) {
+    const u = (t - tEntryEnd) / (tChuteEnd - tEntryEnd);
+    return 70_000 - (70_000 - 47_000) * u;
+  }
+  const u = (t - tChuteEnd) / (1 - tChuteEnd);
+  return 47_000 * Math.pow(1 - u, 2.2);
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
@@ -239,7 +262,38 @@ function sampleSlabLayer(
   return { edge: d2 - d1, tone, isSoil };
 }
 
-/** Procedural Venera 13 ground: thin flat layered rock slabs of mixed sizes with dark soil patches. */
+/** Computes one procedural ground pixel (slabs with thin dark seams and small edge soil pockets). */
+export function evaluateVenusGroundPixel(
+  u: number,
+  v: number,
+  macroN: number,
+  macroCells: VenusSlabCell[],
+  microN: number,
+  microCells: VenusSlabCell[],
+  grain: number
+): { base: number; dv: number; isDarkSoil: boolean } {
+  const m1 = sampleSlabLayer(u, v, macroN, macroCells, 0.94, 0.34);
+  // Non-aligned rotated second layer breaks slabs into mixed-size angular plates
+  const u2 = ((u * 1.0 + v * 0.28) % 1 + 1) % 1;
+  const v2 = ((v * 1.0 - u * 0.17) % 1 + 1) % 1;
+  const m2 = sampleSlabLayer(u2, v2, microN, microCells, 0.78, -0.62);
+
+  const crack1 = smoothstep(0.004, 0.018, m1.edge);
+  const crack2 = smoothstep(0.004, 0.018, m2.edge);
+  const rimStep = smoothstep(0.015, 0.042, m1.edge) * (1 - smoothstep(0.042, 0.085, m1.edge));
+  // Soil only fills thin seams and small pockets along slab edges (no big dark blobs)
+  const pocket = m1.isSoil ? 1 - smoothstep(0.012, 0.068, m1.edge) : 0;
+  const slabCover = crack1 * (1 - pocket * 0.55);
+  const fineCrack = mixVal(0.8, 1.0, crack2);
+  const soilVal = 66 + grain * 0.6;
+  const slabVal = 82 + m1.tone * 0.65 + m2.tone * 0.28 + rimStep * 11 + grain;
+  const shade = mixVal(soilVal, slabVal, slabCover) * fineCrack;
+  const base = clamp(shade | 0, 44, 138);
+  const dv = clamp((128 + (slabCover * fineCrack - 0.85) * 32 + rimStep * 10 + grain * 0.8) | 0, 96, 164);
+  return { base, dv, isDarkSoil: base < 64 };
+}
+
+/** Procedural Venera 13 ground: thin flat layered rock slabs of mixed sizes with thin dark soil seams. */
 function createVenusGroundTextures(maxAnisotropy: number): {
   colorMap: THREE.Texture;
   detailMap: THREE.Texture;
@@ -257,8 +311,8 @@ function createVenusGroundTextures(maxAnisotropy: number): {
 
   const macroN = 7;
   const microN = 12;
-  const macroCells = generateVenusSlabGrid(macroN, 19820301, 0.22);
-  const microCells = generateVenusSlabGrid(microN, 30307513, 0.14);
+  const macroCells = generateVenusSlabGrid(macroN, 19820301, 0.06);
+  const microCells = generateVenusSlabGrid(microN, 30307513, 0.05);
   const rand = createSeededRandom(491982);
 
   const ctx = canvas.getContext('2d');
@@ -270,34 +324,14 @@ function createVenusGroundTextures(maxAnisotropy: number): {
       const v = y / size;
       for (let x = 0; x < size; x++) {
         const u = x / size;
-        const m1 = sampleSlabLayer(u, v, macroN, macroCells, 0.94, 0.34);
-        // Non-aligned rotated second layer breaks slabs into mixed-size angular plates
-        const u2 = ((u * 1.0 + v * 0.28) % 1 + 1) % 1;
-        const v2 = ((v * 1.0 - u * 0.17) % 1 + 1) % 1;
-        const m2 = sampleSlabLayer(u2, v2, microN, microCells, 0.78, -0.62);
-
-        const crack1 = smoothstep(0.004, 0.022, m1.edge);
-        const crack2 = smoothstep(0.005, 0.024, m2.edge);
-        const rimStep = smoothstep(0.018, 0.048, m1.edge) * (1 - smoothstep(0.048, 0.095, m1.edge));
-        const slabMask = m1.isSoil ? 0.18 : 1.0;
-        const fineCrack = m1.isSoil ? 1.0 : mixVal(0.62, 1.0, crack2);
         const grain = (rand() - 0.5) * 14;
-        const soilVal = 52 + grain * 0.7;
-        const slabVal =
-          78 +
-          m1.tone * 0.75 +
-          m2.tone * 0.32 +
-          rimStep * 13 + // slight layered edge lip
-          grain;
-        const shade = mixVal(soilVal, slabVal, crack1 * slabMask) * fineCrack;
-        const base = clamp(shade | 0, 34, 138);
+        const { base, dv } = evaluateVenusGroundPixel(u, v, macroN, macroCells, microN, microCells, grain);
         const idx = (y * size + x) * 4;
-        img.data[idx] = clamp(base + 14, 34, 152);
-        img.data[idx + 1] = clamp(base + 5, 30, 140);
-        img.data[idx + 2] = clamp(base - 6, 24, 122);
+        img.data[idx] = clamp(base + 14, 42, 152);
+        img.data[idx + 1] = clamp(base + 5, 36, 140);
+        img.data[idx + 2] = clamp(base - 6, 28, 122);
         img.data[idx + 3] = 255;
 
-        const dv = clamp((108 + (crack1 * slabMask * fineCrack - 0.5) * 58 + rimStep * 16 + grain * 1.2) | 0, 48, 224);
         dImg.data[idx] = dv;
         dImg.data[idx + 1] = dv;
         dImg.data[idx + 2] = dv;
@@ -631,7 +665,7 @@ export function createVenusSurfaceExperience(
         float dist = length(cameraPosition - vVenusWorldPos);
         float dFade = 1.0 - smoothstep(14.0, 120.0, dist);
         float dMicro = dFade > 0.005 ? (texture2D(uDetailMap, wp * 0.24 + r1 * 0.2).r - 0.5) * dFade : 0.0;
-        diffuseColor.rgb *= clamp(1.0 + mMacro * 0.26 + mBroad * 0.20 + dMicro * 0.24, 0.72, 1.28);`
+        diffuseColor.rgb *= clamp(1.0 + mMacro * 0.12 + mBroad * 0.08 + dMicro * 0.14, 0.88, 1.12);`
       )
       .replace(
         '#include <dithering_fragment>',
@@ -708,27 +742,29 @@ export function createVenusSurfaceExperience(
     scene.add(mesh);
   }
 
-  // Venera 13 lander placed a few metres ahead of spawn
+  // Venera 13 lander placed a few metres ahead of spawn (hidden until touchdown so only one lander is ever visible)
   const landerGroundY = venusGroundHeightAt(VENUS_LANDER_POS.x, VENUS_LANDER_POS.z);
   const lander = buildVenera13Lander(disposables);
   lander.position.set(VENUS_LANDER_POS.x, landerGroundY, VENUS_LANDER_POS.z);
   lander.rotation.y = 0.4;
+  lander.visible = false;
   scene.add(lander);
 
-  // Faint soft contact darkening directly beneath the grounded lander
+  // Faint soft contact darkening strictly under the lander's landing ring (radius ~0.95 m)
+  let aoMesh: THREE.Mesh | null = null;
   const aoCanvas = makeCanvas(64, 64);
   if (aoCanvas) {
     const aoCtx = aoCanvas.getContext('2d');
     if (aoCtx) {
       const grad = aoCtx.createRadialGradient(32, 32, 4, 32, 32, 30);
-      grad.addColorStop(0, 'rgba(18, 12, 6, 0.32)');
-      grad.addColorStop(0.65, 'rgba(18, 12, 6, 0.14)');
+      grad.addColorStop(0, 'rgba(18, 12, 6, 0.22)');
+      grad.addColorStop(0.55, 'rgba(18, 12, 6, 0.08)');
       grad.addColorStop(1, 'rgba(18, 12, 6, 0.0)');
       aoCtx.fillStyle = grad;
       aoCtx.fillRect(0, 0, 64, 64);
     }
     const aoTex = new THREE.CanvasTexture(aoCanvas);
-    const aoGeo = new THREE.PlaneGeometry(3.2, 3.2);
+    const aoGeo = new THREE.PlaneGeometry(2.05, 2.05);
     aoGeo.rotateX(-Math.PI / 2);
     const aoMat = new THREE.MeshBasicMaterial({
       map: aoTex,
@@ -737,8 +773,9 @@ export function createVenusSurfaceExperience(
       opacity: 0.9,
     });
     disposables.push(aoTex, aoGeo, aoMat);
-    const aoMesh = new THREE.Mesh(aoGeo, aoMat);
+    aoMesh = new THREE.Mesh(aoGeo, aoMat);
     aoMesh.position.set(VENUS_LANDER_POS.x, landerGroundY + 0.02, VENUS_LANDER_POS.z);
+    aoMesh.visible = false;
     scene.add(aoMesh);
   }
 
@@ -913,6 +950,8 @@ export function createVenusSurfaceExperience(
         entryGlowMesh.visible = false;
         parachuteGroup.visible = false;
         descentLander.visible = false;
+        lander.visible = true;
+        if (aoMesh) aoMesh.visible = true;
         emitTelemetry();
       }
     },
@@ -926,6 +965,10 @@ export function createVenusSurfaceExperience(
       }
       phase = 'ascending';
       ascentElapsedSec = 0;
+      descentLander.visible = false;
+      parachuteGroup.visible = false;
+      lander.visible = true;
+      if (aoMesh) aoMesh.visible = true;
       emitTelemetry();
     },
     setTouchMoveVector: (x, y) => { touchMoveX = clamp(x, -1, 1); touchMoveY = clamp(y, -1, 1); },
@@ -954,7 +997,7 @@ export function createVenusSurfaceExperience(
     if (phase === 'descending') {
       descentElapsedSec = Math.min(site.descentDurationSec, descentElapsedSec + dt);
       const sample = evaluateDescentProfile(descentElapsedSec, site.descentDurationSec, site.orbitAltitudeM);
-      altM = sample.altitudeM;
+      altM = evaluateVenusDescentAltitudeM(descentElapsedSec, site.descentDurationSec);
       lastAltitudeM = altM;
       lastVerticalSpeedMs = evaluateVenera13EdlSpeedMs(altM);
       lastDescentProgress = sample.progress;
@@ -1001,9 +1044,12 @@ export function createVenusSurfaceExperience(
 
       const showChute = stage.id === 'parachute';
       const showFreefallLander = stage.id === 'aerobrake';
+      lander.visible = false;
+      if (aoMesh) aoMesh.visible = false;
       parachuteGroup.visible = showChute;
       descentLander.visible = showChute || showFreefallLander;
       if (showChute) {
+        descentLander.scale.setScalar(1.35);
         parachuteGroup.position.set(camX + Math.sin(edlClock * 1.3) * 1.6, camY - 11.0, camZ - 36);
         parachuteGroup.rotation.set(0.2, edlClock * 0.06, Math.sin(edlClock * 1.6) * 0.07);
         parachuteGroup.updateMatrixWorld(true);
@@ -1013,13 +1059,17 @@ export function createVenusSurfaceExperience(
         descentLander.position.copy(_lineAnchor);
         descentLander.quaternion.copy(parachuteGroup.quaternion);
       } else if (showFreefallLander) {
+        const settle = smoothstep(1500, 0, altM);
         _lineAnchor.set(Math.sin(edlClock * 0.9) * 0.75, -1.6, -12.5);
         _lineAnchor.applyQuaternion(options.camera.quaternion);
         descentLander.position.copy(options.camera.position).add(_lineAnchor);
+        descentLander.position.lerp(lander.position, settle);
+        const s = mixVal(1.35, 1.0, settle);
+        descentLander.scale.setScalar(s);
         descentLander.rotation.set(
-          Math.sin(edlClock * 1.1) * 0.06,
-          edlClock * 0.14,
-          Math.cos(edlClock * 0.9) * 0.06
+          mixVal(Math.sin(edlClock * 1.1) * 0.06, 0, settle),
+          mixVal(edlClock * 0.14, lander.rotation.y, settle),
+          mixVal(Math.cos(edlClock * 0.9) * 0.06, 0, settle)
         );
       }
 
@@ -1028,9 +1078,16 @@ export function createVenusSurfaceExperience(
         entryGlowMesh.visible = false;
         parachuteGroup.visible = false;
         descentLander.visible = false;
+        lander.visible = true;
+        if (aoMesh) aoMesh.visible = true;
         emitTelemetry();
       }
     } else if (phase === 'ascending') {
+      entryGlowMesh.visible = false;
+      parachuteGroup.visible = false;
+      descentLander.visible = false;
+      lander.visible = true;
+      if (aoMesh) aoMesh.visible = true;
       ascentElapsedSec += dt;
       const t = clamp(ascentElapsedSec / ascentDurationSec, 0, 1);
       altM = site.orbitAltitudeM * Math.pow(t, 2.4);
@@ -1069,6 +1126,8 @@ export function createVenusSurfaceExperience(
       entryGlowMesh.visible = false;
       parachuteGroup.visible = false;
       descentLander.visible = false;
+      lander.visible = true;
+      if (aoMesh) aoMesh.visible = true;
 
       const turnInput =
         (pressedCodes.has('KeyQ') || pressedCodes.has('ArrowLeft') ? 1 : 0) -
