@@ -64,6 +64,8 @@ export interface ScreenKeepOutCircle {
 export interface DeclutterOptions {
   /** Minimum pixel clearance between any two placed label boxes (default 4) */
   paddingPx?: number;
+  /** Optional extra clearance between two planet (`body:*`) labels so a far planet hides near a closer one */
+  planetLabelClearancePx?: number;
   /** Maximum number of visible non-pinned, non-bypassCap labels (undefined = no cap) */
   maxVisible?: number;
   /** Optional screen-space keep-out circles (e.g. black hole shadow disc) that no label may overlap */
@@ -233,6 +235,8 @@ export function declutterScreenLabels(
   });
 
   const placedBoxes: ScreenBox[] = [];
+  const placedIds: string[] = [];
+  const planetClearance = Math.max(paddingPx, options.planetLabelClearancePx ?? 0);
   let nonBypassCount = 0;
 
   for (let i = 0; i < sorted.length; i++) {
@@ -316,8 +320,13 @@ export function declutterScreenLabels(
         }
       }
       if (!collides) {
+        const cIsPlanet = c.id.startsWith('body:');
         for (let j = 0; j < placedBoxes.length; j++) {
-          if (boxesOverlapWithPadding(box, placedBoxes[j], paddingPx)) {
+          const pad =
+            cIsPlanet && options.planetLabelClearancePx && placedIds[j].startsWith('body:')
+              ? planetClearance
+              : paddingPx;
+          if (boxesOverlapWithPadding(box, placedBoxes[j], pad)) {
             collides = true;
             break;
           }
@@ -326,6 +335,7 @@ export function declutterScreenLabels(
 
       if (!collides) {
         placedBoxes.push(box);
+        placedIds.push(c.id);
         if (!skipsCap) {
           nonBypassCount++;
         }

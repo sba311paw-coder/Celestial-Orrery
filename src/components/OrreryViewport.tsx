@@ -6,7 +6,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { lazyFeature } from '../utils/lazyFeature';
+import { lazyFeature, scheduleAfterFirstFrameIdle } from '../utils/lazyFeature';
 import type {
   SurfaceBodyId,
   SurfaceWalkCommandBridge,
@@ -2836,6 +2836,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     scheduleHygStarLoad();
     const cancelHorizonsLoad = scheduleLazyHorizonsLoad();
+    // Prefetch lazy surface-walk chunks strictly after first frame paints when browser is idle
+    const cancelSurfacePrefetch = scheduleAfterFirstFrameIdle(() => {
+      if (isViewportDisposed) return;
+      [loadMoonSurfaceModule, loadMarsSurfaceModule, loadVenusSurfaceModule, loadTitanSurfaceModule].forEach(
+        (m) => { void m.load().catch(() => {}); }
+      );
+    }, 1800);
     const _horizonsMoonScratch: HorizonsStateVector = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
     const warpField = buildInterstellarWarpField(220);
     scene.add(warpField.root);
@@ -13732,6 +13739,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         syncUiKeepOutRects(false);
         const placements = declutterScreenLabels(solarDeclutterCandidates, {
           paddingPx: 4,
+          planetLabelClearancePx: 24,
           viewportWidth: cw,
           viewportHeight: ch,
           hudTopPx: cachedHudTopPx,
@@ -14880,6 +14888,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       dopplerShiftOverlay?.dispose();
       customSmallBodiesOverlay?.dispose();
       cancelHorizonsLoad();
+      cancelSurfacePrefetch();
       if (hygIdleTimer !== null) {
         const win = typeof window !== 'undefined' ? (window as Window & {
           cancelIdleCallback?: (id: number) => void;

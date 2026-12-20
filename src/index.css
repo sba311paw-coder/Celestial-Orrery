@@ -1108,6 +1108,11 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   }
 }
 
+button.hud-touch-target:active {
+  transform: scale(0.96);
+  filter: brightness(1.22);
+}
+
 /* Shared ModalFrame responsive sheet & card rules */
 .hud-modal-backdrop {
   padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));

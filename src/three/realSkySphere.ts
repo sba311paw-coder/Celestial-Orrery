@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { apiUrl } from '../utils/apiUrl';
+import { scheduleAfterFirstFrameIdle } from '../utils/lazyFeature';
 
 /**
  * ESO Milky Way Panorama (eso0932a) — Serge Brunier / ESO, CC BY 4.0.
@@ -156,6 +157,11 @@ function createBoundedSkyTexture(
   return texture;
 }
 
+export const RealSkySphereShader = {
+  vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader: `uniform sampler2D uMap;uniform float uHasMap,uBrightness,uOpacity;varying vec2 vUv;void main(){if(uHasMap<0.5)discard;vec3 t=texture2D(uMap,vUv).rgb;float lum=dot(t,vec3(0.2126,0.7152,0.0722));float k=smoothstep(0.018,0.11,lum);vec3 n=mix(vec3(0.002,0.003,0.006),vec3(lum*0.72),k);gl_FragColor=vec4(mix(n,t,k)*uBrightness,uOpacity);}`,
+};
+
 /**
  * Builds the real ESO Milky Way equirectangular sky sphere (`eso0932a`).
  * Loads lazily after initial paint through `/api/space-image` while the procedural
@@ -172,10 +178,16 @@ export function buildRealSkySphere(
   const geo = new THREE.SphereGeometry(REAL_SKY_SPHERE_RADIUS, 64, 32);
   geo.scale(-1, 1, 1);
 
-  const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#ffffff'),
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: null },
+      uHasMap: { value: 0 },
+      uBrightness: { value: 1 },
+      uOpacity: { value: 0 },
+    },
+    vertexShader: RealSkySphereShader.vertexShader,
+    fragmentShader: RealSkySphereShader.fragmentShader,
     transparent: true,
-    opacity: 0,
     depthWrite: false,
     fog: false,
     toneMapped: true,
@@ -195,7 +207,7 @@ export function buildRealSkySphere(
   let loadFailed = false;
   let disposed = false;
   let smoothedOpacity = 0;
-  let idleHandle: number | null = null;
+  let cancelIdle: (() => void) | null = null;
 
   const _interpQuat = new THREE.Quaternion();
 
@@ -215,16 +227,16 @@ export function buildRealSkySphere(
             activeWidthCap
           );
         }
-        if (mat.map !== cappedTexture) {
-          mat.map = cappedTexture;
-          mat.needsUpdate = true;
+        if (mat.uniforms.uMap.value !== cappedTexture) {
+          mat.uniforms.uMap.value = cappedTexture;
+          mat.uniforms.uHasMap.value = 1;
         }
         return;
       }
     }
-    if (mat.map !== loadedTexture) {
-      mat.map = loadedTexture;
-      mat.needsUpdate = true;
+    if (mat.uniforms.uMap.value !== loadedTexture) {
+      mat.uniforms.uMap.value = loadedTexture;
+      mat.uniforms.uHasMap.value = 1;
     }
   };
 
@@ -281,26 +293,11 @@ export function buildRealSkySphere(
   };
 
   const scheduleLazyLoad = () => {
-    if (loadRequested || loadFailed || disposed || idleHandle !== null) return;
-    if (typeof window === 'undefined') return;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      idleHandle = win.requestIdleCallback(
-        () => {
-          idleHandle = null;
-          beginLoad();
-        },
-        { timeout: 600 }
-      );
-    } else {
-      idleHandle = window.setTimeout(() => {
-        idleHandle = null;
-        beginLoad();
-      }, 220);
-    }
+    if (loadRequested || loadFailed || disposed || cancelIdle || typeof window === 'undefined') return;
+    cancelIdle = scheduleAfterFirstFrameIdle(() => {
+      cancelIdle = null;
+      beginLoad();
+    }, 600);
   };
 
   const update = (
@@ -337,21 +334,14 @@ export function buildRealSkySphere(
     // Slightly dim the photo backdrop when viewing full 3D Milky Way / Cosmic Web so foreground structures pop
     const modeDim = THREE.MathUtils.lerp(0.84, 0.52, clampedGalBlend);
     const tintScalar = THREE.MathUtils.clamp(brightness * modeDim, 0.35, 1.15);
-    mat.color.setScalar(tintScalar);
-    mat.opacity = smoothedOpacity;
+    mat.uniforms.uBrightness.value = tintScalar;
+    mat.uniforms.uOpacity.value = smoothedOpacity;
   };
 
   const dispose = () => {
     disposed = true;
-    if (idleHandle !== null && typeof window !== 'undefined') {
-      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
-      if (typeof win.cancelIdleCallback === 'function') {
-        win.cancelIdleCallback(idleHandle);
-      } else {
-        window.clearTimeout(idleHandle);
-      }
-      idleHandle = null;
-    }
+    cancelIdle?.();
+    cancelIdle = null;
     geo.dispose();
     mat.dispose();
     if (loadedTexture) {

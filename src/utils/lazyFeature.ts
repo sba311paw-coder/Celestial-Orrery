@@ -52,3 +52,34 @@ export function lazyFeature<T>(loader: () => Promise<T>): LazyFeature<T> {
     isLoaded: () => loaded,
   };
 }
+
+/** Runs a task strictly after two animation frames and browser idle (never blocks start-up). */
+export function scheduleAfterFirstFrameIdle(task: () => void, timeoutMs = 1500): () => void {
+  const g = globalThis as typeof globalThis & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  let off = false, r1 = 0, r2 = 0, id = 0, ric = false;
+  const run = () => {
+    if (off) return;
+    if (typeof g.requestIdleCallback === 'function') {
+      ric = true;
+      id = g.requestIdleCallback(() => { id = 0; if (!off) task(); }, { timeout: timeoutMs });
+    } else {
+      id = setTimeout(() => { id = 0; if (!off) task(); }, Math.min(250, timeoutMs)) as unknown as number;
+    }
+  };
+  if (typeof g.requestAnimationFrame === 'function') {
+    r1 = g.requestAnimationFrame(() => {
+      r1 = 0;
+      if (!off) r2 = g.requestAnimationFrame(() => { r2 = 0; run(); });
+    });
+  } else run();
+  return () => {
+    off = true;
+    if (r1) g.cancelAnimationFrame?.(r1);
+    if (r2) g.cancelAnimationFrame?.(r2);
+    if (id) ric ? g.cancelIdleCallback?.(id) : clearTimeout(id);
+  };
+}
+
