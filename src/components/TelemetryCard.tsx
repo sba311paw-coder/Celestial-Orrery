@@ -1260,11 +1260,17 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               system.id === 'solar' &&
               focusedBodyId === 'venus' &&
               !focusedMoonId;
+            const canLandOnTitan =
+              Boolean(onStartSurfaceWalk) &&
+              system.id === 'solar' &&
+              focusedBodyId === 'saturn' &&
+              focusedMoonId === 'titan';
             if (
               (!onStartInteriorJourney || !interiorTarget) &&
               !canLandOnMoon &&
               !canLandOnMars &&
-              !canLandOnVenus
+              !canLandOnVenus &&
+              !canLandOnTitan
             ) {
               return null;
             }
@@ -1302,6 +1308,21 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     </button>
                     <p className="text-[11px] leading-snug text-amber-200/85 px-0.5">
                       No human could survive here: about 92 times Earth&apos;s air pressure and 465 °C. This is what the Venera landers saw.
+                    </p>
+                  </div>
+                )}
+                {canLandOnTitan && (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onStartSurfaceWalk?.('titan')}
+                      className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-orange-400/65 bg-orange-600/20 hover:bg-orange-600/30 text-xs font-semibold text-orange-100 transition-colors cursor-pointer shadow-sm"
+                    >
+                      <Mountain className="w-3.5 h-3.5 text-orange-300" />
+                      <span>Land on Titan</span>
+                    </button>
+                    <p className="text-[11px] leading-snug text-orange-200/85 px-0.5">
+                      About −179 °C and 1.5 times Earth&apos;s air pressure. Light is about a thousandth of Earth&apos;s daylight; brightened here so you can see.
                     </p>
                   </div>
                 )}

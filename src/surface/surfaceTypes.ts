@@ -4,7 +4,7 @@
  * (Mars, Venus, Titan, Earth, etc.) via declarative `SurfaceSiteSpec` entries.
  */
 
-export type SurfaceBodyId = 'moon' | 'mars' | 'venus';
+export type SurfaceBodyId = 'moon' | 'mars' | 'venus' | 'titan';
 
 export interface SurfaceSiteSpec {
   id: SurfaceBodyId;

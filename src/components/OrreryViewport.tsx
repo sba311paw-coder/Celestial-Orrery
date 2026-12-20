@@ -15,6 +15,7 @@ import type {
 import type { MoonSurfaceExperienceHandle } from '../three/surfaceWalk/moonSurfaceScene';
 import type { MarsSurfaceExperienceHandle } from '../three/surfaceWalk/marsSurfaceScene';
 import type { VenusSurfaceExperienceHandle } from '../three/surfaceWalk/venusSurfaceScene';
+import type { TitanSurfaceExperienceHandle } from '../three/surfaceWalk/titanSurfaceScene';
 import {
   applyXrThumbstickLocomotion,
   buildArPlacementReticle,
@@ -2272,10 +2273,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const loadVenusSurfaceModule = lazyFeature(
       () => import('../three/surfaceWalk/venusSurfaceScene')
     );
+    const loadTitanSurfaceModule = lazyFeature(
+      () => import('../three/surfaceWalk/titanSurfaceScene')
+    );
     let activeSurfaceWalk:
       | MoonSurfaceExperienceHandle
       | MarsSurfaceExperienceHandle
       | VenusSurfaceExperienceHandle
+      | TitanSurfaceExperienceHandle
       | null = null;
     let activeSurfaceWalkId: SurfaceBodyId | null = null;
     let surfaceWalkLoading = false;
@@ -5336,9 +5341,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         cancelCameraFlight(cameraFlightRef.current);
 
         const createPromise =
-          curSurfaceWalkId === 'venus'
-            ? loadVenusSurfaceModule.load().then((mod) =>
-                mod.createVenusSurfaceExperience({
+          curSurfaceWalkId === 'titan'
+            ? loadTitanSurfaceModule.load().then((mod) =>
+                mod.createTitanSurfaceExperience({
                   system: curSys,
                   simDays: simDaysRef.current,
                   camera,
@@ -5354,7 +5359,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   },
                 })
               )
-            : curSurfaceWalkId === 'mars'
+            : curSurfaceWalkId === 'venus'
+              ? loadVenusSurfaceModule.load().then((mod) =>
+                  mod.createVenusSurfaceExperience({
+                    system: curSys,
+                    simDays: simDaysRef.current,
+                    camera,
+                    domElement: renderer.domElement,
+                    maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+                    isSoftwareGl,
+                    environmentTexture: scene.environment,
+                    onTelemetry: (snap) => {
+                      propsRef.current.onSurfaceWalkTelemetry?.(snap);
+                    },
+                    onCompleteExit: () => {
+                      propsRef.current.onExitSurfaceWalk?.();
+                    },
+                  })
+                )
+              : curSurfaceWalkId === 'mars'
               ? loadMarsSurfaceModule.load().then((mod) =>
                   mod.createMarsSurfaceExperience({
                     system: curSys,

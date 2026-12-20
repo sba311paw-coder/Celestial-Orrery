@@ -113,10 +113,50 @@ export const VENERA13_SITE: SurfaceSiteSpec = {
   ascentTitle: 'Returning to Venus Orbit',
 };
 
+export const HUYGENS_ATTRIBUTION =
+  'Ground style from the Huygens surface photo; terrain shape is illustrative.';
+
+export const NASA_TITAN_MAP_ATTRIBUTION =
+  'Titan global map: NASA / JPL-Caltech / Cassini.';
+
+export const HUYGENS_SITE: SurfaceSiteSpec = {
+  id: 'titan',
+  bodyName: 'Titan',
+  siteName: 'Huygens Site (Adiri)',
+  missionName: 'Huygens (ESA)',
+  landingDateLabel: '14 January 2005',
+  latDeg: -10.57,
+  lonDeg: 192.34,
+  bodyRadiusM: 2_574_700,
+  gravityMs2: 1.35,
+  eyeHeightM: 1.7,
+  albedo: 0.22,
+  patchSizeM: 9600,
+  walkableRadiusM: 2200,
+  orbitAltitudeM: 160_000,
+  descentDurationSec: 40,
+  blendAltitudeM: 6_000,
+  skyColorHex: 0xa46224,
+  skyZenithHex: 0x6b3a12,
+  skyHorizonHex: 0xb97128,
+  fogColorHex: 0xb97128,
+  fogDensity: 0.00058,
+  groundBaseHex: 0x45301f,
+  hasAtmosphere: true,
+  globalMapUrl: '/nasa/maps/titan.jpg',
+  attributionLine: HUYGENS_ATTRIBUTION,
+  globalMapAttributionLine: NASA_TITAN_MAP_ATTRIBUTION,
+  hardwareLabel: 'Probe',
+  surfaceNotice: HUYGENS_ATTRIBUTION,
+  descentTitle: 'Huygens Descent · Titan',
+  ascentTitle: 'Returning to Titan Orbit',
+};
+
 export const SURFACE_SITES: Readonly<Record<SurfaceBodyId, SurfaceSiteSpec>> = {
   moon: TRANQUILITY_BASE_SITE,
   mars: JEZERO_SITE,
   venus: VENERA13_SITE,
+  titan: HUYGENS_SITE,
 };
 
 export function getSurfaceSiteSpec(id: SurfaceBodyId): SurfaceSiteSpec {

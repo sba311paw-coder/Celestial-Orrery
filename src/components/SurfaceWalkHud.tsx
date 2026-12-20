@@ -130,7 +130,8 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
 
   const isMars = telemetry?.siteId === 'mars';
   const isVenus = telemetry?.siteId === 'venus';
-  const isAtmospheric = isMars || isVenus;
+  const isTitan = telemetry?.siteId === 'titan';
+  const isAtmospheric = isMars || isVenus || isTitan;
   const isNightMode =
     !isAtmospheric && Boolean(telemetry?.isLunarNight) && !Boolean(telemetry?.apollo11LightActive);
   const showLightOverride = telemetry?.hasLightOverride ?? !isAtmospheric;
@@ -158,7 +159,9 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
           <div
             role="region"
             aria-label={
-              isVenus
+              isTitan
+                ? 'Titan entry and descent telemetry'
+                : isVenus
                 ? 'Venus entry and descent telemetry'
                 : isMars
                 ? 'Mars entry and descent telemetry'
@@ -272,7 +275,9 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
           <div
             role="region"
             aria-label={
-              isVenus
+              isTitan
+                ? 'Titan surface exploration telemetry'
+                : isVenus
                 ? 'Venus surface exploration telemetry'
                 : isMars
                 ? 'Mars surface exploration telemetry'
