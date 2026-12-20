@@ -405,13 +405,20 @@ function buildHuygensProbe(disposables: Disposable[]): THREE.Group {
   return root;
 }
 
+interface BuiltChuteGroup {
+  group: THREE.Group;
+  canopyGeo: THREE.BufferGeometry;
+  canopyMat: THREE.MeshStandardMaterial;
+  lineDrop: number;
+}
+
 function buildChuteGroup(
   name: string,
   radius: number,
   lineDrop: number,
   colorHex: number,
   disposables: Disposable[]
-): THREE.Group {
+): BuiltChuteGroup {
   const grp = new THREE.Group();
   grp.name = name;
   const chuteGeo = new THREE.SphereGeometry(radius, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.48);
@@ -432,7 +439,7 @@ function buildChuteGroup(
   grp.add(new THREE.Mesh(chuteGeo, chuteMat));
   grp.add(new THREE.LineSegments(lineGeo, lineMat));
   grp.visible = false;
-  return grp;
+  return { group: grp, canopyGeo: chuteGeo, canopyMat: chuteMat, lineDrop };
 }
 
 export interface TitanSurfaceExperienceOptions {
@@ -726,11 +733,33 @@ export function createTitanSurfaceExperience(
     scene.add(mesh);
   }
 
+  terrainMesh.updateMatrixWorld(true);
+  const _terrainRaycaster = new THREE.Raycaster();
+  const _rayOrigin = new THREE.Vector3();
+  const _rayDown = new THREE.Vector3(0, -1, 0);
+  const sampleTerrainMeshHeight = (x: number, z: number): number => {
+    _rayOrigin.set(x, 200, z);
+    _terrainRaycaster.set(_rayOrigin, _rayDown);
+    const hits = _terrainRaycaster.intersectObject(terrainMesh, false);
+    return hits.length > 0 ? hits[0].point.y : titanGroundHeightAt(x, z);
+  };
+  const sampleMaxTerrainMeshHeight = (cx: number, cz: number, radiusM: number, rimSamples = 8): number => {
+    let maxY = sampleTerrainMeshHeight(cx, cz);
+    for (let i = 0; i < rimSamples; i++) {
+      const a = (i / rimSamples) * Math.PI * 2;
+      const y = sampleTerrainMeshHeight(cx + Math.cos(a) * radiusM, cz + Math.sin(a) * radiusM);
+      if (y > maxY) maxY = y;
+    }
+    return maxY;
+  };
+
   // Grounded Huygens probe (hidden until touchdown so only one probe is ever visible)
-  const probeGroundY = titanGroundHeightAt(TITAN_PROBE_POS.x, TITAN_PROBE_POS.z);
+  const probeGroundY = sampleMaxTerrainMeshHeight(TITAN_PROBE_POS.x, TITAN_PROBE_POS.z, 0.65, 8);
   const probe = buildHuygensProbe(disposables);
-  probe.position.set(TITAN_PROBE_POS.x, probeGroundY, TITAN_PROBE_POS.z);
   probe.rotation.y = 0.35;
+  probe.updateMatrixWorld(true);
+  const probeLocalMinY = new THREE.Box3().setFromObject(probe).min.y;
+  probe.position.set(TITAN_PROBE_POS.x, probeGroundY - probeLocalMinY, TITAN_PROBE_POS.z);
   probe.visible = false;
   scene.add(probe);
 
@@ -788,10 +817,146 @@ export function createTitanSurfaceExperience(
   scene.add(entryGlowMesh);
 
   // Main parachute (155–115 km) and smaller stabilising parachute (115 km–touchdown)
-  const mainChuteGroup = buildChuteGroup('titan_main_parachute', 8.3, 14.0, 0xe8d7ad, disposables);
-  const stabiliserChuteGroup = buildChuteGroup('titan_stabiliser_parachute', 3.4, 7.6, 0xdcc591, disposables);
+  const STAB_CHUTE_RADIUS = 3.4;
+  const STAB_CHUTE_LINE_LEN = 7.6;
+  const mainChuteBuilt = buildChuteGroup('titan_main_parachute', 8.3, 14.0, 0xe8d7ad, disposables);
+  const stabChuteBuilt = buildChuteGroup('titan_stabiliser_parachute', STAB_CHUTE_RADIUS, STAB_CHUTE_LINE_LEN, 0xdcc591, disposables);
+  const mainChuteGroup = mainChuteBuilt.group;
+  const stabiliserChuteGroup = stabChuteBuilt.group;
   scene.add(mainChuteGroup);
   scene.add(stabiliserChuteGroup);
+
+  // Collapsed stabiliser parachute lying ~4 m downwind after touchdown (reuses canopy geo/mat)
+  const COLLAPSED_CHUTE_POS = { x: TITAN_PROBE_POS.x + 3.6, z: TITAN_PROBE_POS.z - 1.6 };
+  const COLLAPSED_CHUTE_REST_Y = sampleMaxTerrainMeshHeight(
+    COLLAPSED_CHUTE_POS.x,
+    COLLAPSED_CHUTE_POS.z,
+    1.55,
+    8
+  );
+  const COLLAPSE_DURATION_SEC = 2.5;
+  const collapsedChuteGroup = new THREE.Group();
+  collapsedChuteGroup.name = 'titan_collapsed_parachute';
+  collapsedChuteGroup.position.set(
+    COLLAPSED_CHUTE_POS.x,
+    COLLAPSED_CHUTE_REST_Y,
+    COLLAPSED_CHUTE_POS.z
+  );
+  const collapsedCanopy = new THREE.Mesh(stabChuteBuilt.canopyGeo, stabChuteBuilt.canopyMat);
+  collapsedChuteGroup.add(collapsedCanopy);
+
+  const COLLAPSED_LINE_COUNT = 6;
+  const COLLAPSED_LINE_SEGS = 4;
+  const collapsedLinePosArr = new Float32Array(COLLAPSED_LINE_COUNT * COLLAPSED_LINE_SEGS * 2 * 3);
+  const collapsedLineGeo = new THREE.BufferGeometry();
+  collapsedLineGeo.setAttribute('position', new THREE.BufferAttribute(collapsedLinePosArr, 3));
+  const collapsedLineMat = new THREE.LineBasicMaterial({
+    color: 0xe8d9b8,
+    transparent: true,
+    opacity: 0.62,
+  });
+  disposables.push(collapsedLineGeo, collapsedLineMat);
+  const collapsedLines = new THREE.LineSegments(collapsedLineGeo, collapsedLineMat);
+  collapsedChuteGroup.add(collapsedLines);
+  collapsedChuteGroup.visible = false;
+  scene.add(collapsedChuteGroup);
+
+  const _cBox = new THREE.Box3();
+  const _cStart = new THREE.Vector3();
+  const _cEnd = new THREE.Vector3();
+  const _cPrev = new THREE.Vector3();
+  const _cCur = new THREE.Vector3();
+  const _cEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const probeTopWorldY = probe.position.y + 0.44;
+  const applyCollapsedChutePose = (progress: number) => {
+    const t = clamp(progress, 0, 1);
+    const uHoriz = 1 - Math.pow(1 - t, 3);
+    const uVert = smoothstep(0, 1, t);
+    const uFlat = smoothstep(0.15, 1, t);
+
+    const startLocalX = probe.position.x - COLLAPSED_CHUTE_POS.x;
+    const startLocalY = probe.position.y + STAB_CHUTE_LINE_LEN + 0.52 - COLLAPSED_CHUTE_REST_Y;
+    const startLocalZ = probe.position.z - COLLAPSED_CHUTE_POS.z;
+
+    const sx = mixVal(1.0, 0.46, uFlat);
+    const sy = mixVal(1.0, 0.085, smoothstep(0.2, 1, t));
+    const sz = mixVal(1.0, 0.41, uFlat);
+    collapsedCanopy.scale.set(sx, sy, sz);
+
+    const rx = mixVal(0, 0.04, t) + Math.sin(t * Math.PI) * 0.16;
+    const ry = mixVal(0, 0.55, uHoriz);
+    const rz = mixVal(0, -0.06, t) - Math.sin(t * Math.PI) * 0.52;
+    collapsedCanopy.rotation.set(rx, ry, rz);
+
+    // Compute exact local resting height so no part of the canopy drops below the ground
+    collapsedCanopy.position.set(0, 0, 0);
+    collapsedCanopy.updateMatrixWorld(true);
+    collapsedChuteGroup.updateMatrixWorld(true);
+    _cBox.setFromObject(collapsedCanopy);
+    const worldMinYAtZero = _cBox.min.y;
+    const minLocalYForTerrain = COLLAPSED_CHUTE_REST_Y - worldMinYAtZero + 0.008;
+
+    const cx = mixVal(startLocalX, 0, uHoriz);
+    const cz = mixVal(startLocalZ, 0, uHoriz);
+    const rawCy = mixVal(startLocalY, minLocalYForTerrain, uVert);
+    const groundHere = sampleTerrainMeshHeight(
+      COLLAPSED_CHUTE_POS.x + cx,
+      COLLAPSED_CHUTE_POS.z + cz
+    );
+    const cyFloor = Math.max(COLLAPSED_CHUTE_REST_Y, groundHere) - worldMinYAtZero + 0.008;
+    collapsedCanopy.position.set(cx, Math.max(rawCy, cyFloor), cz);
+    collapsedCanopy.updateMatrixWorld(true);
+
+    // Update slack lines running from the canopy rim to the probe top, clamped above terrain
+    const attr = collapsedLineGeo.attributes.position as THREE.BufferAttribute;
+    const sag = mixVal(0.02, 0.2, t);
+    let ptr = 0;
+    for (let i = 0; i < COLLAPSED_LINE_COUNT; i++) {
+      const a = (i / COLLAPSED_LINE_COUNT) * Math.PI * 2 + 0.3;
+      _cStart.set(
+        Math.cos(a) * STAB_CHUTE_RADIUS * 0.96,
+        0.22,
+        Math.sin(a) * STAB_CHUTE_RADIUS * 0.96
+      );
+      collapsedCanopy.localToWorld(_cStart);
+      _cStart.sub(collapsedChuteGroup.position);
+
+      _cEnd.set(
+        probe.position.x + Math.cos(a) * 0.34 - COLLAPSED_CHUTE_POS.x,
+        probeTopWorldY - COLLAPSED_CHUTE_REST_Y,
+        probe.position.z + Math.sin(a) * 0.34 - COLLAPSED_CHUTE_POS.z
+      );
+
+      for (let s = 0; s < COLLAPSED_LINE_SEGS; s++) {
+        const f0 = s / COLLAPSED_LINE_SEGS;
+        const f1 = (s + 1) / COLLAPSED_LINE_SEGS;
+        _cPrev.lerpVectors(_cStart, _cEnd, f0);
+        _cCur.lerpVectors(_cStart, _cEnd, f1);
+        _cPrev.y -= Math.sin(f0 * Math.PI) * sag;
+        _cCur.y -= Math.sin(f1 * Math.PI) * sag;
+
+        const g0 = sampleTerrainMeshHeight(
+          COLLAPSED_CHUTE_POS.x + _cPrev.x,
+          COLLAPSED_CHUTE_POS.z + _cPrev.z
+        );
+        const g1 = sampleTerrainMeshHeight(
+          COLLAPSED_CHUTE_POS.x + _cCur.x,
+          COLLAPSED_CHUTE_POS.z + _cCur.z
+        );
+        const minY0 = Math.max(COLLAPSED_CHUTE_REST_Y, g0) - COLLAPSED_CHUTE_REST_Y + 0.02;
+        const minY1 = Math.max(COLLAPSED_CHUTE_REST_Y, g1) - COLLAPSED_CHUTE_REST_Y + 0.02;
+        if (_cPrev.y < minY0) _cPrev.y = minY0;
+        if (_cCur.y < minY1) _cCur.y = minY1;
+
+        attr.setXYZ(ptr++, _cPrev.x, _cPrev.y, _cPrev.z);
+        attr.setXYZ(ptr++, _cCur.x, _cCur.y, _cCur.z);
+      }
+    }
+    attr.needsUpdate = true;
+    collapsedLineGeo.computeBoundingBox();
+    collapsedLineGeo.computeBoundingSphere();
+  };
+  applyCollapsedChutePose(1);
 
   // Single falling Huygens probe hung beneath whichever parachute is active
   const descentProbe = buildHuygensProbe(disposables);
@@ -800,10 +965,12 @@ export function createTitanSurfaceExperience(
   descentProbe.visible = false;
   scene.add(descentProbe);
   const _lineAnchor = new THREE.Vector3();
+  const _chuteOffset = new THREE.Vector3();
 
   const astronaut = createInitialAstronautState(SPAWN_POS.x, SPAWN_POS.z, 0.0, 0.02);
   let phase: 'descending' | 'surface' | 'ascending' = 'descending';
   let descentElapsedSec = 0;
+  let collapseElapsedSec = COLLAPSE_DURATION_SEC;
   let ascentElapsedSec = 0;
   const ascentDurationSec = 4.2;
   let lastAltitudeM = site.orbitAltitudeM;
@@ -920,6 +1087,9 @@ export function createTitanSurfaceExperience(
         descentProbe.visible = false;
         probe.visible = true;
         if (aoMesh) aoMesh.visible = true;
+        collapseElapsedSec = COLLAPSE_DURATION_SEC;
+        applyCollapsedChutePose(1);
+        collapsedChuteGroup.visible = true;
         emitTelemetry();
       }
     },
@@ -938,6 +1108,7 @@ export function createTitanSurfaceExperience(
       descentProbe.visible = false;
       probe.visible = true;
       if (aoMesh) aoMesh.visible = true;
+      collapsedChuteGroup.visible = true;
       emitTelemetry();
     },
     setTouchMoveVector: (x, y) => { touchMoveX = clamp(x, -1, 1); touchMoveY = clamp(y, -1, 1); },
@@ -1021,6 +1192,7 @@ export function createTitanSurfaceExperience(
       if (aoMesh) aoMesh.visible = false;
       mainChuteGroup.visible = showMainChute;
       stabiliserChuteGroup.visible = showStabChute;
+      collapsedChuteGroup.visible = false;
       descentProbe.visible = showMainChute || showStabChute;
 
       if (showMainChute) {
@@ -1034,13 +1206,38 @@ export function createTitanSurfaceExperience(
         descentProbe.quaternion.copy(mainChuteGroup.quaternion);
       } else if (showStabChute) {
         const settle = smoothstep(1400, 0, altM);
-        descentProbe.scale.setScalar(mixVal(1.45, 1.0, settle));
-        stabiliserChuteGroup.position.set(camX + Math.sin(edlClock * 1.4) * 1.0, camY - 5.5, camZ - 22);
-        stabiliserChuteGroup.rotation.set(0.14, edlClock * 0.08, Math.sin(edlClock * 1.6) * 0.06);
+        const probeScale = mixVal(1.45, 1.0, settle);
+        descentProbe.scale.setScalar(probeScale);
+
+        const chuteRotX = mixVal(0.14, 0, settle);
+        const chuteRotY = edlClock * 0.08;
+        const chuteRotZ = mixVal(Math.sin(edlClock * 1.6) * 0.06, 0, settle);
+        _cEuler.set(chuteRotX, chuteRotY, chuteRotZ, 'XYZ');
+        stabiliserChuteGroup.rotation.copy(_cEuler);
+
+        const freeChuteX = camX + Math.sin(edlClock * 1.4) * 1.0;
+        const freeChuteY = camY - 5.5;
+        const freeChuteZ = camZ - 22;
+
+        _chuteOffset.set(0, -(STAB_CHUTE_LINE_LEN + 0.52 * probeScale), 0).applyEuler(_cEuler);
+        const freeProbeX = freeChuteX + _chuteOffset.x;
+        const freeProbeY = freeChuteY + _chuteOffset.y;
+        const freeProbeZ = freeChuteZ + _chuteOffset.z;
+
+        const targetProbeX = mixVal(freeProbeX, probe.position.x, settle);
+        const targetProbeY = Math.max(mixVal(freeProbeY, probe.position.y, settle), probe.position.y);
+        const targetProbeZ = mixVal(freeProbeZ, probe.position.z, settle);
+
+        // Keep stabiliser chute anchored directly above descentProbe and never below ground + 7.6 m
+        const chuteX = targetProbeX - _chuteOffset.x;
+        const chuteZ = targetProbeZ - _chuteOffset.z;
+        const groundUnderChute = titanGroundHeightAt(chuteX, chuteZ);
+        const minChuteY = Math.max(groundUnderChute, probeGroundY) + STAB_CHUTE_LINE_LEN + 0.25;
+        const chuteY = Math.max(targetProbeY - _chuteOffset.y, minChuteY);
+
+        stabiliserChuteGroup.position.set(chuteX, chuteY, chuteZ);
         stabiliserChuteGroup.updateMatrixWorld(true);
-        _lineAnchor.set(0, -7.6 - 0.52 * descentProbe.scale.y, 0);
-        stabiliserChuteGroup.localToWorld(_lineAnchor);
-        descentProbe.position.copy(_lineAnchor).lerp(probe.position, settle);
+        descentProbe.position.set(targetProbeX, targetProbeY, targetProbeZ);
         descentProbe.rotation.set(
           mixVal(stabiliserChuteGroup.rotation.x, 0, settle),
           mixVal(stabiliserChuteGroup.rotation.y, probe.rotation.y, settle),
@@ -1057,6 +1254,9 @@ export function createTitanSurfaceExperience(
         descentProbe.visible = false;
         probe.visible = true;
         if (aoMesh) aoMesh.visible = true;
+        collapseElapsedSec = 0;
+        applyCollapsedChutePose(0);
+        collapsedChuteGroup.visible = true;
         emitTelemetry();
       }
     } else if (phase === 'ascending') {
@@ -1067,6 +1267,7 @@ export function createTitanSurfaceExperience(
       descentProbe.visible = false;
       probe.visible = true;
       if (aoMesh) aoMesh.visible = true;
+      collapsedChuteGroup.visible = true;
       ascentElapsedSec += dt;
       const t = clamp(ascentElapsedSec / ascentDurationSec, 0, 1);
       altM = site.orbitAltitudeM * Math.pow(t, 2.4);
@@ -1109,6 +1310,11 @@ export function createTitanSurfaceExperience(
       descentProbe.visible = false;
       probe.visible = true;
       if (aoMesh) aoMesh.visible = true;
+      collapsedChuteGroup.visible = true;
+      if (collapseElapsedSec < COLLAPSE_DURATION_SEC) {
+        collapseElapsedSec = Math.min(COLLAPSE_DURATION_SEC, collapseElapsedSec + dt);
+        applyCollapsedChutePose(collapseElapsedSec / COLLAPSE_DURATION_SEC);
+      }
 
       const turnInput =
         (pressedCodes.has('KeyQ') || pressedCodes.has('ArrowLeft') ? 1 : 0) -

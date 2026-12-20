@@ -422,7 +422,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
       <div className="flex flex-col gap-2">
         {phase === 'surface' && (
           <div className="flex items-end justify-between gap-4">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <div
                 ref={stickRef}
                 role="application"
@@ -450,7 +450,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                     resetStick();
                   }
                 }}
-                className="pointer-events-auto surface-thumbstick relative w-24 h-24 rounded-full border border-slate-500/70 bg-[#070d1b]/80 touch-none items-center justify-center shadow-lg"
+                className="pointer-events-auto surface-thumbstick relative w-24 h-24 shrink-0 rounded-full border border-slate-500/70 bg-[#070d1b]/80 touch-none items-center justify-center shadow-lg"
               >
                 <div
                   className="w-9 h-9 rounded-full border border-sky-300/80 bg-sky-400/35 pointer-events-none"
@@ -460,16 +460,16 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 />
               </div>
 
-              <div className="hud-fine-pointer-only hud-hint-flex items-center gap-2 rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
-                <span>WASD / Up-Down walk</span>
+              <div className="hud-fine-pointer-only hud-hint-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 max-w-full rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
+                <span className="whitespace-nowrap">WASD / Up-Down walk</span>
                 <span className="text-slate-600">·</span>
-                <span>Q E / Left-Right turn</span>
+                <span className="whitespace-nowrap">Q E / Left-Right turn</span>
                 <span className="text-slate-600">·</span>
-                <span>Drag / R-F look</span>
+                <span className="whitespace-nowrap">Drag / R-F look</span>
                 <span className="text-slate-600">·</span>
-                <span>Space bounce</span>
+                <span className="whitespace-nowrap">Space bounce</span>
                 <span className="text-slate-600">·</span>
-                <span>Esc orbit</span>
+                <span className="whitespace-nowrap">Esc orbit</span>
               </div>
             </div>
 
@@ -477,7 +477,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
               type="button"
               onClick={blurAndCall(onBounce)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto hud-touch-target inline-flex items-center gap-1.5 px-4 py-2.5 sm:px-3.5 sm:py-2 rounded-xl border border-amber-400/70 bg-[#070d1b]/92 hover:bg-amber-500/25 active:scale-95 text-xs sm:text-sm font-semibold text-amber-100 shadow-xl transition cursor-pointer"
+              className="pointer-events-auto shrink-0 hud-touch-target inline-flex items-center gap-1.5 px-4 py-2.5 sm:px-3.5 sm:py-2 rounded-xl border border-amber-400/70 bg-[#070d1b]/92 hover:bg-amber-500/25 active:scale-95 text-xs sm:text-sm font-semibold text-amber-100 shadow-xl transition cursor-pointer"
             >
               <ArrowUp className="w-4 h-4 text-amber-300" />
               <span>Bounce</span>
