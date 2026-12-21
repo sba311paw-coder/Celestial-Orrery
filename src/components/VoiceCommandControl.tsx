@@ -482,7 +482,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                 : 'Voice muted — click to allow microphone and speak commands'
           }
           aria-label={isListening ? 'Mute voice commands' : 'Voice muted — open voice permissions'}
-          className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+          className={`hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
             isListening
               ? 'border-cyan-400/80 bg-cyan-500/25 text-cyan-100'
               : permissionMode === 'denied'

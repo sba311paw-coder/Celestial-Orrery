@@ -108,7 +108,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
               ? `Natural Space Soundscape On (${activeLayerCount}/${SOUNDSCAPE_LAYERS.length} real recordings · ${volumePercent}%)`
               : 'Natural Space Soundscape Muted — Authentic NASA & ESA recordings only'
           }
-          className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+          className={`hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
             isAudible
               ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 hover:bg-teal-500/30'
               : open

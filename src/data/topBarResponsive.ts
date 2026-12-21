@@ -41,6 +41,7 @@ export interface ComputeRow1LayoutInput {
   soundscapeAudible?: boolean;
   isVoiceListening?: boolean;
   screenshotSaved?: boolean;
+  isCoarsePointer?: boolean;
 }
 
 export interface Row1LayoutResult {
@@ -70,6 +71,7 @@ export function computeRow1Layout({
   soundscapeAudible = false,
   isVoiceListening = false,
   screenshotSaved = false,
+  isCoarsePointer = false,
 }: ComputeRow1LayoutInput): Row1LayoutResult {
   const activeCandidates: TopRow1UtilityId[] = TOP_ROW1_DISPLAY_ORDER.filter(
     (id) => id !== 'installApp' || hasInstallButton
@@ -85,9 +87,10 @@ export function computeRow1Layout({
     };
   }
 
+  const iconOnlyW = isCoarsePointer ? 44 : 36;
   const brandReservedPx = rowWidthPx < 480 ? 118 : 128;
   const toolsReservedPx = rowWidthPx < 480 || activeToolsCount > 0 ? 96 : 80;
-  const zenReservedPx = zenMode ? 104 : rowWidthPx < 480 ? 42 : 36;
+  const zenReservedPx = zenMode ? 104 : isCoarsePointer ? 44 : rowWidthPx < 480 ? 42 : 36;
   const minBreathingGapPx = rowWidthPx < 480 ? 56 : 44; // room between brand and right utility cluster + safety margin
   const fixedReservedPx = brandReservedPx + toolsReservedPx + zenReservedPx + minBreathingGapPx;
   const availableForUtilities = Math.max(0, rowWidthPx - fixedReservedPx);
@@ -95,32 +98,32 @@ export function computeRow1Layout({
   const specs: Record<TopRow1UtilityId, Row1UtilitySpec> = {
     screenshot: {
       id: 'screenshot',
-      iconOnlyWidthPx: 36,
+      iconOnlyWidthPx: iconOnlyW,
       withLabelWidthPx: screenshotSaved ? 78 : 98,
     },
     shareQr: {
       id: 'shareQr',
-      iconOnlyWidthPx: 36,
+      iconOnlyWidthPx: iconOnlyW,
       withLabelWidthPx: 84,
     },
     soundscape: {
       id: 'soundscape',
-      iconOnlyWidthPx: soundscapeAudible ? 62 : 36,
+      iconOnlyWidthPx: soundscapeAudible ? (isCoarsePointer ? 68 : 62) : iconOnlyW,
       withLabelWidthPx: soundscapeAudible ? 128 : 106,
     },
     voice: {
       id: 'voice',
-      iconOnlyWidthPx: 36,
+      iconOnlyWidthPx: iconOnlyW,
       withLabelWidthPx: isVoiceListening ? 94 : 68,
     },
     installApp: {
       id: 'installApp',
-      iconOnlyWidthPx: 36,
+      iconOnlyWidthPx: iconOnlyW,
       withLabelWidthPx: 98,
     },
   };
 
-  const gapPx = 6;
+  const gapPx = isCoarsePointer ? 8 : 6;
   const measureGroup = (ids: readonly TopRow1UtilityId[], labeled: boolean): number => {
     if (ids.length === 0) return 0;
     let total = 0;

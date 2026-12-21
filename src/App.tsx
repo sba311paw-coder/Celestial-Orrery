@@ -54,6 +54,7 @@ import {
   Ruler,
   ScrollText,
   Search,
+  Shield,
   SlidersHorizontal,
   Sparkles,
   Waves,
@@ -830,6 +831,19 @@ export default function App() {
   const [topRow1Width, setTopRow1Width] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440
   );
+  const [isCoarsePointer, setIsCoarsePointer] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    const syncPointerType = () => setIsCoarsePointer(mq.matches);
+    syncPointerType();
+    mq.addEventListener('change', syncPointerType);
+    return () => mq.removeEventListener('change', syncPointerType);
+  }, []);
   const dockWrapMeasureRef = useRef<HTMLDivElement | null>(null);
   const dockTabMeasureRef = useRef<HTMLDivElement | null>(null);
   const tickerMeasureRef = useRef<HTMLElement | null>(null);
@@ -5727,6 +5741,7 @@ export default function App() {
           zenMode,
           soundscapeAudible: soundscapeAudibleForRow1,
           screenshotSaved,
+          isCoarsePointer,
         });
         const visibleRow1Set = new Set(row1Layout.visibleUtilityIds);
         const movedRow1Set = new Set(row1Layout.movedToToolsIds);
@@ -5782,7 +5797,7 @@ export default function App() {
                 onClick={handleExportScreenshot}
                 title="Export PNG screenshot (S)"
                 aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot'}
-                className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   screenshotSaved
                     ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
@@ -5807,7 +5822,7 @@ export default function App() {
                 onClick={() => setShareQrOpen(true)}
                 title="Share current view via scannable QR code"
                 aria-label="Share current view via QR code"
-                className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   shareQrOpen
                     ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
@@ -5879,7 +5894,7 @@ export default function App() {
               onClick={() => setZenMode((z) => !z)}
               title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
               aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
-              className="hud-touch-target flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
+              className="hud-touch-target flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
             >
               {zenMode ? (
                 <>
@@ -6548,6 +6563,21 @@ export default function App() {
                     </span>
                     <span className="font-mono-tabular text-[10px] text-slate-500">?</span>
                   </button>
+
+                  <a
+                    href="/privacy.html"
+                    target="_blank"
+                    rel="noopener"
+                    role="menuitem"
+                    onClick={() => setToolsMenuOpen(false)}
+                    className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                      <span>Privacy</span>
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-slate-500">Policy</span>
+                  </a>
                 </div>
               </div>
             )}
@@ -6638,7 +6668,7 @@ export default function App() {
                   }}
                   aria-label="Clear search query"
                   title="Clear search"
-                  className="p-0.5 rounded text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center p-0.5 rounded text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
                 </button>

@@ -237,7 +237,7 @@ describe('Prompt 22b: Responsive top bars, bottom dock, event ticker, touch hint
     expect(cssSrc).toContain('.hud-fine-pointer-only');
     expect(cssSrc).toContain('.hud-coarse-pointer-only');
     expect(cssSrc).toContain('@media (pointer: coarse)');
-    expect(cssSrc).toContain('min-height: 40px');
+    expect(cssSrc).toContain('min-height: 44px');
 
     const earth = STAR_SYSTEMS[0].planets.find((p) => p.id === 'earth') ?? STAR_SYSTEMS[0].planets[0];
     const interiorHtml = renderToStaticMarkup(

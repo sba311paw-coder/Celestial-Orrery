@@ -1100,11 +1100,49 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   }
 }
 
-/* Touch screens get >= 40 px tall tap targets in top & bottom bars */
+/* Touch screens get >= 44 x 44 pt tap targets and >= 8 px spacing (Apple HIG Accessibility) */
 @media (pointer: coarse) {
   .hud-touch-target,
-  #bottom-control-dock-panel button {
-    min-height: 40px;
+  #bottom-control-dock-panel button,
+  button[role='menuitem'],
+  a[role='menuitem'],
+  button[role='menuitemcheckbox'],
+  a[role='menuitemcheckbox'],
+  button[role='menuitemradio'],
+  a[role='menuitemradio'],
+  header button,
+  nav[aria-label='Star Systems'] button,
+  button[aria-label='Close camera spring physics panel'],
+  button[aria-label='Close lighting fine-tune panel'],
+  button[aria-label='Close Fast Travel menu'],
+  button[aria-label='Clear planet filter'],
+  button[aria-label='Close orbital path color picker'],
+  button[aria-label='Close orbit speed presets'],
+  button[aria-label='Clear search query'] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  button[aria-label='Close camera spring physics panel'],
+  button[aria-label='Close lighting fine-tune panel'],
+  button[aria-label='Close Fast Travel menu'],
+  button[aria-label='Clear planet filter'],
+  button[aria-label='Close orbital path color picker'],
+  button[aria-label='Close orbit speed presets'],
+  button[aria-label='Clear search query'] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  header .gap-1\.5,
+  nav[aria-label='Star Systems'] .gap-0\.5,
+  nav[aria-label='Star Systems'] .gap-1,
+  nav[aria-label='Star Systems'] .gap-1\.5,
+  #bottom-control-dock-panel .gap-0\.5,
+  #bottom-control-dock-panel .gap-1,
+  #bottom-control-dock-panel .gap-1\.5 {
+    gap: 0.5rem;
   }
 }
 

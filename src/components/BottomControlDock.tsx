@@ -337,10 +337,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     const panelEl = dockPanelRef.current;
     const clipEl = dockClipRef.current;
     const chevronEl = dockChevronRef.current;
-    if (!springEl || !panelEl || !clipEl) return;
+    if (!springEl || !tabEl || !panelEl || !clipEl) return;
 
     const totalHeight = springEl.offsetHeight;
-    const tabHeight = tabEl ? tabEl.offsetHeight : 26;
+    const tabHeight = tabEl.offsetHeight;
     const collapsedOffsetPx = Math.max(0, totalHeight - tabHeight);
 
     if (collapsedOffsetPx <= 0) {
@@ -393,11 +393,13 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   useEffect(() => {
     const springEl = dockSpringWrapRef.current;
+    const tabEl = dockTabRowRef.current;
     if (!springEl || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       applyDockSpringVisuals(dockSpringStateRef.current);
     });
     observer.observe(springEl);
+    if (tabEl) observer.observe(tabEl);
     return () => observer.disconnect();
   }, [applyDockSpringVisuals]);
 
@@ -954,7 +956,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   type="button"
                   onClick={() => setCameraSpringOpen(false)}
                   aria-label="Close camera spring physics panel"
-                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1228,7 +1230,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   type="button"
                   onClick={() => setLightingFineTuneOpen(false)}
                   aria-label="Close lighting fine-tune panel"
-                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1391,7 +1393,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 type="button"
                 onClick={() => setFastTravelOpen(false)}
                 aria-label="Close Fast Travel menu"
-                className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1449,7 +1451,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       type="button"
                       onClick={() => setFastTravelQuery('')}
                       aria-label="Clear planet filter"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                      className="inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1752,7 +1754,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 type="button"
                 onClick={() => setOrbitColorsOpen(false)}
                 aria-label="Close orbital path color picker"
-                className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -2157,7 +2159,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   type="button"
                   onClick={() => setSpeedPresetsOpen(false)}
                   aria-label="Close orbit speed presets"
-                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2697,7 +2699,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           onClick={onToggleDockCollapsed}
           aria-expanded={!dockCollapsed}
           aria-controls="bottom-control-dock-panel"
-          className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap hud-btn-interactive"
+          className="hud-touch-target pointer-events-auto flex items-center justify-center gap-1.5 px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap hud-btn-interactive"
         >
           <ChevronUp
             ref={dockChevronRef}
