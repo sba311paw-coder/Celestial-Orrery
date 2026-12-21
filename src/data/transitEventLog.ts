@@ -174,9 +174,11 @@ export function createObservedTransitEntry(
   const phaseLabel =
     eclipse.phase === 'total'
       ? 'Total'
-      : eclipse.phase === 'partial'
-        ? 'Partial'
-        : 'Penumbral';
+      : eclipse.phase === 'annular'
+        ? 'Annular'
+        : eclipse.phase === 'partial'
+          ? 'Partial'
+          : 'Penumbral';
 
   return {
     id: `obs:${system.id}:${eclipse.kind}:${eclipse.planetId}:${eclipse.moonId}:${Math.round(eclipse.simDays * 10)}`,

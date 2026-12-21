@@ -169,7 +169,13 @@ export function evaluateTransitOrbitAlerts(
     const kind: TransitAlertKind = ae.kind;
     const key = `transit-alert:${system.id}:${kind}:${ae.planetId}:${ae.moonId}:${phase}`;
     const phaseWord =
-      ae.phase === 'total' ? 'Total' : ae.phase === 'partial' ? 'Partial' : 'Penumbral';
+      ae.phase === 'total'
+        ? 'Total'
+        : ae.phase === 'annular'
+          ? 'Annular'
+          : ae.phase === 'partial'
+            ? 'Partial'
+            : 'Penumbral';
     resultsByKey.set(key, {
       key,
       systemId: system.id,

@@ -1,4 +1,5 @@
 import { CelestialBodyData, computeKeplerianState, MoonSpec, StarSystemData } from './systems';
+import { MOON_DETAILS } from './planetaryNotes';
 
 export type OrbitalEventKind =
   | 'conjunction'
@@ -32,7 +33,7 @@ export interface OrbitalEvent {
 }
 
 export type ActiveEclipseKind = 'solar-eclipse' | 'lunar-eclipse';
-export type EclipseTotalityPhase = 'total' | 'partial' | 'penumbral';
+export type EclipseTotalityPhase = 'total' | 'annular' | 'partial' | 'penumbral';
 
 export const ECLIPSE_IMMINENT_WINDOW_DAYS = 5 / 1440;
 
@@ -66,6 +67,68 @@ export interface ActiveEclipseTelemetry {
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
+const AU_KM = 149_597_870.7;
+const DEFAULT_STAR_RADIUS_KM = 696_340;
+/**
+ * Threshold for angular-size ratio thetaMoon / thetaSun to permit totality.
+ * Earth's Moon has mean ratio ~0.987 (reaching ~1.05 at perigee), while Phobos (~0.62)
+ * and Deimos (~0.10) are always well below this and can only be annular/partial.
+ */
+const TOTAL_SOLAR_ANGULAR_RATIO_THRESHOLD = 0.96;
+
+interface RealEclipseDimensions {
+  planetRadiusKm: number;
+  moonRadiusKm: number;
+  moonOrbitKm: number;
+}
+
+function getRealEclipseDimensions(
+  planet: CelestialBodyData,
+  moon: MoonSpec
+): RealEclipseDimensions | null {
+  if (!(planet.radiusKm > 0)) return null;
+  const detail = MOON_DETAILS[moon.id];
+  if (!detail) return null;
+  if (detail.parentBodyId && detail.parentBodyId !== planet.id) return null;
+  if (!(detail.radiusKm > 0) || !(detail.semiMajorAxisKm > planet.radiusKm)) return null;
+  return {
+    planetRadiusKm: planet.radiusKm,
+    moonRadiusKm: detail.radiusKm,
+    moonOrbitKm: detail.semiMajorAxisKm,
+  };
+}
+
+function evaluateSolarEclipsePhaseAndObscuration(
+  b: number,
+  planet: CelestialBodyData | undefined,
+  moon: MoonSpec | undefined,
+  starRadiusKm: number | undefined,
+  distanceAU: number | undefined
+): { phase: EclipseTotalityPhase; obscuration: number } {
+  const realDims = planet && moon ? getRealEclipseDimensions(planet, moon) : null;
+  if (realDims) {
+    const rStarKm = starRadiusKm && starRadiusKm > 0 ? starRadiusKm : DEFAULT_STAR_RADIUS_KM;
+    const distKm = Math.max(
+      realDims.moonOrbitKm + rStarKm + 1,
+      (distanceAU && distanceAU > 0 ? distanceAU : planet!.semiMajorAxisAU || 1) * AU_KM
+    );
+    const thetaSun = Math.atan(rStarKm / Math.max(1, distKm - realDims.moonOrbitKm));
+    const moonFromSurfaceKm = Math.max(realDims.moonRadiusKm + 1, realDims.moonOrbitKm - realDims.planetRadiusKm);
+    const thetaMoon = Math.atan(realDims.moonRadiusKm / moonFromSurfaceKm);
+    const sizeRatio = thetaSun > 0 ? thetaMoon / thetaSun : 1;
+    if (sizeRatio < TOTAL_SOLAR_ANGULAR_RATIO_THRESHOLD) {
+      const maxObs = Math.min(1, sizeRatio * sizeRatio);
+      const obscuration = Math.max(0, Math.min(maxObs, maxObs * (1 - b * b * 0.65)));
+      const phase: EclipseTotalityPhase =
+        b <= 0.45 ? 'annular' : b <= 0.85 ? 'partial' : 'penumbral';
+      return { phase, obscuration };
+    }
+  }
+  const phase: EclipseTotalityPhase =
+    b <= 0.45 ? 'total' : b <= 0.85 ? 'partial' : 'penumbral';
+  const obscuration = Math.max(0, Math.min(1, 1 - b * b * 0.65));
+  return { phase, obscuration };
+}
 
 function wrapAngleRad(rad: number): number {
   let a = rad % (Math.PI * 2);
@@ -667,7 +730,7 @@ export function computeEclipseContactWindow(
       lo = mid;
     }
   }
-  const startSimDays = Math.min(simDays, (lo + hi) * 0.5);
+  const sceneStart = Math.min(simDays, (lo + hi) * 0.5);
 
   let tInFwd = simDays;
   let tOutFwd = simDays + step;
@@ -687,13 +750,49 @@ export function computeEclipseContactWindow(
       hi = mid;
     }
   }
-  const endSimDays = Math.max(simDays, (lo + hi) * 0.5);
-  const totalDurationDays = Math.max(1e-5, endSimDays - startSimDays);
-  const remainingDays = Math.max(0, endSimDays - simDays);
+  const sceneEnd = Math.max(simDays, (lo + hi) * 0.5);
+
+  // When real physical dimensions exist in MOON_DETAILS and planet.radiusKm,
+  // compute the contact duration from real sizes and orbital period instead of
+  // inflated scene sizes (e.g. Phobos <= ~54 min instead of ~1h 33m).
+  const realDims = getRealEclipseDimensions(planet, moon);
+  if (realDims) {
+    const tMid = (sceneStart + sceneEnd) * 0.5;
+    const kpMid = computeKeplerianState(planet, tMid, starMassSolar);
+    const angMid = tMid * nMoon;
+    const mxMid = kpMid.x + moon.orbitRadiusScene * cosIncl * Math.cos(angMid);
+    const myMid = kpMid.y + moon.orbitRadiusScene * sinIncl;
+    const mzMid = kpMid.z - moon.orbitRadiusScene * cosIncl * Math.sin(angMid);
+    const checkMid =
+      kind === 'solar-eclipse'
+        ? rayPerpDistanceFromOrigin(mxMid, myMid, mzMid, kpMid.x, kpMid.y, kpMid.z)
+        : rayPerpDistanceFromOrigin(kpMid.x, kpMid.y, kpMid.z, mxMid, myMid, mzMid);
+    const bMid = Math.max(0, Math.min(0.99, checkMid.perpDist / hitRadius));
+    const chordFactor = Math.sqrt(Math.max(0.02, 1 - bMid * bMid));
+    const sinHalf = Math.min(
+      0.999,
+      ((realDims.planetRadiusKm + realDims.moonRadiusKm * 0.55) / realDims.moonOrbitKm) *
+        chordFactor
+    );
+    const halfDurDays = (Math.asin(sinHalf) / (Math.PI * 2)) * absPeriod;
+    const startSimDays = tMid - halfDurDays;
+    const endSimDays = tMid + halfDurDays;
+    const totalDurationDays = Math.max(1e-5, endSimDays - startSimDays);
+    const remainingDays = Math.max(0, endSimDays - simDays);
+    return {
+      startSimDays,
+      endSimDays,
+      totalDurationDays,
+      remainingDays,
+    };
+  }
+
+  const totalDurationDays = Math.max(1e-5, sceneEnd - sceneStart);
+  const remainingDays = Math.max(0, sceneEnd - simDays);
 
   return {
-    startSimDays,
-    endSimDays,
+    startSimDays: sceneStart,
+    endSimDays: sceneEnd,
     totalDurationDays,
     remainingDays,
   };
@@ -721,6 +820,7 @@ export function evaluatePlanetMoonEclipse(
     planet: CelestialBodyData;
     moon: MoonSpec;
     starMassSolar: number;
+    starRadiusKm?: number;
   }
 ): ActiveEclipseTelemetry | null {
   const hitRadius = Math.max(0.05, planetVisualRadius + moonRadiusScene * 0.55);
@@ -749,9 +849,16 @@ export function evaluatePlanetMoonEclipse(
   const solarCheck = rayPerpDistanceFromOrigin(mx, my, mz, px, py, pz);
   if (solarCheck.proj > solarCheck.rayLen && solarCheck.perpDist <= hitRadius) {
     const b = solarCheck.perpDist / hitRadius;
-    const phase: EclipseTotalityPhase =
-      b <= 0.45 ? 'total' : b <= 0.85 ? 'partial' : 'penumbral';
-    const obscuration = Math.max(0, Math.min(1, 1 - b * b * 0.65));
+    const distAU = context
+      ? computeKeplerianState(context.planet, simDays, context.starMassSolar).distanceAU
+      : undefined;
+    const { phase, obscuration } = evaluateSolarEclipsePhaseAndObscuration(
+      b,
+      context?.planet,
+      context?.moon,
+      context?.starRadiusKm,
+      distAU
+    );
     const win = resolveWindow('solar-eclipse', b);
     return {
       id: `live-solar-eclipse-${planetId}-${moonId}`,
@@ -846,8 +953,13 @@ export function evaluatePlanetMoonEclipse(
           const startsIn = win.startSimDays - simDays;
           if (startsIn > 0 && startsIn <= ECLIPSE_IMMINENT_WINDOW_DAYS) {
             const b = fSolar.perpDist / hitRadius;
-            const phase: EclipseTotalityPhase =
-              b <= 0.45 ? 'total' : b <= 0.85 ? 'partial' : 'penumbral';
+            const { phase, obscuration } = evaluateSolarEclipsePhaseAndObscuration(
+              b,
+              context.planet,
+              context.moon,
+              context.starRadiusKm,
+              kp.distanceAU
+            );
             return {
               id: `imminent-solar-eclipse-${planetId}-${moonId}`,
               status: 'imminent',
@@ -859,7 +971,7 @@ export function evaluatePlanetMoonEclipse(
               moonId,
               moonName,
               impactParam: b,
-              obscuration: Math.max(0, Math.min(1, 1 - b * b * 0.65)),
+              obscuration,
               phase,
               simDays,
               startsInDays: startsIn,
@@ -959,7 +1071,7 @@ export function detectActiveEclipses(
         my,
         mz,
         simDays,
-        { planet: p, moon: m, starMassSolar: starMass }
+        { planet: p, moon: m, starMassSolar: starMass, starRadiusKm: system.star.radiusKm }
       );
       if (detected) {
         active.push(detected);
@@ -1010,7 +1122,7 @@ export function evaluatePlanetEclipsesAtEpoch(
       my,
       mz,
       simDays,
-      { planet, moon: m, starMassSolar: starMass }
+      { planet, moon: m, starMassSolar: starMass, starRadiusKm: system.star.radiusKm }
     );
     if (detected) {
       found.push(detected);

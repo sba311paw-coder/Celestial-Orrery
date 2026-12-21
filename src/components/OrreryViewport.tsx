@@ -191,7 +191,7 @@ import {
   saveAlbedoBannerCollapsedPreference,
   StarsDisplayMode,
 } from '../utils/uiPreferences';
-import { failBootLoader, hideBootLoader } from '../utils/bootLoader';
+import { failBootLoader, getFriendlyBootErrorMessage, hideBootLoader } from '../utils/bootLoader';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -2064,7 +2064,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         powerPreference: 'high-performance',
       });
     } catch (err) {
-      failBootLoader();
+      failBootLoader(undefined, getFriendlyBootErrorMessage(err));
       throw err;
     }
     renderer.setClearColor(0x05070d, 1);
@@ -6234,7 +6234,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 _vec3A.y,
                 _vec3A.z,
                 simDays,
-                { planet: bp.data, moon: bm.spec, starMassSolar: curSys.starMassSolar }
+                {
+                  planet: bp.data,
+                  moon: bm.spec,
+                  starMassSolar: curSys.starMassSolar,
+                  starRadiusKm: curSys.star.radiusKm,
+                }
               );
               if (
                 !detected &&

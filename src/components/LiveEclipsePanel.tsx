@@ -21,6 +21,8 @@ function formatEclipsePhase(phase: ActiveEclipseTelemetry['phase']): string {
   switch (phase) {
     case 'total':
       return 'Total';
+    case 'annular':
+      return 'Annular';
     case 'partial':
       return 'Partial';
     case 'penumbral':

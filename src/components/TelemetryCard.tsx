@@ -56,6 +56,7 @@ import {
   EARTH_RADIUS_KM,
   EARTH_SUN_TIDAL_MS2,
   formatDistanceAU,
+  formatGravityG,
   formatMass,
   formatPeriod,
   formatPeriodSecondary,
@@ -117,6 +118,8 @@ interface TelemetryCardProps {
   horizonsRangeLabel?: string;
   onUserExpand?: () => void;
   forceExpandSignal?: number;
+  /** When true, displays the live eclipse banner if the focused body has an active/imminent eclipse. */
+  showEclipseBanner?: boolean;
 }
 
 const TelemetryCardIcon: React.FC<{ color: string; isStar?: boolean }> = ({
@@ -185,6 +188,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   horizonsRangeLabel = '2026-01-01 – 2029-01-01',
   onUserExpand,
   forceExpandSignal = 0,
+  showEclipseBanner = false,
 }) => {
   const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState<boolean>(() =>
@@ -1369,8 +1373,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               )}
             </div>
           )}
-          {/* Live Solar / Lunar Eclipse Telemetry Banner */}
+          {/* Live Solar / Lunar Eclipse Telemetry Banner (shown only when explicitly opened) */}
           {!isStar &&
+            showEclipseBanner &&
             live?.activeEclipse &&
             (() => {
               const ae = live.activeEclipse;
@@ -1388,9 +1393,11 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               const phaseWord =
                 ae.phase === 'total'
                   ? 'Total'
-                  : ae.phase === 'partial'
-                    ? 'Partial'
-                    : 'Penumbral';
+                  : ae.phase === 'annular'
+                    ? 'Annular'
+                    : ae.phase === 'partial'
+                      ? 'Partial'
+                      : 'Penumbral';
               const fmtDur = (d: number): string => {
                 if (d <= 1e-5) return '0m';
                 const mins = Math.round(d * 1440);
@@ -1562,7 +1569,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <div>
                   <span className="text-slate-400 block text-[10px]">Surface Gravity / Temp</span>
                   <span className="font-mono-tabular text-slate-100 font-medium">
-                    {selectedMoonDetail.gravityG.toFixed(3)}g · {selectedMoonDetail.meanTempK} K
+                    {formatGravityG(selectedMoonDetail.gravityG)}g · {selectedMoonDetail.meanTempK} K
                   </span>
                 </div>
               </div>
@@ -2342,7 +2349,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 {isStar
                   ? `${formatSolarMass(system.starMassSolar)} M☉`
                   : formatMass(activeBody.massEarth)}{' '}
-                · {activeBody.gravityG.toFixed(2)}g
+                · {formatGravityG(activeBody.gravityG)}g
               </div>
             </div>
             <div>

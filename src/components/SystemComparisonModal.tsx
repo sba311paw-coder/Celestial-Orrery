@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Compass } from 'lucide-react';
 import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
+import { formatGravityG } from '../data/telemetryFormatters';
 import { ModalFrame, useIsCompactModalViewport } from './ui/ModalFrame';
 
 interface SystemComparisonModalProps {
@@ -535,7 +536,7 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
                           <div>
                             <div className="text-slate-500">Temp / Grav</div>
                             <div className="font-mono-tabular text-slate-200 mt-0.5">
-                              {planet.meanTempK} K · {planet.gravityG.toFixed(2)}g
+                              {planet.meanTempK} K · {formatGravityG(planet.gravityG)}g
                             </div>
                           </div>
                         </div>

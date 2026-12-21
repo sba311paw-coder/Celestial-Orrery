@@ -67,6 +67,22 @@ export function formatSolarMass(mSolar: number): string {
   return mSolar < 0.1 ? mSolar.toFixed(4) : mSolar.toFixed(3);
 }
 
+/**
+ * Formats surface gravity in Earth g:
+ * - 2 decimals at 0.1 g and above (e.g. 1.00, 0.38, 0.17)
+ * - 3 decimals from 0.01 g up to 0.1 g (e.g. 0.038, 0.079, 0.011)
+ * - 2 significant digits below 0.01 g (e.g. Phobos 0.00058, Deimos 0.00030)
+ */
+export function formatGravityG(g: number): string {
+  if (!Number.isFinite(g) || g === 0) return '0.00';
+  const abs = Math.abs(g);
+  if (abs >= 0.1) return g.toFixed(2);
+  if (abs >= 0.01) return g.toFixed(3);
+  const mag = Math.floor(Math.log10(abs));
+  const decimals = Math.max(0, 1 - mag);
+  return g.toFixed(decimals);
+}
+
 export function formatDistanceAU(au: number): string {
   if (au < 0.1) return au.toFixed(5);
   if (au < 10) return au.toFixed(4);

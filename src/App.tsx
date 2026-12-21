@@ -302,6 +302,7 @@ import {
   NEIGHBOR_GALAXIES_CATALOG,
 } from './data/galacticCatalog';
 import {
+  ActiveEclipseKind,
   ActiveEclipseTelemetry,
   computeUpcomingOrbitalEvents,
   detectActiveEclipses,
@@ -459,6 +460,12 @@ export default function App() {
   const [focusedBodyId, setFocusedBodyId] = useState<string | null>(null);
   const [focusedMoonId, setFocusedMoonId] = useState<string | null>(null);
   const [focusedParallaxStarId, setFocusedParallaxStarId] = useState<string | null>(null);
+  const [openedEclipseCardTarget, setOpenedEclipseCardTarget] = useState<{
+    planetId: string;
+    moonId?: string;
+    kind?: ActiveEclipseKind;
+  } | null>(null);
+  const openedEclipseSeenActiveRef = useRef<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(5.0);
   const [effectiveTimeScaleState, setEffectiveTimeScaleState] = useState<{
@@ -1945,6 +1952,9 @@ export default function App() {
   );
 
   const handleSelectBody = useCallback((bodyId: string | null) => {
+    setOpenedEclipseCardTarget((prev) =>
+      prev && bodyId !== null && prev.planetId === bodyId ? prev : null
+    );
     setInterstellarTravelRequest(null);
     setFastTravelTransit(null);
     setFocusedBodyId(bodyId);
@@ -3460,6 +3470,11 @@ export default function App() {
   }, []);
 
   const handleSelectMoon = useCallback((bodyId: string, moonId: string) => {
+    setOpenedEclipseCardTarget((prev) =>
+      prev && prev.planetId === bodyId && (!prev.moonId || prev.moonId === moonId)
+        ? prev
+        : null
+    );
     setFocusedBodyId(bodyId);
     setFocusedMoonId(moonId);
     setFocusedParallaxStarId(null);
@@ -3508,6 +3523,7 @@ export default function App() {
   }, []);
 
   const handleResetOverview = useCallback(() => {
+    setOpenedEclipseCardTarget(null);
     setInterstellarTravelRequest(null);
     setFastTravelTransit(null);
     setFocusedBodyId(null);
@@ -3570,15 +3586,24 @@ export default function App() {
         setFocusSignal((n) => n + 1);
       }
       if (ev.category === 'solar-eclipse' || ev.category === 'lunar-eclipse') {
+        openedEclipseSeenActiveRef.current = false;
+        setOpenedEclipseCardTarget({
+          planetId: ev.primaryBodyId,
+          moonId: ev.moonId,
+          kind: ev.category,
+        });
         setTimeScaleDaysPerSec((prev) => {
           const dir = prev < 0 ? -1 : 1;
           return Math.abs(prev) > 0.2 ? dir * 0.08 : prev;
         });
-      } else if (ev.category === 'solar-transit') {
-        setTimeScaleDaysPerSec((prev) => {
-          const dir = prev < 0 ? -1 : 1;
-          return Math.abs(prev) > 0.5 ? dir * 0.25 : prev;
-        });
+      } else {
+        setOpenedEclipseCardTarget(null);
+        if (ev.category === 'solar-transit') {
+          setTimeScaleDaysPerSec((prev) => {
+            const dir = prev < 0 ? -1 : 1;
+            return Math.abs(prev) > 0.5 ? dir * 0.25 : prev;
+          });
+        }
       }
     },
     [activeSystem, syncEclipsesForEpoch]
@@ -3787,10 +3812,49 @@ export default function App() {
   );
 
   const handleSelectActiveEclipse = useCallback((eclipse: ActiveEclipseTelemetry) => {
+    openedEclipseSeenActiveRef.current = true;
+    setOpenedEclipseCardTarget({
+      planetId: eclipse.planetId,
+      moonId: eclipse.moonId,
+      kind: eclipse.kind,
+    });
     setFocusedBodyId(eclipse.planetId);
     setFocusedMoonId(null);
     setFocusSignal((n) => n + 1);
   }, []);
+
+  // Automatically clear the opened-eclipse banner once the user switches body or the eclipse ends
+  const focusedLiveEclipse = focusedBodyId
+    ? (liveTelemetry[focusedBodyId]?.activeEclipse ?? null)
+    : null;
+  const showEclipseBanner = Boolean(
+    openedEclipseCardTarget &&
+      focusedBodyId === openedEclipseCardTarget.planetId &&
+      focusedLiveEclipse &&
+      (!openedEclipseCardTarget.moonId ||
+        focusedLiveEclipse.moonId === openedEclipseCardTarget.moonId) &&
+      (!openedEclipseCardTarget.kind ||
+        focusedLiveEclipse.kind === openedEclipseCardTarget.kind)
+  );
+  useEffect(() => {
+    if (!openedEclipseCardTarget) {
+      openedEclipseSeenActiveRef.current = false;
+      return;
+    }
+    if (focusedBodyId !== openedEclipseCardTarget.planetId) {
+      openedEclipseSeenActiveRef.current = false;
+      setOpenedEclipseCardTarget(null);
+      return;
+    }
+    if (showEclipseBanner) {
+      openedEclipseSeenActiveRef.current = true;
+      return;
+    }
+    if (openedEclipseSeenActiveRef.current && !focusedLiveEclipse) {
+      openedEclipseSeenActiveRef.current = false;
+      setOpenedEclipseCardTarget(null);
+    }
+  }, [openedEclipseCardTarget, focusedBodyId, focusedLiveEclipse, showEclipseBanner]);
 
   const handleJumpToTransitLogEntry = useCallback(
     (entry: TransitLogEntry) => {
@@ -7081,6 +7145,7 @@ export default function App() {
             horizonsRangeLabel={horizonsRangeLabel}
             onUserExpand={() => setActiveBelowLgPanelId('telemetry')}
             forceExpandSignal={telemetryForceExpandSignal}
+            showEclipseBanner={showEclipseBanner}
           />
         );
 
@@ -7692,6 +7757,16 @@ export default function App() {
             }
           }}
           onSelectTransitAlert={(alert) => {
+            if (alert.kind === 'solar-eclipse' || alert.kind === 'lunar-eclipse') {
+              openedEclipseSeenActiveRef.current = false;
+              setOpenedEclipseCardTarget({
+                planetId: alert.primaryBodyId,
+                moonId: alert.moonId,
+                kind: alert.kind,
+              });
+            } else {
+              setOpenedEclipseCardTarget(null);
+            }
             if (alert.moonId) {
               handleSelectMoon(alert.primaryBodyId, alert.moonId);
             } else {

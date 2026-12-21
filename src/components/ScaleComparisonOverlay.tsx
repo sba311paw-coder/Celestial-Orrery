@@ -20,6 +20,7 @@ import {
   ScaleComparisonBody,
 } from '../data/scaleComparison';
 import { STAR_SYSTEMS } from '../data/systems';
+import { formatGravityG } from '../data/telemetryFormatters';
 
 interface ScaleComparisonOverlayProps {
   isOpen: boolean;
@@ -1155,7 +1156,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
               </span>
               <span className="font-mono-tabular text-slate-400">
                 {hoveredBody
-                  ? `${hoveredBody.body.name}: ${hoveredBody.body.massEarth.toFixed(2)} M⊕ · ${hoveredBody.body.gravityG.toFixed(2)} g · ${hoveredBody.body.meanTempK} K · ESI ${hoveredBody.esi.toFixed(2)}`
+                  ? `${hoveredBody.body.name}: ${hoveredBody.body.massEarth.toFixed(2)} M⊕ · ${formatGravityG(hoveredBody.body.gravityG)} g · ${hoveredBody.body.meanTempK} K · ESI ${hoveredBody.esi.toFixed(2)}`
                   : 'Click a silhouette to inspect in 3D'}
               </span>
             </div>

@@ -1,7 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
-import {failBootLoader, initBootLoader} from './utils/bootLoader.ts';
+import {failBootLoader, getFriendlyBootErrorMessage, initBootLoader} from './utils/bootLoader.ts';
 import {registerServiceWorker} from './utils/registerServiceWorker.ts';
 import './index.css';
 
@@ -14,7 +14,7 @@ try {
     </AppErrorBoundary>
   );
 } catch (err) {
-  failBootLoader();
+  failBootLoader(undefined, getFriendlyBootErrorMessage(err));
   console.error('[CelestialOrrery] Startup failed:', err);
 }
 

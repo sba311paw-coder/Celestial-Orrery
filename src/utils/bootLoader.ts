@@ -2,6 +2,24 @@ export const BOOT_LOADER_ID = 'boot-loader';
 export const BOOT_LOADER_FADE_MS = 300;
 export const BOOT_LOADER_FALLBACK_MS = 10_000;
 export const BOOT_LOADER_ERROR_MESSAGE = 'Something went wrong. Please reload.';
+export const BOOT_LOADER_WEBGL_ERROR_MESSAGE =
+  "This browser or device can't show 3D graphics. Try turning on hardware acceleration, or open the Orrery in another browser.";
+
+export function isWebGlContextError(errorOrMessage: unknown): boolean {
+  const msg =
+    typeof errorOrMessage === 'string'
+      ? errorOrMessage
+      : errorOrMessage instanceof Error
+        ? errorOrMessage.message
+        : String(errorOrMessage ?? '');
+  return /webgl|error creating webgl context|3d context|gpu context/i.test(msg);
+}
+
+export function getFriendlyBootErrorMessage(errorOrMessage: unknown): string {
+  return isWebGlContextError(errorOrMessage)
+    ? BOOT_LOADER_WEBGL_ERROR_MESSAGE
+    : BOOT_LOADER_ERROR_MESSAGE;
+}
 
 interface BootLoaderHandle {
   fallbackTimer: ReturnType<typeof setTimeout> | null;
@@ -153,7 +171,7 @@ export function initBootLoader(
       if (event.target && event.target !== win) return;
       const msg = String(event.message || '');
       if (/WebSocket/i.test(msg)) return;
-      failBootLoader(doc);
+      failBootLoader(doc, getFriendlyBootErrorMessage(event.error ?? msg));
     };
     win.addEventListener('error', onWindowError);
     handle.cleanupListeners = () => {
