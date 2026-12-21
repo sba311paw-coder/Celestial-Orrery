@@ -109,6 +109,35 @@ export function evaluateTitanDescentAltitudeM(elapsedSec: number, durationSec: n
   return 40_000 * Math.pow(1 - u, 2.0);
 }
 
+/**
+ * Camera height curve for the final Titan stretch (30..37 s -> 25 m hold -> 1.7 m eye):
+ * Convex log-height descent to 25 m at 37 s, holds at 25 m until 38.4 s so touchdown
+ * and dust cloud are clearly visible, then eases down to eye height by 40 s.
+ */
+export function evaluateTitanDescentCamY(
+  elapsedSec: number,
+  durationSec: number,
+  groundYSpawn: number,
+  eyeHeightM: number,
+  holdCamY: number
+): number {
+  const dur = Math.max(1, durationSec);
+  const tFinalStart = dur * (30 / 40);
+  const tHoldStart = dur * (37 / 40);
+  const tTouchVisual = dur * (38.4 / 40);
+  const eyeY = groundYSpawn + eyeHeightM;
+  if (elapsedSec <= tFinalStart) {
+    return eyeY + Math.min(evaluateTitanDescentAltitudeM(elapsedSec, dur), 4200);
+  }
+  if (elapsedSec <= tHoldStart) {
+    const startY = eyeY + Math.min(evaluateTitanDescentAltitudeM(tFinalStart, dur), 4200);
+    const u = clamp((elapsedSec - tFinalStart) / (tHoldStart - tFinalStart || 1), 0, 1);
+    return holdCamY * Math.pow(startY / holdCamY, Math.pow(1 - u, 1.2));
+  }
+  if (elapsedSec <= tTouchVisual) return holdCamY;
+  return mixVal(holdCamY, eyeY, smoothstep(tTouchVisual, dur, elapsedSec));
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
@@ -826,7 +855,110 @@ export function createTitanSurfaceExperience(
   scene.add(mainChuteGroup);
   scene.add(stabiliserChuteGroup);
 
-  // Collapsed stabiliser parachute lying ~4 m downwind after touchdown (reuses canopy geo/mat)
+  // First contact spot (~0.35 m short along -X so slide/tilt read side-on from hold camera)
+  const SLIDE_DIST_M = 0.35;
+  const CONTACT_POS = { x: TITAN_PROBE_POS.x - SLIDE_DIST_M, z: TITAN_PROBE_POS.z };
+  const contactGroundY = sampleTerrainMeshHeight(CONTACT_POS.x, CONTACT_POS.z);
+  const probeRestPos = {
+    x: TITAN_PROBE_POS.x,
+    y: probeGroundY - probeLocalMinY,
+    z: TITAN_PROBE_POS.z,
+  };
+  const probeRestRotY = probe.rotation.y;
+
+  // Small soft dark impact dent decal (~0.5 m wide) at first contact spot
+  let dentMesh: THREE.Mesh | null = null;
+  let dentMat: THREE.MeshBasicMaterial | null = null;
+  const dentCanvas = makeCanvas(64, 64);
+  if (dentCanvas) {
+    const dCtx = dentCanvas.getContext('2d');
+    if (dCtx) {
+      const grad = dCtx.createRadialGradient(32, 32, 5, 32, 32, 29);
+      grad.addColorStop(0, 'rgba(16, 10, 5, 0.38)');
+      grad.addColorStop(0.55, 'rgba(12, 8, 4, 0.45)');
+      grad.addColorStop(0.82, 'rgba(30, 20, 10, 0.2)');
+      grad.addColorStop(1, 'rgba(30, 20, 10, 0.0)');
+      dCtx.fillStyle = grad;
+      dCtx.fillRect(0, 0, 64, 64);
+    }
+    const dentTex = new THREE.CanvasTexture(dentCanvas);
+    const dentGeo = new THREE.PlaneGeometry(0.52, 0.52);
+    dentGeo.rotateX(-Math.PI / 2);
+    dentMat = new THREE.MeshBasicMaterial({
+      map: dentTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0,
+    });
+    disposables.push(dentTex, dentGeo, dentMat);
+    dentMesh = new THREE.Mesh(dentGeo, dentMat);
+    dentMesh.name = 'titan_impact_dent';
+    dentMesh.position.set(CONTACT_POS.x, Math.max(contactGroundY, probeGroundY) + 0.016, CONTACT_POS.z);
+    dentMesh.visible = false;
+    scene.add(dentMesh);
+  }
+
+  // Fluffy organic touchdown dust cloud (18 camera-facing puffs, 1 draw call, lingers ~4 s)
+  const DUST_PUFF_COUNT = 18;
+  const DUST_DURATION_SEC = 4.0;
+  const dustRand = createSeededRandom(20050115);
+  const dustPosArr = new Float32Array(DUST_PUFF_COUNT * 3);
+  const dustSizeArr = new Float32Array(DUST_PUFF_COUNT);
+  const dustSeeds: Array<{ cos: number; sin: number; maxR: number; maxH: number; baseSize: number }> = [];
+  for (let i = 0; i < DUST_PUFF_COUNT; i++) {
+    const ang = (i / DUST_PUFF_COUNT) * Math.PI * 2 + (dustRand() - 0.5) * 0.3;
+    dustSeeds.push({
+      cos: Math.cos(ang),
+      sin: Math.sin(ang),
+      maxR: 2.8 + dustRand() * 0.9,
+      maxH: 1.05 + dustRand() * 0.95,
+      baseSize: 1.7 + dustRand() * 1.3,
+    });
+    dustSizeArr[i] = dustSeeds[i].baseSize;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  const dustPosAttr = new THREE.BufferAttribute(dustPosArr, 3);
+  dustGeo.setAttribute('position', dustPosAttr);
+  dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dustSizeArr, 1));
+  const dustMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uOpacity: { value: 0 },
+      uScale: { value: 440 },
+    },
+    vertexShader: `
+      attribute float aSize;
+      uniform float uScale;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(uScale * aSize / max(1.0, -mv.z), 8.0, 220.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uOpacity;
+      void main() {
+        vec2 c = gl_PointCoord * 2.0 - 1.0;
+        float r = length(c);
+        if (r > 1.0) discard;
+        float soft = smoothstep(1.0, 0.14, r);
+        // Dull brown-grey Titan organic haze/dust puffs
+        vec3 col = mix(vec3(0.30, 0.23, 0.16), vec3(0.47, 0.38, 0.27), soft);
+        gl_FragColor = vec4(col, soft * soft * uOpacity);
+      }
+    `,
+  });
+  disposables.push(dustGeo, dustMat);
+  const dustMesh = new THREE.Points(dustGeo, dustMat);
+  dustMesh.name = 'titan_touchdown_dust';
+  dustMesh.position.set(CONTACT_POS.x, Math.max(contactGroundY, probeGroundY), CONTACT_POS.z);
+  dustMesh.frustumCulled = false;
+  dustMesh.visible = false;
+  scene.add(dustMesh);
+
+  // Collapsed stabiliser parachute lying ~4 m downwind after touchdown
+  // Clones canopy geometry once at build time to add soft fabric folds/wrinkles; reuses canopyMat.
   const COLLAPSED_CHUTE_POS = { x: TITAN_PROBE_POS.x + 3.6, z: TITAN_PROBE_POS.z - 1.6 };
   const COLLAPSED_CHUTE_REST_Y = sampleMaxTerrainMeshHeight(
     COLLAPSED_CHUTE_POS.x,
@@ -835,6 +967,27 @@ export function createTitanSurfaceExperience(
     8
   );
   const COLLAPSE_DURATION_SEC = 2.5;
+  const foldedCanopyGeo = stabChuteBuilt.canopyGeo.clone();
+  const fcPos = foldedCanopyGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < fcPos.count; i++) {
+    const x = fcPos.getX(i);
+    const y = fcPos.getY(i);
+    const z = fcPos.getZ(i);
+    const r = Math.hypot(x, z);
+    const rNorm = clamp(r / STAB_CHUTE_RADIUS, 0, 1);
+    const ang = Math.atan2(z, x);
+    // 3 soft fabric ridges plus low organic ripples (keeps rim height modest)
+    const ridges = Math.pow(Math.abs(Math.sin(ang * 1.5 + 0.45)), 0.7) * 0.65;
+    const ripples = Math.sin(x * 1.45 + z * 1.15) * 0.22 + Math.cos(ang * 5.0 - rNorm * 3.0) * 0.14;
+    const foldLift = (ridges + ripples) * (0.25 + 0.75 * rNorm);
+    fcPos.setY(i, y + foldLift);
+    fcPos.setX(i, x * (1 + Math.sin(ang * 3.0 + 0.2) * 0.06 * rNorm));
+    fcPos.setZ(i, z * (1 + Math.cos(ang * 2.0 - 0.3) * 0.07 * rNorm));
+  }
+  foldedCanopyGeo.computeVertexNormals();
+  foldedCanopyGeo.computeBoundingBox();
+  disposables.push(foldedCanopyGeo);
+
   const collapsedChuteGroup = new THREE.Group();
   collapsedChuteGroup.name = 'titan_collapsed_parachute';
   collapsedChuteGroup.position.set(
@@ -842,7 +995,7 @@ export function createTitanSurfaceExperience(
     COLLAPSED_CHUTE_REST_Y,
     COLLAPSED_CHUTE_POS.z
   );
-  const collapsedCanopy = new THREE.Mesh(stabChuteBuilt.canopyGeo, stabChuteBuilt.canopyMat);
+  const collapsedCanopy = new THREE.Mesh(foldedCanopyGeo, stabChuteBuilt.canopyMat);
   collapsedChuteGroup.add(collapsedCanopy);
 
   const COLLAPSED_LINE_COUNT = 6;
@@ -867,16 +1020,16 @@ export function createTitanSurfaceExperience(
   const _cPrev = new THREE.Vector3();
   const _cCur = new THREE.Vector3();
   const _cEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-  const probeTopWorldY = probe.position.y + 0.44;
+  const probeTopWorldY = probeRestPos.y + 0.44;
   const applyCollapsedChutePose = (progress: number) => {
     const t = clamp(progress, 0, 1);
     const uHoriz = 1 - Math.pow(1 - t, 3);
     const uVert = smoothstep(0, 1, t);
     const uFlat = smoothstep(0.15, 1, t);
 
-    const startLocalX = probe.position.x - COLLAPSED_CHUTE_POS.x;
-    const startLocalY = probe.position.y + STAB_CHUTE_LINE_LEN + 0.52 - COLLAPSED_CHUTE_REST_Y;
-    const startLocalZ = probe.position.z - COLLAPSED_CHUTE_POS.z;
+    const startLocalX = CONTACT_POS.x - COLLAPSED_CHUTE_POS.x;
+    const startLocalY = probeRestPos.y + STAB_CHUTE_LINE_LEN + 0.52 - COLLAPSED_CHUTE_REST_Y;
+    const startLocalZ = CONTACT_POS.z - COLLAPSED_CHUTE_POS.z;
 
     const sx = mixVal(1.0, 0.46, uFlat);
     const sy = mixVal(1.0, 0.085, smoothstep(0.2, 1, t));
@@ -922,9 +1075,9 @@ export function createTitanSurfaceExperience(
       _cStart.sub(collapsedChuteGroup.position);
 
       _cEnd.set(
-        probe.position.x + Math.cos(a) * 0.34 - COLLAPSED_CHUTE_POS.x,
+        probeRestPos.x + Math.cos(a) * 0.34 - COLLAPSED_CHUTE_POS.x,
         probeTopWorldY - COLLAPSED_CHUTE_REST_Y,
-        probe.position.z + Math.sin(a) * 0.34 - COLLAPSED_CHUTE_POS.z
+        probeRestPos.z + Math.sin(a) * 0.34 - COLLAPSED_CHUTE_POS.z
       );
 
       for (let s = 0; s < COLLAPSED_LINE_SEGS; s++) {
@@ -967,10 +1120,54 @@ export function createTitanSurfaceExperience(
   const _lineAnchor = new THREE.Vector3();
   const _chuteOffset = new THREE.Vector3();
 
+  // ESA Huygens post-touchdown dynamics (Schröder et al. 2012):
+  // ~0.1 m bounce, 0.35 m slide tilted ~10 deg, 5 shrinking wobbles over ~10 s.
+  const TOUCHDOWN_MOTION_SEC = 10.0;
+  const TILT_MAX_RAD = (10 * Math.PI) / 180;
+  const applyProbeTouchdownPose = (elapsedSec: number) => {
+    if (elapsedSec >= TOUCHDOWN_MOTION_SEC) {
+      probe.position.set(probeRestPos.x, probeRestPos.y, probeRestPos.z);
+      probe.rotation.set(0, probeRestRotY, 0);
+      if (aoMesh) aoMesh.position.set(probeRestPos.x, probeGroundY + 0.02, probeRestPos.z);
+      return;
+    }
+    const t = Math.max(0, elapsedSec);
+    let px = CONTACT_POS.x;
+    let py = probeRestPos.y;
+    let rotZ = 0;
+
+    if (t < 0.38) {
+      // Single small ~0.1 m bounce immediately after first contact
+      const u = t / 0.38;
+      py = probeRestPos.y + 0.1 * Math.sin(u * Math.PI);
+      px = mixVal(CONTACT_POS.x, CONTACT_POS.x + 0.08, u);
+      rotZ = -TILT_MAX_RAD * 0.45 * u;
+    } else if (t < 1.2) {
+      // Slide remaining distance to final rest spot, leaning ~10 deg in direction of motion (+X)
+      const u = (t - 0.38) / (1.2 - 0.38);
+      const easeSlide = 1 - Math.pow(1 - u, 2);
+      px = mixVal(CONTACT_POS.x + 0.08, probeRestPos.x, easeSlide);
+      rotZ = mixVal(-TILT_MAX_RAD * 0.45, -TILT_MAX_RAD, smoothstep(0, 1, u));
+    } else {
+      // Five rocking oscillations at the rest spot, each halving in amplitude
+      const u = clamp((t - 1.2) / (TOUCHDOWN_MOTION_SEC - 1.2), 0, 1);
+      px = probeRestPos.x;
+      const decay = Math.pow(0.5, u * 5) * (1 - smoothstep(0.88, 1.0, u));
+      rotZ = -TILT_MAX_RAD * Math.cos(u * 5 * Math.PI * 2) * decay;
+    }
+
+    probe.position.set(px, py, probeRestPos.z);
+    probe.rotation.set(0, probeRestRotY, rotZ);
+    if (aoMesh) aoMesh.position.set(px, probeGroundY + 0.02, probeRestPos.z);
+  };
+
   const astronaut = createInitialAstronautState(SPAWN_POS.x, SPAWN_POS.z, 0.0, 0.02);
   let phase: 'descending' | 'surface' | 'ascending' = 'descending';
   let descentElapsedSec = 0;
-  let collapseElapsedSec = COLLAPSE_DURATION_SEC;
+  let visualTouchdownDone = false;
+  let touchdownElapsedSec = -1;
+  let dustElapsedSec = -1;
+  let collapseElapsedSec = -1;
   let ascentElapsedSec = 0;
   const ascentDurationSec = 4.2;
   let lastAltitudeM = site.orbitAltitudeM;
@@ -1085,8 +1282,17 @@ export function createTitanSurfaceExperience(
         stabiliserChuteGroup.visible = false;
         regionalPlane.visible = false;
         descentProbe.visible = false;
+        visualTouchdownDone = true;
+        touchdownElapsedSec = TOUCHDOWN_MOTION_SEC;
+        applyProbeTouchdownPose(TOUCHDOWN_MOTION_SEC);
         probe.visible = true;
         if (aoMesh) aoMesh.visible = true;
+        if (dentMesh && dentMat) {
+          dentMat.opacity = 0.72;
+          dentMesh.visible = true;
+        }
+        dustElapsedSec = -1;
+        dustMesh.visible = false;
         collapseElapsedSec = COLLAPSE_DURATION_SEC;
         applyCollapsedChutePose(1);
         collapsedChuteGroup.visible = true;
@@ -1161,10 +1367,29 @@ export function createTitanSurfaceExperience(
       regionalPlane.visible = regVis > 0.01;
       regionalMat.opacity = regVis * 0.92;
 
-      const camX = SPAWN_POS.x + Math.sin(sample.progress * 1.1) * Math.min(sample.downrangeOffsetM * 0.012, 95);
-      const camZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.06, 520);
-      const camY = titanGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z) + site.eyeHeightM + Math.min(altM, 4200);
-      options.camera.near = altM > 150 ? 1.5 : 0.15;
+      const camBaseX = SPAWN_POS.x + Math.sin(sample.progress * 1.1) * Math.min(sample.downrangeOffsetM * 0.012, 95);
+      const camBaseZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.06, 520);
+      const groundYSpawn = titanGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z);
+      const tHoldStart = site.descentDurationSec * (37 / 40);
+      const tTouchVisual = site.descentDurationSec * (38.4 / 40);
+      const toHold = smoothstep(site.descentDurationSec * (30 / 40), tHoldStart, descentElapsedSec);
+      const toEye = smoothstep(tTouchVisual, site.descentDurationSec, descentElapsedSec);
+
+      const holdCamX = TITAN_PROBE_POS.x;
+      const holdCamY = probeGroundY + 25;
+      const holdCamZ = TITAN_PROBE_POS.z + 24;
+      const camX = mixVal(mixVal(camBaseX, holdCamX, toHold), SPAWN_POS.x, toEye);
+      const camY = evaluateTitanDescentCamY(
+        descentElapsedSec,
+        site.descentDurationSec,
+        groundYSpawn,
+        site.eyeHeightM,
+        holdCamY
+      );
+      const camZ = mixVal(mixVal(camBaseZ, holdCamZ, toHold), SPAWN_POS.z, toEye);
+      const camPitch = mixVal(mixVal(-sample.pitchDownRad, -0.68, toHold), 0.02, toEye);
+
+      options.camera.near = altM > 150 && toHold < 0.7 ? 1.5 : 0.15;
       options.camera.far = altM > 1800 ? 24000 : 12000;
       options.camera.updateProjectionMatrix();
 
@@ -1172,7 +1397,7 @@ export function createTitanSurfaceExperience(
         xrRig.position.set(camX, camY - site.eyeHeightM, camZ);
       } else {
         options.camera.position.set(camX, camY, camZ);
-        _euler.set(-sample.pitchDownRad, 0, 0, 'YXZ');
+        _euler.set(camPitch, 0, 0, 'YXZ');
         options.camera.quaternion.setFromEuler(_euler);
       }
 
@@ -1187,62 +1412,85 @@ export function createTitanSurfaceExperience(
       }
 
       const showMainChute = stage.id === 'main-chute';
-      const showStabChute = stage.id === 'stabiliser-chute' || stage.id === 'lower-descent';
-      probe.visible = false;
-      if (aoMesh) aoMesh.visible = false;
-      mainChuteGroup.visible = showMainChute;
-      stabiliserChuteGroup.visible = showStabChute;
-      collapsedChuteGroup.visible = false;
-      descentProbe.visible = showMainChute || showStabChute;
+      const showStabChute =
+        (stage.id === 'stabiliser-chute' || stage.id === 'lower-descent') && !visualTouchdownDone;
 
-      if (showMainChute) {
-        descentProbe.scale.setScalar(1.45);
-        mainChuteGroup.position.set(camX + Math.sin(edlClock * 1.2) * 1.4, camY - 10.5, camZ - 34);
-        mainChuteGroup.rotation.set(0.18, edlClock * 0.05, Math.sin(edlClock * 1.4) * 0.07);
-        mainChuteGroup.updateMatrixWorld(true);
-        _lineAnchor.set(0, -14.0 - 0.52 * descentProbe.scale.y, 0);
-        mainChuteGroup.localToWorld(_lineAnchor);
-        descentProbe.position.copy(_lineAnchor);
-        descentProbe.quaternion.copy(mainChuteGroup.quaternion);
-      } else if (showStabChute) {
-        const settle = smoothstep(1400, 0, altM);
-        const probeScale = mixVal(1.45, 1.0, settle);
-        descentProbe.scale.setScalar(probeScale);
+      if (showStabChute && descentElapsedSec >= tTouchVisual) {
+        visualTouchdownDone = true;
+        touchdownElapsedSec = 0;
+        dustElapsedSec = 0;
+        collapseElapsedSec = 0;
+        applyProbeTouchdownPose(0);
+        applyCollapsedChutePose(0);
+        if (dentMesh) dentMesh.visible = true;
+      }
 
-        const chuteRotX = mixVal(0.14, 0, settle);
-        const chuteRotY = edlClock * 0.08;
-        const chuteRotZ = mixVal(Math.sin(edlClock * 1.6) * 0.06, 0, settle);
-        _cEuler.set(chuteRotX, chuteRotY, chuteRotZ, 'XYZ');
-        stabiliserChuteGroup.rotation.copy(_cEuler);
+      if (visualTouchdownDone) {
+        mainChuteGroup.visible = false;
+        stabiliserChuteGroup.visible = false;
+        descentProbe.visible = false;
+        probe.visible = true;
+        if (aoMesh) aoMesh.visible = true;
+        collapsedChuteGroup.visible = true;
+      } else {
+        probe.visible = false;
+        if (aoMesh) aoMesh.visible = false;
+        mainChuteGroup.visible = showMainChute;
+        stabiliserChuteGroup.visible = showStabChute;
+        collapsedChuteGroup.visible = false;
+        descentProbe.visible = showMainChute || showStabChute;
 
-        const freeChuteX = camX + Math.sin(edlClock * 1.4) * 1.0;
-        const freeChuteY = camY - 5.5;
-        const freeChuteZ = camZ - 22;
+        if (showMainChute) {
+          descentProbe.scale.setScalar(1.45);
+          mainChuteGroup.position.set(camX + Math.sin(edlClock * 1.2) * 1.4, camY - 10.5, camZ - 34);
+          mainChuteGroup.rotation.set(0.18, edlClock * 0.05, Math.sin(edlClock * 1.4) * 0.07);
+          mainChuteGroup.updateMatrixWorld(true);
+          _lineAnchor.set(0, -14.0 - 0.52 * descentProbe.scale.y, 0);
+          mainChuteGroup.localToWorld(_lineAnchor);
+          descentProbe.position.copy(_lineAnchor);
+          descentProbe.quaternion.copy(mainChuteGroup.quaternion);
+        } else if (showStabChute) {
+          const dropFrac = clamp((descentElapsedSec - tHoldStart) / (tTouchVisual - tHoldStart || 1), 0, 1);
+          const probeScale = mixVal(1.45, 1.0, toHold);
+          descentProbe.scale.setScalar(probeScale);
 
-        _chuteOffset.set(0, -(STAB_CHUTE_LINE_LEN + 0.52 * probeScale), 0).applyEuler(_cEuler);
-        const freeProbeX = freeChuteX + _chuteOffset.x;
-        const freeProbeY = freeChuteY + _chuteOffset.y;
-        const freeProbeZ = freeChuteZ + _chuteOffset.z;
+          const chuteRotX = mixVal(0.14, 0, toHold);
+          const chuteRotY = edlClock * 0.08;
+          const chuteRotZ = mixVal(Math.sin(edlClock * 1.6) * 0.06, Math.sin(edlClock * 2.1) * 0.04, toHold);
+          _cEuler.set(chuteRotX, chuteRotY, chuteRotZ, 'XYZ');
+          stabiliserChuteGroup.rotation.copy(_cEuler);
 
-        const targetProbeX = mixVal(freeProbeX, probe.position.x, settle);
-        const targetProbeY = Math.max(mixVal(freeProbeY, probe.position.y, settle), probe.position.y);
-        const targetProbeZ = mixVal(freeProbeZ, probe.position.z, settle);
+          const freeChuteX = camX + Math.sin(edlClock * 1.4) * 1.0;
+          const freeChuteY = camY - 5.5;
+          const freeChuteZ = camZ - 22;
 
-        // Keep stabiliser chute anchored directly above descentProbe and never below ground + 7.6 m
-        const chuteX = targetProbeX - _chuteOffset.x;
-        const chuteZ = targetProbeZ - _chuteOffset.z;
-        const groundUnderChute = titanGroundHeightAt(chuteX, chuteZ);
-        const minChuteY = Math.max(groundUnderChute, probeGroundY) + STAB_CHUTE_LINE_LEN + 0.25;
-        const chuteY = Math.max(targetProbeY - _chuteOffset.y, minChuteY);
+          _chuteOffset.set(0, -(STAB_CHUTE_LINE_LEN + 0.52 * probeScale), 0).applyEuler(_cEuler);
+          const freeProbeX = freeChuteX + _chuteOffset.x;
+          const freeProbeY = freeChuteY + _chuteOffset.y;
+          const freeProbeZ = freeChuteZ + _chuteOffset.z;
 
-        stabiliserChuteGroup.position.set(chuteX, chuteY, chuteZ);
-        stabiliserChuteGroup.updateMatrixWorld(true);
-        descentProbe.position.set(targetProbeX, targetProbeY, targetProbeZ);
-        descentProbe.rotation.set(
-          mixVal(stabiliserChuteGroup.rotation.x, 0, settle),
-          mixVal(stabiliserChuteGroup.rotation.y, probe.rotation.y, settle),
-          mixVal(stabiliserChuteGroup.rotation.z, 0, settle)
-        );
+          // Drop the last ~6.3 m steadily at ~4.5 m/s during the 1.4 s camera hold (37..38.4 s)
+          const dropProbeY = probeRestPos.y + 6.3 * (1 - dropFrac);
+          const targetProbeX = mixVal(freeProbeX, CONTACT_POS.x, toHold);
+          const targetProbeY = Math.max(mixVal(freeProbeY, dropProbeY, toHold), probeRestPos.y);
+          const targetProbeZ = mixVal(freeProbeZ, CONTACT_POS.z, toHold);
+
+          // Keep stabiliser chute anchored directly above descentProbe and never below ground + 7.6 m
+          const chuteX = targetProbeX - _chuteOffset.x;
+          const chuteZ = targetProbeZ - _chuteOffset.z;
+          const groundUnderChute = titanGroundHeightAt(chuteX, chuteZ);
+          const minChuteY = Math.max(groundUnderChute, probeGroundY) + STAB_CHUTE_LINE_LEN + 0.25;
+          const chuteY = Math.max(targetProbeY - _chuteOffset.y, minChuteY);
+
+          stabiliserChuteGroup.position.set(chuteX, chuteY, chuteZ);
+          stabiliserChuteGroup.updateMatrixWorld(true);
+          descentProbe.position.set(targetProbeX, targetProbeY, targetProbeZ);
+          descentProbe.rotation.set(
+            mixVal(stabiliserChuteGroup.rotation.x, 0, toHold),
+            mixVal(stabiliserChuteGroup.rotation.y, probeRestRotY, toHold),
+            mixVal(stabiliserChuteGroup.rotation.z, 0, toHold)
+          );
+        }
       }
 
       if (sample.progress >= 1) {
@@ -1254,8 +1502,15 @@ export function createTitanSurfaceExperience(
         descentProbe.visible = false;
         probe.visible = true;
         if (aoMesh) aoMesh.visible = true;
-        collapseElapsedSec = 0;
-        applyCollapsedChutePose(0);
+        if (!visualTouchdownDone) {
+          visualTouchdownDone = true;
+          touchdownElapsedSec = 0;
+          dustElapsedSec = 0;
+          collapseElapsedSec = 0;
+          applyProbeTouchdownPose(0);
+          applyCollapsedChutePose(0);
+          if (dentMesh) dentMesh.visible = true;
+        }
         collapsedChuteGroup.visible = true;
         emitTelemetry();
       }
@@ -1311,10 +1566,6 @@ export function createTitanSurfaceExperience(
       probe.visible = true;
       if (aoMesh) aoMesh.visible = true;
       collapsedChuteGroup.visible = true;
-      if (collapseElapsedSec < COLLAPSE_DURATION_SEC) {
-        collapseElapsedSec = Math.min(COLLAPSE_DURATION_SEC, collapseElapsedSec + dt);
-        applyCollapsedChutePose(collapseElapsedSec / COLLAPSE_DURATION_SEC);
-      }
 
       const turnInput =
         (pressedCodes.has('KeyQ') || pressedCodes.has('ArrowLeft') ? 1 : 0) -
@@ -1366,6 +1617,40 @@ export function createTitanSurfaceExperience(
     fog.color.copy(surfaceFogColor).lerp(upperHazeFogColor, upperHazeMix);
     fog.density = baseFogDensity * atmosBlend * (1 + upperHazeMix * 1.1);
     hemiLight.intensity = 0.25 + 1.1 * atmosBlend + upperHazeMix * 0.4;
+
+    if (touchdownElapsedSec >= 0 && touchdownElapsedSec < TOUCHDOWN_MOTION_SEC) {
+      touchdownElapsedSec = Math.min(TOUCHDOWN_MOTION_SEC, touchdownElapsedSec + dt);
+      applyProbeTouchdownPose(touchdownElapsedSec);
+      if (dentMesh && dentMat) {
+        dentMat.opacity = 0.72 * smoothstep(0, 0.15, touchdownElapsedSec);
+        dentMesh.visible = true;
+      }
+    }
+    if (collapseElapsedSec >= 0 && collapseElapsedSec < COLLAPSE_DURATION_SEC) {
+      collapseElapsedSec = Math.min(COLLAPSE_DURATION_SEC, collapseElapsedSec + dt);
+      applyCollapsedChutePose(collapseElapsedSec / COLLAPSE_DURATION_SEC);
+    }
+    if (dustElapsedSec >= 0) {
+      dustElapsedSec += dt;
+      if (dustElapsedSec >= DUST_DURATION_SEC) {
+        dustMesh.visible = false;
+        dustElapsedSec = -1;
+      } else {
+        const u = dustElapsedSec / DUST_DURATION_SEC;
+        const spread = 1 - Math.pow(1 - u, 1.9);
+        const rise = Math.sin(Math.pow(u, 0.55) * Math.PI * 0.72);
+        for (let i = 0; i < DUST_PUFF_COUNT; i++) {
+          const s = dustSeeds[i];
+          const r = 0.55 + (s.maxR - 0.55) * spread;
+          dustPosArr[i * 3] = s.cos * r;
+          dustPosArr[i * 3 + 1] = 0.16 + s.maxH * rise;
+          dustPosArr[i * 3 + 2] = s.sin * r;
+        }
+        dustPosAttr.needsUpdate = true;
+        dustMat.uniforms.uOpacity.value = 0.65 * smoothstep(0, 0.08, u) * Math.pow(1 - u, 1.25);
+        dustMesh.visible = true;
+      }
+    }
 
     telAccum += dt;
     if (telAccum >= 0.12) {

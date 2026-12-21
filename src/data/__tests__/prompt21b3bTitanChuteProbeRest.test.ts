@@ -110,8 +110,8 @@ describe('Prompt 21b3b — Titan parachute clearance, collapsed chute, probe res
     }
     expect(sawStabChute).toBe(true);
 
-    // Advance 3 s into surface phase so collapsed chute animation settles
-    for (let i = 0; i < 60; i++) {
+    // Advance 9 s further (50 s total) so collapsed chute and 10 s probe touchdown motion settle
+    for (let i = 0; i < 180; i++) {
       step(0.05);
     }
 
