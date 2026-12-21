@@ -98,7 +98,14 @@ function getRealEclipseDimensions(
   };
 }
 
-function evaluateSolarEclipsePhaseAndObscuration(
+export function hasRealEclipseDimensions(
+  planet: CelestialBodyData,
+  moon: MoonSpec
+): boolean {
+  return getRealEclipseDimensions(planet, moon) !== null;
+}
+
+export function evaluateSolarEclipsePhaseAndObscuration(
   b: number,
   planet: CelestialBodyData | undefined,
   moon: MoonSpec | undefined,
@@ -675,8 +682,74 @@ export interface EclipseContactWindow {
 }
 
 /**
+ * Finds the exact syzygy alignment epoch nearest `simDays` by bisecting the same
+ * wrapped solar/lunar phase function used by `computeUpcomingOrbitalEvents`.
+ */
+export function findEclipseAlignmentTime(
+  planet: CelestialBodyData,
+  moon: MoonSpec,
+  starMassSolar: number,
+  simDays: number,
+  kind: ActiveEclipseKind
+): number {
+  const absPeriod = Math.max(0.05, Math.abs(moon.orbitalPeriodDays));
+  const nMoon = (Math.PI * 2) / moon.orbitalPeriodDays;
+
+  const evalPhase = (t: number): number => {
+    const ks = computeKeplerianState(planet, t, starMassSolar);
+    const targetAng =
+      kind === 'solar-eclipse'
+        ? Math.atan2(ks.z, -ks.x)
+        : Math.atan2(-ks.z, ks.x);
+    return wrapAngleRad(t * nMoon - targetAng);
+  };
+
+  const phase0 = evalPhase(simDays);
+  let tEst = simDays - phase0 / nMoon;
+
+  const halfSpan = absPeriod * 0.04;
+  let lo = tEst - halfSpan;
+  let hi = tEst + halfSpan;
+  let flo = evalPhase(lo);
+  let fhi = evalPhase(hi);
+
+  if (
+    ((flo <= 0 && fhi <= 0) || (flo >= 0 && fhi >= 0)) ||
+    Math.abs(fhi - flo) > Math.PI * 1.4
+  ) {
+    tEst = tEst - evalPhase(tEst) / nMoon;
+    const tight = absPeriod * 0.015;
+    lo = tEst - tight;
+    hi = tEst + tight;
+    flo = evalPhase(lo);
+    fhi = evalPhase(hi);
+  }
+
+  if (
+    !((flo < 0 && fhi < 0) || (flo > 0 && fhi > 0)) &&
+    Math.abs(fhi - flo) <= Math.PI * 1.4
+  ) {
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) * 0.5;
+      const fmid = evalPhase(mid);
+      if ((flo <= 0 && fmid <= 0) || (flo >= 0 && fmid >= 0)) {
+        lo = mid;
+        flo = fmid;
+      } else {
+        hi = mid;
+      }
+    }
+    return (lo + hi) * 0.5;
+  }
+
+  return tEst;
+}
+
+/**
  * Computes exact ingress (`startSimDays`), egress (`endSimDays`), `totalDurationDays`,
- * and `remainingDays` for an active solar or lunar eclipse using Keplerian + moon sub-orbit bisection.
+ * and `remainingDays` for an active solar or lunar eclipse.
+ * When real physical dimensions exist in MOON_DETAILS and planet.radiusKm, centres the
+ * real-size contact window on the exact phase-alignment zero crossing near `simDays`.
  */
 export function computeEclipseContactWindow(
   planet: CelestialBodyData,
@@ -691,6 +764,38 @@ export function computeEclipseContactWindow(
   const cosIncl = Math.cos(inclRad);
   const sinIncl = Math.sin(inclRad);
   const nMoon = (Math.PI * 2) / moon.orbitalPeriodDays;
+
+  const realDims = getRealEclipseDimensions(planet, moon);
+  if (realDims) {
+    const tAlign = findEclipseAlignmentTime(planet, moon, starMassSolar, simDays, kind);
+    const kpMid = computeKeplerianState(planet, tAlign, starMassSolar);
+    const angMid = tAlign * nMoon;
+    const mxMid = kpMid.x + moon.orbitRadiusScene * cosIncl * Math.cos(angMid);
+    const myMid = kpMid.y + moon.orbitRadiusScene * sinIncl;
+    const mzMid = kpMid.z - moon.orbitRadiusScene * cosIncl * Math.sin(angMid);
+    const checkMid =
+      kind === 'solar-eclipse'
+        ? rayPerpDistanceFromOrigin(mxMid, myMid, mzMid, kpMid.x, kpMid.y, kpMid.z)
+        : rayPerpDistanceFromOrigin(kpMid.x, kpMid.y, kpMid.z, mxMid, myMid, mzMid);
+    const bMid = Math.max(0, Math.min(0.99, checkMid.perpDist / hitRadius));
+    const chordFactor = Math.sqrt(Math.max(0.02, 1 - bMid * bMid));
+    const sinHalf = Math.min(
+      0.999,
+      ((realDims.planetRadiusKm + realDims.moonRadiusKm * 0.55) / realDims.moonOrbitKm) *
+        chordFactor
+    );
+    const halfDurDays = (Math.asin(sinHalf) / (Math.PI * 2)) * absPeriod;
+    const startSimDays = tAlign - halfDurDays;
+    const endSimDays = tAlign + halfDurDays;
+    const totalDurationDays = Math.max(1e-5, endSimDays - startSimDays);
+    const remainingDays = Math.max(0, Math.min(totalDurationDays, endSimDays - simDays));
+    return {
+      startSimDays,
+      endSimDays,
+      totalDurationDays,
+      remainingDays,
+    };
+  }
 
   const evalEclipseMargin = (t: number): number => {
     const kp = computeKeplerianState(planet, t, starMassSolar);
@@ -751,42 +856,6 @@ export function computeEclipseContactWindow(
     }
   }
   const sceneEnd = Math.max(simDays, (lo + hi) * 0.5);
-
-  // When real physical dimensions exist in MOON_DETAILS and planet.radiusKm,
-  // compute the contact duration from real sizes and orbital period instead of
-  // inflated scene sizes (e.g. Phobos <= ~54 min instead of ~1h 33m).
-  const realDims = getRealEclipseDimensions(planet, moon);
-  if (realDims) {
-    const tMid = (sceneStart + sceneEnd) * 0.5;
-    const kpMid = computeKeplerianState(planet, tMid, starMassSolar);
-    const angMid = tMid * nMoon;
-    const mxMid = kpMid.x + moon.orbitRadiusScene * cosIncl * Math.cos(angMid);
-    const myMid = kpMid.y + moon.orbitRadiusScene * sinIncl;
-    const mzMid = kpMid.z - moon.orbitRadiusScene * cosIncl * Math.sin(angMid);
-    const checkMid =
-      kind === 'solar-eclipse'
-        ? rayPerpDistanceFromOrigin(mxMid, myMid, mzMid, kpMid.x, kpMid.y, kpMid.z)
-        : rayPerpDistanceFromOrigin(kpMid.x, kpMid.y, kpMid.z, mxMid, myMid, mzMid);
-    const bMid = Math.max(0, Math.min(0.99, checkMid.perpDist / hitRadius));
-    const chordFactor = Math.sqrt(Math.max(0.02, 1 - bMid * bMid));
-    const sinHalf = Math.min(
-      0.999,
-      ((realDims.planetRadiusKm + realDims.moonRadiusKm * 0.55) / realDims.moonOrbitKm) *
-        chordFactor
-    );
-    const halfDurDays = (Math.asin(sinHalf) / (Math.PI * 2)) * absPeriod;
-    const startSimDays = tMid - halfDurDays;
-    const endSimDays = tMid + halfDurDays;
-    const totalDurationDays = Math.max(1e-5, endSimDays - startSimDays);
-    const remainingDays = Math.max(0, endSimDays - simDays);
-    return {
-      startSimDays,
-      endSimDays,
-      totalDurationDays,
-      remainingDays,
-    };
-  }
-
   const totalDurationDays = Math.max(1e-5, sceneEnd - sceneStart);
   const remainingDays = Math.max(0, sceneEnd - simDays);
 
@@ -845,10 +914,48 @@ export function evaluatePlanetMoonEclipse(
     };
   };
 
+  const hasRealDims = Boolean(context && getRealEclipseDimensions(context.planet, context.moon));
+
+  const classifyRealWindow = (
+    win: EclipseContactWindow
+  ): { status: EclipseStatus; startsInDays: number; remainingDays: number } | null => {
+    if (!hasRealDims) {
+      return {
+        status: 'active',
+        startsInDays: 0,
+        remainingDays: Math.max(0, Math.min(win.totalDurationDays, win.remainingDays)),
+      };
+    }
+    if (simDays > win.endSimDays) {
+      return null;
+    }
+    if (simDays < win.startSimDays) {
+      const startsIn = win.startSimDays - simDays;
+      if (startsIn <= ECLIPSE_IMMINENT_WINDOW_DAYS) {
+        return {
+          status: 'imminent',
+          startsInDays: startsIn,
+          remainingDays: win.totalDurationDays,
+        };
+      }
+      return null;
+    }
+    return {
+      status: 'active',
+      startsInDays: 0,
+      remainingDays: Math.max(0, Math.min(win.totalDurationDays, win.endSimDays - simDays)),
+    };
+  };
+
   // 1. Solar Eclipse: moon passes between host star (origin) and planet
   const solarCheck = rayPerpDistanceFromOrigin(mx, my, mz, px, py, pz);
   if (solarCheck.proj > solarCheck.rayLen && solarCheck.perpDist <= hitRadius) {
     const b = solarCheck.perpDist / hitRadius;
+    const win = resolveWindow('solar-eclipse', b);
+    const classified = classifyRealWindow(win);
+    if (!classified) {
+      return null;
+    }
     const distAU = context
       ? computeKeplerianState(context.planet, simDays, context.starMassSolar).distanceAU
       : undefined;
@@ -859,10 +966,9 @@ export function evaluatePlanetMoonEclipse(
       context?.starRadiusKm,
       distAU
     );
-    const win = resolveWindow('solar-eclipse', b);
     return {
-      id: `live-solar-eclipse-${planetId}-${moonId}`,
-      status: 'active',
+      id: `${classified.status === 'imminent' ? 'imminent' : 'live'}-solar-eclipse-${planetId}-${moonId}`,
+      status: classified.status,
       kind: 'solar-eclipse',
       label: 'Solar Eclipse',
       planetId,
@@ -874,11 +980,11 @@ export function evaluatePlanetMoonEclipse(
       obscuration,
       phase,
       simDays,
-      startsInDays: 0,
+      startsInDays: classified.startsInDays,
       startSimDays: win.startSimDays,
       endSimDays: win.endSimDays,
       totalDurationDays: win.totalDurationDays,
-      remainingDays: win.remainingDays,
+      remainingDays: classified.remainingDays,
     };
   }
 
@@ -886,6 +992,11 @@ export function evaluatePlanetMoonEclipse(
   const lunarCheck = rayPerpDistanceFromOrigin(px, py, pz, mx, my, mz);
   if (lunarCheck.proj > lunarCheck.rayLen && lunarCheck.perpDist <= hitRadius) {
     const b = lunarCheck.perpDist / hitRadius;
+    const win = resolveWindow('lunar-eclipse', b);
+    const classified = classifyRealWindow(win);
+    if (!classified) {
+      return null;
+    }
     const totalRadius = Math.max(0.02, planetVisualRadius - moonRadiusScene * 0.35);
     const phase: EclipseTotalityPhase =
       lunarCheck.perpDist <= totalRadius
@@ -894,10 +1005,9 @@ export function evaluatePlanetMoonEclipse(
           ? 'partial'
           : 'penumbral';
     const obscuration = Math.max(0, Math.min(1, 1 - b * b * 0.65));
-    const win = resolveWindow('lunar-eclipse', b);
     return {
-      id: `live-lunar-eclipse-${planetId}-${moonId}`,
-      status: 'active',
+      id: `${classified.status === 'imminent' ? 'imminent' : 'live'}-lunar-eclipse-${planetId}-${moonId}`,
+      status: classified.status,
       kind: 'lunar-eclipse',
       label: 'Lunar Eclipse',
       planetId,
@@ -909,11 +1019,11 @@ export function evaluatePlanetMoonEclipse(
       obscuration,
       phase,
       simDays,
-      startsInDays: 0,
+      startsInDays: classified.startsInDays,
       startSimDays: win.startSimDays,
       endSimDays: win.endSimDays,
       totalDurationDays: win.totalDurationDays,
-      remainingDays: win.remainingDays,
+      remainingDays: classified.remainingDays,
     };
   }
 

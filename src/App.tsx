@@ -7332,6 +7332,7 @@ export default function App() {
             case 'liveEclipse':
               return (
                 <LiveEclipsePanel
+                  system={activeSystem}
                   systemLabel={activeSystem.shortLabel}
                   activeEclipses={activeEclipses}
                   upcomingEvents={visibleUpcomingEvents}

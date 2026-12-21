@@ -1,9 +1,16 @@
 import React, { useMemo } from 'react';
 import { ArrowRight, Eclipse, ScrollText, Timer, X } from 'lucide-react';
-import { ActiveEclipseTelemetry, OrbitalEvent } from '../data/orbitalEvents';
+import {
+  ActiveEclipseTelemetry,
+  computeEclipseContactWindow,
+  hasRealEclipseDimensions,
+  OrbitalEvent,
+} from '../data/orbitalEvents';
+import { StarSystemData } from '../data/systems';
 import { useHudContainer } from './HudContainerContext';
 
 interface LiveEclipsePanelProps {
+  system?: StarSystemData;
   systemLabel: string;
   activeEclipses: ActiveEclipseTelemetry[];
   upcomingEvents: OrbitalEvent[];
@@ -38,7 +45,17 @@ function formatCountdown(deltaDays: number): string {
   return `T-${Math.round(safe)}d`;
 }
 
+function formatRemaining(days: number): string {
+  const safe = Math.max(0, days);
+  const mins = Math.round(safe * 1440);
+  if (mins < 60) return `${Math.max(1, mins)}m left`;
+  const hrs = safe * 24;
+  if (hrs < 24) return `${hrs.toFixed(1)}h left`;
+  return `${safe.toFixed(1)}d left`;
+}
+
 export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
+  system,
   systemLabel,
   activeEclipses,
   upcomingEvents,
@@ -126,6 +143,14 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
               {[...liveEclipses, ...imminentEclipses].map((eclipse) => {
                 const isSolar = eclipse.kind === 'solar-eclipse';
                 const isImminent = eclipse.status === 'imminent';
+                const totalD = Math.max(1e-5, eclipse.totalDurationDays);
+                const remD = Math.max(0, Math.min(totalD, eclipse.endSimDays - currentSimDays));
+                const startsInD = Math.max(0, eclipse.startSimDays - currentSimDays);
+                const statusText = isImminent
+                  ? startsInD > 0
+                    ? `Imminent · ${formatCountdown(startsInD)}`
+                    : 'Imminent'
+                  : `Live · ${formatRemaining(remD)}`;
                 return (
                   <button
                     key={`${eclipse.kind}:${eclipse.planetId}:${eclipse.moonId}`}
@@ -150,7 +175,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
                           ·
                         </span>
                         <span className="font-mono-tabular text-[10px] text-slate-300 shrink-0">
-                          {isImminent ? 'Imminent' : 'Live'}
+                          {statusText}
                         </span>
                       </div>
                       <div className="text-xs font-medium text-white truncate mt-0.5">
@@ -180,8 +205,36 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
             </div>
             <div className="space-y-1">
               {upcomingEclipses.map((ev) => {
-                const deltaDays = ev.simDays - currentSimDays;
                 const isSolar = ev.category === 'solar-eclipse';
+                let countdownLabel = formatCountdown(ev.simDays - currentSimDays);
+                if (
+                  system &&
+                  ev.moonId &&
+                  (ev.category === 'solar-eclipse' || ev.category === 'lunar-eclipse')
+                ) {
+                  const planet = system.planets.find((p) => p.id === ev.primaryBodyId);
+                  const moon = planet?.moons?.find((m) => m.id === ev.moonId);
+                  if (planet && moon && hasRealEclipseDimensions(planet, moon)) {
+                    const win = computeEclipseContactWindow(
+                      planet,
+                      moon,
+                      system.starMassSolar,
+                      ev.simDays,
+                      ev.category
+                    );
+                    if (currentSimDays >= win.startSimDays && currentSimDays <= win.endSimDays) {
+                      const rem = Math.max(
+                        0,
+                        Math.min(win.totalDurationDays, win.endSimDays - currentSimDays)
+                      );
+                      countdownLabel = formatRemaining(rem);
+                    } else if (currentSimDays < win.startSimDays) {
+                      countdownLabel = formatCountdown(win.startSimDays - currentSimDays);
+                    } else {
+                      countdownLabel = 'Ended';
+                    }
+                  }
+                }
                 return (
                   <button
                     key={ev.id}
@@ -210,7 +263,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
                       </div>
                     </div>
                     <span className="font-mono-tabular text-[10px] text-cyan-300 shrink-0">
-                      {formatCountdown(deltaDays)}
+                      {countdownLabel}
                     </span>
                   </button>
                 );

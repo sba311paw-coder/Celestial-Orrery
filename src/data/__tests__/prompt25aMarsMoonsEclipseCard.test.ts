@@ -7,6 +7,7 @@ import { formatGravityG } from '../telemetryFormatters';
 import {
   computeEclipseContactWindow,
   evaluatePlanetMoonEclipse,
+  findEclipseAlignmentTime,
   type ActiveEclipseTelemetry,
 } from '../orbitalEvents';
 import { buildMartianMoonGeometry } from '../../three/celestialModels';
@@ -42,15 +43,16 @@ function findSyzygyEpoch(
   kind: 'solar-eclipse' | 'lunar-eclipse'
 ): { simDays: number; kp: ReturnType<typeof computeKeplerianState>; mx: number; my: number; mz: number } {
   const starMass = SOLAR_SYSTEM.starMassSolar;
-  const kp = computeKeplerianState(planet, 0, starMass);
-  // Place moon directly along the Sun-planet ray (0° inclination check with synthetic eclipse frame)
+  const simDays = findEclipseAlignmentTime(planet, moon, starMass, 0, kind);
+  const kp = computeKeplerianState(planet, simDays, starMass);
+  // Place moon directly along the Sun-planet ray at its true phase alignment epoch
   const len = Math.hypot(kp.x, kp.y, kp.z);
   const ux = kp.x / len;
   const uy = kp.y / len;
   const uz = kp.z / len;
   const sign = kind === 'solar-eclipse' ? -1 : 1;
   return {
-    simDays: 0,
+    simDays,
     kp,
     mx: kp.x + ux * moon.orbitRadiusScene * sign,
     my: kp.y + uy * moon.orbitRadiusScene * sign,
