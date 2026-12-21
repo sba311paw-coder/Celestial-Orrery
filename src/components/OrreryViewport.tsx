@@ -7,6 +7,14 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { lazyFeature, scheduleAfterFirstFrameIdle } from '../utils/lazyFeature';
+import {
+  createTapGestureState,
+  finishTapPointerUp,
+  recordTapPinchGesture,
+  recordTapPointerCancel,
+  recordTapPointerDown,
+  recordTapPointerMove,
+} from '../utils/tapGesture';
 import type {
   SurfaceBodyId,
   SurfaceWalkCommandBridge,
@@ -2543,10 +2551,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     };
 
+    const tapGestureState = createTapGestureState();
+
     // Prevent Safari / iPadOS / Apple visionOS browser-level page zoom on trackpad/touch pinch gestures
     const onSafariGestureStart = (e: Event) => {
       if (renderer.xr.isPresenting) return;
       e.preventDefault();
+      recordTapPinchGesture(tapGestureState, performance.now());
       const ge = e as Event & { scale?: number };
       lastSafariGestureScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
       if (cameraFlightRef.current.active || cameraFlightRef.current.pendingInit) {
@@ -2557,6 +2568,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const onSafariGestureChange = (e: Event) => {
       if (renderer.xr.isPresenting || !controls.enabled) return;
       e.preventDefault();
+      recordTapPinchGesture(tapGestureState, performance.now());
       const ge = e as Event & { scale?: number };
       const curScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
       const ratio = curScale / Math.max(1e-3, lastSafariGestureScale);
@@ -2570,6 +2582,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const onSafariGestureEnd = (e: Event) => {
       e.preventDefault();
+      recordTapPinchGesture(tapGestureState, performance.now());
       lastSafariGestureScale = 1;
     };
 
@@ -3932,7 +3945,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       Boolean(activeSurfaceWalk || surfaceWalkLoading || propsRef.current.surfaceWalkBodyId);
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 || isSurfaceWalkBlocked()) return;
+      if (e.pointerType === 'touch' || e.button === 0) {
+        recordTapPointerDown(tapGestureState, e.pointerId, e.clientX, e.clientY, performance.now());
+      }
+      if (
+        e.button !== 0 ||
+        isSurfaceWalkBlocked() ||
+        activeRealSizeShowcase ||
+        propsRef.current.realSizeSpacecraftId ||
+        activeInteriorDive ||
+        propsRef.current.displaySettings.showPlanetInterior
+      ) {
+        return;
+      }
       pointerDownActive = true;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
@@ -4028,6 +4053,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' && e.button !== 0) return;
+      const isTrueTap = finishTapPointerUp(
+        tapGestureState,
+        e.pointerId,
+        e.clientX,
+        e.clientY,
+        performance.now()
+      );
       if (e.button !== 0) return;
       if (galaxyScreenDrag.active) {
         pointerDownActive = false;
@@ -4041,10 +4074,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (!pointerDownActive) return;
       pointerDownActive = false;
-      const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-      if (dist > 12) return; // Was an orbit drag, not a click
+      if (!isTrueTap) return; // Was a drag, long press, or multi-touch/pinch gesture
 
-      if (activeRealSizeShowcase || activeInteriorDive || isSurfaceWalkBlocked()) return;
+      if (
+        activeRealSizeShowcase ||
+        propsRef.current.realSizeSpacecraftId ||
+        activeInteriorDive ||
+        propsRef.current.displaySettings.showPlanetInterior ||
+        isSurfaceWalkBlocked()
+      ) {
+        return;
+      }
       const upRect = renderer.domElement.getBoundingClientRect();
       if (propsRef.current.displaySettings.galaxyView && smoothedGalaxyOpacity > 0.35) {
         const galHit = pickGalacticTargetAtPointer(
@@ -4300,6 +4340,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     const onPointerCancel = (e: PointerEvent) => {
+      recordTapPointerCancel(tapGestureState, e.pointerId, performance.now());
       pointerDownActive = false;
       if (galaxyScreenDrag.active) {
         finishGalaxyScreenDrag(e);
@@ -4319,7 +4360,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     let lastBeltHoverId: number | null = null;
     const onPointerMove = (e: PointerEvent) => {
-      if (activeRealSizeShowcase || activeInteriorDive || isSurfaceWalkBlocked()) {
+      recordTapPointerMove(tapGestureState, e.pointerId, e.clientX, e.clientY);
+      if (
+        activeRealSizeShowcase ||
+        propsRef.current.realSizeSpacecraftId ||
+        activeInteriorDive ||
+        propsRef.current.displaySettings.showPlanetInterior ||
+        isSurfaceWalkBlocked()
+      ) {
         hoverCursorStateRef.current = null;
         return;
       }
@@ -4589,7 +4637,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     const onDoubleClick = (e: MouseEvent) => {
-      if (activeRealSizeShowcase || activeInteriorDive || isSurfaceWalkBlocked()) return;
+      if (
+        activeRealSizeShowcase ||
+        propsRef.current.realSizeSpacecraftId ||
+        activeInteriorDive ||
+        propsRef.current.displaySettings.showPlanetInterior ||
+        isSurfaceWalkBlocked()
+      ) {
+        return;
+      }
       const rect = renderer.domElement.getBoundingClientRect();
       if (!propsRef.current.displaySettings.galaxyView || smoothedGalaxyOpacity < 0.35) {
         // Double-click any belt asteroid rock to go straight inside / close-up cutaway

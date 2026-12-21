@@ -1863,15 +1863,31 @@ export default function App() {
       setRealSizeSpacecraftId(null);
       setInteriorJourneyStep(null);
       setHighlightedInteriorLayerId(null);
-      if (displaySettings.galaxyView || displaySettings.showPlanetInterior) {
+      setSelectedVoyagerId(null);
+      if (
+        displaySettings.galaxyView ||
+        displaySettings.starClusterView ||
+        displaySettings.parallaxView ||
+        displaySettings.showPlanetInterior ||
+        displaySettings.showVoyagerTrajectories
+      ) {
         setDisplaySettings((prev) =>
-          prev.galaxyView || prev.showPlanetInterior
-            ? { ...prev, galaxyView: false, showPlanetInterior: false }
+          prev.galaxyView ||
+          prev.starClusterView ||
+          prev.parallaxView ||
+          prev.showPlanetInterior ||
+          prev.showVoyagerTrajectories
+            ? {
+                ...prev,
+                galaxyView: false,
+                starClusterView: false,
+                parallaxView: false,
+                showPlanetInterior: false,
+                showVoyagerTrajectories: false,
+              }
             : prev
         );
-        if (displaySettings.galaxyView) {
-          setOverviewSignal((n) => n + 1);
-        }
+        setOverviewSignal((n) => n + 1);
       }
       setSelectedClusterStarId((prev) => {
         if (!prev) return null;
@@ -1895,6 +1911,10 @@ export default function App() {
       celestialVoyageActive,
       displaySettings.cameraEasingCurve,
       displaySettings.galaxyView,
+      displaySettings.parallaxView,
+      displaySettings.showPlanetInterior,
+      displaySettings.showVoyagerTrajectories,
+      displaySettings.starClusterView,
       syncEclipsesForEpoch,
       webXrStatus.isPresenting,
     ]
@@ -2058,6 +2078,21 @@ export default function App() {
       }
 
       setInterstellarTravelRequest(null);
+      setCelestialVoyageActive(false);
+      setDisplaySettings((prev) =>
+        prev.galaxyView ||
+        prev.starClusterView ||
+        prev.parallaxView ||
+        prev.showPlanetInterior
+          ? {
+              ...prev,
+              galaxyView: false,
+              starClusterView: false,
+              parallaxView: false,
+              showPlanetInterior: false,
+            }
+          : prev
+      );
       setFocusedBodyId(targetPlanet ? targetPlanet.id : null);
       setFocusedMoonId(null);
       setFocusedParallaxStarId(null);
@@ -7753,6 +7788,21 @@ export default function App() {
               if (!transitAlertSettings.enabled) {
                 setTransitAlertSettings((prev) => ({ ...prev, enabled: true }));
               }
+              setCelestialVoyageActive(false);
+              setDisplaySettings((prev) =>
+                prev.galaxyView ||
+                prev.starClusterView ||
+                prev.parallaxView ||
+                prev.showPlanetInterior
+                  ? {
+                      ...prev,
+                      galaxyView: false,
+                      starClusterView: false,
+                      parallaxView: false,
+                      showPlanetInterior: false,
+                    }
+                  : prev
+              );
               handleJumpToEvent(nextEv);
             }
           }}

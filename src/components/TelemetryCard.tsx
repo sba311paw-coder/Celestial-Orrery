@@ -1008,12 +1008,12 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       >
         {inSheet ? (
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
               <TelemetryCardIcon
                 color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
                 isStar={selectedMoonSpec ? false : isStarBody}
               />
-              <h2 className="font-display text-base font-semibold text-white truncate">
+              <h2 className="font-display text-base font-semibold text-white truncate min-w-[4.5rem]">
                 {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
               </h2>
               {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
@@ -1057,12 +1057,12 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             aria-expanded={!effectiveCollapsed}
             className="min-w-0 flex-1 text-left cursor-pointer rounded-md -ml-1 px-1 py-0.5 hover:bg-slate-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
               <TelemetryCardIcon
                 color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
                 isStar={selectedMoonSpec ? false : isStarBody}
               />
-              <h2 className="font-display text-base font-semibold text-white truncate">
+              <h2 className="font-display text-base font-semibold text-white truncate min-w-[4.5rem]">
                 {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
               </h2>
               {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (

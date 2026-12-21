@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   ScrollText,
+  X,
 } from 'lucide-react';
 import {
   ActiveEclipseTelemetry,
@@ -177,7 +178,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
   useEffect(() => {
     if (!alertsPopoverOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (alertsContainerRef.current && !alertsContainerRef.current.contains(e.target as Node)) {
         setAlertsPopoverOpen(false);
       }
@@ -185,17 +186,17 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setAlertsPopoverOpen(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [alertsPopoverOpen]);
 
   useEffect(() => {
     if (!filterMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (filterContainerRef.current && !filterContainerRef.current.contains(e.target as Node)) {
         setFilterMenuOpen(false);
       }
@@ -203,10 +204,10 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setFilterMenuOpen(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [filterMenuOpen]);
@@ -676,21 +677,32 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                       {systemLabel} · Live &amp; approaching occultations
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={transitAlertSettings.enabled}
-                    onClick={() =>
-                      onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
-                    }
-                    className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
-                      transitAlertSettings.enabled
-                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {transitAlertSettings.enabled ? 'On' : 'Muted'}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={transitAlertSettings.enabled}
+                      onClick={() =>
+                        onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
+                      }
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                        transitAlertSettings.enabled
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {transitAlertSettings.enabled ? 'On' : 'Muted'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAlertsPopoverOpen(false)}
+                      aria-label="Close alerts"
+                      title="Close alerts"
+                      className="hud-touch-target inline-flex items-center justify-center p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="p-2.5 space-y-1.5">

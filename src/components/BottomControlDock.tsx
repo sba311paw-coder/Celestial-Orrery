@@ -2682,9 +2682,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           if (dockWrapMeasureRef) dockWrapMeasureRef.current = node;
         }}
         data-dock-state={dockCollapsed ? 'collapsed' : 'expanded'}
-        className={`pb-1.5 sm:pb-2 hud-dock-spring ${
-          dockCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
-        }`}
+        className="pb-1.5 sm:pb-2 hud-dock-spring"
       >
       {/* Collapse / Expand Tab */}
       <div
