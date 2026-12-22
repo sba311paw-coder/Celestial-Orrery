@@ -1,13 +1,17 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   Check,
   ChevronDown,
   Compass,
+  Eye,
+  Glasses,
+  Lock,
   Navigation,
   Orbit,
   Pause,
   Play,
+  Scan,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -32,11 +36,43 @@ import {
   GoToMenuItem,
 } from '../data/goToMenu';
 import { HabitabilityTier } from '../data/habitability';
+import {
+  computeMenuBarLayout,
+  MENU_BAR_BREAKPOINT_PX,
+} from '../data/menuBarLayout';
 import { formatLightYears } from '../data/starClusterCatalog';
 import { StarSystemData } from '../data/systems';
-import { isTrueTapOutside } from '../utils/tapGesture';
+import { VrEnvironmentId, VrEnvironmentPreset } from '../data/vrEnvironments';
+import { CameraViewMode } from './OrreryViewport';
+import { WebXrStatusSnapshot } from '../three/webXrController';
+import { DockMenuPanel } from './DockMenuPanel';
 
 export const GO_TO_MENU_ID = 'dock-goto-menu';
+export const VIEW_MENU_ID = 'dock-view-menu';
+
+const VIEW_CAMERA_MODES: Array<{
+  id: CameraViewMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: 'top-down',
+    label: 'Top-Down',
+    description: 'Flat overhead view of orbits',
+  },
+  {
+    id: 'isometric',
+    label: 'Isometric',
+    description: 'Angled 3D overview of the system',
+  },
+  {
+    id: 'system-follow',
+    label: 'System Follow',
+    description: 'Follow the active system as it moves',
+  },
+];
+
+export type ActiveDockMenuId = 'goto' | 'view' | null;
 
 export interface DockMenuBarProps {
   system: StarSystemData;
@@ -54,7 +90,23 @@ export interface DockMenuBarProps {
   discoveryMode: boolean;
   discoveryMatchIds?: Record<string, HabitabilityTier>;
   dockCollapsed: boolean;
-  // Travel settings (moved inside collapsed disclosure at bottom of Go to menu)
+  // Camera & View menu props
+  cameraViewMode: CameraViewMode;
+  onChangeCameraViewMode: (mode: CameraViewMode) => void;
+  orbitSnap?: boolean;
+  onToggleOrbitSnap?: () => void;
+  autoAnimateTransitions?: boolean;
+  onToggleAutoAnimateTransitions?: () => void;
+  webXrStatus: WebXrStatusSnapshot;
+  onToggleVrMode: () => void;
+  onToggleArMode: () => void;
+  vrEnvironment: VrEnvironmentId;
+  activeVrEnvPreset: VrEnvironmentPreset;
+  eclipseDilatedSpeed?: number | null;
+  onOpenArHub: () => void;
+  onOpenVrEnv: () => void;
+  viewBtnRef?: React.RefObject<HTMLButtonElement | null>;
+  // Travel settings (inside collapsed disclosure at bottom of Go to menu)
   cameraEasingCurve: CameraEasingId;
   isCameraSpringCustomized: boolean;
   activeEasingPreset: CameraEasingPreset;
@@ -70,9 +122,9 @@ export interface DockMenuBarProps {
   onMenuOpenChange?: (open: boolean) => void;
 }
 
-function readIsMobileViewport(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.innerWidth < 640;
+function readInitialBarWidth(): number {
+  if (typeof window === 'undefined') return 640;
+  return Math.max(280, window.innerWidth - 32);
 }
 
 export const DockMenuBar: React.FC<DockMenuBarProps> = ({
@@ -91,6 +143,21 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   discoveryMode,
   discoveryMatchIds,
   dockCollapsed,
+  cameraViewMode,
+  onChangeCameraViewMode,
+  orbitSnap = false,
+  onToggleOrbitSnap,
+  autoAnimateTransitions = false,
+  onToggleAutoAnimateTransitions,
+  webXrStatus,
+  onToggleVrMode,
+  onToggleArMode,
+  vrEnvironment,
+  activeVrEnvPreset,
+  eclipseDilatedSpeed = null,
+  onOpenArHub,
+  onOpenVrEnv,
+  viewBtnRef: externalViewBtnRef,
   cameraEasingCurve,
   isCameraSpringCustomized,
   activeEasingPreset,
@@ -105,40 +172,58 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   onBeforeOpenMenu,
   onMenuOpenChange,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<ActiveDockMenuId>(null);
   const [filterQuery, setFilterQuery] = useState('');
   const [travelSettingsOpen, setTravelSettingsOpen] = useState(false);
-  const [isMobileSheet, setIsMobileSheet] = useState<boolean>(readIsMobileViewport);
-  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
+  const [barWidthPx, setBarWidthPx] = useState<number>(readInitialBarWidth);
 
+  const barRef = useRef<HTMLDivElement | null>(null);
   const goToBtnRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const internalViewBtnRef = useRef<HTMLButtonElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
-  const pendingFocusRestoreRef = useRef(false);
+  const pendingFocusRestoreRef = useRef<'goto' | 'view' | null>(null);
 
-  // Outside tap gesture state (reusing isTrueTapOutside so drags/pinches don't close)
-  const tapStateRef = useRef<{
-    active: boolean;
-    pointerId: number | null;
-    downX: number;
-    downY: number;
-    downTimeMs: number;
-    maxMovePx: number;
-    activeTouches: Set<number>;
-    hadMultiTouch: boolean;
-    lastPinchEndMs: number;
-  }>({
-    active: false,
-    pointerId: null,
-    downX: 0,
-    downY: 0,
-    downTimeMs: 0,
-    maxMovePx: 0,
-    activeTouches: new Set<number>(),
-    hadMultiTouch: false,
-    lastPinchEndMs: -Infinity,
-  });
+  const setViewBtnRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      internalViewBtnRef.current = node;
+      if (externalViewBtnRef) {
+        (externalViewBtnRef as React.MutableRefObject<HTMLButtonElement | null>).current = node;
+      }
+    },
+    [externalViewBtnRef]
+  );
+
+  // Measure dock bar width so we switch stacked (<480px) vs inline (>=480px) accurately
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = el.clientWidth;
+      if (next > 0) setBarWidthPx(next);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const barLayout = useMemo(
+    () => computeMenuBarLayout(barWidthPx, 3),
+    [barWidthPx]
+  );
+  const isStacked = barLayout.mode === 'stacked';
+
+  const isGoToOpen = openMenu === 'goto';
+  const isViewOpen = openMenu === 'view';
+  const isVrActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'vr';
+  const isArActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'ar';
+  const isVrUnsupported = webXrStatus.support !== 'supported' && !isVrActive;
+  const isArUnsupported = webXrStatus.arSupport !== 'supported' && !isArActive;
 
   const fullMenuData = useMemo(
     () =>
@@ -158,12 +243,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     [fullMenuData, filterQuery, showFilter]
   );
 
-  const setMenuOpen = useCallback(
-    (next: boolean, restoreFocus = false) => {
-      pendingFocusRestoreRef.current = restoreFocus;
-      setOpen(next);
-      onMenuOpenChange?.(next);
-      if (!next) {
+  const setActiveMenu = useCallback(
+    (next: ActiveDockMenuId, restoreTarget: 'goto' | 'view' | null = null) => {
+      pendingFocusRestoreRef.current = restoreTarget;
+      setOpenMenu(next);
+      onMenuOpenChange?.(next === 'goto');
+      if (next !== 'goto') {
         setFilterQuery('');
         setTravelSettingsOpen(false);
       }
@@ -171,211 +256,44 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     [onMenuOpenChange]
   );
 
-  const openMenu = useCallback(() => {
-    onBeforeOpenMenu?.();
-    setIsMobileSheet(readIsMobileViewport());
-    setMenuOpen(true, false);
-  }, [onBeforeOpenMenu, setMenuOpen]);
-
-  const closeMenu = useCallback(
-    (restoreFocus = true) => {
-      setMenuOpen(false, restoreFocus);
+  const openSpecificMenu = useCallback(
+    (target: 'goto' | 'view') => {
+      onBeforeOpenMenu?.();
+      setActiveMenu(target, null);
     },
-    [setMenuOpen]
+    [onBeforeOpenMenu, setActiveMenu]
   );
 
-  // Restore focus to Go to button after explicit close / selection
+  const closeActiveMenu = useCallback(
+    (target: 'goto' | 'view', restoreFocus = true) => {
+      setActiveMenu(null, restoreFocus ? target : null);
+    },
+    [setActiveMenu]
+  );
+
+  // Restore focus to anchor button when parent-triggered close requests it
   useEffect(() => {
-    if (!open && pendingFocusRestoreRef.current) {
-      pendingFocusRestoreRef.current = false;
-      goToBtnRef.current?.focus();
-    }
-  }, [open]);
-
-  // Close menu if the dock collapses
-  useEffect(() => {
-    if (dockCollapsed && open) {
-      setMenuOpen(false, false);
-    }
-  }, [dockCollapsed, open, setMenuOpen]);
-
-  // Track viewport width to switch between bottom sheet (<640px) and popover (>=640px)
-  const updatePopoverPosition = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    const mobile = window.innerWidth < 640;
-    setIsMobileSheet(mobile);
-    if (mobile) {
-      setPopoverStyle(undefined);
-      return;
-    }
-    const btn = goToBtnRef.current;
-    if (!btn) return;
-    const rect = btn.getBoundingClientRect();
-    const menuWidth = 320;
-    const left = Math.min(Math.max(12, rect.left), window.innerWidth - menuWidth - 12);
-    const bottom = Math.max(12, window.innerHeight - rect.top + 8);
-    setPopoverStyle({
-      left: `${Math.round(left)}px`,
-      bottom: `${Math.round(bottom)}px`,
-      width: `${menuWidth}px`,
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    updatePopoverPosition();
-    window.addEventListener('resize', updatePopoverPosition);
-    window.addEventListener('scroll', updatePopoverPosition, true);
-    return () => {
-      window.removeEventListener('resize', updatePopoverPosition);
-      window.removeEventListener('scroll', updatePopoverPosition, true);
-    };
-  }, [open, updatePopoverPosition]);
-
-  const getFocusableMenuItems = useCallback((): HTMLElement[] => {
-    const root = menuRef.current;
-    if (!root) return [];
-    return Array.from(
-      root.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]')
-    ).filter((el) => !el.hasAttribute('disabled'));
-  }, []);
-
-  // Focus filter input (if shown) or first item on open
-  useEffect(() => {
-    if (!open) return;
-    const raf = window.requestAnimationFrame(() => {
-      if (showFilter && filterInputRef.current) {
-        filterInputRef.current.focus();
+    if (openMenu === null && pendingFocusRestoreRef.current) {
+      const target = pendingFocusRestoreRef.current;
+      pendingFocusRestoreRef.current = null;
+      if (target === 'goto') {
+        goToBtnRef.current?.focus();
       } else {
-        const items = getFocusableMenuItems();
-        items[0]?.focus();
+        internalViewBtnRef.current?.focus();
       }
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [open, showFilter, getFocusableMenuItems]);
+    }
+  }, [openMenu]);
 
-  // Outside dismissal using isTrueTapOutside so orbiting/pinching the 3D scene doesn't close
+  // Close menus if the dock collapses
   useEffect(() => {
-    if (!open) return;
-    const state = tapStateRef.current;
-    state.active = false;
-    state.pointerId = null;
-    state.activeTouches.clear();
-    state.hadMultiTouch = false;
+    if (dockCollapsed && openMenu !== null) {
+      setActiveMenu(null, null);
+    }
+  }, [dockCollapsed, openMenu, setActiveMenu]);
 
-    const isInsideMenuOrTrigger = (target: EventTarget | null): boolean => {
-      const node = target as Node | null;
-      if (!node) return false;
-      return Boolean(
-        menuRef.current?.contains(node) || goToBtnRef.current?.contains(node)
-      );
-    };
-
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') {
-        state.activeTouches.add(e.pointerId);
-        if (state.activeTouches.size > 1) {
-          state.hadMultiTouch = true;
-          state.lastPinchEndMs = performance.now();
-          state.active = false;
-          return;
-        }
-      }
-      if (isInsideMenuOrTrigger(e.target)) {
-        state.active = false;
-        return;
-      }
-      state.active = true;
-      state.pointerId = e.pointerId;
-      state.downX = e.clientX;
-      state.downY = e.clientY;
-      state.downTimeMs = performance.now();
-      state.maxMovePx = 0;
-      state.hadMultiTouch = state.activeTouches.size > 1;
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (!state.active || state.pointerId !== e.pointerId) return;
-      const dist = Math.hypot(e.clientX - state.downX, e.clientY - state.downY);
-      if (dist > state.maxMovePx) {
-        state.maxMovePx = dist;
-      }
-    };
-
-    const onPointerUp = (e: PointerEvent) => {
-      const wasMulti = state.hadMultiTouch || state.activeTouches.size > 1;
-      state.activeTouches.delete(e.pointerId);
-      if (wasMulti) {
-        state.lastPinchEndMs = performance.now();
-        if (state.activeTouches.size === 0) {
-          state.hadMultiTouch = false;
-        }
-        state.active = false;
-        return;
-      }
-      if (!state.active || state.pointerId !== e.pointerId) return;
-      const nowMs = performance.now();
-      const dist = Math.hypot(e.clientX - state.downX, e.clientY - state.downY);
-      const movePx = Math.max(state.maxMovePx, dist);
-      const durationMs = nowMs - state.downTimeMs;
-      const msSincePinchEnd = nowMs - state.lastPinchEndMs;
-      state.active = false;
-      state.pointerId = null;
-
-      if (
-        !isInsideMenuOrTrigger(e.target) &&
-        isTrueTapOutside({
-          movePx,
-          durationMs,
-          activeTouchCount: state.activeTouches.size,
-          hadMultiTouch: wasMulti,
-          msSincePinchEnd,
-        })
-      ) {
-        closeMenu(true);
-      }
-    };
-
-    const onPointerCancel = (e: PointerEvent) => {
-      state.activeTouches.delete(e.pointerId);
-      if (state.pointerId === e.pointerId) {
-        state.active = false;
-        state.pointerId = null;
-      }
-      if (state.activeTouches.size === 0) {
-        state.hadMultiTouch = false;
-      }
-    };
-
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('pointermove', onPointerMove, true);
-    document.addEventListener('pointerup', onPointerUp, true);
-    document.addEventListener('pointercancel', onPointerCancel, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('pointermove', onPointerMove, true);
-      document.removeEventListener('pointerup', onPointerUp, true);
-      document.removeEventListener('pointercancel', onPointerCancel, true);
-    };
-  }, [open, closeMenu]);
-
-  // Global Escape handler while menu is open
-  useEffect(() => {
-    if (!open) return;
-    const onWindowKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        e.preventDefault();
-        closeMenu(true);
-      }
-    };
-    window.addEventListener('keydown', onWindowKeyDown, true);
-    return () => window.removeEventListener('keydown', onWindowKeyDown, true);
-  }, [open, closeMenu]);
-
-  const handleSelectItem = useCallback(
+  const handleSelectGoToItem = useCallback(
     (item: GoToMenuItem) => {
-      closeMenu(true);
+      closeActiveMenu('goto', true);
       switch (item.kind) {
         case 'overview':
           onResetOverview();
@@ -409,59 +327,21 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
       onSelectBody,
       onFastTravel,
       onToggleGalaxyView,
-      closeMenu,
+      closeActiveMenu,
     ]
   );
 
-  const handleMenuKeyDown = useCallback(
+  const handleGoToPanelKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
-      if (e.key === 'Tab') {
-        // Tab leaves and closes naturally
-        setMenuOpen(false, false);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        e.preventDefault();
-        closeMenu(true);
-        return;
-      }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const items = getFocusableMenuItems();
-        if (items.length === 0) return;
-        const activeEl = document.activeElement as HTMLElement | null;
-        const inFilter = activeEl === filterInputRef.current;
-        const currentIndex = items.indexOf(activeEl as HTMLElement);
-
-        e.preventDefault();
-        if (e.key === 'ArrowDown') {
-          if (inFilter || currentIndex === -1) {
-            items[0].focus();
-          } else {
-            items[(currentIndex + 1) % items.length].focus();
-          }
-        } else {
-          if (currentIndex <= 0 && showFilter && filterInputRef.current) {
-            filterInputRef.current.focus();
-          } else if (inFilter) {
-            items[items.length - 1].focus();
-          } else if (currentIndex === -1) {
-            items[items.length - 1].focus();
-          } else {
-            items[(currentIndex - 1 + items.length) % items.length].focus();
-          }
-        }
-        return;
-      }
       if (e.key === 'Enter' && document.activeElement === filterInputRef.current) {
         const firstItem = visibleMenuData.allItems[0];
         if (firstItem) {
           e.preventDefault();
-          handleSelectItem(firstItem);
+          handleSelectGoToItem(firstItem);
         }
       }
     },
-    [getFocusableMenuItems, showFilter, visibleMenuData.allItems, handleSelectItem, closeMenu, setMenuOpen]
+    [visibleMenuData.allItems, handleSelectGoToItem]
   );
 
   const renderThisSystemRow = (item: GoToMenuItem) => {
@@ -487,7 +367,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         type="button"
         role={item.role}
         aria-checked={item.role === 'menuitemradio' ? item.isCurrent : undefined}
-        onClick={() => handleSelectItem(item)}
+        onClick={() => handleSelectGoToItem(item)}
         className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400/70 ${rowToneClass}`}
       >
         <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -552,7 +432,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
       type="button"
       role="menuitemradio"
       aria-checked={false}
-      onClick={() => handleSelectItem(item)}
+      onClick={() => handleSelectGoToItem(item)}
       className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400/70"
     >
       <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -585,7 +465,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
       key={item.key}
       type="button"
       role="menuitem"
-      onClick={() => handleSelectItem(item)}
+      onClick={() => handleSelectGoToItem(item)}
       className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400/70 ${
         item.isCurrent
           ? 'bg-violet-500/20 text-violet-100'
@@ -616,346 +496,688 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     </button>
   );
 
-  const hasVisibleItems = visibleMenuData.allItems.length > 0;
+  const hasVisibleGoToItems = visibleMenuData.allItems.length > 0;
 
-  const menuPortal =
-    open && !dockCollapsed && typeof document !== 'undefined'
-      ? createPortal(
-          <>
-            {isMobileSheet && (
-              <div
-                aria-hidden="true"
-                className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-[2px] hud-scrim-enter"
-              />
-            )}
-            <div
-              ref={menuRef}
-              id={GO_TO_MENU_ID}
-              role="menu"
-              aria-label="Go to destination"
-              onKeyDown={handleMenuKeyDown}
-              style={
-                isMobileSheet
-                  ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }
-                  : popoverStyle
-              }
-              className={
-                isMobileSheet
-                  ? 'fixed inset-x-0 bottom-0 z-[91] max-h-[70dvh] rounded-t-2xl border-t border-x border-sky-400/40 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-sheet-enter'
-                  : 'fixed z-[91] w-[320px] max-h-[60dvh] rounded-xl border border-sky-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-up-enter'
-              }
-            >
-              {isMobileSheet && (
-                <div
-                  aria-hidden="true"
-                  className="w-10 h-1 rounded-full bg-slate-600/80 mx-auto mt-2 mb-1 shrink-0"
-                />
-              )}
+  const buttonDirectionClass = isStacked
+    ? 'flex-1 flex-col gap-0.5 px-1.5 py-1'
+    : 'flex-row gap-1.5 px-3';
 
-              {/* Header */}
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Navigation className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                  <h2 className="font-display text-sm font-semibold text-white">Go to</h2>
-                  {fastTravelTransit && (
-                    <span className="text-[11px] font-medium text-sky-300 whitespace-nowrap">
-                      · Traveling...
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => closeMenu(true)}
-                  aria-label="Close Go to menu"
-                  className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-
-              {/* Filter box when more than 8 items */}
-              {showFilter && (
-                <div className="px-3 py-2 border-b border-slate-800/80 bg-[#070b14] shrink-0">
-                  <div className="relative flex items-center">
-                    <Search
-                      className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <input
-                      ref={filterInputRef}
-                      type="text"
-                      value={filterQuery}
-                      onChange={(e) => setFilterQuery(e.target.value)}
-                      placeholder="Filter planets, stars, or systems..."
-                      aria-label="Filter destinations"
-                      className="w-full min-h-[44px] pl-9 pr-11 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70"
-                    />
-                    {filterQuery && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFilterQuery('');
-                          filterInputRef.current?.focus();
-                        }}
-                        aria-label="Clear destination filter"
-                        className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] absolute right-0 text-slate-400 hover:text-white cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Scrollable Destination Sections */}
-              <div
-                ref={listScrollRef}
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll px-2 py-2 space-y-3"
-              >
-                {!hasVisibleItems ? (
-                  <div className="px-4 py-6 text-center text-xs text-slate-400">
-                    No destinations match &ldquo;{filterQuery}&rdquo;.
-                  </div>
-                ) : (
-                  <>
-                    {visibleMenuData.thisSystem.length > 0 && (
-                      <div role="group" aria-label="This system" className="space-y-0.5">
-                        <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          This system
-                        </div>
-                        {visibleMenuData.thisSystem.map(renderThisSystemRow)}
-                      </div>
-                    )}
-
-                    {visibleMenuData.otherSystems.length > 0 && (
-                      <div
-                        role="group"
-                        aria-label="Other star systems"
-                        className="space-y-0.5 pt-2 border-t border-slate-800/70"
-                      >
-                        <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          Other star systems
-                        </div>
-                        {visibleMenuData.otherSystems.map(renderOtherSystemRow)}
-                      </div>
-                    )}
-
-                    {visibleMenuData.beyond.length > 0 && (
-                      <div
-                        role="group"
-                        aria-label="Beyond"
-                        className="space-y-0.5 pt-2 border-t border-slate-800/70"
-                      >
-                        <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          Beyond
-                        </div>
-                        {visibleMenuData.beyond.map(renderBeyondRow)}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Collapsed Travel settings disclosure at bottom */}
-              <div className="border-t border-slate-800/90 bg-[#070b14] shrink-0">
-                <button
-                  type="button"
-                  aria-expanded={travelSettingsOpen}
-                  onClick={() => setTravelSettingsOpen((v) => !v)}
-                  className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/50 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                    <span>Travel settings</span>
-                  </span>
-                  <span className="flex items-center gap-1.5 shrink-0 text-[11px] text-slate-400">
-                    <span className="whitespace-nowrap">
-                      {isCameraSpringCustomized ? 'Custom Spring' : activeEasingPreset.shortLabel}
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                        travelSettingsOpen ? 'rotate-180 text-sky-300' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </span>
-                </button>
-
-                {travelSettingsOpen && (
-                  <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-slate-800/60">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <svg
-                          width="48"
-                          height="20"
-                          viewBox="0 0 48 20"
-                          aria-hidden="true"
-                          className="shrink-0 rounded border border-slate-800/90 bg-[#050811]"
-                        >
-                          <line
-                            x1="2"
-                            y1="5"
-                            x2="46"
-                            y2="5"
-                            stroke="rgba(148,163,184,0.18)"
-                            strokeWidth="0.8"
-                            strokeDasharray="1.5 2"
-                          />
-                          <line
-                            x1="2"
-                            y1="18"
-                            x2="46"
-                            y2="5"
-                            stroke="rgba(148,163,184,0.22)"
-                            strokeWidth="1"
-                            strokeDasharray="2 2"
-                          />
-                          <path
-                            d={activeEasingSparklinePath}
-                            fill="none"
-                            stroke={activeEasingPreset.accentHex}
-                            strokeWidth="1.75"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-[11px] font-medium text-slate-200 whitespace-normal break-words">
-                              {isCameraSpringCustomized
-                                ? 'Custom Spring'
-                                : activeEasingPreset.label}
-                            </span>
-                            {effectiveCameraSpring.usePhysicsIntegrator && (
-                              <span className="font-mono-tabular text-[10px] text-emerald-300/90 shrink-0">
-                                ζ {activeEasingSpringMetrics.dampingRatio.toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-slate-500 whitespace-normal break-words">
-                            {isCameraSpringCustomized
-                              ? `k ${Math.round(effectiveCameraSpring.stiffness)} · c ${effectiveCameraSpring.damping.toFixed(1)} · ${springRegimeLabel}`
-                              : activeEasingPreset.description}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            closeMenu(false);
-                            onOpenCameraSpring();
-                          }}
-                          title="Open spring stiffness and damping sliders"
-                          className={`hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                            isCameraSpringCustomized
-                              ? 'border-emerald-400/55 bg-emerald-500/18 text-emerald-100'
-                              : 'border-slate-800 bg-[#0a0f1c] text-slate-300 hover:text-white hover:border-slate-600'
-                          }`}
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>Tune</span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={showTrajectoryParticles}
-                          onClick={onToggleTrajectoryParticles}
-                          title="Toggle camera trajectory stardust & velocity filaments during flights"
-                          className={`hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                            showTrajectoryParticles
-                              ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
-                              : 'border-slate-800 bg-[#0a0f1c] text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>{showTrajectoryParticles ? 'On' : 'Off'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div
-                      role="group"
-                      aria-label="Camera transition easing curve"
-                      className="grid grid-cols-3 gap-1.5"
-                    >
-                      {CAMERA_EASING_PRESETS.map((preset) => {
-                        const active =
-                          preset.id === cameraEasingCurve && !isCameraSpringCustomized;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => onSelectEasingPreset(preset.id)}
-                            title={`${preset.label}: ${preset.description}`}
-                            className={`hud-touch-target min-h-[44px] px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border ${
-                              active
-                                ? 'bg-sky-500/20 text-white border-sky-400/60'
-                                : 'bg-[#0a0f1c] text-slate-400 border-slate-800/90 hover:text-slate-200 hover:border-slate-700'
-                            }`}
-                          >
-                            {preset.shortLabel}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </>,
-          document.body
-        )
-      : null;
+  const labelSizeClass = isStacked ? 'text-[11px] leading-tight' : 'text-xs';
 
   return (
     <>
-      <div
-        data-testid="dock-menu-bar"
-        className="flex items-center flex-nowrap gap-2 w-full min-w-0 shrink-0"
-      >
-        <button
-          type="button"
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-          title={isPlaying ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
-          className="hud-touch-target inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] min-[390px]:min-w-[88px] px-2.5 min-[390px]:px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-semibold transition-colors shrink-0 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-        >
-          {isPlaying ? (
-            <Pause className="w-4 h-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
-          )}
-          <span className="hidden min-[390px]:inline">{isPlaying ? 'Pause' : 'Play'}</span>
-        </button>
+      <div className="relative w-full min-w-0 shrink-0">
+        {/* Non-pushing slim notice when an eclipse slows playback */}
+        {eclipseDilatedSpeed !== null && isPlaying && (
+          <div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-10">
+            <span
+              data-testid="eclipse-slowdown-notice"
+              title="Playback automatically slowed for live eclipse viewing"
+              className="inline-flex items-center px-2 py-0.5 rounded-full border border-amber-400/50 bg-[#0a0f1c]/95 text-[11px] leading-tight font-mono-tabular text-amber-200 whitespace-nowrap shadow"
+            >
+              Eclipse {Math.abs(eclipseDilatedSpeed).toFixed(2)} d/s
+            </span>
+          </div>
+        )}
 
-        <button
-          ref={goToBtnRef}
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={GO_TO_MENU_ID}
-          onClick={() => (open ? closeMenu(false) : openMenu())}
-          title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
-          className={`hud-touch-target inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[136px] px-2.5 min-[390px]:px-3 rounded-lg border text-xs font-medium transition-colors shrink-0 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-            open || fastTravelTransit
-              ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
-              : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20 hover:border-sky-400/55'
-          }`}
+        <div
+          ref={barRef}
+          data-testid="dock-menu-bar"
+          data-bar-layout={barLayout.mode}
+          data-bar-breakpoint={MENU_BAR_BREAKPOINT_PX}
+          className="flex items-center flex-nowrap gap-2 w-full min-w-0 shrink-0"
         >
-          <Navigation className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-          <span className="inline-block min-w-[66px] text-center">
-            {fastTravelTransit ? 'Traveling...' : 'Go to'}
-          </span>
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-sky-300/80 shrink-0 transition-transform duration-150 ${
-              open ? 'rotate-180' : ''
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
+            title={isPlaying ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
+            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[88px]`
+            } rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300`}
+          >
+            {isPlaying ? (
+              <Pause className="w-4 h-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className={labelSizeClass}>{isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
+
+          <button
+            ref={goToBtnRef}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={isGoToOpen}
+            aria-controls={GO_TO_MENU_ID}
+            onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
+            title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
+            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[100px]`
+            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+              isGoToOpen || fastTravelTransit
+                ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
+                : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20 hover:border-sky-400/55'
             }`}
-            aria-hidden="true"
-          />
-        </button>
+          >
+            <Navigation
+              className={`w-4 h-4 text-sky-300 shrink-0 ${
+                fastTravelTransit ? 'animate-pulse motion-reduce:animate-none' : ''
+              }`}
+              aria-hidden="true"
+            />
+            <span className={labelSizeClass}>Go to</span>
+            {!isStacked && (
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-sky-300/80 shrink-0 transition-transform duration-150 ${
+                  isGoToOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
+          <button
+            ref={setViewBtnRef}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={isViewOpen}
+            aria-controls={VIEW_MENU_ID}
+            onClick={() => (isViewOpen ? closeActiveMenu('view', false) : openSpecificMenu('view'))}
+            title="Camera perspective, spring physics, and VR/AR controls"
+            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
+            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+              isViewOpen || isVrActive || isArActive
+                ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
+            }`}
+          >
+            <Eye className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+            <span className={labelSizeClass}>View</span>
+            {!isStacked && (
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                  isViewOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        </div>
+
+        {/* Visually hidden live announcement for active fast-travel transit */}
+        <span className="sr-only" aria-live="polite">
+          {fastTravelTransit ? `Traveling to ${fastTravelTransit.planetName}` : ''}
+        </span>
       </div>
-      {menuPortal}
+
+      {/* Go to menu */}
+      <DockMenuPanel
+        open={isGoToOpen && !dockCollapsed}
+        id={GO_TO_MENU_ID}
+        role="menu"
+        ariaLabel="Go to destination"
+        anchorRef={goToBtnRef}
+        initialFocusRef={showFilter ? filterInputRef : undefined}
+        onClose={(restore) => setActiveMenu(null, restore ? 'goto' : null)}
+        onKeyDown={handleGoToPanelKeyDown}
+        borderClassName="border-sky-400/45"
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Navigation className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white">Go to</h2>
+            {fastTravelTransit && (
+              <span className="text-[11px] font-medium text-sky-300 whitespace-nowrap">
+                · Traveling...
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => closeActiveMenu('goto', true)}
+            aria-label="Close Go to menu"
+            className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {showFilter && (
+          <div className="px-3 py-2 border-b border-slate-800/80 bg-[#070b14] shrink-0">
+            <div className="relative flex items-center">
+              <Search
+                className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                ref={filterInputRef}
+                type="text"
+                value={filterQuery}
+                onChange={(e) => setFilterQuery(e.target.value)}
+                placeholder="Filter planets, stars, or systems..."
+                aria-label="Filter destinations"
+                className="w-full min-h-[44px] pl-9 pr-11 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70"
+              />
+              {filterQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterQuery('');
+                    filterInputRef.current?.focus();
+                  }}
+                  aria-label="Clear destination filter"
+                  className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] absolute right-0 text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div
+          ref={listScrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll px-2 py-2 space-y-3"
+        >
+          {!hasVisibleGoToItems ? (
+            <div className="px-4 py-6 text-center text-xs text-slate-400">
+              No destinations match &ldquo;{filterQuery}&rdquo;.
+            </div>
+          ) : (
+            <>
+              {visibleMenuData.thisSystem.length > 0 && (
+                <div role="group" aria-label="This system" className="space-y-0.5">
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    This system
+                  </div>
+                  {visibleMenuData.thisSystem.map(renderThisSystemRow)}
+                </div>
+              )}
+
+              {visibleMenuData.otherSystems.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Other star systems"
+                  className="space-y-0.5 pt-2 border-t border-slate-800/70"
+                >
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Other star systems
+                  </div>
+                  {visibleMenuData.otherSystems.map(renderOtherSystemRow)}
+                </div>
+              )}
+
+              {visibleMenuData.beyond.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Beyond"
+                  className="space-y-0.5 pt-2 border-t border-slate-800/70"
+                >
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Beyond
+                  </div>
+                  {visibleMenuData.beyond.map(renderBeyondRow)}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="border-t border-slate-800/90 bg-[#070b14] shrink-0">
+          <button
+            type="button"
+            aria-expanded={travelSettingsOpen}
+            onClick={() => setTravelSettingsOpen((v) => !v)}
+            className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/50 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+              <span>Travel settings</span>
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0 text-[11px] text-slate-400">
+              <span className="whitespace-nowrap">
+                {isCameraSpringCustomized ? 'Custom Spring' : activeEasingPreset.shortLabel}
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                  travelSettingsOpen ? 'rotate-180 text-sky-300' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+          </button>
+
+          {travelSettingsOpen && (
+            <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-slate-800/60">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <svg
+                    width="48"
+                    height="20"
+                    viewBox="0 0 48 20"
+                    aria-hidden="true"
+                    className="shrink-0 rounded border border-slate-800/90 bg-[#050811]"
+                  >
+                    <line
+                      x1="2"
+                      y1="5"
+                      x2="46"
+                      y2="5"
+                      stroke="rgba(148,163,184,0.18)"
+                      strokeWidth="0.8"
+                      strokeDasharray="1.5 2"
+                    />
+                    <line
+                      x1="2"
+                      y1="18"
+                      x2="46"
+                      y2="5"
+                      stroke="rgba(148,163,184,0.22)"
+                      strokeWidth="1"
+                      strokeDasharray="2 2"
+                    />
+                    <path
+                      d={activeEasingSparklinePath}
+                      fill="none"
+                      stroke={activeEasingPreset.accentHex}
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[11px] font-medium text-slate-200 whitespace-normal break-words">
+                        {isCameraSpringCustomized ? 'Custom Spring' : activeEasingPreset.label}
+                      </span>
+                      {effectiveCameraSpring.usePhysicsIntegrator && (
+                        <span className="font-mono-tabular text-[10px] text-emerald-300/90 shrink-0">
+                          ζ {activeEasingSpringMetrics.dampingRatio.toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-500 whitespace-normal break-words">
+                      {isCameraSpringCustomized
+                        ? `k ${Math.round(effectiveCameraSpring.stiffness)} · c ${effectiveCameraSpring.damping.toFixed(1)} · ${springRegimeLabel}`
+                        : activeEasingPreset.description}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeActiveMenu('goto', false);
+                      onOpenCameraSpring();
+                    }}
+                    title="Open spring stiffness and damping sliders"
+                    className={`hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                      isCameraSpringCustomized
+                        ? 'border-emerald-400/55 bg-emerald-500/18 text-emerald-100'
+                        : 'border-slate-800 bg-[#0a0f1c] text-slate-300 hover:text-white hover:border-slate-600'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Tune</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showTrajectoryParticles}
+                    onClick={onToggleTrajectoryParticles}
+                    title="Toggle camera trajectory stardust & velocity filaments during flights"
+                    className={`hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                      showTrajectoryParticles
+                        ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
+                        : 'border-slate-800 bg-[#0a0f1c] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{showTrajectoryParticles ? 'On' : 'Off'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Camera transition easing curve"
+                className="grid grid-cols-3 gap-1.5"
+              >
+                {CAMERA_EASING_PRESETS.map((preset) => {
+                  const active =
+                    preset.id === cameraEasingCurve && !isCameraSpringCustomized;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onSelectEasingPreset(preset.id)}
+                      title={`${preset.label}: ${preset.description}`}
+                      className={`hud-touch-target min-h-[44px] px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border ${
+                        active
+                          ? 'bg-sky-500/20 text-white border-sky-400/60'
+                          : 'bg-[#0a0f1c] text-slate-400 border-slate-800/90 hover:text-slate-200 hover:border-slate-700'
+                      }`}
+                    >
+                      {preset.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </DockMenuPanel>
+
+      {/* View menu */}
+      <DockMenuPanel
+        open={isViewOpen && !dockCollapsed}
+        id={VIEW_MENU_ID}
+        role="menu"
+        ariaLabel="View options"
+        anchorRef={internalViewBtnRef}
+        onClose={(restore) => setActiveMenu(null, restore ? 'view' : null)}
+        borderClassName="border-cyan-400/45"
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Eye className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white">View</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => closeActiveMenu('view', true)}
+            aria-label="Close View menu"
+            className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll px-2 py-2 space-y-3">
+          {/* Section 1: Camera */}
+          <div role="group" aria-label="Camera" className="space-y-0.5">
+            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Camera
+            </div>
+            {VIEW_CAMERA_MODES.map((mode) => {
+              const active = cameraViewMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active}
+                  onClick={() => {
+                    closeActiveMenu('view', true);
+                    onChangeCameraViewMode(mode.id);
+                  }}
+                  className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70 ${
+                    active
+                      ? 'bg-cyan-500/18 text-white'
+                      : 'text-slate-100 hover:bg-slate-800/70 hover:text-white'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium leading-snug">{mode.label}</div>
+                    <div className="text-[11px] text-slate-400 leading-tight">
+                      {mode.description}
+                    </div>
+                  </div>
+                  {active && (
+                    <Check className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Section 2: Camera options */}
+          <div
+            role="group"
+            aria-label="Camera options"
+            className="space-y-0.5 pt-2 border-t border-slate-800/70"
+          >
+            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Camera options
+            </div>
+
+            {onToggleOrbitSnap && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={orbitSnap}
+                onClick={() => {
+                  closeActiveMenu('view', true);
+                  onToggleOrbitSnap();
+                }}
+                className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70 ${
+                  orbitSnap
+                    ? 'bg-cyan-500/18 text-cyan-100'
+                    : 'text-slate-100 hover:bg-slate-800/70 hover:text-white'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <Lock className="w-4 h-4 mt-0.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[13px] font-medium leading-snug">Lock distance</span>
+                      <span className="font-mono-tabular text-[10px] text-slate-400">Shift+M</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 leading-tight">
+                      Keep distance locked to the orbit size
+                    </div>
+                  </div>
+                </div>
+                <span className="font-mono-tabular text-[11px] text-cyan-300 shrink-0">
+                  {orbitSnap ? 'On' : 'Off'}
+                </span>
+              </button>
+            )}
+
+            {onToggleAutoAnimateTransitions && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={autoAnimateTransitions}
+                onClick={() => {
+                  closeActiveMenu('view', true);
+                  onToggleAutoAnimateTransitions();
+                }}
+                className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-400/70 ${
+                  autoAnimateTransitions
+                    ? 'bg-indigo-500/20 text-indigo-100'
+                    : 'text-slate-100 hover:bg-slate-800/70 hover:text-white'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  {autoAnimateTransitions ? (
+                    <Pause className="w-4 h-4 mt-0.5 text-indigo-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="w-4 h-4 mt-0.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium leading-snug">Auto Orbit</div>
+                    <div className="text-[11px] text-slate-400 leading-tight">
+                      Tour every body in this system automatically
+                    </div>
+                  </div>
+                </div>
+                <span className="font-mono-tabular text-[11px] text-indigo-300 shrink-0">
+                  {autoAnimateTransitions ? 'On' : 'Off'}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeActiveMenu('view', false);
+                onOpenCameraSpring();
+              }}
+              className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <SlidersHorizontal
+                  className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug">Camera spring...</div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    Tune focus stiffness and damping
+                  </div>
+                </div>
+              </div>
+              {isCameraSpringCustomized && (
+                <span className="font-mono-tabular text-[11px] text-emerald-300 shrink-0">
+                  ζ{activeEasingSpringMetrics.dampingRatio.toFixed(1)}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Section 3: VR & AR */}
+          <div
+            role="group"
+            aria-label="VR & AR"
+            className="space-y-0.5 pt-2 border-t border-slate-800/70"
+          >
+            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              VR &amp; AR
+            </div>
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={webXrStatus.isTransitioning || isVrUnsupported}
+              aria-disabled={webXrStatus.isTransitioning || isVrUnsupported}
+              onClick={() => {
+                closeActiveMenu('view', true);
+                onToggleVrMode();
+              }}
+              className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400/70 ${
+                isVrUnsupported
+                  ? 'opacity-60 text-slate-400 cursor-not-allowed'
+                  : isVrActive
+                    ? 'bg-violet-500/20 text-violet-100 cursor-pointer'
+                    : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <Glasses className="w-4 h-4 mt-0.5 text-violet-300 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug">VR Mode</div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    {isVrUnsupported
+                      ? 'Needs a VR headset'
+                      : isVrActive
+                        ? `Exit immersive view of ${system.name}`
+                        : `Enter immersive view of ${system.name}`}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`font-mono-tabular text-[11px] shrink-0 ${
+                  isVrActive ? 'text-violet-200' : 'text-slate-400'
+                }`}
+              >
+                {webXrStatus.isTransitioning && isVrActive ? 'VR...' : isVrActive ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              disabled={webXrStatus.isTransitioning || isArUnsupported}
+              aria-disabled={webXrStatus.isTransitioning || isArUnsupported}
+              onClick={() => {
+                closeActiveMenu('view', true);
+                onToggleArMode();
+              }}
+              className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70 ${
+                isArUnsupported
+                  ? 'opacity-60 text-slate-400 cursor-not-allowed'
+                  : isArActive
+                    ? 'bg-emerald-500/20 text-emerald-100 cursor-pointer'
+                    : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <Scan className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug">AR Mode</div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    {isArUnsupported
+                      ? 'Needs an AR device'
+                      : isArActive
+                        ? `Exit room passthrough view`
+                        : `Place ${system.name} in your room`}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`font-mono-tabular text-[11px] shrink-0 ${
+                  isArActive ? 'text-emerald-200' : 'text-slate-400'
+                }`}
+              >
+                {webXrStatus.isTransitioning && isArActive ? 'AR...' : isArActive ? 'On' : 'Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeActiveMenu('view', false);
+                onOpenArHub();
+              }}
+              className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <Box className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug">AR Spatial...</div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    Scale, platforms, and visionOS export
+                  </div>
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeActiveMenu('view', false);
+                onOpenVrEnv();
+              }}
+              className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400/70"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <span
+                  className="w-3 h-3 mt-1 rounded-sm shrink-0"
+                  style={{ backgroundColor: activeVrEnvPreset.accentHex }}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug">VR Office...</div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    Choose 360° background environment
+                  </div>
+                </div>
+              </div>
+              {vrEnvironment !== 'deep-space' && (
+                <span className="font-mono-tabular text-[11px] text-violet-200/90 shrink-0">
+                  {activeVrEnvPreset.shortLabel}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </DockMenuPanel>
     </>
   );
 };

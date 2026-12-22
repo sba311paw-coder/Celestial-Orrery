@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   Activity,
   BarChart3,
-  Box,
   Check,
   ChevronUp,
   Download,
@@ -11,7 +10,6 @@ import {
   GitCommitHorizontal,
   Glasses,
   Link2,
-  Lock,
   Navigation,
   Orbit,
   Palette,
@@ -27,6 +25,7 @@ import {
 } from 'lucide-react';
 import { FastTravelTransitState } from '../data/fastTravel';
 import { DockMenuBar } from './DockMenuBar';
+import { DockMenuPanel } from './DockMenuPanel';
 import {
   CAMERA_EASING_PRESETS,
   computeCriticalSpringDamping,
@@ -172,11 +171,6 @@ interface BottomControlDockProps {
   dockTabMeasureRef?: React.RefObject<HTMLDivElement | null>;
 }
 
-const CAMERA_VIEW_MODES: Array<{ id: CameraViewMode; label: string }> = [
-  { id: 'top-down', label: 'Top-Down' },
-  { id: 'isometric', label: 'Isometric' },
-  { id: 'system-follow', label: 'System Follow' },
-];
 
 const DockScrollRow: React.FC<{
   children: React.ReactNode;
@@ -279,6 +273,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   dockTabMeasureRef,
 }) => {
   const [goToMenuOpen, setGoToMenuOpen] = useState(false);
+  const viewBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [orbitColorsOpen, setOrbitColorsOpen] = useState(false);
   const [orbitPathCopied, setOrbitPathCopied] = useState(false);
@@ -288,11 +283,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   const [vrEnvOpen, setVrEnvOpen] = useState(false);
   const vrEnvPopoverRef = useRef<HTMLDivElement | null>(null);
-  const vrEnvBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [arHubOpen, setArHubOpen] = useState(false);
   const arHubPopoverRef = useRef<HTMLDivElement | null>(null);
-  const arHubBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [speedPresetsOpen, setSpeedPresetsOpen] = useState(false);
   const speedPresetsPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -304,7 +297,16 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   const [cameraSpringOpen, setCameraSpringOpen] = useState(false);
   const cameraSpringPopoverRef = useRef<HTMLDivElement | null>(null);
-  const cameraSpringBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const closeViewSubPanel = useCallback(
+    (setter: React.Dispatch<React.SetStateAction<boolean>>, restoreFocus = true) => {
+      setter(false);
+      if (restoreFocus && typeof window !== 'undefined') {
+        window.requestAnimationFrame(() => viewBtnRef.current?.focus());
+      }
+    },
+    []
+  );
 
   const dockClipRef = useRef<HTMLDivElement | null>(null);
   const dockSpringWrapRef = useRef<HTMLDivElement | null>(null);
@@ -450,34 +452,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   }, [dockCollapsed]);
 
   useEffect(() => {
-    if (!cameraSpringOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !cameraSpringPopoverRef.current?.contains(target) &&
-        !cameraSpringBtnRef.current?.contains(target)
-      ) {
-        setCameraSpringOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setCameraSpringOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [cameraSpringOpen]);
-
-  useEffect(() => {
     if (!lightingFineTuneOpen) return;
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node | null;
@@ -532,62 +506,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [speedPresetsOpen]);
-
-  useEffect(() => {
-    if (!arHubOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !arHubPopoverRef.current?.contains(target) &&
-        !arHubBtnRef.current?.contains(target)
-      ) {
-        setArHubOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setArHubOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [arHubOpen]);
-
-  useEffect(() => {
-    if (!vrEnvOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !vrEnvPopoverRef.current?.contains(target) &&
-        !vrEnvBtnRef.current?.contains(target)
-      ) {
-        setVrEnvOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setVrEnvOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [vrEnvOpen]);
 
   useEffect(() => {
     if (!orbitColorsOpen) return;
@@ -848,54 +766,56 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       }}
       className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[min(1260px,calc(96vw-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] hud-mount-bottom"
     >
-      {/* Camera Spring Physics Popover (unclipped above the dock) */}
-      {cameraSpringOpen && !dockCollapsed && (
-        <div className="flex justify-center sm:justify-end mb-2 px-0.5">
-          <div
-            ref={cameraSpringPopoverRef}
-            role="dialog"
-            aria-label="Camera spring physics controls"
-            className="pointer-events-auto w-[min(372px,calc(100vw-1.5rem))] rounded-xl border border-emerald-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
-          >
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
-              <div className="flex items-center gap-2 min-w-0">
-                <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <h3 className="font-display text-xs font-semibold text-white truncate">
-                    Camera Spring Physics
-                  </h3>
-                  <p className="text-[10px] text-slate-400 truncate">
-                    Tune focus transition stiffness &amp; deceleration damping
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateSettings({
-                      cameraSpringStiffness: null,
-                      cameraSpringDamping: null,
-                    })
-                  }
-                  title="Reset spring stiffness and damping to preset defaults"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-[10px] font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                  <span>Reset</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCameraSpringOpen(false)}
-                  aria-label="Close camera spring physics panel"
-                  className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
+      {/* Camera Spring Physics Panel (sheet < 640px, popover above View button >= 640px) */}
+      <DockMenuPanel
+        open={cameraSpringOpen && !dockCollapsed}
+        role="dialog"
+        ariaLabel="Camera spring physics controls"
+        anchorRef={viewBtnRef}
+        panelRef={cameraSpringPopoverRef}
+        onClose={() => setCameraSpringOpen(false)}
+        borderClassName="border-emerald-400/45"
+        popoverWidthPx={372}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <h3 className="font-display text-xs font-semibold text-white truncate">
+                Camera Spring Physics
+              </h3>
+              <p className="text-[10px] text-slate-400 truncate">
+                Tune focus transition stiffness &amp; deceleration damping
+              </p>
             </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  cameraSpringStiffness: null,
+                  cameraSpringDamping: null,
+                })
+              }
+              title="Reset spring stiffness and damping to preset defaults"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-[10px] font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => closeViewSubPanel(setCameraSpringOpen)}
+              aria-label="Close camera spring physics panel"
+              className="hud-touch-target inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
 
-            <div className="p-3.5 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll p-3.5 space-y-3">
               {/* Live Response Curve & Spring Telemetry */}
               <div className="flex items-center gap-3 p-2.5 rounded-lg border border-slate-800/90 bg-[#060913]">
                 <svg
@@ -1115,10 +1035,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   })}
                 </div>
               </div>
-            </div>
-          </div>
         </div>
-      )}
+      </DockMenuPanel>
 
       {/* Lighting Fine-Tune Popover (unclipped above the dock) */}
       {lightingFineTuneOpen && !dockCollapsed && (
@@ -1829,35 +1747,48 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         </div>
       )}
 
-      {/* Hoisted AR Spatial & VR Celestial Office Popovers (unclipped above the dock) */}
-      {arHubOpen && !dockCollapsed && (
-        <div className="flex justify-center lg:justify-end mb-2 px-0.5">
-          <div
-            ref={arHubPopoverRef}
-            role="dialog"
-            aria-label="Augmented Reality Spatial Platforms and Tabletop Settings"
-            className="pointer-events-auto w-[min(396px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-16px)] overflow-y-auto orrery-scroll rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl hud-popover-up-enter"
-          >
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
-              <div className="min-w-0">
-                <h3 className="font-display text-xs font-semibold text-white">
-                  Spatial AR Passthrough
-                </h3>
-                <p className="text-[10px] text-slate-400 truncate">
-                  Detected: {getXrPlatformLabel(webXrStatus.platform)}
-                </p>
-              </div>
-              <span className="font-mono-tabular text-[10px] text-emerald-300 shrink-0">
-                {isArActive
-                  ? webXrStatus.arSurfacePlaced
-                    ? 'Anchored'
-                    : 'Passthrough Live'
-                  : webXrStatus.arSupport === 'supported'
-                    ? 'WebXR Ready'
-                    : 'Standby'}
-              </span>
-            </div>
+      {/* Hoisted AR Spatial & VR Celestial Office Panels (sheet < 640px, popover above View button >= 640px) */}
+      <DockMenuPanel
+        open={arHubOpen && !dockCollapsed}
+        role="dialog"
+        ariaLabel="Augmented Reality Spatial Platforms and Tabletop Settings"
+        anchorRef={viewBtnRef}
+        panelRef={arHubPopoverRef}
+        onClose={() => setArHubOpen(false)}
+        borderClassName="border-slate-800"
+        popoverWidthPx={396}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
+          <div className="min-w-0">
+            <h3 className="font-display text-xs font-semibold text-white">
+              Spatial AR Passthrough
+            </h3>
+            <p className="text-[10px] text-slate-400 truncate">
+              Detected: {getXrPlatformLabel(webXrStatus.platform)}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="font-mono-tabular text-[10px] text-emerald-300 shrink-0">
+              {isArActive
+                ? webXrStatus.arSurfacePlaced
+                  ? 'Anchored'
+                  : 'Passthrough Live'
+                : webXrStatus.arSupport === 'supported'
+                  ? 'WebXR Ready'
+                  : 'Standby'}
+            </span>
+            <button
+              type="button"
+              onClick={() => closeViewSubPanel(setArHubOpen)}
+              aria-label="Close AR Spatial panel"
+              className="hud-touch-target inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll">
             <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
               <div className="text-[10px] font-medium text-slate-400">
                 Spatial Platform Support
@@ -2068,41 +1999,54 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 </button>
               )}
             </div>
+        </div>
+      </DockMenuPanel>
+
+      <DockMenuPanel
+        open={vrEnvOpen && !dockCollapsed}
+        role="dialog"
+        ariaLabel="VR Celestial Office background environments"
+        anchorRef={viewBtnRef}
+        panelRef={vrEnvPopoverRef}
+        onClose={() => setVrEnvOpen(false)}
+        borderClassName="border-slate-800"
+        popoverWidthPx={388}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
+          <div className="min-w-0">
+            <h3 className="font-display text-xs font-semibold text-white">
+              VR Celestial Office
+            </h3>
+            <p className="text-[10px] text-slate-400 truncate">
+              360° high-resolution background environments
+            </p>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => onToggleSetting('vrEnvironmentDesktopPreview')}
+              aria-pressed={vrEnvironmentDesktopPreview}
+              title="Preview the selected Celestial Office environment in desktop 3D view (always active in VR)"
+              className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                vrEnvironmentDesktopPreview
+                  ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {vrEnvironmentDesktopPreview ? '3D Preview: On' : 'VR Headset Only'}
+            </button>
+            <button
+              type="button"
+              onClick={() => closeViewSubPanel(setVrEnvOpen)}
+              aria-label="Close VR Office panel"
+              className="hud-touch-target inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
-      )}
 
-      {vrEnvOpen && !dockCollapsed && (
-        <div className="flex justify-center lg:justify-end mb-2 px-0.5">
-          <div
-            ref={vrEnvPopoverRef}
-            role="dialog"
-            aria-label="VR Celestial Office background environments"
-            className="pointer-events-auto w-[min(388px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-16px)] overflow-y-auto orrery-scroll rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl hud-popover-up-enter"
-          >
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
-              <div className="min-w-0">
-                <h3 className="font-display text-xs font-semibold text-white">
-                  VR Celestial Office
-                </h3>
-                <p className="text-[10px] text-slate-400 truncate">
-                  360° high-resolution background environments
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onToggleSetting('vrEnvironmentDesktopPreview')}
-                aria-pressed={vrEnvironmentDesktopPreview}
-                title="Preview the selected Celestial Office environment in desktop 3D view (always active in VR)"
-                className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  vrEnvironmentDesktopPreview
-                    ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
-                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {vrEnvironmentDesktopPreview ? '3D Preview: On' : 'VR Headset Only'}
-              </button>
-            </div>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll">
 
             <div className="p-3 grid grid-cols-2 gap-2.5">
               {VR_ENVIRONMENT_PRESETS.map((preset) => {
@@ -2177,9 +2121,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               <span>Applied automatically in WebXR VR</span>
               <span className="font-mono-tabular text-slate-500">Shift+V cycle</span>
             </div>
-          </div>
         </div>
-      )}
+      </DockMenuPanel>
 
       {/* Active Fast Travel Camera Transit Indicator */}
       {fastTravelTransit && !goToMenuOpen && (
@@ -2294,7 +2237,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
       >
-        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to) */}
+        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + View) */}
         <DockMenuBar
           system={system}
           systems={systems}
@@ -2311,6 +2254,31 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           discoveryMode={discoveryMode}
           discoveryMatchIds={discoveryMatchIds}
           dockCollapsed={dockCollapsed}
+          cameraViewMode={cameraViewMode}
+          onChangeCameraViewMode={onChangeCameraViewMode}
+          orbitSnap={orbitSnap}
+          onToggleOrbitSnap={onToggleOrbitSnap}
+          autoAnimateTransitions={autoAnimateTransitions}
+          onToggleAutoAnimateTransitions={onToggleAutoAnimateTransitions}
+          webXrStatus={webXrStatus}
+          onToggleVrMode={onToggleVrMode}
+          onToggleArMode={onToggleArMode}
+          vrEnvironment={vrEnvironment}
+          activeVrEnvPreset={activeVrEnvPreset}
+          eclipseDilatedSpeed={eclipseDilatedSpeed}
+          onOpenArHub={() => {
+            setOrbitColorsOpen(false);
+            setVrEnvOpen(false);
+            setCameraSpringOpen(false);
+            setArHubOpen(true);
+          }}
+          onOpenVrEnv={() => {
+            setOrbitColorsOpen(false);
+            setArHubOpen(false);
+            setCameraSpringOpen(false);
+            setVrEnvOpen(true);
+          }}
+          viewBtnRef={viewBtnRef}
           cameraEasingCurve={cameraEasingCurve}
           isCameraSpringCustomized={isCameraSpringCustomized}
           activeEasingPreset={activeEasingPreset}
@@ -2327,7 +2295,13 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               cameraSpringDamping: null,
             })
           }
-          onOpenCameraSpring={() => setCameraSpringOpen(true)}
+          onOpenCameraSpring={() => {
+            setOrbitColorsOpen(false);
+            setLightingFineTuneOpen(false);
+            setVrEnvOpen(false);
+            setArHubOpen(false);
+            setCameraSpringOpen(true);
+          }}
           onBeforeOpenMenu={() => {
             setOrbitColorsOpen(false);
             setCameraSpringOpen(false);
@@ -2338,268 +2312,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           }}
           onMenuOpenChange={setGoToMenuOpen}
         />
-
-        {/* Camera Perspective Selector + Immersive WebXR VR/AR Controls (own row below DockMenuBar) */}
-        <DockScrollRow className="flex items-center gap-1.5 overflow-x-auto orrery-scroll w-full min-w-0 pt-1.5 border-t border-slate-800/80 pb-0.5 flex-nowrap">
-            <div
-              role="group"
-              aria-label="Camera perspective"
-              className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
-            >
-              {CAMERA_VIEW_MODES.map((mode) => {
-                const active = cameraViewMode === mode.id;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => onChangeCameraViewMode(mode.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                        : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              ref={cameraSpringBtnRef}
-              type="button"
-              aria-expanded={cameraSpringOpen}
-              aria-haspopup="dialog"
-              onClick={() => {
-                setOrbitColorsOpen(false);
-                setLightingFineTuneOpen(false);
-                setCameraSpringOpen((open) => !open);
-              }}
-              title="Adjust camera transition spring stiffness and deceleration damping"
-              className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                cameraSpringOpen || isCameraSpringCustomized
-                  ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-200'
-                  : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-              }`}
-            >
-              <SlidersHorizontal className="w-3 h-3" aria-hidden="true" />
-              <span className="hidden md:inline">Spring</span>
-              {isCameraSpringCustomized && (
-                <span className="font-mono-tabular text-[10px] text-emerald-300">
-                  ζ{activeEasingSpringMetrics.dampingRatio.toFixed(1)}
-                </span>
-              )}
-            </button>
-
-            {onToggleOrbitSnap && (
-              <button
-                type="button"
-                onClick={onToggleOrbitSnap}
-                aria-pressed={orbitSnap}
-                title="Lock camera distance relative to focused body's semi-major axis (Shift+M)"
-                className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                  orbitSnap
-                    ? 'bg-cyan-500/20 border-cyan-400/65 text-cyan-200'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                }`}
-              >
-                <Lock className="w-3 h-3" />
-                <span className="hidden md:inline">Orbit Snap</span>
-                <span className="md:hidden">Snap</span>
-              </button>
-            )}
-
-            {onToggleAutoAnimateTransitions && (
-              <button
-                type="button"
-                onClick={onToggleAutoAnimateTransitions}
-                aria-pressed={autoAnimateTransitions}
-                title="Auto-animate smooth orbital camera transitions across every body in this system"
-                className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                  autoAnimateTransitions
-                    ? 'bg-indigo-500/25 border-indigo-400/70 text-indigo-100'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                }`}
-              >
-                {autoAnimateTransitions ? (
-                  <Pause className="w-3 h-3 text-indigo-300" />
-                ) : (
-                  <Sparkles className="w-3 h-3 text-cyan-300" />
-                )}
-                <span className="hidden md:inline">Auto Orbit</span>
-                <span className="md:hidden">Auto</span>
-              </button>
-            )}
-
-            {eclipseDilatedSpeed !== null && isPlaying && (
-              <span
-                title="Playback automatically slowed for live eclipse viewing"
-                className="px-2 py-1 rounded-lg border border-amber-400/50 bg-amber-500/15 text-[10.5px] font-mono-tabular text-amber-200 whitespace-nowrap shrink-0"
-              >
-                Eclipse {Math.abs(eclipseDilatedSpeed).toFixed(2)} d/s
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={onToggleVrMode}
-              disabled={webXrStatus.isTransitioning}
-              aria-pressed={isVrActive}
-              title={
-                isVrActive
-                  ? `Exit immersive WebXR VR view of ${system.name}`
-                  : webXrStatus.support === 'supported'
-                    ? `Enter immersive WebXR VR view of ${system.name}`
-                    : 'Toggle immersive WebXR VR mode (requires WebXR headset)'
-              }
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
-                isVrActive
-                  ? 'bg-violet-500/25 border-violet-400/70 text-violet-100'
-                  : webXrStatus.support === 'supported'
-                    ? 'bg-violet-500/12 border-violet-500/45 text-violet-200 hover:bg-violet-500/22 hover:border-violet-400/60'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-              }`}
-            >
-              <Glasses
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  isVrActive
-                    ? 'text-violet-200'
-                    : webXrStatus.support === 'supported'
-                      ? 'text-violet-300'
-                      : 'text-slate-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span>{webXrStatus.isTransitioning && isVrActive ? 'VR...' : 'VR Mode'}</span>
-              {!(webXrStatus.isTransitioning && isVrActive) && (
-                <span
-                  className={`font-mono-tabular ${
-                    isVrActive
-                      ? 'text-violet-200'
-                      : webXrStatus.support === 'supported'
-                        ? 'text-violet-300'
-                        : 'text-slate-500'
-                  }`}
-                >
-                  {isVrActive ? 'On' : 'Off'}
-                </span>
-              )}
-            </button>
-
-            {/* Augmented Reality Passthrough Mode (Google Android XR, Meta Quest, Apple visionOS) */}
-            <button
-              type="button"
-              onClick={onToggleArMode}
-              disabled={webXrStatus.isTransitioning}
-              aria-pressed={isArActive}
-              title={
-                isArActive
-                  ? `Exit Augmented Reality passthrough view of ${system.name}`
-                  : webXrStatus.arSupport === 'supported'
-                    ? `Place ${system.name} in your room via WebXR AR Passthrough (Google XR · Meta Quest · Apple visionOS)`
-                    : 'Enter Augmented Reality passthrough (Google Android XR, Meta Quest, Apple visionOS)'
-              }
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                isArActive
-                  ? 'bg-emerald-500/25 border-emerald-400/75 text-emerald-100'
-                  : webXrStatus.arSupport === 'supported'
-                    ? 'bg-emerald-500/12 border-emerald-500/45 text-emerald-200 hover:bg-emerald-500/22 hover:border-emerald-400/60'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-              }`}
-            >
-              <Scan
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  isArActive
-                    ? 'text-emerald-200'
-                    : webXrStatus.arSupport === 'supported'
-                      ? 'text-emerald-300'
-                      : 'text-slate-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span>{webXrStatus.isTransitioning && isArActive ? 'AR...' : 'AR Mode'}</span>
-              {!(webXrStatus.isTransitioning && isArActive) && (
-                <span
-                  className={`font-mono-tabular ${
-                    isArActive
-                      ? 'text-emerald-200'
-                      : webXrStatus.arSupport === 'supported'
-                        ? 'text-emerald-300'
-                        : 'text-slate-500'
-                  }`}
-                >
-                  {isArActive ? 'On' : 'Off'}
-                </span>
-              )}
-            </button>
-
-            {/* Augmented Reality Spatial Hub & Platform Settings */}
-            <div className="relative shrink-0">
-              <button
-                ref={arHubBtnRef}
-                type="button"
-                onClick={() => {
-                  setOrbitColorsOpen(false);
-                  setVrEnvOpen(false);
-                  setArHubOpen((o) => !o);
-                }}
-                aria-expanded={arHubOpen}
-                aria-haspopup="dialog"
-                title={`Augmented Reality Spatial settings — Google Android XR, Meta Quest & Apple visionOS (${activeArScalePreset.label})`}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                  isArActive || arHubOpen
-                    ? 'bg-emerald-500/18 border-emerald-400/60 text-emerald-100'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                }`}
-              >
-                <Box className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                <span>AR Spatial</span>
-                <ChevronUp
-                  className={`w-3 h-3 text-slate-400 transition-transform ${
-                    arHubOpen ? '' : 'rotate-180'
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-
-            {/* VR Celestial Office Background Environment Selector */}
-            <div className="relative shrink-0">
-              <button
-                ref={vrEnvBtnRef}
-                type="button"
-                onClick={() => {
-                  setOrbitColorsOpen(false);
-                  setArHubOpen(false);
-                  setVrEnvOpen((o) => !o);
-                }}
-                aria-expanded={vrEnvOpen}
-                aria-haspopup="dialog"
-                title={`Choose VR Celestial Office background environment (${activeVrEnvPreset.name} · Shift+V to cycle)`}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
-                  vrEnvironment !== 'deep-space' || vrEnvOpen
-                    ? 'bg-violet-500/18 border-violet-400/60 text-violet-100'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                }`}
-              >
-                <span
-                  className="w-2 h-2 rounded-sm shrink-0"
-                  style={{ backgroundColor: activeVrEnvPreset.accentHex }}
-                  aria-hidden="true"
-                />
-                <span>VR Office</span>
-                <span className="hidden md:inline font-mono-tabular text-[10px] text-violet-200/90">
-                  {activeVrEnvPreset.shortLabel}
-                </span>
-                <ChevronUp
-                  className={`w-3 h-3 text-slate-400 transition-transform ${
-                    vrEnvOpen ? '' : 'rotate-180'
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
-          </DockScrollRow>
 
         {/* Row 2: Time-Scale Playback & Layer Visibility Controls */}
         <div className="flex flex-wrap hud-short-dock-strip items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">

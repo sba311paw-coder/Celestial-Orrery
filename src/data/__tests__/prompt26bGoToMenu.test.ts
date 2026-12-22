@@ -46,7 +46,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
 
     // Every button inside the bar is at least 44 x 44 px
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(2);
+    expect(barButtons.length).toBe(3);
     for (const btn of barButtons) {
       const minH = btn.match(/min-h-\[(\d+)px\]/);
       const minW = btn.match(/min-w-\[(\d+)px\]/);
@@ -66,30 +66,33 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     // Play/Pause button
     expect(barMarkup).toContain('onClick={onTogglePlay}');
     expect(barMarkup).toContain('aria-label={isPlaying ?');
-    expect(barMarkup).toContain('min-[390px]:inline');
     expect(barMarkup).toContain("isPlaying ? 'Pause' : 'Play'");
 
-    // Go to menu trigger
+    // Go to menu trigger (constant label; pulsing icon + sr-only live region during transit)
     expect(barMarkup).toContain('aria-haspopup="menu"');
-    expect(barMarkup).toContain('aria-expanded={open}');
+    expect(barMarkup).toContain('aria-expanded={isGoToOpen}');
     expect(barMarkup).toContain('aria-controls={GO_TO_MENU_ID}');
-    expect(barMarkup).toContain("fastTravelTransit ? 'Traveling...' : 'Go to'");
+    expect(barMarkup).toContain('>Go to<');
+    expect(barMarkup).toContain('animate-pulse');
 
-    // No placeholder buttons added for 26c-26e
-    for (const label of ['>Time<', '>View<', '>Layers<', '>Look<']) {
+    // View menu trigger added in 26c; no placeholder buttons for 26d-26e
+    expect(barMarkup).toContain('aria-controls={VIEW_MENU_ID}');
+    for (const label of ['>Time<', '>Layers<', '>Look<']) {
       expect(barMarkup).not.toContain(label);
     }
 
-    // Accessibility, bottom sheet / popover, tap-outside guard, and Travel settings disclosure
+    // Accessibility, bottom sheet / popover, tap-outside guard (shared DockMenuPanel), and Travel settings disclosure
+    const panelSrc = readProjectFile('src/components/DockMenuPanel.tsx');
+    expect(menuBarSrc).toContain('DockMenuPanel');
     expect(menuBarSrc).toContain('role="menu"');
-    expect(menuBarSrc).toContain('isTrueTapOutside');
+    expect(panelSrc).toContain('isTrueTapOutside');
     expect(menuBarSrc).toContain('This system');
     expect(menuBarSrc).toContain('Other star systems');
     expect(menuBarSrc).toContain('Beyond');
     expect(menuBarSrc).toContain('Travel settings');
-    expect(menuBarSrc).toContain('max-h-[70dvh]');
-    expect(menuBarSrc).toContain('w-[320px] max-h-[60dvh]');
-    expect(menuBarSrc).toContain('env(safe-area-inset-bottom, 0px)');
+    expect(panelSrc).toContain('max-h-[70dvh]');
+    expect(panelSrc).toContain('w-[320px] ${popoverMaxHeightClassName}');
+    expect(panelSrc).toContain('env(safe-area-inset-bottom, 0px)');
 
     // Reduced motion fades instead of sliding
     const cssSrc = readProjectFile('src/index.css');
@@ -195,7 +198,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(DOCK_MENU_BAR_SIZING.gapPx).toBeGreaterThanOrEqual(8);
   });
 
-  it('(fix a) camera perspective segmented control is not absolutely positioned and sits on its own row below DockMenuBar', () => {
+  it('(fix a) camera perspective control is inside the View menu (never overlapping DockMenuBar)', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     const panelIdx = dockSrc.indexOf('id="bottom-control-dock-panel"');
     const row2Idx = dockSrc.indexOf('Row 2: Time-Scale Playback');
@@ -203,44 +206,17 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(row2Idx).toBeGreaterThan(panelIdx);
 
     const upperDock = dockSrc.slice(panelIdx, row2Idx);
-    const menuBarIdx = upperDock.indexOf('<DockMenuBar');
-    const camLabelIdx = upperDock.indexOf('aria-label="Camera perspective"');
-    expect(menuBarIdx).toBeGreaterThan(0);
-    expect(camLabelIdx).toBeGreaterThan(menuBarIdx);
-
-    // Must not share an lg:flex-row wrapper or negative margin / grid-cell overlay
-    const between = upperDock.slice(0, camLabelIdx);
-    expect(between).not.toContain('lg:flex-row');
-    expect(between).not.toContain('absolute');
-    expect(between).not.toContain('grid-cols-');
-    expect(between).not.toContain('-mt-');
-    expect(between).not.toContain('-ml-');
-
-    // DockMenuBar is a direct standalone element before its own closing "/>" and the camera DockScrollRow starts after it
-    const menuBarCloseIdx = upperDock.indexOf('/>', menuBarIdx);
-    const camScrollRowIdx = upperDock.indexOf('<DockScrollRow', menuBarCloseIdx);
-    expect(menuBarCloseIdx).toBeGreaterThan(menuBarIdx);
-    expect(camScrollRowIdx).toBeGreaterThan(menuBarCloseIdx);
-    expect(camScrollRowIdx).toBeLessThan(camLabelIdx);
-
-    // Camera DockScrollRow must be full-width and self-scrolling (not lg:overflow-visible or shrink-0 pushing siblings)
-    const camRowOpenTag = upperDock.slice(
-      camScrollRowIdx,
-      upperDock.indexOf('>', camScrollRowIdx) + 1
-    );
-    expect(camRowOpenTag).toContain('w-full');
-    expect(camRowOpenTag).toContain('overflow-x-auto');
-    expect(camRowOpenTag).not.toContain('lg:overflow-visible');
-    expect(camRowOpenTag).not.toContain('absolute');
-
-    // Camera perspective group itself must not be absolutely positioned
-    const camGroupStart = upperDock.lastIndexOf('<div', camLabelIdx);
-    const camGroupTag = upperDock.slice(camGroupStart, upperDock.indexOf('>', camGroupStart) + 1);
-    expect(camGroupTag).not.toContain('absolute');
-    expect(camGroupTag).not.toContain('fixed');
+    expect(upperDock).toContain('<DockMenuBar');
+    expect(upperDock).not.toContain('aria-label="Camera perspective"');
+    expect(upperDock).not.toContain('<DockScrollRow');
+    expect(upperDock).not.toContain('lg:flex-row');
+    expect(upperDock).not.toContain('absolute');
+    expect(upperDock).not.toContain('grid-cols-');
+    expect(upperDock).not.toContain('-mt-');
+    expect(upperDock).not.toContain('-ml-');
   });
 
-  it('(fix b) Go to button keeps a fixed min-width fitting both "Go to" and "Traveling..." with zero transit width change', () => {
+  it('(fix b) Go to button keeps constant "Go to" label and fixed width with zero transit width change', () => {
     const menuBarSrc = readProjectFile('src/components/DockMenuBar.tsx');
     const barIdx = menuBarSrc.indexOf('data-testid="dock-menu-bar"');
     const barStart = menuBarSrc.lastIndexOf('<div', barIdx);
@@ -252,13 +228,15 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(barOpenTag).toContain('shrink-0');
     expect(barOpenTag).toContain('w-full');
 
-    // Go to button has a fixed min-w that fits "Traveling..."
+    // Go to button keeps constant "Go to" text (never swaps to "Traveling...")
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
     const goToBtn = barButtons.find((btn) => btn.includes('aria-controls={GO_TO_MENU_ID}'));
     expect(goToBtn).toBeDefined();
+    expect(goToBtn).toContain('>Go to<');
+    expect(goToBtn).not.toContain('Traveling...');
     const minWMatch = goToBtn!.match(/min-w-\[(\d+)px\]/);
     expect(minWMatch).not.toBeNull();
-    expect(Number(minWMatch![1])).toBeGreaterThanOrEqual(132);
+    expect(Number(minWMatch![1])).toBeGreaterThanOrEqual(44);
     expect(DOCK_MENU_BAR_SIZING.goToWidthPx).toBe(DOCK_MENU_BAR_SIZING.goToTravelingWidthPx);
     expect(estimateDockMenuBarWidthPx({ viewportWidthPx: 360, isTraveling: false })).toBe(
       estimateDockMenuBarWidthPx({ viewportWidthPx: 360, isTraveling: true })
