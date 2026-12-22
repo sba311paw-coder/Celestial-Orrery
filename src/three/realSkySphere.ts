@@ -16,6 +16,27 @@ export const ESO_MILKY_WAY_SOURCE_PAGE =
 
 export const REAL_SKY_SPHERE_RADIUS = 450;
 
+export const LOCAL_SKY_IMAGE_2048_FILE = 'textures/eso-milky-way-2048.jpg';
+export const LOCAL_SKY_IMAGE_4096_FILE = 'textures/eso-milky-way-4096.jpg';
+
+/**
+ * Picks the bundled local ESO Milky Way sky image URL using `import.meta.env.BASE_URL`
+ * (no `/api/` proxy, no absolute `https://` URL) so it loads cleanly on web and inside
+ * the Capacitor iOS app bundle.
+ */
+export function pickSkyImageUrl(maxWidthPx: number): string {
+  const rawBase =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env &&
+    typeof import.meta.env.BASE_URL === 'string'
+      ? import.meta.env.BASE_URL
+      : '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const file =
+    maxWidthPx <= 2048 ? LOCAL_SKY_IMAGE_2048_FILE : LOCAL_SKY_IMAGE_4096_FILE;
+  return `${base}${file}`;
+}
+
 /**
  * Builds the safe same-origin proxy URL for an allowlisted external space image.
  */
@@ -164,7 +185,8 @@ export const RealSkySphereShader = {
 
 /**
  * Builds the real ESO Milky Way equirectangular sky sphere (`eso0932a`).
- * Loads lazily after initial paint through `/api/space-image` while the procedural
+ * Loads lazily after initial paint from the bundled local `/textures/eso-milky-way-*.jpg`
+ * panorama (falling back to `/api/space-image` if unavailable) while the procedural
  * `buildStarfield` provides instant stars at frame 0 and offline fallback.
  */
 export function buildRealSkySphere(
@@ -258,9 +280,15 @@ export function buildRealSkySphere(
     if (loadRequested || loadFailed || disposed || typeof Image === 'undefined') return;
     loadRequested = true;
 
-    const loadImageUrl = (rawUrl: string, onFail?: () => void) => {
+    const loadImageUrl = (
+      srcUrl: string,
+      useCrossOrigin: boolean,
+      onFail?: () => void
+    ) => {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      if (useCrossOrigin) {
+        img.crossOrigin = 'anonymous';
+      }
       img.decoding = 'async';
       img.onload = () => {
         if (disposed) return;
@@ -280,15 +308,24 @@ export function buildRealSkySphere(
           onFail();
         } else {
           loadFailed = true;
+          console.warn(
+            '[Sky] Could not load ESO Milky Way panorama from local bundle or fallback sources; keeping procedural stars.'
+          );
         }
       };
-      img.src = buildSpaceImageProxyUrl(rawUrl);
+      img.src = srcUrl;
     };
 
-    // Always use the publication JPEG (6000x3000) and downscale to 2048px on mobile
-    // before GPU upload; fall back to screen JPEG if publication JPEG fails.
-    loadImageUrl(ESO_MILKY_WAY_PUB_URL, () => {
-      loadImageUrl(ESO_MILKY_WAY_SCREEN_URL);
+    const localUrl = pickSkyImageUrl(getMaxPlanetTextureWidth(maxWebGlTextureSize));
+    const proxiedPubUrl = buildSpaceImageProxyUrl(ESO_MILKY_WAY_PUB_URL);
+    const proxiedScreenUrl = buildSpaceImageProxyUrl(ESO_MILKY_WAY_SCREEN_URL);
+
+    // Load bundled local sky first (same-origin on web, bundled in iOS Capacitor
+    // with no CORS requirement), then fall back to proxied ESO publication & screen JPEGs.
+    loadImageUrl(localUrl, false, () => {
+      loadImageUrl(proxiedPubUrl, true, () => {
+        loadImageUrl(proxiedScreenUrl, true);
+      });
     });
   };
 

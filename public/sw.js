@@ -91,7 +91,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
 
   // Cache-first runtime caching (max 40 entries, never precached) for self-hosted
-  // NASA 3D models, planet maps, Draco decoders, and optional planetary textures.
+  // NASA 3D models, planet maps, Draco decoders, optional planetary textures, and
+  // the local ESO Milky Way sky maps (/textures/eso-milky-way-2048.jpg & -4096.jpg).
   if (url.pathname.startsWith('/nasa/') || url.pathname.startsWith('/textures/')) {
     event.respondWith(
       caches.open(NASA_MEDIA_CACHE_NAME).then((cache) =>
