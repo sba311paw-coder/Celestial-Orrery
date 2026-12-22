@@ -1,12 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  ArrowRight,
   BarChart3,
   Box,
   Check,
   ChevronUp,
-  Compass,
   Download,
   FlaskConical,
   Gauge,
@@ -18,25 +16,17 @@ import {
   Orbit,
   Palette,
   Pause,
-  Play,
   QrCode,
   RotateCcw,
   Scan,
-  Search,
   SlidersHorizontal,
   Sparkles,
   Sun,
   TrendingUp,
   X,
 } from 'lucide-react';
-import {
-  buildFastTravelDestinations,
-  buildFastTravelSystemDestinations,
-  FastTravelTransitState,
-  filterFastTravelDestinations,
-  formatFastTravelDistanceAU,
-  formatFastTravelPeriod,
-} from '../data/fastTravel';
+import { FastTravelTransitState } from '../data/fastTravel';
+import { DockMenuBar } from './DockMenuBar';
 import {
   CAMERA_EASING_PRESETS,
   computeCriticalSpringDamping,
@@ -107,7 +97,6 @@ import {
 } from '../data/vrEnvironments';
 import {
   buildActivePlanetOrbitColorTooltipSpec,
-  buildBodyColorTooltipSpec,
   buildLightingPresetTooltipSpec,
   buildOrbitSwatchTooltipSpec,
   buildStarGlowTooltipSpec,
@@ -289,11 +278,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   dockWrapMeasureRef,
   dockTabMeasureRef,
 }) => {
-  const [fastTravelOpen, setFastTravelOpen] = useState(false);
-  const [fastTravelScope, setFastTravelScope] = useState<'current' | 'all'>('current');
-  const [fastTravelQuery, setFastTravelQuery] = useState('');
-  const fastTravelPopoverRef = useRef<HTMLDivElement | null>(null);
-  const fastTravelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [goToMenuOpen, setGoToMenuOpen] = useState(false);
 
   const [orbitColorsOpen, setOrbitColorsOpen] = useState(false);
   const [orbitPathCopied, setOrbitPathCopied] = useState(false);
@@ -455,7 +440,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   useEffect(() => {
     if (dockCollapsed) {
-      setFastTravelOpen(false);
       setOrbitColorsOpen(false);
       setVrEnvOpen(false);
       setArHubOpen(false);
@@ -606,34 +590,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   }, [vrEnvOpen]);
 
   useEffect(() => {
-    if (!fastTravelOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !fastTravelPopoverRef.current?.contains(target) &&
-        !fastTravelBtnRef.current?.contains(target)
-      ) {
-        setFastTravelOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setFastTravelOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [fastTravelOpen]);
-
-  useEffect(() => {
     if (!orbitColorsOpen) return;
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node | null;
@@ -661,30 +617,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     };
   }, [orbitColorsOpen]);
 
-  const fastTravelDestinations = useMemo(
-    () => buildFastTravelDestinations(systems, system.id, fastTravelScope),
-    [systems, system.id, fastTravelScope]
-  );
-
-  const fastTravelSystems = useMemo(
-    () => buildFastTravelSystemDestinations(systems, system.id),
-    [systems, system.id]
-  );
-
-  const visibleFastTravelSystems = useMemo(() => {
-    const q = fastTravelQuery.trim().toLowerCase();
-    if (!q) return fastTravelSystems;
-    return fastTravelSystems.filter((sysDest) =>
-      `${sysDest.systemName} ${sysDest.systemShortLabel} ${sysDest.spectralOrClass}`
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [fastTravelSystems, fastTravelQuery]);
-
-  const visibleFastTravelDestinations = useMemo(
-    () => filterFastTravelDestinations(fastTravelDestinations, fastTravelQuery),
-    [fastTravelDestinations, fastTravelQuery]
-  );
   const {
     showOrbits,
     showCircularOrbits,
@@ -838,7 +770,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     onChangeTimeScale(-timeScaleDaysPerSec);
   };
 
-  const bodies = [system.star, ...system.planets];
+
   const activeStarGlow = useMemo(
     () => computeSpectralStarGlowPalette(system.star.spectralOrClass, system.starTempK),
     [system.star.spectralOrClass, system.starTempK]
@@ -1362,367 +1294,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   })}
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Fast Travel Destination Picker Popover (unclipped above the dock) */}
-      {fastTravelOpen && !dockCollapsed && (
-        <div className="flex justify-start mb-2 px-0.5">
-          <div
-            ref={fastTravelPopoverRef}
-            role="dialog"
-            aria-label="Fast Travel destination selector"
-            className="pointer-events-auto w-[min(368px,calc(100vw-1.5rem))] rounded-xl border border-sky-400/50 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
-          >
-            {/* Popover Header */}
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
-              <div className="flex items-center gap-2 min-w-0">
-                <Navigation className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <h3 className="font-display text-xs font-semibold text-white truncate">
-                    Fast Travel
-                  </h3>
-                  <p className="text-[10px] text-slate-400 truncate">
-                    Select a planet to animate camera &amp; center frame
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFastTravelOpen(false)}
-                aria-label="Close Fast Travel menu"
-                className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Scope Toggle + Quick Filter */}
-            <div className="px-3 py-2 space-y-2 border-b border-slate-800/80 bg-[#070b14]">
-              <div
-                role="group"
-                aria-label="Fast Travel destination scope"
-                className="flex items-center gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#0a0f1c]"
-              >
-                <button
-                  type="button"
-                  aria-pressed={fastTravelScope === 'current'}
-                  onClick={() => setFastTravelScope('current')}
-                  className={`flex-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    fastTravelScope === 'current'
-                      ? 'bg-sky-500/20 text-sky-100 border border-sky-400/55'
-                      : 'text-slate-400 border border-transparent hover:text-slate-200'
-                  }`}
-                >
-                  {system.shortLabel} ({system.planets.length})
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={fastTravelScope === 'all'}
-                  onClick={() => setFastTravelScope('all')}
-                  className={`flex-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    fastTravelScope === 'all'
-                      ? 'bg-sky-500/20 text-sky-100 border border-sky-400/55'
-                      : 'text-slate-400 border border-transparent hover:text-slate-200'
-                  }`}
-                >
-                  All Systems ({systems.reduce((sum, s) => sum + s.planets.length, 0)})
-                </button>
-              </div>
-
-              {fastTravelScope === 'all' && (
-                <div className="relative">
-                  <Search
-                    className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="text"
-                    value={fastTravelQuery}
-                    onChange={(e) => setFastTravelQuery(e.target.value)}
-                    placeholder="Filter planet or star system..."
-                    aria-label="Filter destination planets"
-                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400/65"
-                  />
-                  {fastTravelQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setFastTravelQuery('')}
-                      aria-label="Clear planet filter"
-                      className="inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Camera Trajectory Easing Curve & Particle Effects */}
-              <div className="pt-1.5 border-t border-slate-800/70 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <svg
-                      width="48"
-                      height="20"
-                      viewBox="0 0 48 20"
-                      aria-hidden="true"
-                      className="shrink-0 rounded border border-slate-800/90 bg-[#050811]"
-                    >
-                      <line
-                        x1="2"
-                        y1="5"
-                        x2="46"
-                        y2="5"
-                        stroke="rgba(148,163,184,0.18)"
-                        strokeWidth="0.8"
-                        strokeDasharray="1.5 2"
-                      />
-                      <line
-                        x1="2"
-                        y1="18"
-                        x2="46"
-                        y2="5"
-                        stroke="rgba(148,163,184,0.22)"
-                        strokeWidth="1"
-                        strokeDasharray="2 2"
-                      />
-                      <path
-                        d={activeEasingSparklinePath}
-                        fill="none"
-                        stroke={activeEasingPreset.accentHex}
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[10px] font-medium text-slate-200 truncate">
-                          Easing · {isCameraSpringCustomized ? 'Custom Spring' : activeEasingPreset.label}
-                        </span>
-                        {effectiveCameraSpring.usePhysicsIntegrator && (
-                          <span className="font-mono-tabular text-[9px] text-emerald-300/90 shrink-0">
-                            ζ {activeEasingSpringMetrics.dampingRatio.toFixed(2)} · k{' '}
-                            {Math.round(effectiveCameraSpring.stiffness)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[9px] text-slate-500 truncate">
-                        {isCameraSpringCustomized
-                          ? `k ${Math.round(effectiveCameraSpring.stiffness)} · c ${effectiveCameraSpring.damping.toFixed(1)} · ${springRegimeMeta.label}`
-                          : activeEasingPreset.description}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFastTravelOpen(false);
-                        setCameraSpringOpen(true);
-                      }}
-                      title="Open spring stiffness and damping sliders"
-                      className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
-                        isCameraSpringCustomized
-                          ? 'border-emerald-400/55 bg-emerald-500/18 text-emerald-100'
-                          : 'border-slate-800 bg-[#0a0f1c] text-slate-300 hover:text-white hover:border-slate-600'
-                      }`}
-                    >
-                      <SlidersHorizontal className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>Tune</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={showTrajectoryParticles}
-                      onClick={() => onToggleSetting('showTrajectoryParticles')}
-                      title="Toggle camera trajectory stardust & velocity filaments during flights"
-                      className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
-                        showTrajectoryParticles
-                          ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
-                          : 'border-slate-800 bg-[#0a0f1c] text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>{showTrajectoryParticles ? 'On' : 'Off'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Camera transition easing curve"
-                  className="grid grid-cols-3 gap-1"
-                >
-                  {CAMERA_EASING_PRESETS.map((preset) => {
-                    const active = preset.id === cameraEasingCurve && !isCameraSpringCustomized;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          onUpdateSettings({
-                            cameraEasingCurve: preset.id,
-                            cameraSpringStiffness: null,
-                            cameraSpringDamping: null,
-                          })
-                        }
-                        title={`${preset.label}: ${preset.description}`}
-                        className={`px-1.5 py-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer truncate border ${
-                          active
-                            ? 'bg-sky-500/20 text-white border-sky-400/60'
-                            : 'bg-[#0a0f1c] text-slate-400 border-slate-800/90 hover:text-slate-200 hover:border-slate-700'
-                        }`}
-                      >
-                        {preset.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Destination List (Star Systems + Planets) */}
-            <div className="max-h-[260px] sm:max-h-[300px] overflow-y-auto orrery-scroll divide-y divide-slate-800/70">
-              {fastTravelScope === 'all' && visibleFastTravelSystems.length > 0 && (
-                <div className="px-3 py-2 bg-[#070c16]/90 space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                    <span>Star Systems · Interstellar Jump</span>
-                    <span className="font-mono-tabular text-slate-500">
-                      {visibleFastTravelSystems.length}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 gap-1">
-                    {visibleFastTravelSystems.map((sysDest) => (
-                      <button
-                        key={sysDest.systemId}
-                        type="button"
-                        onClick={() => {
-                          setFastTravelOpen(false);
-                          setFastTravelQuery('');
-                          onFastTravel(sysDest.systemId, null);
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer group ${
-                          sysDest.isActiveSystem
-                            ? 'border-sky-400/45 bg-sky-500/12 text-white'
-                            : 'border-slate-800/90 bg-[#0b1222] hover:border-sky-400/50 hover:bg-sky-500/12 text-slate-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/25"
-                            style={{ backgroundColor: sysDest.starColorHex }}
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-xs font-semibold text-white truncate">
-                                {sysDest.systemName}
-                              </span>
-                              {sysDest.isActiveSystem && (
-                                <span className="font-mono-tabular text-[9px] text-sky-300 shrink-0">
-                                  Current
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-slate-400 truncate">
-                              {sysDest.spectralOrClass} · {sysDest.planetCount} planets
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0 font-mono-tabular">
-                          <span className="text-[11px] font-medium text-sky-300">
-                            {sysDest.isActiveSystem
-                              ? 'Overview'
-                              : formatLightYears(sysDest.distanceFromActiveLy)}
-                          </span>
-                          <ArrowRight
-                            className="w-3.5 h-3.5 text-slate-600 group-hover:text-sky-300 transition-colors"
-                            aria-hidden="true"
-                          />
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {visibleFastTravelDestinations.length === 0 ? (
-                visibleFastTravelSystems.length === 0 ? (
-                  <div className="px-4 py-6 text-center text-xs text-slate-400">
-                    No destination systems or planets match "{fastTravelQuery}".
-                  </div>
-                ) : null
-              ) : (
-                visibleFastTravelDestinations.map((dest) => {
-                  const isCurrentFocus =
-                    dest.systemId === system.id && focusedBodyId === dest.planetId;
-                  return (
-                    <button
-                      key={dest.key}
-                      type="button"
-                      onClick={() => {
-                        setFastTravelOpen(false);
-                        setFastTravelQuery('');
-                        onFastTravel(dest.systemId, dest.planetId);
-                      }}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2 text-left transition-colors cursor-pointer group ${
-                        isCurrentFocus
-                          ? 'bg-sky-500/15 text-white'
-                          : 'hover:bg-slate-800/65 text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
-                          style={{ backgroundColor: dest.swatchColor }}
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-xs font-semibold text-white truncate">
-                              {dest.planetName}
-                            </span>
-                            {dest.isHabitableZone && (
-                              <span className="font-mono-tabular text-[9px] font-semibold text-emerald-300 shrink-0">
-                                HZ
-                              </span>
-                            )}
-                            {isCurrentFocus && (
-                              <span className="font-mono-tabular text-[9px] text-sky-300 shrink-0">
-                                Focused
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate">
-                            {fastTravelScope === 'all' && (
-                              <span className="text-slate-300 font-medium">
-                                {dest.systemShortLabel} ·{' '}
-                              </span>
-                            )}
-                            <span>{dest.planetType}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right font-mono-tabular">
-                          <div className="text-[11px] font-medium text-sky-300">
-                            {formatFastTravelDistanceAU(dest.semiMajorAxisAU)}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            {formatFastTravelPeriod(dest.orbitalPeriodDays)}
-                          </div>
-                        </div>
-                        <ArrowRight
-                          className="w-3.5 h-3.5 text-slate-600 group-hover:text-sky-300 transition-colors shrink-0"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    </button>
-                  );
-                })
-              )}
             </div>
           </div>
         </div>
@@ -2611,7 +2182,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       )}
 
       {/* Active Fast Travel Camera Transit Indicator */}
-      {fastTravelTransit && !fastTravelOpen && (
+      {fastTravelTransit && !goToMenuOpen && (
         <div className="flex justify-center mb-1.5 px-2">
           <div
             role="status"
@@ -2723,128 +2294,53 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
       >
-        {/* Row 1: Body Quick-Focus Strip + Camera View Selector */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
-          <DockScrollRow className="flex items-center gap-1.5 overflow-x-auto orrery-scroll pb-0.5 w-full lg:w-auto lg:flex-1 min-w-0">
-            <button
-              type="button"
-              onClick={onResetOverview}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                focusedBodyId === null
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50'
-                  : 'bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-slate-700 hover:text-white'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-              <span>Overview</span>
-            </button>
+        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to) */}
+        <DockMenuBar
+          system={system}
+          systems={systems}
+          focusedBodyId={focusedBodyId}
+          galaxyView={galaxyView}
+          isPlaying={isPlaying}
+          onTogglePlay={onTogglePlay}
+          onResetOverview={onResetOverview}
+          onFocusSun={onFocusSun}
+          onSelectBody={onSelectBody}
+          onFastTravel={onFastTravel}
+          onToggleGalaxyView={() => onToggleSetting('galaxyView')}
+          fastTravelTransit={fastTravelTransit}
+          discoveryMode={discoveryMode}
+          discoveryMatchIds={discoveryMatchIds}
+          dockCollapsed={dockCollapsed}
+          cameraEasingCurve={cameraEasingCurve}
+          isCameraSpringCustomized={isCameraSpringCustomized}
+          activeEasingPreset={activeEasingPreset}
+          effectiveCameraSpring={effectiveCameraSpring}
+          activeEasingSpringMetrics={activeEasingSpringMetrics}
+          activeEasingSparklinePath={activeEasingSparklinePath}
+          springRegimeLabel={springRegimeMeta.label}
+          showTrajectoryParticles={showTrajectoryParticles}
+          onToggleTrajectoryParticles={() => onToggleSetting('showTrajectoryParticles')}
+          onSelectEasingPreset={(presetId) =>
+            onUpdateSettings({
+              cameraEasingCurve: presetId,
+              cameraSpringStiffness: null,
+              cameraSpringDamping: null,
+            })
+          }
+          onOpenCameraSpring={() => setCameraSpringOpen(true)}
+          onBeforeOpenMenu={() => {
+            setOrbitColorsOpen(false);
+            setCameraSpringOpen(false);
+            setVrEnvOpen(false);
+            setArHubOpen(false);
+            setSpeedPresetsOpen(false);
+            setLightingFineTuneOpen(false);
+          }}
+          onMenuOpenChange={setGoToMenuOpen}
+        />
 
-            <button
-              type="button"
-              onClick={() => {
-                if (onFocusSun) {
-                  onFocusSun();
-                } else {
-                  onSelectBody(system.star.id);
-                }
-              }}
-              title="Focus camera directly on the Sun (Sol)"
-              aria-label="Focus camera on the Sun"
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                system.id === 'solar' &&
-                focusedBodyId === 'sol' &&
-                !displaySettings.galaxyView &&
-                !displaySettings.starClusterView
-                  ? 'bg-amber-500/22 text-amber-100 border border-amber-400/65'
-                  : 'bg-amber-500/10 text-amber-200 border border-amber-500/35 hover:bg-amber-500/20 hover:border-amber-400/55'
-              }`}
-            >
-              <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-              <span>Focus Sun</span>
-            </button>
-
-            <button
-              ref={fastTravelBtnRef}
-              type="button"
-              aria-expanded={fastTravelOpen}
-              aria-haspopup="dialog"
-              onClick={() => {
-                setOrbitColorsOpen(false);
-                setCameraSpringOpen(false);
-                setFastTravelOpen((open) => !open);
-              }}
-              title="Fast Travel to a destination planet with smooth centered camera transition"
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
-                fastTravelOpen || fastTravelTransit
-                  ? 'bg-sky-500/22 text-sky-100 border border-sky-400/60'
-                  : 'bg-sky-500/10 text-sky-200 border border-sky-500/35 hover:bg-sky-500/20 hover:border-sky-400/55'
-              }`}
-            >
-              <Navigation className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-              <span>{fastTravelTransit ? 'Traveling...' : 'Fast Travel'}</span>
-            </button>
-
-            <div className="w-px h-4 bg-slate-800 shrink-0 mx-0.5" />
-
-            {bodies.map((body) => {
-              const active = focusedBodyId === body.id;
-              const matchTier = discoveryMode ? discoveryMatchIds?.[body.id] : undefined;
-              const isDimmed = discoveryMode && body.kind !== 'star' && !matchTier && !active;
-              const orbitHex =
-                body.kind === 'star'
-                  ? body.swatchColor
-                  : resolveOrbitColorHex(body, orbitColors);
-              const bodyTooltipSpec = buildBodyColorTooltipSpec(
-                body,
-                orbitHex,
-                body.kind === 'star' ? system.starTempK : undefined
-              );
-              const bodyBtnClass = active
-                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/60'
-                : matchTier === 'earth-like'
-                  ? 'bg-emerald-500/15 text-emerald-100 border border-emerald-400/60 hover:bg-emerald-500/25'
-                  : matchTier === 'hz-exomoon'
-                    ? 'bg-sky-500/15 text-sky-100 border border-sky-400/55 hover:bg-sky-500/25'
-                    : matchTier === 'hz-edge'
-                      ? 'bg-amber-500/15 text-amber-100 border border-amber-400/55 hover:bg-amber-500/25'
-                      : isDimmed
-                        ? 'bg-slate-900/50 text-slate-400 border border-slate-800/70 opacity-45 hover:opacity-90 hover:text-white'
-                        : 'bg-slate-900/70 text-slate-300 border border-slate-800/80 hover:border-slate-700 hover:text-white';
-              return (
-                <ColorTooltip key={body.id} spec={bodyTooltipSpec} placement="top" delayMs={140}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectBody(body.id)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${bodyBtnClass}`}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: body.swatchColor }}
-                    />
-                    <span>{body.name.replace('TRAPPIST-1 ', 'T1-').replace('Kepler-186 ', 'K186-').replace('55 Cancri ', '55 Cnc ')}</span>
-                    {matchTier && (
-                      <span
-                        className={`font-mono-tabular text-[10px] ${
-                          matchTier === 'earth-like'
-                            ? 'text-emerald-300'
-                            : matchTier === 'hz-exomoon'
-                              ? 'text-sky-300'
-                              : 'text-amber-300'
-                        }`}
-                      >
-                        HZ
-                      </span>
-                    )}
-                  </button>
-                </ColorTooltip>
-              );
-            })}
-          </DockScrollRow>
-
-          <div className="hidden lg:block w-px h-5 bg-slate-800 shrink-0" />
-
-          {/* Camera Perspective Selector + Immersive WebXR VR Mode Toggle */}
-          <DockScrollRow className="flex items-center gap-1.5 overflow-x-auto lg:overflow-visible orrery-scroll w-full lg:w-auto min-w-0 pb-0.5 lg:pb-0 shrink-0 flex-nowrap">
+        {/* Camera Perspective Selector + Immersive WebXR VR/AR Controls (own row below DockMenuBar) */}
+        <DockScrollRow className="flex items-center gap-1.5 overflow-x-auto orrery-scroll w-full min-w-0 pt-1.5 border-t border-slate-800/80 pb-0.5 flex-nowrap">
             <div
               role="group"
               aria-label="Camera perspective"
@@ -2875,7 +2371,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               aria-expanded={cameraSpringOpen}
               aria-haspopup="dialog"
               onClick={() => {
-                setFastTravelOpen(false);
                 setOrbitColorsOpen(false);
                 setLightingFineTuneOpen(false);
                 setCameraSpringOpen((open) => !open);
@@ -3044,7 +2539,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 ref={arHubBtnRef}
                 type="button"
                 onClick={() => {
-                  setFastTravelOpen(false);
                   setOrbitColorsOpen(false);
                   setVrEnvOpen(false);
                   setArHubOpen((o) => !o);
@@ -3075,7 +2569,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 ref={vrEnvBtnRef}
                 type="button"
                 onClick={() => {
-                  setFastTravelOpen(false);
                   setOrbitColorsOpen(false);
                   setArHubOpen(false);
                   setVrEnvOpen((o) => !o);
@@ -3107,21 +2600,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               </button>
             </div>
           </DockScrollRow>
-        </div>
 
         {/* Row 2: Time-Scale Playback & Layer Visibility Controls */}
         <div className="flex flex-wrap hud-short-dock-strip items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
           {/* Playback & Speed Group */}
           <DockScrollRow className="flex items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 shrink-0 pb-0.5 sm:pb-0">
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              title={isPlaying ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
-              className="flex items-center justify-center w-8 h-8 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-medium transition-colors shrink-0 cursor-pointer"
-            >
-              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-            </button>
-
             <button
               type="button"
               onClick={handleFlipDirection}
@@ -3232,7 +2715,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               aria-expanded={speedPresetsOpen}
               aria-haspopup="dialog"
               onClick={() => {
-                setFastTravelOpen(false);
                 setOrbitColorsOpen(false);
                 setVrEnvOpen(false);
                 setArHubOpen(false);
@@ -3387,7 +2869,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               aria-expanded={orbitColorsOpen}
               aria-haspopup="dialog"
               onClick={() => {
-                setFastTravelOpen(false);
                 setOrbitColorsOpen((open) => !open);
               }}
               title="Customize planetary orbital path and trail colors"
@@ -3412,7 +2893,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 aria-expanded={customBodiesOpen}
                 aria-haspopup="dialog"
                 onClick={() => {
-                  setFastTravelOpen(false);
                   setOrbitColorsOpen(false);
                   onToggleCustomBodies();
                 }}
@@ -3574,7 +3054,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 aria-expanded={lightingFineTuneOpen}
                 aria-haspopup="dialog"
                 onClick={() => {
-                  setFastTravelOpen(false);
                   setOrbitColorsOpen(false);
                   setVrEnvOpen(false);
                   setArHubOpen(false);
