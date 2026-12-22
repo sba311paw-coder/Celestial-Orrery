@@ -91,3 +91,31 @@ export function computePhoneLayout(input: PhoneLayoutInput): PhoneLayoutResult {
     meetsMinClear3d: clear3dFraction >= PHONE_MIN_CLEAR_3D_FRACTION,
   };
 }
+
+export interface SheetHeightInput {
+  contentPx: number;
+  headerPx: number;
+  minPx: number;
+  maxPx: number;
+}
+
+/**
+ * Fits a phone bottom sheet to its measured content height while staying
+ * clamped between `minPx` and `maxPx` (so short cards like Sol System end
+ * right after their last row with no empty space underneath).
+ */
+export function computeSheetHeightPx({
+  contentPx,
+  headerPx,
+  minPx,
+  maxPx,
+}: SheetHeightInput): number {
+  const safeMax = Number.isFinite(maxPx) ? Math.max(0, Math.round(maxPx)) : 0;
+  const safeMin = Number.isFinite(minPx)
+    ? Math.max(0, Math.min(safeMax, Math.round(minPx)))
+    : 0;
+  const safeHeader = Number.isFinite(headerPx) ? Math.max(0, Math.round(headerPx)) : 0;
+  const safeContent = Number.isFinite(contentPx) ? Math.max(0, Math.round(contentPx)) : 0;
+  return Math.min(safeMax, Math.max(safeMin, safeHeader + safeContent));
+}
+

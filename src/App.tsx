@@ -5519,10 +5519,10 @@ export default function App() {
 
     if (hudMetrics.layoutMode === 'phone-sheet') {
       if (explicitNewlyOpened.length > 0) {
-        setHudSheetSnap((prev) => (prev === 'collapsed' ? 'half' : prev));
+        setHudSheetSnap((prev) => (prev === 'collapsed' ? 'peek' : prev));
       } else if (focusChanged && (focusedBodyId !== null || focusedMoonId !== null)) {
-        // Open newly picked body cards at peek height (title, name, close button visible)
-        setHudSheetSnap('collapsed');
+        // Open newly picked body cards at peek height (header + first summary row)
+        setHudSheetSnap('peek');
       }
     }
   }, [
@@ -5542,7 +5542,7 @@ export default function App() {
         setTelemetryForceExpandSignal((n) => n + 1);
       }
       if (hudMetrics.layoutMode === 'phone-sheet') {
-        setHudSheetSnap((prev) => (prev === 'collapsed' ? 'half' : prev));
+        setHudSheetSnap((prev) => (prev === 'collapsed' ? 'peek' : prev));
       }
     },
     [hudMetrics.layoutMode]

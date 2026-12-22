@@ -23,7 +23,7 @@ interface UseHudBarMetricsOptions {
 const DEFAULT_HUD_TOP_DESKTOP = 94;
 const DEFAULT_HUD_TOP_COMPACT = 128;
 const DEFAULT_HUD_BOTTOM_EXPANDED = 160;
-const DEFAULT_HUD_BOTTOM_COLLAPSED = 68;
+const DEFAULT_HUD_BOTTOM_COLLAPSED = 88;
 
 /**
  * Observes the real rendered height of the top bars (header + breadcrumb bar)
@@ -86,8 +86,12 @@ export function useHudBarMetrics({
       const dockTabEl = dockTabRef.current;
 
       const tickerH = tickerEl ? Math.ceil(tickerEl.offsetHeight) : 36;
+      const collapsedTabH =
+        dockTabEl && dockTabEl.offsetHeight > 0
+          ? Math.ceil(dockTabEl.offsetHeight)
+          : 44;
       const dockH = dockCollapsed
-        ? (dockTabEl ? Math.ceil(dockTabEl.offsetHeight) + 8 : 34)
+        ? collapsedTabH + 8
         : dockWrapEl
           ? Math.ceil(dockWrapEl.offsetHeight)
           : 116;

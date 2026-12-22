@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import {
   computeHudSheetHeights,
@@ -10,6 +10,7 @@ import {
   resolveNextSnapOnDrag,
   resolveNextSnapOnTitleTap,
 } from '../data/hudLayout';
+import { computeSheetHeightPx } from '../data/phoneLayout';
 
 export interface HudPanelChipItem {
   id: string;
@@ -58,7 +59,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     minFree,
     viewportHeightPx - hudTopPx - hudBottomPx - (hasChips ? CHIP_BAR_HEIGHT_PX : 0)
   );
-  const heights = computeHudSheetHeights(
+  const rawHeights = computeHudSheetHeights(
     availableFreeHeight + hudTopPx + hudBottomPx,
     hudTopPx,
     hudBottomPx
@@ -80,6 +81,51 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   } | null>(null);
 
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const contentMeasureRef = useRef<HTMLDivElement | null>(null);
+  const [measuredContentPx, setMeasuredContentPx] = useState<number>(0);
+
+  useLayoutEffect(() => {
+    const el = contentMeasureRef.current;
+    if (!el) return;
+    const syncContentHeight = () => {
+      const next = Math.ceil(el.scrollHeight || el.getBoundingClientRect().height || 0);
+      setMeasuredContentPx((prev) => (Math.abs(prev - next) <= 1 ? prev : next));
+    };
+    syncContentHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => syncContentHeight());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [title, children]);
+
+  const fittedFullHeight =
+    measuredContentPx > 0
+      ? computeSheetHeightPx({
+          contentPx: measuredContentPx,
+          headerPx: HUD_SHEET_COLLAPSED_HEIGHT_PX,
+          minPx: rawHeights.collapsed,
+          maxPx: rawHeights.full,
+        })
+      : rawHeights.full;
+
+  const fittedHalfHeight =
+    measuredContentPx > 0
+      ? computeSheetHeightPx({
+          contentPx: measuredContentPx,
+          headerPx: HUD_SHEET_COLLAPSED_HEIGHT_PX,
+          minPx: rawHeights.collapsed,
+          maxPx: Math.min(rawHeights.half, fittedFullHeight),
+        })
+      : rawHeights.half;
+
+  const heights = {
+    freeHeight: fittedFullHeight,
+    collapsed: Math.min(rawHeights.collapsed, fittedFullHeight),
+    peek: Math.min(rawHeights.peek, fittedFullHeight),
+    half: fittedHalfHeight,
+    full: fittedFullHeight,
+  };
+
   const transitionMs = getHudPanelTransitionMs(reducedMotion);
 
   // Settle scrollable body height so scrollbars & bottom padding align with both half & full snaps
@@ -179,7 +225,13 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   };
 
   const snapLabel =
-    snap === 'collapsed' ? 'Expand panel' : snap === 'half' ? 'Expand full height' : 'Collapse panel';
+    snap === 'collapsed'
+      ? 'Peek panel'
+      : snap === 'peek'
+        ? 'Expand panel'
+        : snap === 'half'
+          ? 'Expand full height'
+          : 'Collapse panel';
 
   return (
     <div
@@ -312,7 +364,9 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             }}
             className="w-full overflow-y-auto overflow-x-hidden orrery-scroll"
           >
-            {children}
+            <div ref={contentMeasureRef} className="w-full">
+              {children}
+            </div>
           </div>
         </section>
       </div>

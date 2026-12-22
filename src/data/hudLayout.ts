@@ -1,6 +1,6 @@
 export type HudLayoutMode = 'phone-sheet' | 'tablet-single' | 'desktop';
 
-export type HudSheetSnap = 'collapsed' | 'half' | 'full';
+export type HudSheetSnap = 'collapsed' | 'peek' | 'half' | 'full';
 
 export const HUD_PHONE_MAX_WIDTH = 639;
 export const HUD_SHORT_MAX_HEIGHT = 499;
@@ -8,6 +8,7 @@ export const HUD_TABLET_MAX_WIDTH = 1023;
 export const HUD_DESKTOP_MIN_WIDTH = 1024;
 
 export const HUD_SHEET_COLLAPSED_HEIGHT_PX = 46;
+export const HUD_SHEET_PEEK_EXTRA_HEIGHT_PX = 42;
 export const HUD_PANEL_TRANSITION_MS = 200;
 
 export interface HudLayoutRule {
@@ -64,6 +65,7 @@ export function getHudLayout(widthPx: number, heightPx?: number): HudLayoutRule 
 export interface HudSheetHeights {
   freeHeight: number;
   collapsed: number;
+  peek: number;
   half: number;
   full: number;
 }
@@ -79,6 +81,10 @@ export function computeHudSheetHeights(
   const minFree = safeViewport < 500 ? 96 : 140;
   const freeHeight = Math.max(minFree, Math.round(safeViewport - safeTop - safeBottom));
   const collapsed = Math.min(HUD_SHEET_COLLAPSED_HEIGHT_PX, freeHeight);
+  const peek = Math.min(
+    freeHeight,
+    Math.max(collapsed, collapsed + HUD_SHEET_PEEK_EXTRA_HEIGHT_PX)
+  );
   const half = Math.min(
     freeHeight,
     Math.max(collapsed + (safeViewport < 500 ? 44 : 72), Math.round(freeHeight * 0.5))
@@ -86,6 +92,7 @@ export function computeHudSheetHeights(
   return {
     freeHeight,
     collapsed,
+    peek,
     half,
     full: freeHeight,
   };
@@ -95,6 +102,8 @@ export function getSnapHeightPx(snap: HudSheetSnap, heights: HudSheetHeights): n
   switch (snap) {
     case 'collapsed':
       return heights.collapsed;
+    case 'peek':
+      return heights.peek;
     case 'half':
       return heights.half;
     case 'full':
@@ -115,7 +124,7 @@ export function computeHudSheetTranslateYPx(
 }
 
 export function resolveNextSnapOnTitleTap(current: HudSheetSnap): HudSheetSnap {
-  if (current === 'collapsed') return 'half';
+  if (current === 'collapsed' || current === 'peek') return 'half';
   if (current === 'half') return 'full';
   return 'collapsed';
 }
@@ -134,6 +143,7 @@ export function resolveNextSnapOnDrag(
 
   const candidates: Array<{ snap: HudSheetSnap; height: number }> = [
     { snap: 'collapsed', height: heights.collapsed },
+    { snap: 'peek', height: heights.peek },
     { snap: 'half', height: heights.half },
     { snap: 'full', height: heights.full },
   ];
