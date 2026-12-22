@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-21T15:06:23Z",
+  "generatedAt": "2026-12-22T13:55:51Z",
   "window": {
-    "dateMin": "2026-12-14",
-    "dateMax": "2027-02-19",
+    "dateMin": "2026-12-15",
+    "dateMax": "2027-02-20",
     "distMaxAu": 0.05
   },
   "apiVersions": {
@@ -17,147 +17,12 @@
     "sentryApiDocs": "https://ssd-api.jpl.nasa.gov/doc/sentry.html"
   },
   "counts": {
-    "approaches": 67,
+    "approaches": 65,
     "approachesOnSentry": 5,
     "sentryWatchlist": 25,
-    "sentryCatalogTotal": 2282
+    "sentryCatalogTotal": 2283
   },
   "approaches": [
-    {
-      "designation": "2026 XT4",
-      "fullname": "(2026 XT4)",
-      "approachTimeUtc": "2026-12-14T00:59:14Z",
-      "approachTimeTdb": "2026-Dec-14 01:00",
-      "jdTdb": 2461388.541929,
-      "distance": {
-        "nominal": {
-          "au": 0.0015148,
-          "km": 226605,
-          "ld": 0.59
-        },
-        "min": {
-          "au": 0.001514,
-          "km": 226493,
-          "ld": 0.589
-        },
-        "max": {
-          "au": 0.0015155,
-          "km": 226718,
-          "ld": 0.59
-        }
-      },
-      "relativeVelocityKmS": 4.925,
-      "hMagnitude": 27.75,
-      "diameter": {
-        "minKm": 0.00749,
-        "maxKm": 0.01675,
-        "estimated": true
-      },
-      "sentry": null
-    },
-    {
-      "designation": "2026 XU1",
-      "fullname": "(2026 XU1)",
-      "approachTimeUtc": "2026-12-14T03:50:15Z",
-      "approachTimeTdb": "2026-Dec-14 03:51",
-      "jdTdb": 2461388.660691,
-      "distance": {
-        "nominal": {
-          "au": 0.0177,
-          "km": 2647886,
-          "ld": 6.888
-        },
-        "min": {
-          "au": 0.0176581,
-          "km": 2641608,
-          "ld": 6.872
-        },
-        "max": {
-          "au": 0.017742,
-          "km": 2654163,
-          "ld": 6.905
-        }
-      },
-      "relativeVelocityKmS": 9.414,
-      "hMagnitude": 24.99,
-      "diameter": {
-        "minKm": 0.02667,
-        "maxKm": 0.05963,
-        "estimated": true
-      },
-      "sentry": null
-    },
-    {
-      "designation": "2026 WD5",
-      "fullname": "(2026 WD5)",
-      "approachTimeUtc": "2026-12-14T10:38:49Z",
-      "approachTimeTdb": "2026-Dec-14 10:40",
-      "jdTdb": 2461388.944422,
-      "distance": {
-        "nominal": {
-          "au": 0.0099814,
-          "km": 1493201,
-          "ld": 3.884
-        },
-        "min": {
-          "au": 0.009954,
-          "km": 1489097,
-          "ld": 3.874
-        },
-        "max": {
-          "au": 0.0100089,
-          "km": 1497304,
-          "ld": 3.895
-        }
-      },
-      "relativeVelocityKmS": 3.21,
-      "hMagnitude": 26.71,
-      "diameter": {
-        "minKm": 0.0121,
-        "maxKm": 0.02707,
-        "estimated": true
-      },
-      "sentry": {
-        "palermoCumulative": -5.77,
-        "palermoMax": -6.3,
-        "torinoMax": 0,
-        "impactProbability": 0.000027101016,
-        "yearRange": "2063-2126",
-        "potentialImpacts": 60
-      }
-    },
-    {
-      "designation": "2026 LZ1",
-      "fullname": "(2026 LZ1)",
-      "approachTimeUtc": "2026-12-14T15:20:38Z",
-      "approachTimeTdb": "2026-Dec-14 15:22",
-      "jdTdb": 2461389.140131,
-      "distance": {
-        "nominal": {
-          "au": 0.0371026,
-          "km": 5550477,
-          "ld": 14.439
-        },
-        "min": {
-          "au": 0.0371021,
-          "km": 5550388,
-          "ld": 14.439
-        },
-        "max": {
-          "au": 0.0371032,
-          "km": 5550566,
-          "ld": 14.44
-        }
-      },
-      "relativeVelocityKmS": 11.161,
-      "hMagnitude": 25.1,
-      "diameter": {
-        "minKm": 0.02541,
-        "maxKm": 0.05681,
-        "estimated": true
-      },
-      "sentry": null
-    },
     {
       "designation": "2026 WD4",
       "fullname": "(2026 WD4)",
@@ -504,29 +369,29 @@
       "fullname": "(2026 XN7)",
       "approachTimeUtc": "2026-12-16T21:43:46Z",
       "approachTimeTdb": "2026-Dec-16 21:45",
-      "jdTdb": 2461391.40619,
+      "jdTdb": 2461391.406191,
       "distance": {
         "nominal": {
-          "au": 0.0028808,
-          "km": 430958,
+          "au": 0.0028807,
+          "km": 430941,
           "ld": 1.121
         },
         "min": {
           "au": 0.0028758,
-          "km": 430209,
+          "km": 430219,
           "ld": 1.119
         },
         "max": {
-          "au": 0.0028858,
-          "km": 431706,
+          "au": 0.0028855,
+          "km": 431663,
           "ld": 1.123
         }
       },
-      "relativeVelocityKmS": 9.921,
-      "hMagnitude": 28.38,
+      "relativeVelocityKmS": 9.92,
+      "hMagnitude": 28.4,
       "diameter": {
-        "minKm": 0.00561,
-        "maxKm": 0.01254,
+        "minKm": 0.00555,
+        "maxKm": 0.0124,
         "estimated": true
       },
       "sentry": null
@@ -792,29 +657,29 @@
       "fullname": "(2026 YT)",
       "approachTimeUtc": "2026-12-18T06:58:18Z",
       "approachTimeTdb": "2026-Dec-18 06:59",
-      "jdTdb": 2461392.79129,
+      "jdTdb": 2461392.791285,
       "distance": {
         "nominal": {
-          "au": 0.028686,
-          "km": 4291360,
+          "au": 0.0286864,
+          "km": 4291430,
           "ld": 11.164
         },
         "min": {
-          "au": 0.0285689,
-          "km": 4273844,
+          "au": 0.0285694,
+          "km": 4273924,
           "ld": 11.118
         },
         "max": {
-          "au": 0.0288031,
-          "km": 4308876,
-          "ld": 11.209
+          "au": 0.0288035,
+          "km": 4308935,
+          "ld": 11.21
         }
       },
       "relativeVelocityKmS": 8.485,
-      "hMagnitude": 25.74,
+      "hMagnitude": 25.79,
       "diameter": {
-        "minKm": 0.01894,
-        "maxKm": 0.04235,
+        "minKm": 0.01845,
+        "maxKm": 0.04125,
         "estimated": true
       },
       "sentry": null
@@ -916,6 +781,38 @@
       "sentry": null
     },
     {
+      "designation": "2026 XK12",
+      "fullname": "(2026 XK12)",
+      "approachTimeUtc": "2026-12-19T11:45:22Z",
+      "approachTimeTdb": "2026-Dec-19 11:47",
+      "jdTdb": 2461393.990637,
+      "distance": {
+        "nominal": {
+          "au": 0.0139613,
+          "km": 2088578,
+          "ld": 5.433
+        },
+        "min": {
+          "au": 0.0139342,
+          "km": 2084530,
+          "ld": 5.423
+        },
+        "max": {
+          "au": 0.0139883,
+          "km": 2092626,
+          "ld": 5.444
+        }
+      },
+      "relativeVelocityKmS": 2.826,
+      "hMagnitude": 27.78,
+      "diameter": {
+        "minKm": 0.00737,
+        "maxKm": 0.01649,
+        "estimated": true
+      },
+      "sentry": null
+    },
+    {
       "designation": "2026 XC10",
       "fullname": "(2026 XC10)",
       "approachTimeUtc": "2026-12-19T14:15:09Z",
@@ -950,31 +847,31 @@
     {
       "designation": "2026 YX",
       "fullname": "(2026 YX)",
-      "approachTimeUtc": "2026-12-20T02:24:00Z",
+      "approachTimeUtc": "2026-12-20T02:24:01Z",
       "approachTimeTdb": "2026-Dec-20 02:25",
-      "jdTdb": 2461394.600803,
+      "jdTdb": 2461394.600812,
       "distance": {
         "nominal": {
-          "au": 0.0310229,
-          "km": 4640955,
+          "au": 0.0310224,
+          "km": 4640879,
           "ld": 12.073
         },
         "min": {
-          "au": 0.0308689,
-          "km": 4617927,
-          "ld": 12.013
+          "au": 0.0308786,
+          "km": 4619378,
+          "ld": 12.017
         },
         "max": {
-          "au": 0.0311768,
-          "km": 4663984,
-          "ld": 12.133
+          "au": 0.0311661,
+          "km": 4662380,
+          "ld": 12.129
         }
       },
-      "relativeVelocityKmS": 10.394,
-      "hMagnitude": 24.89,
+      "relativeVelocityKmS": 10.393,
+      "hMagnitude": 24.97,
       "diameter": {
-        "minKm": 0.02791,
-        "maxKm": 0.06241,
+        "minKm": 0.02692,
+        "maxKm": 0.06021,
         "estimated": true
       },
       "sentry": null
@@ -1012,6 +909,45 @@
       "sentry": null
     },
     {
+      "designation": "2026 YE2",
+      "fullname": "(2026 YE2)",
+      "approachTimeUtc": "2026-12-20T10:07:22Z",
+      "approachTimeTdb": "2026-Dec-20 10:09",
+      "jdTdb": 2461394.92258,
+      "distance": {
+        "nominal": {
+          "au": 0.0020457,
+          "km": 306032,
+          "ld": 0.796
+        },
+        "min": {
+          "au": 0.0020436,
+          "km": 305722,
+          "ld": 0.795
+        },
+        "max": {
+          "au": 0.0020478,
+          "km": 306342,
+          "ld": 0.797
+        }
+      },
+      "relativeVelocityKmS": 6.129,
+      "hMagnitude": 26.5,
+      "diameter": {
+        "minKm": 0.0133,
+        "maxKm": 0.02975,
+        "estimated": true
+      },
+      "sentry": {
+        "palermoCumulative": -6.26,
+        "palermoMax": -6.62,
+        "torinoMax": 0,
+        "impactProbability": 0.000006130076,
+        "yearRange": "2071-2126",
+        "potentialImpacts": 11
+      }
+    },
+    {
       "designation": "2026 YF",
       "fullname": "(2026 YF)",
       "approachTimeUtc": "2026-12-21T09:20:03Z",
@@ -1046,31 +982,31 @@
     {
       "designation": "2026 YV",
       "fullname": "(2026 YV)",
-      "approachTimeUtc": "2026-12-21T10:01:07Z",
+      "approachTimeUtc": "2026-12-21T10:01:08Z",
       "approachTimeTdb": "2026-Dec-21 10:02",
-      "jdTdb": 2461395.918248,
+      "jdTdb": 2461395.91825,
       "distance": {
         "nominal": {
-          "au": 0.0068171,
-          "km": 1019820,
+          "au": 0.0068165,
+          "km": 1019735,
           "ld": 2.653
         },
         "min": {
-          "au": 0.0068004,
-          "km": 1017333,
-          "ld": 2.647
+          "au": 0.0068059,
+          "km": 1018142,
+          "ld": 2.649
         },
         "max": {
-          "au": 0.0068337,
-          "km": 1022307,
-          "ld": 2.659
+          "au": 0.0068272,
+          "km": 1021328,
+          "ld": 2.657
         }
       },
-      "relativeVelocityKmS": 8.837,
-      "hMagnitude": 23.93,
+      "relativeVelocityKmS": 8.836,
+      "hMagnitude": 24.06,
       "diameter": {
-        "minKm": 0.04343,
-        "maxKm": 0.0971,
+        "minKm": 0.04094,
+        "maxKm": 0.09155,
         "estimated": true
       },
       "sentry": null
@@ -1202,12 +1138,12 @@
         "estimated": true
       },
       "sentry": {
-        "palermoCumulative": -6.3,
-        "palermoMax": -6.74,
+        "palermoCumulative": -5.79,
+        "palermoMax": -6.38,
         "torinoMax": 0,
-        "impactProbability": 0.000026137448,
-        "yearRange": "2076-2097",
-        "potentialImpacts": 6
+        "impactProbability": 0.00010525828,
+        "yearRange": "2076-2116",
+        "potentialImpacts": 14
       }
     },
     {
@@ -2485,31 +2421,31 @@
       "matchesCurrentApproach": false
     },
     {
-      "designation": "2026 WD5",
-      "fullname": "(2026 WD5)",
-      "palermoCumulative": -5.77,
-      "palermoMax": -6.3,
+      "designation": "2026 YO1",
+      "fullname": "(2026 YO1)",
+      "palermoCumulative": -5.79,
+      "palermoMax": -6.38,
       "torinoMax": 0,
-      "impactProbability": 0.000027101016,
-      "diameterKm": 0.015,
-      "hMagnitude": 26.71,
-      "potentialImpacts": 60,
-      "yearRange": "2063-2126",
-      "lastObservation": "2026-12-11",
+      "impactProbability": 0.00010525828,
+      "diameterKm": 0.0079,
+      "hMagnitude": 28.17,
+      "potentialImpacts": 14,
+      "yearRange": "2076-2116",
+      "lastObservation": "2026-12-21",
       "matchesCurrentApproach": true
     },
     {
-      "designation": "2026 YO1",
-      "fullname": "(2026 YO1)",
-      "palermoCumulative": -6.3,
-      "palermoMax": -6.74,
+      "designation": "2026 YE2",
+      "fullname": "(2026 YE2)",
+      "palermoCumulative": -6.26,
+      "palermoMax": -6.62,
       "torinoMax": 0,
-      "impactProbability": 0.000026137448,
-      "diameterKm": 0.0084,
-      "hMagnitude": 28.02,
-      "potentialImpacts": 6,
-      "yearRange": "2076-2097",
-      "lastObservation": "2026-12-20",
+      "impactProbability": 0.000006130076,
+      "diameterKm": 0.017,
+      "hMagnitude": 26.5,
+      "potentialImpacts": 11,
+      "yearRange": "2071-2126",
+      "lastObservation": "2026-12-21",
       "matchesCurrentApproach": true
     },
     {
