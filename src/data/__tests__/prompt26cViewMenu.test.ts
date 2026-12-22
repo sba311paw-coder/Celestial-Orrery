@@ -21,9 +21,9 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(3);
+    expect(barButtons.length).toBe(4);
 
-    // Order: Play/Pause, Go to, View
+    // Order: Play/Pause, Go to, Time, View
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
     expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
     expect(barButtons[1]).toContain('aria-haspopup="menu"');
@@ -31,10 +31,15 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     expect(barButtons[1]).toContain('>Go to<');
     expect(barButtons[1]).not.toContain('Traveling...');
 
-    expect(barButtons[2]).toContain('aria-controls={VIEW_MENU_ID}');
+    expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
     expect(barButtons[2]).toContain('aria-haspopup="menu"');
-    expect(barButtons[2]).toContain('aria-expanded={isViewOpen}');
-    expect(barButtons[2]).toContain('>View<');
+    expect(barButtons[2]).toContain('aria-expanded={isTimeOpen}');
+    expect(barButtons[2]).toContain('>Time<');
+
+    expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
+    expect(barButtons[3]).toContain('aria-haspopup="menu"');
+    expect(barButtons[3]).toContain('aria-expanded={isViewOpen}');
+    expect(barButtons[3]).toContain('>View<');
 
     // Constant "Go to" label + pulsing icon + sr-only live region for transit
     expect(barButtons[1]).toContain('animate-pulse');
@@ -50,7 +55,7 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
   it('(b) separate camera/VR/AR row below DockMenuBar is removed from BottomControlDock', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     const panelIdx = dockSrc.indexOf('id="bottom-control-dock-panel"');
-    const row2Idx = dockSrc.indexOf('Row 2: Time-Scale Playback');
+    const row2Idx = dockSrc.indexOf('Row 2: Layer Visibility Controls');
     expect(panelIdx).toBeGreaterThan(0);
     expect(row2Idx).toBeGreaterThan(panelIdx);
 
@@ -156,10 +161,11 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     expect(panelSrc).toContain("e.key === 'ArrowUp'");
     expect(panelSrc).toContain("e.key === 'Tab'");
 
-    // Both Go to and View menus use DockMenuPanel
+    // Go to, Time, and View menus all use DockMenuPanel
     const menuBarPanelUsages = menuBarSrc.match(/<DockMenuPanel\b/g) ?? [];
-    expect(menuBarPanelUsages.length).toBe(2);
+    expect(menuBarPanelUsages.length).toBe(3);
     expect(menuBarSrc).toContain('id={GO_TO_MENU_ID}');
+    expect(menuBarSrc).toContain('id={TIME_MENU_ID}');
     expect(menuBarSrc).toContain('id={VIEW_MENU_ID}');
 
     // All three sub-panels (Camera spring, AR Spatial, VR Office) use DockMenuPanel anchored to viewBtnRef

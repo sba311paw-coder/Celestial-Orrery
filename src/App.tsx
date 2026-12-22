@@ -8035,6 +8035,8 @@ export default function App() {
           isTimeScaleTransitioning={effectiveTimeScaleState.isTransitioning}
           onChangeTimeScale={handleManualTimeScaleChange}
           onResetEpoch={handleResetEpoch}
+          formattedEpoch={formattedEpoch}
+          onJumpToDate={handleJumpToDate}
           displaySettings={displaySettings}
           onToggleSetting={handleToggleDisplaySetting}
           onUpdateSettings={handleUpdateDisplaySettings}

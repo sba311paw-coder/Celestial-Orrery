@@ -81,11 +81,6 @@ import {
 import { computeLuminosityClassOpticalProfile } from '../data/stellarBloomOptics';
 import { StarSystemData } from '../data/systems';
 import {
-  formatTimeScale,
-  sliderToSpeed,
-  speedToSlider,
-} from '../data/timeScaleEasing';
-import {
   AR_SCALE_PRESETS,
   getArScalePreset,
   getXrPlatformLabel,
@@ -106,7 +101,6 @@ import {
 import {
   buildSystemOrbitSpeedPresets,
   findMatchingOrbitSpeedPreset,
-  INLINE_ORBIT_SPEED_PRESETS,
   ORBIT_SPEED_PRESETS,
   OrbitSpeedPreset,
 } from '../data/orbitSpeedPresets';
@@ -137,6 +131,8 @@ interface BottomControlDockProps {
   isTimeScaleTransitioning?: boolean;
   onChangeTimeScale: (val: number) => void;
   onResetEpoch: () => void;
+  formattedEpoch?: string;
+  onJumpToDate?: (dateStr: string) => void;
   displaySettings: OrreryDisplaySettings;
   onToggleSetting: (key: BooleanDisplaySettingKey) => void;
   onUpdateSettings: (patch: Partial<OrreryDisplaySettings>) => void;
@@ -271,6 +267,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   isTimeScaleTransitioning = false,
   onChangeTimeScale,
   onResetEpoch,
+  formattedEpoch = '',
+  onJumpToDate,
   displaySettings,
   onToggleSetting,
   onUpdateSettings,
@@ -308,6 +306,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   dockTabMeasureRef,
 }) => {
   const [goToMenuOpen, setGoToMenuOpen] = useState(false);
+  const timeBtnRef = useRef<HTMLButtonElement | null>(null);
   const viewBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [orbitColorsOpen, setOrbitColorsOpen] = useState(false);
@@ -324,7 +323,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   const [speedPresetsOpen, setSpeedPresetsOpen] = useState(false);
   const speedPresetsPopoverRef = useRef<HTMLDivElement | null>(null);
-  const speedPresetsBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [lightingFineTuneOpen, setLightingFineTuneOpen] = useState(false);
   const lightingFineTunePopoverRef = useRef<HTMLDivElement | null>(null);
@@ -332,6 +330,16 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   const [cameraSpringOpen, setCameraSpringOpen] = useState(false);
   const cameraSpringPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const closeTimeSubPanel = useCallback(
+    (setter: React.Dispatch<React.SetStateAction<boolean>>, restoreFocus = true) => {
+      setter(false);
+      if (restoreFocus && typeof window !== 'undefined') {
+        window.requestAnimationFrame(() => timeBtnRef.current?.focus());
+      }
+    },
+    []
+  );
 
   const closeViewSubPanel = useCallback(
     (setter: React.Dispatch<React.SetStateAction<boolean>>, restoreFocus = true) => {
@@ -553,34 +561,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   }, [lightingFineTuneOpen]);
 
   useEffect(() => {
-    if (!speedPresetsOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !speedPresetsPopoverRef.current?.contains(target) &&
-        !speedPresetsBtnRef.current?.contains(target)
-      ) {
-        setSpeedPresetsOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setSpeedPresetsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [speedPresetsOpen]);
-
-  useEffect(() => {
     if (!orbitColorsOpen) return;
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node | null;
@@ -755,7 +735,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   const direction = timeScaleDaysPerSec < 0 ? -1 : 1;
   const absSpeed = Math.abs(timeScaleDaysPerSec);
-  const sliderVal = speedToSlider(absSpeed);
 
   const handleFlipDirection = () => {
     onChangeTimeScale(-timeScaleDaysPerSec);
@@ -1685,142 +1664,142 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         </div>
       )}
 
-      {/* Orbit Speed Presets Popover (unclipped above the dock) */}
-      {speedPresetsOpen && !dockCollapsed && (
-        <div className="flex justify-start mb-2 px-0.5">
-          <div
-            ref={speedPresetsPopoverRef}
-            role="dialog"
-            aria-label="Orbit speed presets"
-            className="pointer-events-auto w-[min(420px,calc(100vw-1.5rem))] rounded-xl border border-cyan-400/50 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
-          >
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14]">
-              <div className="flex items-center gap-2 min-w-0">
-                <Gauge className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <h3 className="font-display text-xs font-semibold text-white truncate">
-                    Orbit Speed Presets
-                  </h3>
-                  <p className="text-[10px] text-slate-400 truncate">
-                    {system.shortLabel} · Curated &amp; period-synced orbital rates
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleFlipDirection}
-                  aria-label="Toggle orbital direction forward or reverse"
-                  className={`px-2 py-1 rounded-md text-[10px] font-mono-tabular border transition-colors cursor-pointer ${
-                    direction < 0
-                      ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
-                      : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {direction < 0 ? 'Reverse' : 'Forward'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSpeedPresetsOpen(false)}
-                  aria-label="Close orbit speed presets"
-                  className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="max-h-[320px] overflow-y-auto orrery-scroll p-3 space-y-3">
-              {/* System-Synchronized Orbit Loops */}
-              {systemSyncedSpeedPresets.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10.5px] font-medium text-cyan-300">
-                    System-Synced Orbits
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {systemSyncedSpeedPresets.map((preset) => {
-                      const isSelected = activeSpeedPreset?.id === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => {
-                            onChangeTimeScale(preset.daysPerSec * direction);
-                            setSpeedPresetsOpen(false);
-                          }}
-                          className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100'
-                              : 'border-slate-800 bg-[#070b14] text-slate-200 hover:border-cyan-500/45 hover:bg-slate-900'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[11px] font-semibold truncate">
-                              {preset.label}
-                            </span>
-                            <span className="font-mono-tabular text-[10px] text-cyan-300 shrink-0">
-                              {preset.cadenceLabel}
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                            {preset.description}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Grouped Standard Orbital Speed Presets */}
-              {(
-                [
-                  { id: 'precision', title: 'Precision & Eclipses' },
-                  { id: 'planetary', title: 'Inner & Planetary Orbits' },
-                  { id: 'deep-time', title: 'Outer Giants & Deep Time' },
-                ] as Array<{ id: OrbitSpeedPreset['group']; title: string }>
-              ).map((group) => {
-                const items = ORBIT_SPEED_PRESETS.filter((p) => p.group === group.id);
-                return (
-                  <div key={group.id} className="space-y-1.5">
-                    <div className="text-[10.5px] font-medium text-slate-400">{group.title}</div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {items.map((preset) => {
-                        const isSelected = activeSpeedPreset?.id === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            aria-pressed={isSelected}
-                            title={`${preset.label} — ${preset.description}`}
-                            onClick={() => {
-                              onChangeTimeScale(preset.daysPerSec * direction);
-                              setSpeedPresetsOpen(false);
-                            }}
-                            className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
-                              isSelected
-                                ? 'border-cyan-400/70 bg-cyan-500/20 text-white'
-                                : 'border-slate-800 bg-[#070b14] text-slate-200 hover:border-slate-600 hover:bg-slate-900'
-                            }`}
-                          >
-                            <div className="text-[11px] font-semibold truncate">
-                              {preset.label}
-                            </div>
-                            <div className="font-mono-tabular text-[10px] text-cyan-300/90 mt-0.5">
-                              {preset.cadenceLabel}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
+      {/* Orbit Speed Presets Panel (sheet on phones, popover above Time button elsewhere) */}
+      <DockMenuPanel
+        open={speedPresetsOpen && !dockCollapsed}
+        role="dialog"
+        ariaLabel="Orbit speed presets"
+        anchorRef={timeBtnRef}
+        panelRef={speedPresetsPopoverRef}
+        onClose={() => setSpeedPresetsOpen(false)}
+        borderClassName="border-cyan-400/50"
+        popoverWidthPx={420}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Gauge className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <h3 className="font-display text-xs font-semibold text-white truncate">
+                Orbit Speed Presets
+              </h3>
+              <p className="text-[11px] text-slate-400 truncate">
+                {system.shortLabel} · Curated &amp; period-synced orbital rates
+              </p>
             </div>
           </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleFlipDirection}
+              aria-label="Toggle orbital direction forward or reverse"
+              className={`hud-touch-target min-h-[44px] px-2.5 py-1 rounded-md text-[11px] font-mono-tabular border transition-colors cursor-pointer ${
+                direction < 0
+                  ? 'bg-amber-500/18 border-amber-400/55 text-amber-200'
+                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+              }`}
+            >
+              {direction < 0 ? 'Backward' : 'Forward'}
+            </button>
+            <button
+              type="button"
+              onClick={() => closeTimeSubPanel(setSpeedPresetsOpen)}
+              aria-label="Close orbit speed presets"
+              className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-      )}
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll p-3 space-y-3">
+          {/* System-Synchronized Orbit Loops */}
+          {systemSyncedSpeedPresets.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-cyan-300">
+                System-Synced Orbits
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {systemSyncedSpeedPresets.map((preset) => {
+                  const isSelected = activeSpeedPreset?.id === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        onChangeTimeScale(preset.daysPerSec * direction);
+                        closeTimeSubPanel(setSpeedPresetsOpen);
+                      }}
+                      className={`hud-touch-target min-h-[44px] text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100'
+                          : 'border-slate-800 bg-[#070b14] text-slate-200 hover:border-cyan-500/45 hover:bg-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-semibold truncate">
+                          {preset.label}
+                        </span>
+                        <span className="font-mono-tabular text-[11px] text-cyan-300 shrink-0">
+                          {preset.cadenceLabel}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                        {preset.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Grouped Standard Orbital Speed Presets */}
+          {(
+            [
+              { id: 'precision', title: 'Precision & Eclipses' },
+              { id: 'planetary', title: 'Inner & Planetary Orbits' },
+              { id: 'deep-time', title: 'Outer Giants & Deep Time' },
+            ] as Array<{ id: OrbitSpeedPreset['group']; title: string }>
+          ).map((group) => {
+            const items = ORBIT_SPEED_PRESETS.filter((p) => p.group === group.id);
+            return (
+              <div key={group.id} className="space-y-1.5">
+                <div className="text-[11px] font-medium text-slate-400">{group.title}</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {items.map((preset) => {
+                    const isSelected = activeSpeedPreset?.id === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        title={`${preset.label} — ${preset.description}`}
+                        onClick={() => {
+                          onChangeTimeScale(preset.daysPerSec * direction);
+                          closeTimeSubPanel(setSpeedPresetsOpen);
+                        }}
+                        className={`hud-touch-target min-h-[44px] text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-cyan-400/70 bg-cyan-500/20 text-white'
+                            : 'border-slate-800 bg-[#070b14] text-slate-200 hover:border-slate-600 hover:bg-slate-900'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold truncate">
+                          {preset.label}
+                        </div>
+                        <div className="font-mono-tabular text-[11px] text-cyan-300/90 mt-0.5">
+                          {preset.cadenceLabel}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </DockMenuPanel>
 
       {/* Hoisted AR Spatial & VR Celestial Office Panels (sheet < 640px, popover above View button >= 640px) */}
       <DockMenuPanel
@@ -2312,7 +2291,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
       >
-        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + View) */}
+        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View) */}
         <DockMenuBar
           system={system}
           systems={systems}
@@ -2329,6 +2308,25 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           discoveryMode={discoveryMode}
           discoveryMatchIds={discoveryMatchIds}
           dockCollapsed={dockCollapsed}
+          timeScaleDaysPerSec={timeScaleDaysPerSec}
+          effectiveTimeScale={effectiveTimeScale}
+          isTimeScaleTransitioning={isTimeScaleTransitioning}
+          onChangeTimeScale={onChangeTimeScale}
+          activeSpeedPreset={activeSpeedPreset}
+          onResetEpoch={onResetEpoch}
+          formattedEpoch={formattedEpoch}
+          onJumpToDate={onJumpToDate}
+          usingHorizonsPositions={usingHorizonsPositions}
+          horizonsRangeLabel={horizonsRangeLabel}
+          onOpenSpeedPresets={() => {
+            setOrbitColorsOpen(false);
+            setLightingFineTuneOpen(false);
+            setVrEnvOpen(false);
+            setArHubOpen(false);
+            setCameraSpringOpen(false);
+            setSpeedPresetsOpen(true);
+          }}
+          timeBtnRef={timeBtnRef}
           cameraViewMode={cameraViewMode}
           onChangeCameraViewMode={onChangeCameraViewMode}
           orbitSnap={orbitSnap}
@@ -2345,12 +2343,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             setOrbitColorsOpen(false);
             setVrEnvOpen(false);
             setCameraSpringOpen(false);
+            setSpeedPresetsOpen(false);
             setArHubOpen(true);
           }}
           onOpenVrEnv={() => {
             setOrbitColorsOpen(false);
             setArHubOpen(false);
             setCameraSpringOpen(false);
+            setSpeedPresetsOpen(false);
             setVrEnvOpen(true);
           }}
           viewBtnRef={viewBtnRef}
@@ -2390,162 +2390,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
         {!menuBarOnly && (
           <>
-        {/* Row 2: Time-Scale Playback & Layer Visibility Controls */}
+        {/* Row 2: Layer Visibility Controls */}
         <div className="flex flex-wrap hud-short-dock-strip items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
-          {/* Playback & Speed Group */}
-          <DockScrollRow className="flex items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 shrink-0 pb-0.5 sm:pb-0">
-            <button
-              type="button"
-              onClick={handleFlipDirection}
-              title="Reverse time direction (R)"
-              className={`px-2 py-1 rounded-md text-[11px] font-mono-tabular border transition-colors shrink-0 cursor-pointer whitespace-nowrap ${
-                direction < 0
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
-              }`}
-            >
-              {direction < 0 ? 'REV' : 'FWD'}
-            </button>
-
-            <div className="flex items-center gap-2">
-              <div className="relative flex flex-col justify-center w-24 sm:w-32">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  value={sliderVal}
-                  aria-label="Simulation time scale"
-                  onChange={(e) => {
-                    const nextMag = sliderToSpeed(Number(e.target.value));
-                    onChangeTimeScale(nextMag * direction);
-                  }}
-                  className="orrery-slider w-full"
-                />
-                {isTimeScaleTransitioning && typeof effectiveTimeScale === 'number' && (() => {
-                  const easedAbs = Math.abs(effectiveTimeScale);
-                  const easedPct = easedAbs < 0.05 ? 0 : speedToSlider(easedAbs);
-                  const targetPct = isPlaying ? sliderVal : 0;
-                  const barLeft = Math.min(easedPct, targetPct);
-                  const barWidth = Math.max(1.5, Math.abs(targetPct - easedPct));
-                  return (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-1.5 left-0 right-0 h-[2px] rounded-full bg-slate-800/90 overflow-hidden"
-                    >
-                      <div
-                        className="absolute inset-y-0 rounded-full bg-cyan-400/80"
-                        style={{ left: `${barLeft}%`, width: `${barWidth}%` }}
-                      />
-                    </div>
-                  );
-                })()}
-              </div>
-              {(() => {
-                const liveSpeed =
-                  isTimeScaleTransitioning && typeof effectiveTimeScale === 'number'
-                    ? effectiveTimeScale
-                    : timeScaleDaysPerSec;
-                const liveAbs = Math.abs(liveSpeed);
-                const readoutLabel =
-                  isPlaying || (isTimeScaleTransitioning && liveAbs > 0.01)
-                    ? formatTimeScale(liveSpeed)
-                    : 'Paused';
-                return (
-                  <span
-                    title={
-                      isTimeScaleTransitioning
-                        ? `Easing time scale toward ${isPlaying ? formatTimeScale(timeScaleDaysPerSec) : 'Paused'}`
-                        : `Simulation speed: ${isPlaying ? formatTimeScale(timeScaleDaysPerSec) : 'Paused'}`
-                    }
-                    className={`font-mono-tabular text-xs font-medium w-[68px] text-right whitespace-nowrap transition-colors ${
-                      isTimeScaleTransitioning
-                        ? 'text-sky-200'
-                        : isPlaying && absSpeed > 500
-                          ? 'text-fuchsia-300'
-                          : 'text-cyan-300'
-                    }`}
-                  >
-                    {readoutLabel}
-                  </span>
-                );
-              })()}
-            </div>
-
-            <div
-              role="group"
-              aria-label="Quick orbit speed presets"
-              className="hidden md:flex items-center gap-0.5 pl-1"
-            >
-              {INLINE_ORBIT_SPEED_PRESETS.map((preset) => {
-                const isSelected = activeSpeedPreset?.id === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    title={`${preset.label} (${preset.cadenceLabel}) — ${preset.description}`}
-                    onClick={() => onChangeTimeScale(preset.daysPerSec * direction)}
-                    className={`px-2 py-1 rounded text-[11px] font-mono-tabular border transition-colors cursor-pointer whitespace-nowrap ${
-                      isSelected
-                        ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-100'
-                        : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/70'
-                    }`}
-                  >
-                    {preset.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              ref={speedPresetsBtnRef}
-              type="button"
-              aria-expanded={speedPresetsOpen}
-              aria-haspopup="dialog"
-              onClick={() => {
-                setOrbitColorsOpen(false);
-                setVrEnvOpen(false);
-                setArHubOpen(false);
-                setSpeedPresetsOpen((o) => !o);
-              }}
-              title="Open Orbit Speed Presets (Real-Time, Slow-Mo, Daily, Weekly, Monthly, Yearly & Period-Synced)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                speedPresetsOpen
-                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
-                  : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:text-white hover:border-slate-700'
-              }`}
-            >
-              <Gauge className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
-              <span>Speed Presets</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onResetEpoch}
-              title="Reset orbital epoch (0)"
-              className="p-1.5 rounded-md border border-slate-800 bg-slate-900/90 text-slate-400 hover:text-white hover:border-slate-700 transition-colors cursor-pointer shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-
-            <span
-              title={
-                usingHorizonsPositions
-                  ? `Precomputed NASA/JPL Horizons ephemeris table (${horizonsRangeLabel})`
-                  : system.id === 'solar'
-                    ? `Keplerian orbit model (Horizons table covers ${horizonsRangeLabel})`
-                    : 'Keplerian orbit model for exoplanet system'
-              }
-              className={`hidden xl:inline-flex items-center px-2 py-0.5 rounded border text-[10.5px] whitespace-nowrap shrink-0 ${
-                usingHorizonsPositions
-                  ? 'border-teal-500/35 bg-teal-950/35 text-teal-200'
-                  : 'border-slate-800 bg-slate-900/70 text-slate-400'
-              }`}
-            >
-              {usingHorizonsPositions ? 'Positions: NASA JPL Horizons' : 'Positions: orbit model'}
-            </span>
-          </DockScrollRow>
 
           {/* Layer Visibility Toggles */}
           <DockScrollRow className="flex flex-nowrap sm:flex-wrap hud-short-dock-strip items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 shrink-0 pb-0.5 sm:pb-0">

@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Box,
   Check,
   ChevronDown,
+  Clock,
   Compass,
   Eye,
+  Gauge,
   Glasses,
   Lock,
   Navigation,
   Orbit,
   Pause,
   Play,
+  RotateCcw,
   Scan,
   Search,
   SlidersHorizontal,
@@ -40,14 +44,25 @@ import {
   computeMenuBarLayout,
   MENU_BAR_BREAKPOINT_PX,
 } from '../data/menuBarLayout';
+import {
+  INLINE_ORBIT_SPEED_PRESETS,
+  OrbitSpeedPreset,
+} from '../data/orbitSpeedPresets';
 import { formatLightYears } from '../data/starClusterCatalog';
 import { StarSystemData } from '../data/systems';
+import {
+  formatSpeedAriaValueText,
+  formatSpeedForReadout,
+  getQuickTimePresetLabel,
+} from '../data/timeMenu';
+import { sliderToSpeed, speedToSlider } from '../data/timeScaleEasing';
 import { VrEnvironmentId, VrEnvironmentPreset } from '../data/vrEnvironments';
 import { CameraViewMode } from './OrreryViewport';
 import { WebXrStatusSnapshot } from '../three/webXrController';
 import { DockMenuPanel } from './DockMenuPanel';
 
 export const GO_TO_MENU_ID = 'dock-goto-menu';
+export const TIME_MENU_ID = 'dock-time-menu';
 export const VIEW_MENU_ID = 'dock-view-menu';
 
 const VIEW_CAMERA_MODES: Array<{
@@ -72,7 +87,7 @@ const VIEW_CAMERA_MODES: Array<{
   },
 ];
 
-export type ActiveDockMenuId = 'goto' | 'view' | null;
+export type ActiveDockMenuId = 'goto' | 'time' | 'view' | null;
 
 export interface DockMenuBarProps {
   system: StarSystemData;
@@ -90,6 +105,19 @@ export interface DockMenuBarProps {
   discoveryMode: boolean;
   discoveryMatchIds?: Record<string, HabitabilityTier>;
   dockCollapsed: boolean;
+  // Time menu props
+  timeScaleDaysPerSec: number;
+  effectiveTimeScale?: number;
+  isTimeScaleTransitioning?: boolean;
+  onChangeTimeScale: (val: number) => void;
+  activeSpeedPreset?: OrbitSpeedPreset | null;
+  onResetEpoch: () => void;
+  formattedEpoch?: string;
+  onJumpToDate?: (dateStr: string) => void;
+  usingHorizonsPositions?: boolean;
+  horizonsRangeLabel?: string;
+  onOpenSpeedPresets: () => void;
+  timeBtnRef?: React.RefObject<HTMLButtonElement | null>;
   // Camera & View menu props
   cameraViewMode: CameraViewMode;
   onChangeCameraViewMode: (mode: CameraViewMode) => void;
@@ -143,6 +171,18 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   discoveryMode,
   discoveryMatchIds,
   dockCollapsed,
+  timeScaleDaysPerSec,
+  effectiveTimeScale,
+  isTimeScaleTransitioning = false,
+  onChangeTimeScale,
+  activeSpeedPreset = null,
+  onResetEpoch,
+  formattedEpoch = '',
+  onJumpToDate,
+  usingHorizonsPositions = false,
+  horizonsRangeLabel = '2026-01-01 – 2029-01-01',
+  onOpenSpeedPresets,
+  timeBtnRef: externalTimeBtnRef,
   cameraViewMode,
   onChangeCameraViewMode,
   orbitSnap = false,
@@ -175,14 +215,28 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const [openMenu, setOpenMenu] = useState<ActiveDockMenuId>(null);
   const [filterQuery, setFilterQuery] = useState('');
   const [travelSettingsOpen, setTravelSettingsOpen] = useState(false);
+  const [isEditingDate, setIsEditingDate] = useState(false);
+  const [draftDate, setDraftDate] = useState(formattedEpoch);
   const [barWidthPx, setBarWidthPx] = useState<number>(readInitialBarWidth);
 
   const barRef = useRef<HTMLDivElement | null>(null);
   const goToBtnRef = useRef<HTMLButtonElement | null>(null);
+  const internalTimeBtnRef = useRef<HTMLButtonElement | null>(null);
   const internalViewBtnRef = useRef<HTMLButtonElement | null>(null);
+  const speedSliderRef = useRef<HTMLInputElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
-  const pendingFocusRestoreRef = useRef<'goto' | 'view' | null>(null);
+  const pendingFocusRestoreRef = useRef<'goto' | 'time' | 'view' | null>(null);
+
+  const setTimeBtnRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      internalTimeBtnRef.current = node;
+      if (externalTimeBtnRef) {
+        (externalTimeBtnRef as React.MutableRefObject<HTMLButtonElement | null>).current = node;
+      }
+    },
+    [externalTimeBtnRef]
+  );
 
   const setViewBtnRef = useCallback(
     (node: HTMLButtonElement | null) => {
@@ -213,17 +267,34 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   }, []);
 
   const barLayout = useMemo(
-    () => computeMenuBarLayout(barWidthPx, 3),
+    () => computeMenuBarLayout(barWidthPx, 4),
     [barWidthPx]
   );
   const isStacked = barLayout.mode === 'stacked';
 
   const isGoToOpen = openMenu === 'goto';
+  const isTimeOpen = openMenu === 'time';
   const isViewOpen = openMenu === 'view';
   const isVrActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'vr';
   const isArActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'ar';
   const isVrUnsupported = webXrStatus.support !== 'supported' && !isVrActive;
   const isArUnsupported = webXrStatus.arSupport !== 'supported' && !isArActive;
+
+  const direction = timeScaleDaysPerSec < 0 ? -1 : 1;
+  const absSpeed = Math.abs(timeScaleDaysPerSec);
+  const sliderVal = speedToSlider(absSpeed);
+  const handleFlipDirection = useCallback(() => {
+    onChangeTimeScale(-timeScaleDaysPerSec);
+  }, [onChangeTimeScale, timeScaleDaysPerSec]);
+
+  const liveSpeed =
+    isTimeScaleTransitioning && typeof effectiveTimeScale === 'number'
+      ? effectiveTimeScale
+      : timeScaleDaysPerSec;
+  const liveAbs = Math.abs(liveSpeed);
+  const liveSpeedPlaying = isPlaying || (isTimeScaleTransitioning && liveAbs > 0.01);
+  const speedReadoutLabel = formatSpeedForReadout(liveSpeed, liveSpeedPlaying);
+  const speedAriaValueText = formatSpeedAriaValueText(timeScaleDaysPerSec, isPlaying);
 
   const fullMenuData = useMemo(
     () =>
@@ -244,7 +315,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   );
 
   const setActiveMenu = useCallback(
-    (next: ActiveDockMenuId, restoreTarget: 'goto' | 'view' | null = null) => {
+    (next: ActiveDockMenuId, restoreTarget: 'goto' | 'time' | 'view' | null = null) => {
       pendingFocusRestoreRef.current = restoreTarget;
       setOpenMenu(next);
       onMenuOpenChange?.(next === 'goto');
@@ -252,12 +323,15 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         setFilterQuery('');
         setTravelSettingsOpen(false);
       }
+      if (next !== 'time') {
+        setIsEditingDate(false);
+      }
     },
     [onMenuOpenChange]
   );
 
   const openSpecificMenu = useCallback(
-    (target: 'goto' | 'view') => {
+    (target: 'goto' | 'time' | 'view') => {
       onBeforeOpenMenu?.();
       setActiveMenu(target, null);
     },
@@ -265,7 +339,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   );
 
   const closeActiveMenu = useCallback(
-    (target: 'goto' | 'view', restoreFocus = true) => {
+    (target: 'goto' | 'time' | 'view', restoreFocus = true) => {
       setActiveMenu(null, restoreFocus ? target : null);
     },
     [setActiveMenu]
@@ -278,6 +352,8 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
       pendingFocusRestoreRef.current = null;
       if (target === 'goto') {
         goToBtnRef.current?.focus();
+      } else if (target === 'time') {
+        internalTimeBtnRef.current?.focus();
       } else {
         internalViewBtnRef.current?.focus();
       }
@@ -578,6 +654,34 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           </button>
 
           <button
+            ref={setTimeBtnRef}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={isTimeOpen}
+            aria-controls={TIME_MENU_ID}
+            onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
+            title="Simulation speed, direction, date, and positions source"
+            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
+            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+              isTimeOpen
+                ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
+            }`}
+          >
+            <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+            <span className={labelSizeClass}>Time</span>
+            {!isStacked && (
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                  isTimeOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
+          <button
             ref={setViewBtnRef}
             type="button"
             aria-haspopup="menu"
@@ -867,6 +971,300 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               </div>
             </div>
           )}
+        </div>
+      </DockMenuPanel>
+
+      {/* Time menu */}
+      <DockMenuPanel
+        open={isTimeOpen && !dockCollapsed}
+        id={TIME_MENU_ID}
+        role="menu"
+        ariaLabel="Time controls"
+        anchorRef={internalTimeBtnRef}
+        initialFocusRef={speedSliderRef}
+        autoFocusFirstItem={false}
+        onClose={(restore) => setActiveMenu(null, restore ? 'time' : null)}
+        borderClassName="border-cyan-400/45"
+        popoverWidthPx={344}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white">Time</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => closeActiveMenu('time', true)}
+            aria-label="Close Time menu"
+            className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll px-2 py-2 space-y-3">
+          {/* Section 1: Speed */}
+          <div role="group" aria-label="Speed" className="space-y-2 px-1">
+            <div className="flex items-center justify-between gap-2 px-2">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Speed
+                </div>
+                <div className="text-[11px] text-slate-400 leading-tight">
+                  Adjust how fast orbits move
+                </div>
+              </div>
+              <span
+                data-testid="time-menu-speed-readout"
+                title={
+                  isTimeScaleTransitioning
+                    ? `Easing time scale toward ${formatSpeedForReadout(timeScaleDaysPerSec, isPlaying)}`
+                    : `Simulation speed: ${formatSpeedForReadout(timeScaleDaysPerSec, isPlaying)}`
+                }
+                className={`font-mono-tabular text-sm font-semibold whitespace-nowrap transition-colors ${
+                  isTimeScaleTransitioning
+                    ? 'text-sky-200'
+                    : isPlaying && absSpeed > 500
+                      ? 'text-fuchsia-300'
+                      : 'text-cyan-300'
+                }`}
+              >
+                {speedReadoutLabel}
+              </span>
+            </div>
+
+            <div className="px-2 pt-1 pb-2">
+              <div className="relative flex flex-col justify-center min-h-[44px]">
+                <input
+                  ref={speedSliderRef}
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={0.5}
+                  value={sliderVal}
+                  aria-label="Simulation speed"
+                  aria-valuetext={speedAriaValueText}
+                  onChange={(e) => {
+                    const nextMag = sliderToSpeed(Number(e.target.value));
+                    onChangeTimeScale(nextMag * direction);
+                  }}
+                  className="orrery-slider w-full h-8 cursor-pointer"
+                />
+                {isTimeScaleTransitioning && typeof effectiveTimeScale === 'number' && (() => {
+                  const easedAbs = Math.abs(effectiveTimeScale);
+                  const easedPct = easedAbs < 0.05 ? 0 : speedToSlider(easedAbs);
+                  const targetPct = isPlaying ? sliderVal : 0;
+                  const barLeft = Math.min(easedPct, targetPct);
+                  const barWidth = Math.max(1.5, Math.abs(targetPct - easedPct));
+                  return (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-1 left-0 right-0 h-[2px] rounded-full bg-slate-800/90 overflow-hidden"
+                    >
+                      <div
+                        className="absolute inset-y-0 rounded-full bg-cyan-400/80"
+                        style={{ left: `${barLeft}%`, width: `${barWidth}%` }}
+                      />
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 px-1">
+              {INLINE_ORBIT_SPEED_PRESETS.map((preset) => {
+                const isSelected = activeSpeedPreset?.id === preset.id;
+                const pillLabel = getQuickTimePresetLabel(preset.id, preset.shortLabel);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isSelected}
+                    title={`${preset.label} (${preset.cadenceLabel}) — ${preset.description}`}
+                    onClick={() => {
+                      onChangeTimeScale(preset.daysPerSec * direction);
+                      closeActiveMenu('time', true);
+                    }}
+                    className={`hud-touch-target min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-lg border text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                      isSelected
+                        ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100'
+                        : 'border-slate-800 bg-[#070b14] text-slate-200 hover:border-slate-600 hover:bg-slate-900'
+                    }`}
+                  >
+                    <span className="text-[11px] font-semibold leading-tight whitespace-nowrap">
+                      {pillLabel}
+                    </span>
+                    <span className="font-mono-tabular text-[11px] leading-tight text-slate-400 whitespace-nowrap">
+                      {preset.cadenceLabel.replace(' / s', '/s')}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                closeActiveMenu('time', false);
+                onOpenSpeedPresets();
+              }}
+              className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <Gauge className="w-4 h-4 mt-0.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug">More speed presets...</div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    Deep-time rates and planet-synced loops
+                  </div>
+                </div>
+              </div>
+            </button>
+          </div>
+
+          {/* Section 2: Direction */}
+          <div
+            role="group"
+            aria-label="Direction"
+            className="space-y-0.5 pt-2 border-t border-slate-800/70"
+          >
+            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Direction
+            </div>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={direction < 0}
+              onClick={handleFlipDirection}
+              className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/70 ${
+                direction < 0
+                  ? 'bg-amber-500/18 text-amber-100'
+                  : 'text-slate-100 hover:bg-slate-800/70 hover:text-white'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <ArrowLeftRight
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    direction < 0 ? 'text-amber-300' : 'text-cyan-300'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[13px] font-medium leading-snug">Reverse time</span>
+                    <span className="font-mono-tabular text-[11px] text-slate-400">R</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    Play orbits backward or forward in time
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`font-mono-tabular text-[11px] shrink-0 ${
+                  direction < 0 ? 'text-amber-300' : 'text-slate-300'
+                }`}
+              >
+                {direction < 0 ? 'Backward' : 'Forward'}
+              </span>
+            </button>
+          </div>
+
+          {/* Section 3: Date */}
+          <div
+            role="group"
+            aria-label="Date"
+            className="space-y-1 pt-2 border-t border-slate-800/70"
+          >
+            <div className="px-3 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Date
+            </div>
+
+            {onJumpToDate && (
+              <div className="px-3 py-1.5">
+                <label
+                  htmlFor="dock-time-date-picker"
+                  className="flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium leading-snug text-slate-100">
+                      Date
+                    </div>
+                    <div className="text-[11px] text-slate-400 leading-tight">
+                      Jump straight to any calendar date (UTC)
+                    </div>
+                  </div>
+                  <input
+                    id="dock-time-date-picker"
+                    type="date"
+                    min="0001-01-01"
+                    max="9999-12-31"
+                    aria-label="Jump to simulation date"
+                    value={isEditingDate ? draftDate : formattedEpoch}
+                    onFocus={() => {
+                      setIsEditingDate(true);
+                      setDraftDate(formattedEpoch);
+                    }}
+                    onBlur={() => setIsEditingDate(false)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setDraftDate(nextVal);
+                      onJumpToDate(nextVal);
+                    }}
+                    className="orrery-date-input min-h-[44px] bg-slate-900 border border-slate-700/90 rounded-lg px-2.5 py-1.5 font-mono-tabular font-medium text-slate-100 text-xs focus:outline-none focus:border-cyan-400/70 cursor-pointer shrink-0"
+                  />
+                </label>
+              </div>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={onResetEpoch}
+              className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <RotateCcw className="w-4 h-4 mt-0.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[13px] font-medium leading-snug">Reset to today</span>
+                    <span className="font-mono-tabular text-[11px] text-slate-400">0</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 leading-tight">
+                    Return planets to the starting date
+                  </div>
+                </div>
+              </div>
+            </button>
+
+            <div className="px-3 pt-1.5 pb-1">
+              <div
+                data-testid="time-menu-positions-source"
+                className={`rounded-lg border px-2.5 py-2 text-[11px] leading-snug ${
+                  usingHorizonsPositions
+                    ? 'border-teal-500/35 bg-teal-950/30 text-teal-200'
+                    : 'border-slate-800 bg-[#070b14] text-slate-300'
+                }`}
+              >
+                <div className="font-medium">
+                  {usingHorizonsPositions
+                    ? `Positions: NASA JPL Horizons (${horizonsRangeLabel})`
+                    : 'Positions: orbit model'}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {usingHorizonsPositions
+                    ? 'Precomputed ephemeris table for this date'
+                    : system.id === 'solar'
+                      ? `Horizons table covers ${horizonsRangeLabel}`
+                      : 'Calculated from exoplanet orbital elements'}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </DockMenuPanel>
 
