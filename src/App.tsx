@@ -211,8 +211,10 @@ import {
 import {
   computePhoneLayout,
   PHONE_CARD_PEEK_HEIGHT_PX,
+  resolvePhoneBrandLabel,
 } from './data/phoneLayout';
 import { useHudBarMetrics } from './hooks/useHudBarMetrics';
+import { useIsPhoneViewport } from './hooks/useIsPhoneViewport';
 import { BLACK_HOLES_CATALOG } from './data/blackHoles';
 import {
   CELESTIAL_VOYAGE_STOPS,
@@ -266,6 +268,7 @@ import {
 } from './data/fastForwardEvent';
 import { VoiceCommandAction } from './data/voiceCommands';
 import {
+  canStepBack,
   clearNavigationHistory,
   createInitialNavigationHistory,
   jumpToNavigationIndex,
@@ -948,6 +951,8 @@ export default function App() {
     dockCollapsed,
     surfaceWalkActive: Boolean(surfaceWalkBodyId),
   });
+  const { isPhone, isPhoneLandscape } = useIsPhoneViewport();
+  const brandLabel = resolvePhoneBrandLabel(hudMetrics.viewportWidth, isPhone);
   const [surfaceWalkTelemetry, setSurfaceWalkTelemetry] = useState<SurfaceWalkTelemetry | null>(
     null
   );
@@ -5781,11 +5786,11 @@ export default function App() {
         data-label-keepout="true"
         className="pointer-events-none relative z-30 w-full flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-2.5 sm:px-4 2xl:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top"
       >
-        {/* Phone full-width expandable search field (< 640 px) — replaces row 1 cleanly so top area stays <= 2 rows */}
+        {/* Phone full-width expandable search field (< 640 px or landscape phone) — replaces row 1 cleanly so top area stays <= 2 rows */}
         {phoneSearchOpen && !zenMode && (
           <div
             ref={phoneSearchBoxRef}
-            className="sm:hidden pointer-events-auto flex items-center gap-2 min-h-[44px] w-full px-2.5 py-1 rounded-lg border border-cyan-400/65 bg-[#0a0f1c]/98 shadow-xl"
+            className="sm:hidden phone:flex! pointer-events-auto flex items-center gap-2 min-h-[44px] w-full px-2.5 py-1 rounded-lg border border-cyan-400/65 bg-[#0a0f1c]/98 shadow-xl"
           >
             <Search className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
             <input
@@ -5863,21 +5868,62 @@ export default function App() {
           ref={topRow1Ref}
           className={`${
             phoneSearchOpen ? 'hidden sm:flex' : 'flex'
+          } ${
+            phoneSearchOpen ? 'phone:hidden!' : ''
           } @container flex items-center justify-between gap-1.5 sm:gap-2 min-w-0 min-[1420px]:contents`}
         >
           {/* Zone 1: Brand Wordmark */}
           <div
             ref={topBrandRef}
-            className="pointer-events-auto flex items-center min-w-0 shrink min-[1420px]:shrink-0 min-[1420px]:order-1"
+            className="pointer-events-auto flex items-center shrink-0 min-[1420px]:order-1"
           >
             <button
               type="button"
               onClick={handleResetOverview}
-              className="hud-touch-target font-display text-[13px] sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap truncate max-w-full cursor-pointer hud-btn-interactive"
+              aria-label={brandLabel.ariaLabel}
+              title={brandLabel.ariaLabel}
+              className="hud-touch-target font-display text-[13px] sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer hud-btn-interactive"
             >
-              Celestial Orrery
+              {brandLabel.text}
             </button>
           </div>
+
+          {/* Landscape phone compact inline back + current step so top stays strictly 1 row */}
+          {isPhoneLandscape && !zenMode && (() => {
+            const currentEntry = navigationHistory.entries[navigationHistory.cursor];
+            const backEnabled = canStepBack(navigationHistory);
+            if (!currentEntry && !backEnabled) return null;
+            return (
+              <div
+                aria-label="Current location"
+                className="pointer-events-auto flex items-center gap-1 min-w-0 flex-1 overflow-hidden px-1.5 rounded-lg border border-slate-800/80 bg-[#0a0f1c]/90 min-h-[36px]"
+              >
+                <button
+                  type="button"
+                  onClick={handleHistoryBack}
+                  disabled={!backEnabled}
+                  aria-label="Navigate back to previous location"
+                  title={
+                    backEnabled
+                      ? `Back to ${navigationHistory.entries[navigationHistory.cursor - 1]?.label ?? 'previous view'}`
+                      : 'No previous location in history'
+                  }
+                  className={`hud-touch-target inline-flex items-center justify-center rounded-md shrink-0 transition-colors ${
+                    backEnabled
+                      ? 'text-slate-200 hover:text-white hover:bg-slate-800/80 cursor-pointer'
+                      : 'text-slate-600 cursor-not-allowed'
+                  }`}
+                >
+                  <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </button>
+                {currentEntry && (
+                  <span className="text-[11px] font-medium text-cyan-200 whitespace-nowrap truncate min-w-0">
+                    {currentEntry.label}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Zone 3: Phone Search & Systems, Screenshot, Share, Soundscape, Voice, Observatory Tools Menu & Zen */}
           <div
@@ -5900,7 +5946,7 @@ export default function App() {
                 }}
                 aria-label="Open search"
                 title="Search planets, moons, spacecraft, star systems, or galaxies"
-                className="sm:hidden hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200 hover:text-white hover:border-cyan-500/45 transition-colors cursor-pointer shrink-0"
+                className="sm:hidden phone:inline-flex! hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200 hover:text-white hover:border-cyan-500/45 transition-colors cursor-pointer shrink-0"
               >
                 <Search className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
               </button>
@@ -5991,7 +6037,7 @@ export default function App() {
                   },
                 ];
                 return (
-                  <div className="sm:hidden shrink-0">
+                  <div className="sm:hidden phone:block! shrink-0">
                     <MoreSystemsDropdown
                       systems={phoneMoreSystems}
                       activeSystemId={activeSystem.id}
@@ -6813,7 +6859,7 @@ export default function App() {
           ref={navBarRef}
           aria-label="Star Systems"
           aria-hidden={zenMode}
-          className={`pointer-events-auto hidden sm:flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 w-full sm:w-fit sm:max-w-full min-[1420px]:w-auto min-[1420px]:max-w-none min-[1420px]:order-2 min-w-0 overflow-hidden zen-hud-layer ${
+          className={`pointer-events-auto hidden sm:flex items-center gap-1.5 p-1 rounded-lg phone:hidden! border border-slate-800/90 bg-[#0a0f1c]/95 w-full sm:w-fit sm:max-w-full min-[1420px]:w-auto min-[1420px]:max-w-none min-[1420px]:order-2 min-w-0 overflow-hidden zen-hud-layer ${
             zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
           }`}
         >
@@ -7143,10 +7189,12 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Navigation History Breadcrumb Bar (Directly Below Top Header) */}
+      {/* Navigation History Breadcrumb Bar (Directly Below Top Header; folded into Row 1 on landscape phones) */}
       <div
-        aria-hidden={zenMode}
-        className={`pointer-events-none relative z-20 px-3 sm:px-6 flex items-center zen-hud-layer ${
+        aria-hidden={zenMode || isPhoneLandscape}
+        className={`pointer-events-none relative z-20 px-3 sm:px-6 items-center zen-hud-layer ${
+          isPhoneLandscape ? 'hidden' : 'flex'
+        } ${
           zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
         }`}
       >
@@ -7959,7 +8007,8 @@ export default function App() {
           cardPeekPx: PHONE_CARD_PEEK_HEIGHT_PX,
         });
         const collapseDockToMenuBarOnly =
-          hasPhoneSheetShown && !dockCollapsed && rawPhoneLayout.collapseDockToMenuBarOnly;
+          (isPhoneLandscape && !dockCollapsed) ||
+          (hasPhoneSheetShown && !dockCollapsed && rawPhoneLayout.collapseDockToMenuBarOnly);
         if (!collapseDockToMenuBarOnly && !dockCollapsed && measuredDockH > 110) {
           lastFullDockHeightRef.current = Math.ceil(measuredDockH);
         }

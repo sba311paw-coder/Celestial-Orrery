@@ -82,7 +82,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
     <nav
       data-label-keepout="true"
       aria-label="Navigation History"
-      className="pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 sm:py-1 min-h-[44px] max-h-[44px] sm:min-h-0 sm:max-h-none rounded-lg border border-slate-800/90 bg-[#0a0f1c]/97 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
+      className="pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 sm:py-1 min-h-[44px] max-h-[44px] sm:min-h-0 sm:max-h-none phone:min-h-[44px]! phone:max-h-[44px]! rounded-lg border border-slate-800/90 bg-[#0a0f1c]/97 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
     >
       {/* Back / Forward Controls */}
       <div className="flex items-center gap-0.5 shrink-0">
@@ -133,7 +133,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
         className="flex flex-nowrap items-center gap-0.5 overflow-x-auto orrery-scroll min-w-0 flex-1"
       >
         {history.entries.length > 2 && (
-          <li className="flex sm:hidden items-center shrink-0 text-slate-400" aria-hidden="true">
+          <li className="flex sm:hidden phone:flex! items-center shrink-0 text-slate-400" aria-hidden="true">
             <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
           </li>
         )}
@@ -145,13 +145,13 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
           return (
             <li
               key={`${entry.key}-${idx}`}
-              className={`${hideOnPhone ? 'hidden sm:flex' : 'flex'} items-center gap-0.5 shrink-0 hud-crumb-enter`}
+              className={`${hideOnPhone ? 'hidden sm:flex phone:hidden!' : 'flex'} items-center gap-0.5 shrink-0 hud-crumb-enter`}
             >
               {idx > 0 && (
                 <ChevronRight
                   className={`${
                     history.entries.length > 2 && idx === history.entries.length - 2
-                      ? 'hidden sm:block'
+                      ? 'hidden sm:block phone:hidden!'
                       : ''
                   } w-3 h-3 shrink-0 ${
                     isFuture ? 'text-slate-700' : 'text-slate-600'

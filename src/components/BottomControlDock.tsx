@@ -228,7 +228,7 @@ const DockScrollRow: React.FC<{
           type="button"
           onClick={() => scrollByPage(-1)}
           aria-label="Scroll left"
-          className="hud-touch-target sm:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-md border border-slate-700/80 bg-[#070b14]/95 text-cyan-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer mr-1"
+          className="hud-touch-target hidden phone:inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-md border border-slate-700/80 bg-[#070b14]/95 text-cyan-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer mr-1"
         >
           <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
         </button>
@@ -246,7 +246,7 @@ const DockScrollRow: React.FC<{
           type="button"
           onClick={() => scrollByPage(1)}
           aria-label="Scroll right"
-          className="hud-touch-target sm:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-md border border-slate-700/80 bg-[#070b14]/95 text-cyan-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer ml-1"
+          className="hud-touch-target hidden phone:inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-md border border-slate-700/80 bg-[#070b14]/95 text-cyan-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer ml-1"
         >
           <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
         </button>
@@ -360,9 +360,28 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     const clipEl = dockClipRef.current;
     const chevronEl = dockChevronRef.current;
     if (!springEl || !tabEl || !panelEl || !clipEl) return;
+    const tabHeight = tabEl.offsetHeight;
+
+    // Once fully collapsed and settled, remove the panel from layout so the tab sits
+    // flush above the events bar even if Reduce Motion disables transforms.
+    if (state.settled && state.position <= 0.005) {
+      panelEl.style.display = 'none';
+      panelEl.style.visibility = 'hidden';
+      panelEl.style.opacity = '0';
+      springEl.style.transform = 'translate3d(0, 0px, 0)';
+      clipEl.style.clipPath = '';
+      if (chevronEl) {
+        chevronEl.style.transform = 'rotate(0deg)';
+      }
+      return;
+    }
+
+    // Ensure panel is in layout before measuring total expanded height
+    if (panelEl.style.display === 'none') {
+      panelEl.style.display = '';
+    }
 
     const totalHeight = springEl.offsetHeight;
-    const tabHeight = tabEl.offsetHeight;
     const collapsedOffsetPx = Math.max(0, totalHeight - tabHeight);
 
     if (collapsedOffsetPx <= 0) {
@@ -416,13 +435,32 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   useEffect(() => {
     const springEl = dockSpringWrapRef.current;
     const tabEl = dockTabRowRef.current;
-    if (!springEl || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      applyDockSpringVisuals(dockSpringStateRef.current);
-    });
-    observer.observe(springEl);
-    if (tabEl) observer.observe(tabEl);
-    return () => observer.disconnect();
+    const panelEl = dockPanelRef.current;
+    const reapply = () => applyDockSpringVisuals(dockSpringStateRef.current);
+
+    let observer: ResizeObserver | null = null;
+    if (springEl && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(reapply);
+      observer.observe(springEl);
+      if (tabEl) observer.observe(tabEl);
+      if (panelEl) observer.observe(panelEl);
+    }
+
+    let orientRaf = 0;
+    const onOrientationChange = () => {
+      reapply();
+      if (orientRaf) window.cancelAnimationFrame(orientRaf);
+      orientRaf = window.requestAnimationFrame(() => {
+        reapply();
+        orientRaf = 0;
+      });
+    };
+    window.addEventListener('orientationchange', onOrientationChange);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('orientationchange', onOrientationChange);
+      if (orientRaf) window.cancelAnimationFrame(orientRaf);
+    };
   }, [applyDockSpringVisuals]);
 
   useEffect(() => {
@@ -2235,7 +2273,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           if (dockWrapMeasureRef) dockWrapMeasureRef.current = node;
         }}
         data-dock-state={dockCollapsed ? 'collapsed' : 'expanded'}
-        className="pb-1.5 sm:pb-2 hud-dock-spring"
+        className={`${dockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'} hud-dock-spring`}
       >
       {/* Collapse / Expand Tab */}
       <div

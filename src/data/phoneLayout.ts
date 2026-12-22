@@ -119,3 +119,64 @@ export function computeSheetHeightPx({
   return Math.min(safeMax, Math.max(safeMin, safeHeader + safeContent));
 }
 
+export const PHONE_SHORT_SIDE_MAX_PX = 499;
+
+/**
+ * Single phone viewport rule shared by layout code, hooks, and tests:
+ * returns true whenever the shorter viewport side is under 500 px
+ * (covers portrait phones like 390 x 844 and landscape phones like 844 x 390,
+ * while returning false for iPad 820 x 1180 / 1180 x 820 and desktop 1440 x 900).
+ */
+export function isPhoneViewport(widthPx: number, heightPx: number): boolean {
+  if (!Number.isFinite(widthPx) || !Number.isFinite(heightPx) || widthPx <= 0 || heightPx <= 0) {
+    return false;
+  }
+  return Math.min(widthPx, heightPx) <= PHONE_SHORT_SIDE_MAX_PX;
+}
+
+export function isPhoneLandscapeViewport(widthPx: number, heightPx: number): boolean {
+  return isPhoneViewport(widthPx, heightPx) && widthPx > heightPx;
+}
+
+export interface CollapsedTabTopInput {
+  viewportH: number;
+  tickerTopPx: number;
+  tabHeightPx: number;
+  gapPx?: number;
+}
+
+/**
+ * Computes the expected viewport Y coordinate of the top edge of the
+ * collapsed "Show Controls" tab so it sits flush above the events bar.
+ */
+export function computeCollapsedTabTopPx({
+  viewportH,
+  tickerTopPx,
+  tabHeightPx,
+  gapPx = 0,
+}: CollapsedTabTopInput): number {
+  const safeViewportH = Number.isFinite(viewportH) ? Math.max(0, viewportH) : 0;
+  const safeTickerTop = Number.isFinite(tickerTopPx)
+    ? Math.max(0, Math.min(safeViewportH, tickerTopPx))
+    : safeViewportH;
+  const safeTabH = Number.isFinite(tabHeightPx) ? Math.max(0, tabHeightPx) : 0;
+  const safeGap = Number.isFinite(gapPx) ? Math.max(0, gapPx) : 0;
+  return Math.max(0, Math.round(safeTickerTop - safeGap - safeTabH));
+}
+
+/**
+ * Picks the app wordmark text for phones so it never truncates with an ellipsis:
+ * full "Celestial Orrery" when width allows, or "Orrery" (with full aria-label)
+ * on very narrow phones (<= 375 px wide).
+ */
+export function resolvePhoneBrandLabel(
+  viewportWidthPx: number,
+  isPhone: boolean
+): { text: string; ariaLabel: string } {
+  if (isPhone && Number.isFinite(viewportWidthPx) && viewportWidthPx > 0 && viewportWidthPx <= 375) {
+    return { text: 'Orrery', ariaLabel: 'Celestial Orrery' };
+  }
+  return { text: 'Celestial Orrery', ariaLabel: 'Celestial Orrery' };
+}
+
+

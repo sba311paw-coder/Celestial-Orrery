@@ -1,6 +1,16 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant phone {
+  @media (max-width: 639px), (max-height: 499px) {
+    @slot;
+  }
+}
+@custom-variant not-phone {
+  @media (min-width: 640px) and (min-height: 500px) {
+    @slot;
+  }
+}
 
 @layer base {
   :root {
@@ -1385,12 +1395,16 @@ button.hud-touch-target:active {
   .telemetry-share-drawer,
   .hud-modal-about-drawer,
   .hud-modal-about-chevron,
-  .hud-dock-spring,
   .hud-btn-interactive {
     transition-duration: 0ms !important;
     transition-delay: 0ms !important;
     transform: none !important;
     filter: none !important;
+  }
+
+  .hud-dock-spring {
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
   }
 
   .orrery-label-fade {

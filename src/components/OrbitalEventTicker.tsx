@@ -510,8 +510,8 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           {systemLabel}
         </span>
 
-        {/* Compact Phone Filter Button & Menu (< 640 px) */}
-        <div ref={filterContainerRef} className="relative sm:hidden shrink-0">
+        {/* Compact Phone Filter Button & Menu (phone viewport: short side < 500 px) */}
+        <div ref={filterContainerRef} className="relative sm:hidden shrink-0 phone:block!">
           <button
             type="button"
             onClick={() => {
@@ -596,11 +596,11 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           )}
         </div>
 
-        {/* Tablet & Desktop Filter Pill Group (>= 640 px) */}
+        {/* Tablet & Desktop Filter Pill Group (>= 640 px & >= 500 px tall) */}
         <div
           role="group"
           aria-label="Filter orbital events"
-          className="hidden sm:flex items-center gap-0.5 sm:ml-1 p-0.5 rounded-md border border-slate-800 bg-[#060a14]"
+          className="hidden sm:flex items-center gap-0.5 sm:ml-1 p-0.5 rounded-md border border-slate-800 bg-[#060a14] phone:hidden!"
         >
           <button
             type="button"
@@ -945,7 +945,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           aria-pressed={tickerPaused}
           aria-label={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll'}
           title={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll to read'}
-          className={`hud-touch-target p-1.5 sm:p-1 rounded-md border transition-colors cursor-pointer shrink-0 ${
+          className={`hud-touch-target phone:hidden! p-1.5 sm:p-1 rounded-md border transition-colors cursor-pointer shrink-0 ${
             tickerPaused
               ? 'border-cyan-400/50 bg-cyan-500/18 text-cyan-200'
               : 'border-slate-800 bg-[#060a14] text-slate-400 hover:text-slate-200'
@@ -1020,8 +1020,8 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
       {/* Continuous Timeline Ticker Track (relaxed speed; pauses on hover/focus/toggle) */}
       <div className="orrery-ticker-wrap flex-1 min-w-0 h-full overflow-hidden motion-reduce:overflow-x-auto orrery-scroll">
-        {/* Phone single-line next event summary (< 640 px) — ellipsis with full text in aria-label & Alerts on tap */}
-        <div className="flex sm:hidden items-center h-full min-w-0 w-full overflow-hidden">
+        {/* Phone single-line next event summary (portrait & landscape phones) — ellipsis inside text, full text in aria-label & Alerts on tap */}
+        <div className="flex sm:hidden items-center h-full min-w-0 w-full overflow-hidden phone:flex!">
           {phoneNextEvent ? (
             <button
               type="button"
@@ -1048,8 +1048,8 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           )}
         </div>
 
-        {/* Tablet & Desktop Continuous Marquee Track (>= 640 px) */}
-        <div className="hidden sm:block h-full overflow-hidden">
+        {/* Tablet & Desktop Continuous Marquee Track (>= 640 px & >= 500 px tall) */}
+        <div className="hidden sm:block h-full overflow-hidden phone:hidden!">
           {displayedEvents.length === 0 ? (
             <div className="flex items-center h-full px-4 text-xs text-slate-500 whitespace-nowrap">
               {filter === 'transits-eclipses'

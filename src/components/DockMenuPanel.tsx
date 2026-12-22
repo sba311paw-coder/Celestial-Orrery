@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isTrueTapOutside } from '../utils/tapGesture';
+import { isPhoneViewport } from '../data/phoneLayout';
 
 export const DOCK_SHEET_BREAKPOINT_PX = 640;
 
@@ -24,7 +25,7 @@ export interface DockMenuPanelProps {
 
 function readIsMobileViewport(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.innerWidth < DOCK_SHEET_BREAKPOINT_PX;
+  return isPhoneViewport(window.innerWidth, window.innerHeight);
 }
 
 /**
@@ -109,7 +110,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   // Switch between bottom sheet (<640px) and anchored popover (>=640px)
   const updatePopoverPosition = useCallback(() => {
     if (typeof window === 'undefined') return;
-    const mobile = window.innerWidth < DOCK_SHEET_BREAKPOINT_PX;
+    const mobile = isPhoneViewport(window.innerWidth, window.innerHeight);
     setIsMobileSheet(mobile);
     if (mobile) {
       setPopoverStyle(undefined);
@@ -139,9 +140,11 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
     if (!open) return;
     updatePopoverPosition();
     window.addEventListener('resize', updatePopoverPosition);
+    window.addEventListener('orientationchange', updatePopoverPosition);
     window.addEventListener('scroll', updatePopoverPosition, true);
     return () => {
       window.removeEventListener('resize', updatePopoverPosition);
+      window.removeEventListener('orientationchange', updatePopoverPosition);
       window.removeEventListener('scroll', updatePopoverPosition, true);
     };
   }, [open, updatePopoverPosition]);
