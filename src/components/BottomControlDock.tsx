@@ -1,19 +1,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Download,
-  FlaskConical,
   Gauge,
-  GitCommitHorizontal,
   Glasses,
   Link2,
   Navigation,
-  Orbit,
   Palette,
   Pause,
   QrCode,
@@ -22,7 +18,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
-  TrendingUp,
   X,
 } from 'lucide-react';
 import { FastTravelTransitState } from '../data/fastTravel';
@@ -64,11 +59,6 @@ import {
   MAX_STAR_GLOW_INTENSITY,
   MIN_STAR_GLOW_INTENSITY,
 } from '../data/starGlow';
-import {
-  DEFAULT_LAGRANGE_GLOW_INTENSITY,
-  MAX_LAGRANGE_GLOW_INTENSITY,
-  MIN_LAGRANGE_GLOW_INTENSITY,
-} from '../data/lagrangeNotifications';
 import {
   DEFAULT_AMBIENT_LIGHT_INTENSITY,
   DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY,
@@ -308,12 +298,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const [goToMenuOpen, setGoToMenuOpen] = useState(false);
   const timeBtnRef = useRef<HTMLButtonElement | null>(null);
   const viewBtnRef = useRef<HTMLButtonElement | null>(null);
+  const layersBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [orbitColorsOpen, setOrbitColorsOpen] = useState(false);
   const [orbitPathCopied, setOrbitPathCopied] = useState(false);
   const orbitPathCopyTimerRef = useRef<number | null>(null);
-  const orbitColorsPopoverRef = useRef<HTMLDivElement | null>(null);
-  const orbitColorsBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [vrEnvOpen, setVrEnvOpen] = useState(false);
   const vrEnvPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -346,6 +335,16 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       setter(false);
       if (restoreFocus && typeof window !== 'undefined') {
         window.requestAnimationFrame(() => viewBtnRef.current?.focus());
+      }
+    },
+    []
+  );
+
+  const closeLayersSubPanel = useCallback(
+    (setter: React.Dispatch<React.SetStateAction<boolean>>, restoreFocus = true) => {
+      setter(false);
+      if (restoreFocus && typeof window !== 'undefined') {
+        window.requestAnimationFrame(() => layersBtnRef.current?.focus());
       }
     },
     []
@@ -560,64 +559,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     };
   }, [lightingFineTuneOpen]);
 
-  useEffect(() => {
-    if (!orbitColorsOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !orbitColorsPopoverRef.current?.contains(target) &&
-        !orbitColorsBtnRef.current?.contains(target)
-      ) {
-        setOrbitColorsOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setOrbitColorsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [orbitColorsOpen]);
-
   const {
-    showOrbits,
-    showCircularOrbits,
-    showTrails,
     fadeOrbit,
     trailFadeStrength,
     trailLengthFraction,
     depthFadeTrails,
     orbitColors,
-    showLabels,
-    showHabitableZone,
-    showOrreryDial,
-    showEclipticGrid,
-    showGravityWell,
-    showLagrangePoints,
-    showSunEarthLagrange,
-    showL4L5Labels,
-    showLagrangeContours,
-    showLagrangePath,
-    showLagrangeSparklines,
-    lagrangeCrossingGlowIntensity,
-    showHaloOrbits,
-    showHillSphere,
-    showStabilityHeatmap,
-    showHeliopause,
-    showVoyagerTrajectories,
-    showSolarEjecta,
-    showGravityAssist,
-    showDopplerShift,
-    parallaxView,
     sunIntensity,
     ambientLightIntensity,
     directionalSunlightIntensity,
@@ -626,28 +573,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     lightingEnvironment,
     ambientLightEnabled,
     dynamicLighting,
-    showVelocityVectors,
-    showAllVelocityVectors,
-    showTidalForces,
-    showRings,
-    showConstellations,
-    showCelestialSphere,
-    showResonances,
-    showResonanceMap,
-    showResonanceChains,
-    showPeriodHistogram,
-    showPerturbationAnalysis,
-    showBiosignatures,
-    showCollisionProximity,
-    showSpectralClasses,
-    showRotation,
-    starClusterView,
     galaxyView,
-    lightTravelDelay,
-    lightDelayScale,
     surfaceColorMode,
     surfaceMaterialSource,
-    showPlanetInterior,
     vrEnvironment,
     vrEnvironmentDesktopPreview,
     arScalePreset,
@@ -1271,17 +1199,19 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         </div>
       )}
 
-      {/* Planetary Orbital Path Color Picker Popover (unclipped above the dock) */}
-      {orbitColorsOpen && !dockCollapsed && (
-        <div className="flex justify-end mb-2 px-0.5">
-          <div
-            ref={orbitColorsPopoverRef}
-            role="dialog"
-            aria-label="Planetary orbital path color customization"
-            className="pointer-events-auto w-[min(430px,calc(100vw-1.5rem))] rounded-xl border border-cyan-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
-          >
+      {/* Planetary Orbital Path Color Picker Panel (sheet on phones, popover above Layers button elsewhere) */}
+      <DockMenuPanel
+        open={orbitColorsOpen && !dockCollapsed}
+        role="dialog"
+        ariaLabel="Planetary orbital path color customization"
+        anchorRef={layersBtnRef}
+        onClose={(restore) => closeLayersSubPanel(setOrbitColorsOpen, restore)}
+        borderClassName="border-cyan-400/45"
+        popoverWidthPx={430}
+        popoverMaxHeightClassName="max-h-[75dvh]"
+      >
             {/* Header */}
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <Palette className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
@@ -1295,13 +1225,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setOrbitColorsOpen(false)}
+                onClick={() => closeLayersSubPanel(setOrbitColorsOpen, true)}
                 aria-label="Close orbital path color picker"
-                className="inline-flex items-center justify-center p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+                className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll-visible">
 
             {/* Quick System Actions */}
             <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/80 bg-slate-900/50">
@@ -1660,9 +1591,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+      </DockMenuPanel>
 
       {/* Orbit Speed Presets Panel (sheet on phones, popover above Time button elsewhere) */}
       <DockMenuPanel
@@ -2291,7 +2221,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
       >
-        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View) */}
+        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View + Layers) */}
         <DockMenuBar
           system={system}
           systems={systems}
@@ -2354,6 +2284,24 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             setVrEnvOpen(true);
           }}
           viewBtnRef={viewBtnRef}
+          displaySettings={displaySettings}
+          onToggleSetting={onToggleSetting}
+          onUpdateSettings={onUpdateSettings}
+          eclipseAutoSlow={eclipseAutoSlow}
+          onToggleEclipseAutoSlow={onToggleEclipseAutoSlow}
+          customBodiesOpen={customBodiesOpen}
+          customBodiesCount={customBodiesCount}
+          onToggleCustomBodies={onToggleCustomBodies}
+          customizedOrbitCount={customizedOrbitCount}
+          onOpenOrbitColors={() => {
+            setCameraSpringOpen(false);
+            setVrEnvOpen(false);
+            setArHubOpen(false);
+            setSpeedPresetsOpen(false);
+            setLightingFineTuneOpen(false);
+            setOrbitColorsOpen(true);
+          }}
+          layersBtnRef={layersBtnRef}
           cameraEasingCurve={cameraEasingCurve}
           isCameraSpringCustomized={isCameraSpringCustomized}
           activeEasingPreset={activeEasingPreset}
@@ -2390,169 +2338,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
         {!menuBarOnly && (
           <>
-        {/* Row 2: Layer Visibility Controls */}
-        <div className="flex flex-wrap hud-short-dock-strip items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
-
-          {/* Layer Visibility Toggles */}
-          <DockScrollRow className="flex flex-nowrap sm:flex-wrap hud-short-dock-strip items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 shrink-0 pb-0.5 sm:pb-0">
-            {(
-              [
-                { label: 'Orbits', shortcut: 'O', active: showOrbits, key: 'showOrbits' },
-                { label: 'Trails', shortcut: 'T', active: showTrails, key: 'showTrails' },
-                { label: 'Fade Orbit', shortcut: 'Shift+O', active: fadeOrbit, key: 'fadeOrbit' },
-                { label: 'Depth Fade', shortcut: 'Shift+D', active: depthFadeTrails, key: 'depthFadeTrails' },
-                { label: 'Labels', shortcut: 'L', active: showLabels, key: 'showLabels' },
-                { label: 'HZ Band', shortcut: 'Z', active: showHabitableZone, key: 'showHabitableZone' },
-                { label: 'Dial', shortcut: 'D', active: showOrreryDial, key: 'showOrreryDial' },
-                { label: 'Ecliptic Grid', shortcut: 'E', active: showEclipticGrid, key: 'showEclipticGrid' },
-              ] as Array<{
-                label: string;
-                shortcut: string;
-                active: boolean;
-                key: BooleanDisplaySettingKey;
-              }>
-            ).map((item) => {
-              const btn = (
-                <button
-                  key={item.label}
-                  type="button"
-                  aria-pressed={item.active}
-                  onClick={() => onToggleSetting(item.key)}
-                  title={
-                    item.key === 'showHabitableZone'
-                      ? undefined
-                      : item.key === 'fadeOrbit'
-                        ? 'Gradually reduce opacity of older orbital path & trail segments (Shift+O)'
-                        : item.key === 'depthFadeTrails'
-                          ? 'Apply camera-distance depth opacity decay to orbit trails and paths (Shift+D)'
-                          : `Toggle ${item.label} (${item.shortcut})`
-                  }
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    item.active
-                      ? item.key === 'fadeOrbit' || item.key === 'depthFadeTrails'
-                        ? 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
-                        : 'bg-slate-800 border-slate-600 text-slate-100'
-                      : 'bg-slate-900/60 border-slate-800/80 text-slate-500 hover:text-slate-300'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-              return item.key === 'showHabitableZone' ? (
-                <ColorTooltip
-                  key={item.label}
-                  spec={OVERLAY_COLOR_TOOLTIPS['habitable-zone']}
-                  placement="top"
-                >
-                  {btn}
-                </ColorTooltip>
-              ) : (
-                btn
-              );
-            })}
-
-            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['ideal-circle']} placement="top">
-              <button
-                type="button"
-                aria-pressed={showCircularOrbits}
-                onClick={() => onToggleSetting('showCircularOrbits')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                  showCircularOrbits
-                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                }`}
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  className="w-3.5 h-3.5 shrink-0"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="8"
-                    cy="8"
-                    r="5.5"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeDasharray="2.2 1.8"
-                    strokeOpacity="0.85"
-                  />
-                  <ellipse
-                    cx="6.8"
-                    cy="8"
-                    rx="6.1"
-                    ry="4.3"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                  />
-                  <circle cx="8" cy="8" r="1.2" fill="currentColor" />
-                </svg>
-                <span>Ideal Circle</span>
-                <span
-                  className={`font-mono-tabular ${
-                    showCircularOrbits ? 'text-amber-300' : 'text-slate-500'
-                  }`}
-                >
-                  {showCircularOrbits ? 'On' : 'Off'}
-                </span>
-              </button>
-            </ColorTooltip>
-
-            <button
-              ref={orbitColorsBtnRef}
-              type="button"
-              aria-expanded={orbitColorsOpen}
-              aria-haspopup="dialog"
-              onClick={() => {
-                setOrbitColorsOpen((open) => !open);
-              }}
-              title="Customize planetary orbital path and trail colors"
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                orbitColorsOpen || customizedOrbitCount > 0
-                  ? 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-              }`}
-            >
-              <Palette className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Orbit Colors</span>
-              {customizedOrbitCount > 0 && (
-                <span className="font-mono-tabular text-[10px] text-cyan-300">
-                  · {customizedOrbitCount}
-                </span>
-              )}
-            </button>
-
-            {onToggleCustomBodies && (
-              <button
-                type="button"
-                aria-expanded={customBodiesOpen}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  setOrbitColorsOpen(false);
-                  onToggleCustomBodies();
-                }}
-                title="Input Keplerian elements for custom asteroids or comets"
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  customBodiesOpen || customBodiesCount > 0
-                    ? 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                }`}
-              >
-                <Orbit className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>Custom Orbits</span>
-                {customBodiesCount > 0 && (
-                  <span className="font-mono-tabular text-[10px] text-cyan-300">
-                    · {customBodiesCount}
-                  </span>
-                )}
-              </button>
-            )}
-          </DockScrollRow>
-        </div>
-
-        {/* Row 3: Global Scene Lighting, Surface Albedo Mapping & Analytical Overlays */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 pt-1.5 border-t border-slate-800/80">
-          <DockScrollRow className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
+        {/* Row 2: Global Scene Lighting & Surface Albedo Controls (moves to Look menu in 26f) */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap hud-short-dock-strip sm:items-center sm:justify-between gap-1.5 pt-1.5 border-t border-slate-800/80">
+          <DockScrollRow className="flex flex-nowrap sm:flex-wrap hud-short-dock-strip items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
             <label
               htmlFor="sun-intensity-slider"
               className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
@@ -2923,495 +2711,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             </div>
           </DockScrollRow>
 
-          <DockScrollRow className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showGravityWell')}
-              aria-pressed={showGravityWell}
-              title="Toggle 3D spacetime curvature gravity wells around massive bodies (F)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
-                showGravityWell
-                  ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Gravity Well</span>
-              <span
-                className={`font-mono-tabular ${
-                  showGravityWell ? 'text-violet-300' : 'text-slate-500'
-                }`}
-              >
-                {showGravityWell ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showHillSphere')}
-              aria-pressed={showHillSphere}
-              title="Toggle Hill sphere, Roche lobe & SOI boundaries; hover any body to measure capacity & radii (K)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                showHillSphere
-                  ? 'bg-indigo-500/20 border-indigo-400/55 text-indigo-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Hill Sphere</span>
-              <span
-                className={`font-mono-tabular ${
-                  showHillSphere ? 'text-indigo-300' : 'text-slate-500'
-                }`}
-              >
-                {showHillSphere ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showStabilityHeatmap')}
-              aria-pressed={showStabilityHeatmap}
-              title="Toggle Hill sphere gravitational stability heatmap gradient (cool blue stable basin to pulsed-red Roche limit) (,)"
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
-                showStabilityHeatmap
-                  ? showHillSphere
-                    ? 'bg-sky-500/18 border-sky-400/60 text-sky-100'
-                    : 'bg-sky-500/8 border-sky-500/35 text-sky-300/80'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className="w-2.5 h-1.5 rounded-sm shrink-0"
-                style={{
-                  background: 'linear-gradient(90deg, #2563eb 0%, #38bdf8 45%, #ef4444 100%)',
-                }}
-              />
-              <span>Stability Heatmap</span>
-              <span
-                className={`font-mono-tabular ${
-                  showStabilityHeatmap
-                    ? showHillSphere
-                      ? 'text-sky-300'
-                      : 'text-sky-400/70'
-                    : 'text-slate-500'
-                }`}
-              >
-                {showStabilityHeatmap ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showHeliopause')}
-              aria-pressed={showHeliopause}
-              title="Toggle heliopause & termination shock spherical boundary (B)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                showHeliopause
-                  ? 'bg-sky-500/15 border-sky-400/55 text-sky-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Heliopause</span>
-              <span
-                className={`font-mono-tabular ${
-                  showHeliopause ? 'text-sky-300' : 'text-slate-500'
-                }`}
-              >
-                {showHeliopause ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showVoyagerTrajectories')}
-              aria-pressed={showVoyagerTrajectories}
-              title="Toggle NASA/JPL Voyager 1 & Voyager 2 live interstellar travel trajectories (Public Domain)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                showVoyagerTrajectories
-                  ? 'bg-amber-500/18 border-amber-400/60 text-amber-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Voyager 1 &amp; 2</span>
-              <span
-                className={`font-mono-tabular ${
-                  showVoyagerTrajectories ? 'text-amber-300' : 'text-slate-500'
-                }`}
-              >
-                {showVoyagerTrajectories ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['solar-ejecta']} placement="top">
-              <button
-                type="button"
-                onClick={() => onToggleSetting('showSolarEjecta')}
-                aria-pressed={showSolarEjecta}
-                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/60 ${
-                  showSolarEjecta
-                    ? 'bg-orange-500/18 border-orange-400/60 text-orange-200'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>Solar Ejecta</span>
-                <span
-                  className={`font-mono-tabular ${
-                    showSolarEjecta ? 'text-orange-300' : 'text-slate-500'
-                  }`}
-                >
-                  {showSolarEjecta ? 'On' : 'Off'}
-                </span>
-              </button>
-            </ColorTooltip>
-
-            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['gravity-assist']} placement="top">
-              <button
-                type="button"
-                onClick={() => onToggleSetting('showGravityAssist')}
-                aria-pressed={showGravityAssist}
-                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                  showGravityAssist
-                    ? 'bg-emerald-500/16 border-emerald-400/55 text-emerald-200'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>Gravity Assist</span>
-                <span
-                  className={`font-mono-tabular ${
-                    showGravityAssist ? 'text-emerald-300' : 'text-slate-500'
-                  }`}
-                >
-                  {showGravityAssist ? 'On' : 'Off'}
-                </span>
-              </button>
-            </ColorTooltip>
-
-            <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['doppler-shift']} placement="top">
-              <button
-                type="button"
-                onClick={() => onToggleSetting('showDopplerShift')}
-                aria-pressed={showDopplerShift}
-                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
-                  showDopplerShift
-                    ? 'bg-sky-500/18 border-sky-400/60 text-sky-100'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>Doppler Shift</span>
-                <span
-                  className={`font-mono-tabular ${
-                    showDopplerShift ? 'text-sky-300' : 'text-slate-500'
-                  }`}
-                >
-                  {showDopplerShift ? 'On' : 'Off'}
-                </span>
-              </button>
-            </ColorTooltip>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showLagrangePoints')}
-              aria-pressed={showLagrangePoints}
-              title="Toggle L1–L5 Lagrange gravitational stability points (G)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                showLagrangePoints
-                  ? 'bg-emerald-500/15 border-emerald-400/55 text-emerald-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>L1–L5 Points</span>
-              <span
-                className={`font-mono-tabular ${
-                  showLagrangePoints ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {showLagrangePoints ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showSunEarthLagrange')}
-              aria-pressed={showSunEarthLagrange}
-              title="Overlay Sun–Earth L1–L5 gravity-balanced Lagrange point marker icons in the Solar System (Shift+G)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300/60 ${
-                showSunEarthLagrange
-                  ? 'bg-teal-500/20 border-teal-300/60 text-teal-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Sun–Earth L1–L5</span>
-              <span
-                className={`font-mono-tabular ${
-                  showSunEarthLagrange ? 'text-teal-300' : 'text-slate-500'
-                }`}
-              >
-                {showSunEarthLagrange ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showL4L5Labels')}
-              aria-pressed={showL4L5Labels}
-              title="Independently toggle persistent camera-facing L4 & L5 Trojan labels"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                showL4L5Labels
-                  ? showLagrangePoints
-                    ? 'bg-emerald-500/15 border-emerald-400/55 text-emerald-200'
-                    : 'bg-emerald-500/8 border-emerald-500/30 text-emerald-300/75'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>L4/L5 Labels</span>
-              <span
-                className={`font-mono-tabular ${
-                  showL4L5Labels
-                    ? showLagrangePoints
-                      ? 'text-emerald-300'
-                      : 'text-emerald-400/70'
-                    : 'text-slate-500'
-                }`}
-              >
-                {showL4L5Labels ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showLagrangeContours')}
-              aria-pressed={showLagrangeContours}
-              title="Toggle dynamic L1–L5 Lagrange stability contour plots around gas giants & host star (J)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/60 ${
-                showLagrangeContours
-                  ? 'bg-teal-500/20 border-teal-400/60 text-teal-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>L1–L5 Contours</span>
-              <span
-                className={`font-mono-tabular ${
-                  showLagrangeContours ? 'text-teal-300' : 'text-slate-500'
-                }`}
-              >
-                {showLagrangeContours ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showLagrangePath')}
-              aria-pressed={showLagrangePath}
-              title="Toggle Lagrange Point Path mission trajectory & stability regions around primary and secondary bodies (Shift+J)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                showLagrangePath
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Lagrange Path</span>
-              <span
-                className={`font-mono-tabular ${
-                  showLagrangePath ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {showLagrangePath ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showHaloOrbits')}
-              aria-pressed={showHaloOrbits}
-              title="Toggle 3D Northern & Southern Halo Orbit families around L1, L2, and L3 for any selected system (Shift+H)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                showHaloOrbits
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Halo Orbits</span>
-              <span
-                className={`font-mono-tabular ${
-                  showHaloOrbits ? 'text-amber-300' : 'text-slate-500'
-                }`}
-              >
-                {showHaloOrbits ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showLagrangeSparklines')}
-              aria-pressed={showLagrangeSparklines}
-              title="Toggle L1–L5 potential 100-orbit sparkline evolution & planetary correlation overlay (Shift+K)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                showLagrangeSparklines
-                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <TrendingUp className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>L1–L5 Sparklines</span>
-              <span
-                className={`font-mono-tabular ${
-                  showLagrangeSparklines ? 'text-cyan-300' : 'text-slate-500'
-                }`}
-              >
-                {showLagrangeSparklines ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <label
-              htmlFor="lagrange-crossing-glow-slider"
-              className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/80 bg-slate-900/60 text-[11px] text-slate-300 whitespace-nowrap shrink-0"
-              title="Adjust glow intensity of Lagrange potential threshold crossing indicators (3D viewport & HUD)"
-            >
-              <span
-                aria-hidden="true"
-                className="w-2.5 h-2.5 rounded-full shrink-0 border border-amber-300/70"
-                style={{
-                  background:
-                    'radial-gradient(circle, rgba(254, 240, 138, 0.95) 0%, rgba(251, 191, 36, 0.85) 55%, rgba(56, 189, 248, 0.5) 100%)',
-                  opacity: Math.max(0.35, Math.min(1, 0.35 + lagrangeCrossingGlowIntensity * 0.4)),
-                  boxShadow: `0 0 ${Math.round(3 + lagrangeCrossingGlowIntensity * 5)}px rgba(251, 191, 36, ${Math.min(0.95, 0.32 + lagrangeCrossingGlowIntensity * 0.32)})`,
-                }}
-              />
-              <span>Crossing Glow</span>
-              <input
-                id="lagrange-crossing-glow-slider"
-                type="range"
-                min={MIN_LAGRANGE_GLOW_INTENSITY}
-                max={MAX_LAGRANGE_GLOW_INTENSITY}
-                step={0.05}
-                value={lagrangeCrossingGlowIntensity}
-                aria-label="Lagrange crossing glow intensity"
-                onChange={(e) =>
-                  onUpdateSettings({ lagrangeCrossingGlowIntensity: Number(e.target.value) })
-                }
-                className="orrery-slider w-14 sm:w-16"
-              />
-              <button
-                type="button"
-                onDoubleClick={() =>
-                  onUpdateSettings({
-                    lagrangeCrossingGlowIntensity: DEFAULT_LAGRANGE_GLOW_INTENSITY,
-                  })
-                }
-                title="Double-click to reset Lagrange crossing glow intensity to 100%"
-                className="font-mono-tabular text-[11px] font-medium text-amber-300 w-9 text-right whitespace-nowrap cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 rounded"
-              >
-                {Math.round(lagrangeCrossingGlowIntensity * 100)}%
-              </button>
-            </label>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('parallaxView')}
-              aria-pressed={parallaxView}
-              title="Toggle stellar parallax displacement visualization (P)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                parallaxView
-                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Parallax View</span>
-              <span
-                className={`font-mono-tabular ${
-                  parallaxView ? 'text-cyan-300' : 'text-slate-500'
-                }`}
-              >
-                {parallaxView ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showVelocityVectors')}
-              aria-pressed={showVelocityVectors}
-              title="Toggle visible velocity vector arrow & trailing lines for the focused planetary body (W)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                showVelocityVectors
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Velocity Vectors</span>
-              <span
-                className={`font-mono-tabular ${
-                  showVelocityVectors ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {showVelocityVectors ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            {onToggleEclipseAutoSlow && (
-              <button
-                type="button"
-                onClick={onToggleEclipseAutoSlow}
-                aria-pressed={eclipseAutoSlow}
-                title="Automatically slow playback during live solar or lunar eclipses on the focused planet"
-                className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                  eclipseAutoSlow
-                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <span>Eclipse Slow-Mo</span>
-                <span
-                  className={`font-mono-tabular ${
-                    eclipseAutoSlow ? 'text-amber-300' : 'text-slate-500'
-                  }`}
-                >
-                  {eclipseAutoSlow ? 'On' : 'Off'}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showAllVelocityVectors')}
-              aria-pressed={showAllVelocityVectors}
-              title="Toggle 3D velocity vectors showing direction and relative speed for all orbiting bodies (Shift+W)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/60 ${
-                showAllVelocityVectors
-                  ? 'bg-teal-500/20 border-teal-400/60 text-teal-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>All Velocity Vectors</span>
-              <span
-                className={`font-mono-tabular ${
-                  showAllVelocityVectors ? 'text-teal-300' : 'text-slate-500'
-                }`}
-              >
-                {showAllVelocityVectors ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showTidalForces')}
-              aria-pressed={showTidalForces}
-              title="Overlay real-time 3D tidal force vector lines from the primary star & nearby moons on the focused planet (Shift+T)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-400/60 ${
-                showTidalForces
-                  ? 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Tidal Forces</span>
-              <span
-                className={`font-mono-tabular ${
-                  showTidalForces ? 'text-fuchsia-300' : 'text-slate-500'
-                }`}
-              >
-                {showTidalForces ? 'On' : 'Off'}
-              </span>
-            </button>
-
+          {/* Lighting toggles kept in the dock for the Look menu (prompt 26f) */}
+          <div className="flex flex-wrap items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => onToggleSetting('dynamicLighting')}
@@ -3453,424 +2754,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 {ambientLightEnabled ? 'On' : 'Off'}
               </span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showRings')}
-              aria-pressed={showRings}
-              title="Toggle procedural 3D ring systems for gas & ice giants (I)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                showRings
-                  ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Show Rings</span>
-              <span
-                className={`font-mono-tabular ${
-                  showRings ? 'text-amber-300' : 'text-slate-500'
-                }`}
-              >
-                {showRings ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showConstellations')}
-              aria-pressed={showConstellations}
-              title="Toggle full-sky constellation names, asterism lines, and major stars for night sky orientation (U)"
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
-                showConstellations
-                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-              }`}
-            >
-              <svg
-                viewBox="0 0 16 16"
-                className="w-3.5 h-3.5 shrink-0"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M2.5 11.5L6.5 6.5L10.5 9L13.5 3.5"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeOpacity="0.85"
-                />
-                <circle cx="2.5" cy="11.5" r="1.4" fill="currentColor" />
-                <circle cx="6.5" cy="6.5" r="1.5" fill="currentColor" />
-                <circle cx="10.5" cy="9" r="1.3" fill="currentColor" />
-                <circle cx="13.5" cy="3.5" r="1.6" fill="currentColor" />
-              </svg>
-              <span>Constellations &amp; Stars</span>
-              <span
-                className={`font-mono-tabular ${
-                  showConstellations ? 'text-sky-300' : 'text-slate-500'
-                }`}
-              >
-                {showConstellations ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showCelestialSphere')}
-              aria-pressed={showCelestialSphere}
-              title="Toggle 3D celestial sphere RA/Dec graticule & Galactic Plane frame (Shift+A)"
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                showCelestialSphere
-                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-              }`}
-            >
-              <svg
-                viewBox="0 0 16 16"
-                className="w-3.5 h-3.5 shrink-0"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="6"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeOpacity="0.9"
-                />
-                <ellipse
-                  cx="8"
-                  cy="8"
-                  rx="6"
-                  ry="2.3"
-                  stroke="currentColor"
-                  strokeWidth="1.1"
-                  strokeOpacity="0.85"
-                />
-                <ellipse
-                  cx="8"
-                  cy="8"
-                  rx="2.6"
-                  ry="6"
-                  stroke="currentColor"
-                  strokeWidth="1.1"
-                  strokeOpacity="0.7"
-                />
-                <path
-                  d="M3.2 4.2L12.8 11.8"
-                  stroke="#f59e0b"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span>Celestial Sphere</span>
-              <span
-                className={`font-mono-tabular ${
-                  showCelestialSphere ? 'text-cyan-300' : 'text-slate-500'
-                }`}
-              >
-                {showCelestialSphere ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showResonances')}
-              aria-pressed={showResonances}
-              title="Toggle orbital resonance synchronization beams & conjunction indicators (X)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                showResonances
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Resonances</span>
-              <span
-                className={`font-mono-tabular ${
-                  showResonances ? 'text-amber-300' : 'text-slate-500'
-                }`}
-              >
-                {showResonances ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showResonanceMap')}
-              aria-pressed={showResonanceMap}
-              title="Overlay a color-coded 3D visual map of stable orbital resonance arcs (2:1, 3:2, etc.) across coupled planets (Shift+X)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                showResonanceMap
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Resonance Map</span>
-              <span
-                className={`font-mono-tabular ${
-                  showResonanceMap ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {showResonanceMap ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showResonanceChains')}
-              aria-pressed={showResonanceChains}
-              title="Highlight orbital resonance chains (2:1, 3:2, 4:3) as animated dashed lines connecting coupled planets with interactive stability inspection (Shift+R)"
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                showResonanceChains
-                  ? 'bg-emerald-500/22 border-emerald-400/70 text-emerald-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <GitCommitHorizontal className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Resonance Chains</span>
-              <span
-                className={`font-mono-tabular ${
-                  showResonanceChains ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {showResonanceChains ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showPeriodHistogram')}
-              aria-pressed={showPeriodHistogram}
-              title="Toggle orbital Period Histogram overlay to visualize relative periods & harmonic ratios across the system (Shift+P)"
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                showPeriodHistogram
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <BarChart3 className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Period Histogram</span>
-              <span
-                className={`font-mono-tabular ${
-                  showPeriodHistogram ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {showPeriodHistogram ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showPerturbationAnalysis')}
-              aria-pressed={showPerturbationAnalysis}
-              title="Visualize real-time N-body, stellar J2 oblateness, and 1PN relativistic orbital perturbations vs. pure Keplerian motion (Shift+N)"
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                showPerturbationAnalysis
-                  ? 'bg-cyan-500/20 border-cyan-400/65 text-cyan-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Activity className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Perturbations (N-Body)</span>
-              <span
-                className={`font-mono-tabular ${
-                  showPerturbationAnalysis ? 'text-cyan-300' : 'text-slate-500'
-                }`}
-              >
-                {showPerturbationAnalysis ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showBiosignatures')}
-              aria-pressed={showBiosignatures}
-              title="Visualize potential exoplanet atmospheric bio-signature indicators (CH₄/O₂ ratios, thermodynamic disequilibrium & transmission spectra) from habitability metadata (Shift+Z)"
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
-                showBiosignatures
-                  ? 'bg-emerald-500/20 border-emerald-400/65 text-emerald-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <FlaskConical className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Bio-Signatures</span>
-              <span
-                className={`font-mono-tabular ${
-                  showBiosignatures ? 'text-emerald-300' : 'text-slate-500'
-                }`}
-              >
-                {showBiosignatures ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showPlanetInterior')}
-              aria-pressed={showPlanetInterior}
-              title="Automatically open a 3D cutaway interior cross-section showing core, mantle, and crust layers when visiting any selected planet (Shift+Q)"
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                showPlanetInterior
-                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Planet Interior</span>
-              <span
-                className={`font-mono-tabular ${
-                  showPlanetInterior ? 'text-amber-300' : 'text-slate-500'
-                }`}
-              >
-                {showPlanetInterior ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showCollisionProximity')}
-              aria-pressed={showCollisionProximity}
-              title="Draw color-coded 3D distance markers between bodies entering dynamically calculated close-approach & gravitational instability thresholds (Shift+C)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60 ${
-                showCollisionProximity
-                  ? 'bg-rose-500/20 border-rose-400/60 text-rose-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Collision Proximity</span>
-              <span
-                className={`font-mono-tabular ${
-                  showCollisionProximity ? 'text-rose-300' : 'text-slate-500'
-                }`}
-              >
-                {showCollisionProximity ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showSpectralClasses')}
-              aria-pressed={showSpectralClasses}
-              title="Toggle color-coded spectral classification halos around stars (Q)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow-400/60 ${
-                showSpectralClasses
-                  ? 'bg-yellow-500/20 border-yellow-400/60 text-yellow-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Show Spectral Classes</span>
-              <span
-                className={`font-mono-tabular ${
-                  showSpectralClasses ? 'text-yellow-300' : 'text-slate-500'
-                }`}
-              >
-                {showSpectralClasses ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('showRotation')}
-              aria-pressed={showRotation}
-              title="Toggle 3D sidereal rotation & day/night terminator cycle visualizer (;)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                showRotation
-                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Show Rotation</span>
-              <span
-                className={`font-mono-tabular ${
-                  showRotation ? 'text-cyan-300' : 'text-slate-500'
-                }`}
-              >
-                {showRotation ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('starClusterView')}
-              aria-pressed={starClusterView}
-              title="Toggle Star Cluster View navigational neighboring-stars background layer (\)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
-                starClusterView
-                  ? 'bg-indigo-500/22 border-indigo-400/60 text-indigo-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Star Cluster</span>
-              <span
-                className={`font-mono-tabular ${
-                  starClusterView ? 'text-indigo-300' : 'text-slate-500'
-                }`}
-              >
-                {starClusterView ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('galaxyView')}
-              aria-pressed={galaxyView}
-              title="Expand to 3D Milky Way Galaxy & Local Group Neighboring Galaxies (Shift+\)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
-                galaxyView
-                  ? 'bg-violet-500/24 border-violet-400/65 text-violet-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Galaxy &amp; Local Group</span>
-              <span
-                className={`font-mono-tabular ${
-                  galaxyView ? 'text-violet-300' : 'text-slate-500'
-                }`}
-              >
-                {galaxyView ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onToggleSetting('lightTravelDelay')}
-              aria-pressed={lightTravelDelay}
-              title="Simulate finite light-travel delay from the host star, shifting planetary positions to their apparent observer locations (.)"
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                lightTravelDelay
-                  ? 'bg-amber-500/20 border-amber-400/65 text-amber-100'
-                  : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>Light Delay</span>
-              <span
-                className={`font-mono-tabular ${
-                  lightTravelDelay ? 'text-amber-300' : 'text-slate-500'
-                }`}
-              >
-                {lightTravelDelay ? 'On' : 'Off'}
-              </span>
-            </button>
-
-            {lightTravelDelay && (
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSettings({
-                    lightDelayScale: lightDelayScale === 'visual' ? 'exact' : 'visual',
-                  })
-                }
-                title={
-                  lightDelayScale === 'visual'
-                    ? 'Currently exaggerating light delay (c/1500) so orbital lag is clearly visible. Click to switch to exact 1c speed of light.'
-                    : 'Currently simulating exact 1c speed of light. Click to switch to exaggerated visual scale (c/1500).'
-                }
-                className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono-tabular font-medium border border-amber-400/45 bg-amber-500/12 text-amber-200 hover:bg-amber-500/22 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
-              >
-                <span>{lightDelayScale === 'visual' ? 'c/1500' : '1c Exact'}</span>
-              </button>
-            )}
-          </DockScrollRow>
+          </div>
         </div>
           </>
         )}

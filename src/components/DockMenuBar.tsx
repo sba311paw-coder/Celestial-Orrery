@@ -9,9 +9,11 @@ import {
   Eye,
   Gauge,
   Glasses,
+  Layers,
   Lock,
   Navigation,
   Orbit,
+  Palette,
   Pause,
   Play,
   RotateCcw,
@@ -41,6 +43,20 @@ import {
 } from '../data/goToMenu';
 import { HabitabilityTier } from '../data/habitability';
 import {
+  DEFAULT_LAGRANGE_GLOW_INTENSITY,
+  MAX_LAGRANGE_GLOW_INTENSITY,
+  MIN_LAGRANGE_GLOW_INTENSITY,
+} from '../data/lagrangeNotifications';
+import {
+  countActiveLayers,
+  filterLayerItems,
+  getTurnAllOffPatch,
+  isLayerItemActive,
+  LAYER_MENU_ITEMS,
+  LAYER_SECTIONS,
+  LayerMenuItem,
+} from '../data/layersMenu';
+import {
   computeMenuBarLayout,
   MENU_BAR_BREAKPOINT_PX,
 } from '../data/menuBarLayout';
@@ -57,6 +73,10 @@ import {
 } from '../data/timeMenu';
 import { sliderToSpeed, speedToSlider } from '../data/timeScaleEasing';
 import { VrEnvironmentId, VrEnvironmentPreset } from '../data/vrEnvironments';
+import {
+  BooleanDisplaySettingKey,
+  OrreryDisplaySettings,
+} from '../types/displaySettings';
 import { CameraViewMode } from './OrreryViewport';
 import { WebXrStatusSnapshot } from '../three/webXrController';
 import { DockMenuPanel } from './DockMenuPanel';
@@ -64,6 +84,7 @@ import { DockMenuPanel } from './DockMenuPanel';
 export const GO_TO_MENU_ID = 'dock-goto-menu';
 export const TIME_MENU_ID = 'dock-time-menu';
 export const VIEW_MENU_ID = 'dock-view-menu';
+export const LAYERS_MENU_ID = 'dock-layers-menu';
 
 const VIEW_CAMERA_MODES: Array<{
   id: CameraViewMode;
@@ -87,7 +108,7 @@ const VIEW_CAMERA_MODES: Array<{
   },
 ];
 
-export type ActiveDockMenuId = 'goto' | 'time' | 'view' | null;
+export type ActiveDockMenuId = 'goto' | 'time' | 'view' | 'layers' | null;
 
 export interface DockMenuBarProps {
   system: StarSystemData;
@@ -134,6 +155,18 @@ export interface DockMenuBarProps {
   onOpenArHub: () => void;
   onOpenVrEnv: () => void;
   viewBtnRef?: React.RefObject<HTMLButtonElement | null>;
+  // Layers menu props
+  displaySettings: OrreryDisplaySettings;
+  onToggleSetting: (key: BooleanDisplaySettingKey) => void;
+  onUpdateSettings: (patch: Partial<OrreryDisplaySettings>) => void;
+  eclipseAutoSlow?: boolean;
+  onToggleEclipseAutoSlow?: () => void;
+  customBodiesOpen?: boolean;
+  customBodiesCount?: number;
+  onToggleCustomBodies?: () => void;
+  customizedOrbitCount?: number;
+  onOpenOrbitColors: () => void;
+  layersBtnRef?: React.RefObject<HTMLButtonElement | null>;
   // Travel settings (inside collapsed disclosure at bottom of Go to menu)
   cameraEasingCurve: CameraEasingId;
   isCameraSpringCustomized: boolean;
@@ -198,6 +231,17 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   onOpenArHub,
   onOpenVrEnv,
   viewBtnRef: externalViewBtnRef,
+  displaySettings,
+  onToggleSetting,
+  onUpdateSettings,
+  eclipseAutoSlow = false,
+  onToggleEclipseAutoSlow,
+  customBodiesOpen = false,
+  customBodiesCount = 0,
+  onToggleCustomBodies,
+  customizedOrbitCount = 0,
+  onOpenOrbitColors,
+  layersBtnRef: externalLayersBtnRef,
   cameraEasingCurve,
   isCameraSpringCustomized,
   activeEasingPreset,
@@ -214,6 +258,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 }) => {
   const [openMenu, setOpenMenu] = useState<ActiveDockMenuId>(null);
   const [filterQuery, setFilterQuery] = useState('');
+  const [layersFilterQuery, setLayersFilterQuery] = useState('');
   const [travelSettingsOpen, setTravelSettingsOpen] = useState(false);
   const [isEditingDate, setIsEditingDate] = useState(false);
   const [draftDate, setDraftDate] = useState(formattedEpoch);
@@ -223,10 +268,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const goToBtnRef = useRef<HTMLButtonElement | null>(null);
   const internalTimeBtnRef = useRef<HTMLButtonElement | null>(null);
   const internalViewBtnRef = useRef<HTMLButtonElement | null>(null);
+  const internalLayersBtnRef = useRef<HTMLButtonElement | null>(null);
   const speedSliderRef = useRef<HTMLInputElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const layersSearchInputRef = useRef<HTMLInputElement | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
-  const pendingFocusRestoreRef = useRef<'goto' | 'time' | 'view' | null>(null);
+  const pendingFocusRestoreRef = useRef<'goto' | 'time' | 'view' | 'layers' | null>(null);
 
   const setTimeBtnRef = useCallback(
     (node: HTMLButtonElement | null) => {
@@ -248,6 +295,16 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     [externalViewBtnRef]
   );
 
+  const setLayersBtnRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      internalLayersBtnRef.current = node;
+      if (externalLayersBtnRef) {
+        (externalLayersBtnRef as React.MutableRefObject<HTMLButtonElement | null>).current = node;
+      }
+    },
+    [externalLayersBtnRef]
+  );
+
   // Measure dock bar width so we switch stacked (<480px) vs inline (>=480px) accurately
   useEffect(() => {
     const el = barRef.current;
@@ -267,7 +324,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   }, []);
 
   const barLayout = useMemo(
-    () => computeMenuBarLayout(barWidthPx, 4),
+    () => computeMenuBarLayout(barWidthPx, 5),
     [barWidthPx]
   );
   const isStacked = barLayout.mode === 'stacked';
@@ -275,6 +332,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const isGoToOpen = openMenu === 'goto';
   const isTimeOpen = openMenu === 'time';
   const isViewOpen = openMenu === 'view';
+  const isLayersOpen = openMenu === 'layers';
   const isVrActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'vr';
   const isArActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'ar';
   const isVrUnsupported = webXrStatus.support !== 'supported' && !isVrActive;
@@ -314,8 +372,62 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     [fullMenuData, filterQuery, showFilter]
   );
 
+  const availableLayerItems = useMemo(
+    () =>
+      LAYER_MENU_ITEMS.filter((item) => {
+        if (item.actionId === 'custom-orbits' && !onToggleCustomBodies) return false;
+        if (item.callbackId === 'eclipseAutoSlow' && !onToggleEclipseAutoSlow) return false;
+        return true;
+      }),
+    [onToggleCustomBodies, onToggleEclipseAutoSlow]
+  );
+
+  const activeLayerCount = useMemo(
+    () =>
+      countActiveLayers(displaySettings, {
+        eclipseAutoSlow,
+        hasEclipseAutoSlow: Boolean(onToggleEclipseAutoSlow),
+      }),
+    [displaySettings, eclipseAutoSlow, onToggleEclipseAutoSlow]
+  );
+
+  const filteredLayerItems = useMemo(
+    () => filterLayerItems(availableLayerItems, layersFilterQuery),
+    [availableLayerItems, layersFilterQuery]
+  );
+
+  const activeLayerItemsNow = useMemo(
+    () =>
+      filteredLayerItems.filter((item) =>
+        isLayerItemActive(item, displaySettings, eclipseAutoSlow)
+      ),
+    [filteredLayerItems, displaySettings, eclipseAutoSlow]
+  );
+
+  const hasOptionalLayerOn = useMemo(
+    () =>
+      availableLayerItems.some(
+        (item) =>
+          item.kind === 'toggle' &&
+          !item.preserveOnTurnAllOff &&
+          isLayerItemActive(item, displaySettings, eclipseAutoSlow)
+      ),
+    [availableLayerItems, displaySettings, eclipseAutoSlow]
+  );
+
+  const handleTurnAllLayersOff = useCallback(() => {
+    const patch = getTurnAllOffPatch();
+    onUpdateSettings(patch);
+    if (eclipseAutoSlow && onToggleEclipseAutoSlow) {
+      onToggleEclipseAutoSlow();
+    }
+  }, [onUpdateSettings, eclipseAutoSlow, onToggleEclipseAutoSlow]);
+
   const setActiveMenu = useCallback(
-    (next: ActiveDockMenuId, restoreTarget: 'goto' | 'time' | 'view' | null = null) => {
+    (
+      next: ActiveDockMenuId,
+      restoreTarget: 'goto' | 'time' | 'view' | 'layers' | null = null
+    ) => {
       pendingFocusRestoreRef.current = restoreTarget;
       setOpenMenu(next);
       onMenuOpenChange?.(next === 'goto');
@@ -326,12 +438,15 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
       if (next !== 'time') {
         setIsEditingDate(false);
       }
+      if (next !== 'layers') {
+        setLayersFilterQuery('');
+      }
     },
     [onMenuOpenChange]
   );
 
   const openSpecificMenu = useCallback(
-    (target: 'goto' | 'time' | 'view') => {
+    (target: 'goto' | 'time' | 'view' | 'layers') => {
       onBeforeOpenMenu?.();
       setActiveMenu(target, null);
     },
@@ -339,7 +454,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   );
 
   const closeActiveMenu = useCallback(
-    (target: 'goto' | 'time' | 'view', restoreFocus = true) => {
+    (target: 'goto' | 'time' | 'view' | 'layers', restoreFocus = true) => {
       setActiveMenu(null, restoreFocus ? target : null);
     },
     [setActiveMenu]
@@ -354,8 +469,10 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         goToBtnRef.current?.focus();
       } else if (target === 'time') {
         internalTimeBtnRef.current?.focus();
-      } else {
+      } else if (target === 'view') {
         internalViewBtnRef.current?.focus();
+      } else {
+        internalLayersBtnRef.current?.focus();
       }
     }
   }, [openMenu]);
@@ -419,6 +536,216 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     },
     [visibleMenuData.allItems, handleSelectGoToItem]
   );
+
+  const handleLayersPanelKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (e.key === ' ' || e.code === 'Space') {
+        // Never let global Space (Play/Pause) hijack search typing or checkbox toggles
+        e.nativeEvent.stopPropagation();
+        if (activeEl === layersSearchInputRef.current) {
+          return;
+        }
+        if (activeEl?.getAttribute('role') === 'menuitemcheckbox') {
+          e.preventDefault();
+          activeEl.click();
+        }
+      }
+    },
+    []
+  );
+
+  const handleToggleLayerItem = useCallback(
+    (item: LayerMenuItem) => {
+      if (item.settingKey) {
+        onToggleSetting(item.settingKey);
+      } else if (item.callbackId === 'eclipseAutoSlow' && onToggleEclipseAutoSlow) {
+        onToggleEclipseAutoSlow();
+      }
+    },
+    [onToggleSetting, onToggleEclipseAutoSlow]
+  );
+
+  const renderLayerRow = (item: LayerMenuItem, keyPrefix = '') => {
+    if (item.kind === 'slider') {
+      const glowValue = displaySettings.lagrangeCrossingGlowIntensity;
+      return (
+        <div
+          key={`${keyPrefix}${item.id}`}
+          className="px-3 py-2 rounded-lg bg-slate-900/50 border border-slate-800/70 space-y-1.5 mx-1 my-1"
+        >
+          <label
+            htmlFor="lagrange-crossing-glow-slider"
+            className="flex items-center justify-between gap-2 min-h-[20px]"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-amber-300/70"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(254, 240, 138, 0.95) 0%, rgba(251, 191, 36, 0.85) 55%, rgba(56, 189, 248, 0.5) 100%)',
+                    opacity: Math.max(0.35, Math.min(1, 0.35 + glowValue * 0.4)),
+                    boxShadow: `0 0 ${Math.round(3 + glowValue * 5)}px rgba(251, 191, 36, ${Math.min(0.95, 0.32 + glowValue * 0.32)})`,
+                  }}
+                />
+                <span className="text-[13px] font-medium text-slate-100 leading-snug">
+                  {item.label}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 leading-tight mt-0.5">
+                {item.description}
+              </div>
+            </div>
+            <button
+              type="button"
+              onDoubleClick={() =>
+                onUpdateSettings({
+                  lagrangeCrossingGlowIntensity: DEFAULT_LAGRANGE_GLOW_INTENSITY,
+                })
+              }
+              title="Double-click to reset Lagrange crossing glow intensity to 100%"
+              className="font-mono-tabular text-[11px] font-medium text-amber-300 min-w-[44px] min-h-[32px] text-right whitespace-nowrap cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 rounded shrink-0"
+            >
+              {Math.round(glowValue * 100)}%
+            </button>
+          </label>
+          <div className="flex items-center min-h-[44px]">
+            <input
+              id="lagrange-crossing-glow-slider"
+              type="range"
+              min={MIN_LAGRANGE_GLOW_INTENSITY}
+              max={MAX_LAGRANGE_GLOW_INTENSITY}
+              step={0.05}
+              value={glowValue}
+              aria-label="Lagrange crossing glow intensity"
+              onChange={(e) =>
+                onUpdateSettings({ lagrangeCrossingGlowIntensity: Number(e.target.value) })
+              }
+              className="orrery-slider w-full cursor-pointer"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (item.kind === 'action') {
+      const isOrbitColors = item.actionId === 'orbit-colors';
+      const badgeCount = isOrbitColors ? customizedOrbitCount : customBodiesCount;
+      const isOpen = isOrbitColors ? false : customBodiesOpen;
+      return (
+        <button
+          key={`${keyPrefix}${item.id}`}
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            closeActiveMenu('layers', false);
+            if (isOrbitColors) {
+              onOpenOrbitColors();
+            } else if (onToggleCustomBodies) {
+              onToggleCustomBodies();
+            }
+          }}
+          className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70 ${
+            isOpen
+              ? 'bg-cyan-500/18 text-cyan-100'
+              : 'text-slate-100 hover:bg-slate-800/70 hover:text-white'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            {isOrbitColors ? (
+              <Palette className="w-4 h-4 mt-0.5 text-cyan-300 shrink-0" aria-hidden="true" />
+            ) : (
+              <Orbit className="w-4 h-4 mt-0.5 text-cyan-300 shrink-0" aria-hidden="true" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium leading-snug">{item.label}</div>
+              <div className="text-[11px] text-slate-400 leading-tight">{item.description}</div>
+            </div>
+          </div>
+          {badgeCount > 0 && (
+            <span className="font-mono-tabular text-[11px] text-cyan-300 shrink-0">
+              {badgeCount}
+            </span>
+          )}
+        </button>
+      );
+    }
+
+    const active = isLayerItemActive(item, displaySettings, eclipseAutoSlow);
+    const showLightScaleSubToggle =
+      item.settingKey === 'lightTravelDelay' && active && keyPrefix === '';
+
+    return (
+      <div key={`${keyPrefix}${item.id}`} className="space-y-1">
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={active}
+          onClick={() => handleToggleLayerItem(item)}
+          className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70 ${
+            active
+              ? 'bg-cyan-500/14 text-white'
+              : 'text-slate-100 hover:bg-slate-800/70 hover:text-white'
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[13px] font-medium leading-snug whitespace-normal break-words">
+                {item.label}
+              </span>
+              {item.shortcut && (
+                <kbd className="font-mono-tabular text-[10px] leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
+                  {item.shortcut}
+                </kbd>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-400 leading-tight whitespace-normal break-words mt-0.5">
+              {item.description}
+            </div>
+          </div>
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+              active
+                ? 'border-cyan-400/80 bg-cyan-500/75'
+                : 'border-slate-600/80 bg-slate-800/90'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                active ? 'translate-x-[18px]' : 'translate-x-[2px]'
+              }`}
+            />
+          </span>
+        </button>
+
+        {showLightScaleSubToggle && (
+          <div className="pl-3 pr-2 pb-1 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-amber-200/90">Light delay speed scale</span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  lightDelayScale:
+                    displaySettings.lightDelayScale === 'visual' ? 'exact' : 'visual',
+                })
+              }
+              title={
+                displaySettings.lightDelayScale === 'visual'
+                  ? 'Currently exaggerating light delay (c/1500) so orbital lag is clearly visible. Click to switch to exact 1c speed of light.'
+                  : 'Currently simulating exact 1c speed of light. Click to switch to exaggerated visual scale (c/1500).'
+              }
+              className="hud-touch-target min-h-[44px] inline-flex items-center justify-center px-3 rounded-lg text-[11px] font-mono-tabular font-medium border border-amber-400/45 bg-amber-500/12 text-amber-200 hover:bg-amber-500/22 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+            >
+              {displaySettings.lightDelayScale === 'visual' ? 'c/1500' : '1c Exact'}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderThisSystemRow = (item: GoToMenuItem) => {
     const isOverview = item.kind === 'overview';
@@ -703,6 +1030,45 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               <ChevronDown
                 className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
                   isViewOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
+          <button
+            ref={setLayersBtnRef}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={isLayersOpen}
+            aria-controls={LAYERS_MENU_ID}
+            aria-label={`Layers, ${activeLayerCount} on`}
+            onClick={() =>
+              isLayersOpen ? closeActiveMenu('layers', false) : openSpecificMenu('layers')
+            }
+            title="Search and toggle orbits, labels, gravity, Lagrange points, and science layers"
+            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+              isStacked ? buttonDirectionClass : `${buttonDirectionClass} w-[128px]`
+            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+              isLayersOpen
+                ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
+            }`}
+          >
+            <Layers className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+            <span className={labelSizeClass}>
+              {isStacked ? (
+                'Layers'
+              ) : (
+                <>
+                  Layers <span className="font-mono-tabular text-cyan-300">· {activeLayerCount}</span>
+                </>
+              )}
+            </span>
+            {!isStacked && (
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                  isLayersOpen ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               />
@@ -1574,6 +1940,125 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               )}
             </button>
           </div>
+        </div>
+      </DockMenuPanel>
+
+      {/* Layers menu */}
+      <DockMenuPanel
+        open={isLayersOpen && !dockCollapsed}
+        id={LAYERS_MENU_ID}
+        role="menu"
+        ariaLabel="Layers"
+        anchorRef={internalLayersBtnRef}
+        initialFocusRef={layersSearchInputRef}
+        autoFocusFirstItem={false}
+        onClose={(restore) => setActiveMenu(null, restore ? 'layers' : null)}
+        onKeyDown={handleLayersPanelKeyDown}
+        borderClassName="border-cyan-400/45"
+        popoverWidthPx={368}
+        popoverMaxHeightClassName="max-h-[70dvh]"
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Layers className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white">Layers</h2>
+            <span className="font-mono-tabular text-[11px] text-cyan-300 whitespace-nowrap">
+              · {activeLayerCount} on
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={!hasOptionalLayerOn}
+              onClick={handleTurnAllLayersOff}
+              title="Turn off all optional overlays while keeping Orbits and Labels on"
+              className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                hasOptionalLayerOn
+                  ? 'border-slate-700 bg-slate-900/90 text-slate-200 hover:text-white hover:border-cyan-400/60 cursor-pointer'
+                  : 'border-slate-800/80 bg-slate-900/40 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              Turn all off
+            </button>
+            <button
+              type="button"
+              onClick={() => closeActiveMenu('layers', true)}
+              aria-label="Close Layers menu"
+              className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="px-3 py-2 border-b border-slate-800/80 bg-[#070b14] shrink-0">
+          <div className="relative flex items-center">
+            <Search
+              className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              ref={layersSearchInputRef}
+              type="text"
+              value={layersFilterQuery}
+              onChange={(e) => setLayersFilterQuery(e.target.value)}
+              placeholder="Search layers"
+              aria-label="Search layers"
+              className="w-full min-h-[44px] pl-9 pr-11 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/70"
+            />
+            {layersFilterQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLayersFilterQuery('');
+                  layersSearchInputRef.current?.focus();
+                }}
+                aria-label="Clear layer search"
+                className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] absolute right-0 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll-visible px-2 py-2 space-y-3">
+          {filteredLayerItems.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-400">
+              No layers match &ldquo;{layersFilterQuery}&rdquo;.
+            </div>
+          ) : (
+            <>
+              {activeLayerItemsNow.length > 0 && (
+                <div role="group" aria-label="On now" className="space-y-0.5">
+                  <div className="sticky top-0 z-10 px-3 py-1 bg-[#0a0f1c]/95 backdrop-blur-xs text-[11px] font-semibold uppercase tracking-wider text-cyan-300 border-b border-slate-800/60">
+                    On now ({activeLayerItemsNow.length})
+                  </div>
+                  {activeLayerItemsNow.map((item) => renderLayerRow(item, 'on-now-'))}
+                </div>
+              )}
+
+              {LAYER_SECTIONS.map((section) => {
+                const sectionItems = filteredLayerItems.filter(
+                  (item) => item.section === section.id
+                );
+                if (sectionItems.length === 0) return null;
+                return (
+                  <div
+                    key={section.id}
+                    role="group"
+                    aria-label={section.title}
+                    className="space-y-0.5 pt-1"
+                  >
+                    <div className="sticky top-0 z-10 px-3 py-1 bg-[#0a0f1c]/95 backdrop-blur-xs text-[11px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-800/60">
+                      {section.title}
+                    </div>
+                    {sectionItems.map((item) => renderLayerRow(item))}
+                  </div>
+                );
+              })}
+            </>
+          )}
         </div>
       </DockMenuPanel>
     </>

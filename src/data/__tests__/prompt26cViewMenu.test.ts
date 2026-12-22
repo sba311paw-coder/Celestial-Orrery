@@ -21,9 +21,9 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(4);
+    expect(barButtons.length).toBe(5);
 
-    // Order: Play/Pause, Go to, Time, View
+    // Order: Play/Pause, Go to, Time, View, Layers
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
     expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
     expect(barButtons[1]).toContain('aria-haspopup="menu"');
@@ -41,6 +41,11 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     expect(barButtons[3]).toContain('aria-expanded={isViewOpen}');
     expect(barButtons[3]).toContain('>View<');
 
+    expect(barButtons[4]).toContain('aria-controls={LAYERS_MENU_ID}');
+    expect(barButtons[4]).toContain('aria-haspopup="menu"');
+    expect(barButtons[4]).toContain('aria-expanded={isLayersOpen}');
+    expect(barButtons[4]).toContain('Layers');
+
     // Constant "Go to" label + pulsing icon + sr-only live region for transit
     expect(barButtons[1]).toContain('animate-pulse');
     expect(barButtons[1]).toContain('motion-reduce:animate-none');
@@ -55,7 +60,7 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
   it('(b) separate camera/VR/AR row below DockMenuBar is removed from BottomControlDock', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     const panelIdx = dockSrc.indexOf('id="bottom-control-dock-panel"');
-    const row2Idx = dockSrc.indexOf('Row 2: Layer Visibility Controls');
+    const row2Idx = dockSrc.indexOf('Row 2: Global Scene Lighting');
     expect(panelIdx).toBeGreaterThan(0);
     expect(row2Idx).toBeGreaterThan(panelIdx);
 
@@ -75,8 +80,10 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
   it('(c) View menu lists all required exact labels, radio states, and disabled VR/AR reasons', () => {
     const menuBarSrc = readProjectFile('src/components/DockMenuBar.tsx');
     const viewPanelStart = menuBarSrc.indexOf('id={VIEW_MENU_ID}');
+    const layersPanelStart = menuBarSrc.indexOf('id={LAYERS_MENU_ID}');
     expect(viewPanelStart).toBeGreaterThan(0);
-    const viewPanelSrc = menuBarSrc.slice(viewPanelStart);
+    expect(layersPanelStart).toBeGreaterThan(viewPanelStart);
+    const viewPanelSrc = menuBarSrc.slice(viewPanelStart, layersPanelStart);
 
     // Camera modes with exact labels and menuitemradio + aria-checked
     expect(menuBarSrc).toContain("label: 'Top-Down'");
@@ -161,12 +168,13 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     expect(panelSrc).toContain("e.key === 'ArrowUp'");
     expect(panelSrc).toContain("e.key === 'Tab'");
 
-    // Go to, Time, and View menus all use DockMenuPanel
+    // Go to, Time, View, and Layers menus all use DockMenuPanel
     const menuBarPanelUsages = menuBarSrc.match(/<DockMenuPanel\b/g) ?? [];
-    expect(menuBarPanelUsages.length).toBe(3);
+    expect(menuBarPanelUsages.length).toBe(4);
     expect(menuBarSrc).toContain('id={GO_TO_MENU_ID}');
     expect(menuBarSrc).toContain('id={TIME_MENU_ID}');
     expect(menuBarSrc).toContain('id={VIEW_MENU_ID}');
+    expect(menuBarSrc).toContain('id={LAYERS_MENU_ID}');
 
     // All three sub-panels (Camera spring, AR Spatial, VR Office) use DockMenuPanel anchored to viewBtnRef
     expect(dockSrc).toContain('ariaLabel="Camera spring physics controls"');

@@ -46,7 +46,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
 
     // Every button inside the bar is at least 44 x 44 px
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(4);
+    expect(barButtons.length).toBe(5);
     for (const btn of barButtons) {
       const minH = btn.match(/min-h-\[(\d+)px\]/);
       const minW = btn.match(/min-w-\[(\d+)px\]/);
@@ -75,12 +75,11 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(barMarkup).toContain('>Go to<');
     expect(barMarkup).toContain('animate-pulse');
 
-    // Time menu trigger added in 26d and View menu trigger added in 26c; no placeholders for 26e-26f
+    // Time (26d), View (26c), and Layers (26e) menu triggers are present; no placeholder for 26f
     expect(barMarkup).toContain('aria-controls={TIME_MENU_ID}');
     expect(barMarkup).toContain('aria-controls={VIEW_MENU_ID}');
-    for (const label of ['>Layers<', '>Look<']) {
-      expect(barMarkup).not.toContain(label);
-    }
+    expect(barMarkup).toContain('aria-controls={LAYERS_MENU_ID}');
+    expect(barMarkup).not.toContain('>Look<');
 
     // Accessibility, bottom sheet / popover, tap-outside guard (shared DockMenuPanel), and Travel settings disclosure
     const panelSrc = readProjectFile('src/components/DockMenuPanel.tsx');
@@ -113,7 +112,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(dockSrc).not.toContain("replace('TRAPPIST-1 ', 'T1-')");
 
     // Duplicate Play/Pause in row 2 is gone (and playback controls moved to Time menu in 26d)
-    const row2Idx = dockSrc.indexOf('Row 2: Layer Visibility Controls');
+    const row2Idx = dockSrc.indexOf('Row 2: Global Scene Lighting');
     expect(row2Idx).toBeGreaterThan(0);
     const row2Slice = dockSrc.slice(row2Idx, row2Idx + 700);
     expect(row2Slice).not.toContain('onClick={onTogglePlay}');
@@ -202,7 +201,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
   it('(fix a) camera perspective control is inside the View menu (never overlapping DockMenuBar)', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     const panelIdx = dockSrc.indexOf('id="bottom-control-dock-panel"');
-    const row2Idx = dockSrc.indexOf('Row 2: Layer Visibility Controls');
+    const row2Idx = dockSrc.indexOf('Row 2: Global Scene Lighting');
     expect(panelIdx).toBeGreaterThan(0);
     expect(row2Idx).toBeGreaterThan(panelIdx);
 

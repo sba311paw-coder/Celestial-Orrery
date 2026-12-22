@@ -22,7 +22,7 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(4);
+    expect(barButtons.length).toBe(5);
 
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
     expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
@@ -37,6 +37,9 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
     expect(barButtons[3]).toContain('>View<');
 
+    expect(barButtons[4]).toContain('aria-controls={LAYERS_MENU_ID}');
+    expect(barButtons[4]).toContain('Layers');
+
     // Time menu renders via shared DockMenuPanel
     const timePanelStart = menuBarSrc.indexOf('id={TIME_MENU_ID}');
     expect(timePanelStart).toBeGreaterThan(0);
@@ -49,7 +52,7 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
 
   it('(b) playback-and-speed group is removed from the dock row while Layer Visibility Toggles remain and presets panel anchors to Time button', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
-    const row2Idx = dockSrc.indexOf('Row 2: Layer Visibility Controls');
+    const row2Idx = dockSrc.indexOf('Row 2: Global Scene Lighting');
     expect(row2Idx).toBeGreaterThan(0);
 
     const row2ToEnd = dockSrc.slice(row2Idx, row2Idx + 1200);
@@ -60,10 +63,10 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     expect(row2ToEnd).not.toContain('title="Reset orbital epoch (0)"');
     expect(row2ToEnd).not.toContain('Positions: NASA JPL Horizons');
 
-    // Layer Visibility Toggles stay for prompt 26e
-    expect(dockSrc).toContain('Layer Visibility Toggles');
-    expect(dockSrc).toContain("label: 'Orbits'");
-    expect(dockSrc).toContain("label: 'Trails'");
+    // Layer Visibility Toggles moved to Layers menu in prompt 26e
+    expect(dockSrc).not.toContain('Layer Visibility Toggles');
+    expect(dockSrc).not.toContain("label: 'Orbits'");
+    expect(dockSrc).not.toContain("label: 'Trails'");
 
     // Existing Orbit Speed Presets panel uses DockMenuPanel anchored to timeBtnRef
     expect(dockSrc).toContain('ariaLabel="Orbit speed presets"');
@@ -153,9 +156,9 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     expect(formatSpeedAriaValueText(-2, true)).toBe('2 days per second backwards');
   });
 
-  it('(e) 4-button bar fits at 360, 390, and 430 px with every button >= 44 x 44 px', () => {
+  it('(e) 5-button bar fits at 360, 390, and 430 px with every button >= 44 x 44 px', () => {
     for (const width of [360, 390, 430]) {
-      const outer = computeMenuBarLayout(width, 4);
+      const outer = computeMenuBarLayout(width, 5);
       expect(outer.mode).toBe('stacked');
       expect(outer.perButtonWidthPx).toBeGreaterThanOrEqual(44);
       expect(outer.fits).toBe(true);
@@ -163,12 +166,12 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
 
     // Inner widths inside dock padding on 360 / 390 / 430 px phones
     for (const innerWidth of [328, 340, 370, 410]) {
-      const inner = computeMenuBarLayout(innerWidth, 4);
+      const inner = computeMenuBarLayout(innerWidth, 5);
       expect(inner.mode).toBe('stacked');
       expect(inner.perButtonWidthPx).toBeGreaterThanOrEqual(44);
       expect(inner.fits).toBe(true);
     }
 
-    expect(computeMenuBarLayout(480, 4).mode).toBe('inline');
+    expect(computeMenuBarLayout(480, 5).mode).toBe('inline');
   });
 });
