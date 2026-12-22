@@ -3,6 +3,8 @@ import {
   Activity,
   BarChart3,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   FlaskConical,
@@ -167,6 +169,7 @@ interface BottomControlDockProps {
   onToggleCustomBodies?: () => void;
   usingHorizonsPositions?: boolean;
   horizonsRangeLabel?: string;
+  menuBarOnly?: boolean;
   dockWrapMeasureRef?: React.RefObject<HTMLDivElement | null>;
   dockTabMeasureRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -209,14 +212,45 @@ const DockScrollRow: React.FC<{
           ? 'linear-gradient(to right, transparent 0, #000 18px, #000 100%)'
           : undefined;
 
+  const scrollByPage = (direction: -1 | 1) => {
+    const el = rowRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction * Math.max(120, el.clientWidth),
+      behavior: 'smooth',
+    });
+  };
+
   return (
-    <div
-      ref={rowRef}
-      onScroll={syncFade}
-      style={maskImage ? { maskImage, WebkitMaskImage: maskImage } : undefined}
-      className={className}
-    >
-      {children}
+    <div className="relative flex items-center min-w-0 w-full sm:w-auto">
+      {fadeState.left && (
+        <button
+          type="button"
+          onClick={() => scrollByPage(-1)}
+          aria-label="Scroll left"
+          className="hud-touch-target sm:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-md border border-slate-700/80 bg-[#070b14]/95 text-cyan-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer mr-1"
+        >
+          <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+        </button>
+      )}
+      <div
+        ref={rowRef}
+        onScroll={syncFade}
+        style={maskImage ? { maskImage, WebkitMaskImage: maskImage } : undefined}
+        className={`${className} orrery-scroll-visible min-w-0 flex-1 sm:flex-initial`}
+      >
+        {children}
+      </div>
+      {fadeState.right && (
+        <button
+          type="button"
+          onClick={() => scrollByPage(1)}
+          aria-label="Scroll right"
+          className="hud-touch-target sm:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0 rounded-md border border-slate-700/80 bg-[#070b14]/95 text-cyan-300 hover:text-white hover:border-cyan-400/60 transition-colors cursor-pointer ml-1"
+        >
+          <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 };
@@ -269,6 +303,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onToggleCustomBodies,
   usingHorizonsPositions = false,
   horizonsRangeLabel = '2026-01-01 – 2029-01-01',
+  menuBarOnly = false,
   dockWrapMeasureRef,
   dockTabMeasureRef,
 }) => {
@@ -763,8 +798,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     <div
       style={{
         bottom: 'var(--hud-ticker-height, calc(36px + env(safe-area-inset-bottom, 0px)))',
+        paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
       }}
-      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 w-[min(1260px,calc(100vw-0.75rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[min(1260px,calc(96vw-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] hud-mount-bottom"
+      className="pointer-events-none fixed left-0 right-0 z-30 mx-auto w-full max-w-[1260px] hud-mount-bottom"
     >
       {/* Camera Spring Physics Panel (sheet < 640px, popover above View button >= 640px) */}
       <DockMenuPanel
@@ -2313,6 +2350,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           onMenuOpenChange={setGoToMenuOpen}
         />
 
+        {!menuBarOnly && (
+          <>
         {/* Row 2: Time-Scale Playback & Layer Visibility Controls */}
         <div className="flex flex-wrap hud-short-dock-strip items-center justify-between gap-2.5 pt-1.5 border-t border-slate-800/80">
           {/* Playback & Speed Group */}
@@ -3949,6 +3988,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             )}
           </DockScrollRow>
         </div>
+          </>
+        )}
       </div>
       </div>
       </div>

@@ -1,0 +1,93 @@
+export const PHONE_MIN_CLEAR_3D_FRACTION = 0.35;
+export const PHONE_MENU_BAR_ONLY_DOCK_HEIGHT_PX = 68;
+export const PHONE_SAFE_EDGE_PAD_LEFT = 'max(12px, env(safe-area-inset-left, 0px))';
+export const PHONE_SAFE_EDGE_PAD_RIGHT = 'max(12px, env(safe-area-inset-right, 0px))';
+export const PHONE_CARD_PEEK_HEIGHT_PX = 84;
+
+export interface PhoneLayoutInput {
+  viewportW: number;
+  viewportH: number;
+  hudTopPx: number;
+  dockHeightPx: number;
+  tickerHeightPx: number;
+  cardPeekPx: number;
+}
+
+export interface PhoneLayoutResult {
+  viewportW: number;
+  viewportH: number;
+  hudTopPx: number;
+  effectiveDockHeightPx: number;
+  tickerHeightPx: number;
+  bottomReservedPx: number;
+  freeHeightPx: number;
+  cardPeekPx: number;
+  cardTopPx: number;
+  cardMaxHeightPx: number;
+  clear3dHeightPx: number;
+  clear3dFraction: number;
+  collapseDockToMenuBarOnly: boolean;
+  meetsMinClear3d: boolean;
+}
+
+function clampNonNegative(value: number, fallback: number): number {
+  return Number.isFinite(value) ? Math.max(0, value) : fallback;
+}
+
+/**
+ * Pure phone layout budget calculator (< 640 px wide).
+ * Guarantees that:
+ * 1) A selected card's title/peek row stays fully below hudTopPx.
+ * 2) At least 35% of the viewport height stays clear for the 3D view.
+ * 3) If the full dock + card peek would violate either rule, the dock collapses
+ *    to its fixed menu bar only (Play/Pause, Go to, View).
+ */
+export function computePhoneLayout(input: PhoneLayoutInput): PhoneLayoutResult {
+  const viewportW = clampNonNegative(input.viewportW, 390);
+  const viewportH = Math.max(1, clampNonNegative(input.viewportH, 844));
+  const hudTopPx = Math.min(viewportH, clampNonNegative(input.hudTopPx, 100));
+  const dockHeightPx = clampNonNegative(input.dockHeightPx, 160);
+  const tickerHeightPx = clampNonNegative(input.tickerHeightPx, 40);
+  const cardPeekPx = clampNonNegative(input.cardPeekPx, PHONE_CARD_PEEK_HEIGHT_PX);
+
+  const minClear3dPx = Math.ceil(viewportH * PHONE_MIN_CLEAR_3D_FRACTION);
+  const fullBottomReservedPx = tickerHeightPx + dockHeightPx;
+  const fullClear3dPx = viewportH - hudTopPx - fullBottomReservedPx - cardPeekPx;
+  const fullCardTopPx = viewportH - fullBottomReservedPx - cardPeekPx;
+
+  const collapseDockToMenuBarOnly =
+    dockHeightPx > PHONE_MENU_BAR_ONLY_DOCK_HEIGHT_PX &&
+    (fullClear3dPx < minClear3dPx || fullCardTopPx < hudTopPx);
+
+  const effectiveDockHeightPx = collapseDockToMenuBarOnly
+    ? PHONE_MENU_BAR_ONLY_DOCK_HEIGHT_PX
+    : dockHeightPx;
+
+  const bottomReservedPx = tickerHeightPx + effectiveDockHeightPx;
+  const freeHeightPx = Math.max(0, viewportH - hudTopPx - bottomReservedPx);
+  const effectivePeekPx = Math.min(cardPeekPx, freeHeightPx);
+  const clear3dHeightPx = Math.max(0, freeHeightPx - effectivePeekPx);
+  const clear3dFraction = clear3dHeightPx / viewportH;
+  const cardTopPx = Math.max(hudTopPx, viewportH - bottomReservedPx - effectivePeekPx);
+  const cardMaxHeightPx = Math.max(
+    effectivePeekPx,
+    Math.min(freeHeightPx, freeHeightPx - minClear3dPx)
+  );
+
+  return {
+    viewportW,
+    viewportH,
+    hudTopPx,
+    effectiveDockHeightPx,
+    tickerHeightPx,
+    bottomReservedPx,
+    freeHeightPx,
+    cardPeekPx: effectivePeekPx,
+    cardTopPx,
+    cardMaxHeightPx,
+    clear3dHeightPx,
+    clear3dFraction,
+    collapseDockToMenuBarOnly,
+    meetsMinClear3d: clear3dFraction >= PHONE_MIN_CLEAR_3D_FRACTION,
+  };
+}

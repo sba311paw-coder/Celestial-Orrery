@@ -73,6 +73,15 @@ function formatCountdown(deltaDays: number): string {
   return `T-${Math.round(safe)}d`;
 }
 
+function formatPhoneCountdown(deltaDays: number): string {
+  const safe = Math.max(0, deltaDays);
+  if (safe < 0.02) return 'now';
+  const totalMinutes = safe * 24 * 60;
+  if (totalMinutes < 60) return `in ${Math.max(1, Math.round(totalMinutes))} m`;
+  if (safe < 1) return `in ${Math.max(1, Math.round(safe * 24))} h`;
+  return `in ${Math.max(1, Math.round(safe))} d`;
+}
+
 function formatEclipsePhaseLabel(phase: ActiveEclipseTelemetry['phase']): string {
   switch (phase) {
     case 'total':
@@ -395,6 +404,37 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   const primaryEclipse = latchedEclipseState.primary;
   const displayedEvents = filter === 'transits-eclipses' ? transitEclipseEvents : events;
 
+  const phoneNextEvent = useMemo(() => {
+    if (displayedEvents.length === 0) return null;
+    const sorted = [...displayedEvents].sort((a, b) => {
+      const da = a.simDays - displaySimDays;
+      const db = b.simDays - displaySimDays;
+      const aUpcoming = da >= -0.02 ? 0 : 1;
+      const bUpcoming = db >= -0.02 ? 0 : 1;
+      if (aUpcoming !== bUpcoming) return aUpcoming - bUpcoming;
+      return Math.abs(da) - Math.abs(db);
+    });
+    const next = sorted[0];
+    if (!next) return null;
+    const deltaDays = next.simDays - displaySimDays;
+    const timing = formatPhoneCountdown(deltaDays);
+    const labelText = next.title || next.label;
+    const kindText = next.label && !labelText.toLowerCase().includes(next.label.toLowerCase())
+      ? ` ${next.label.toLowerCase()}`
+      : '';
+    const shortText = `Next: ${labelText}${kindText} ${timing}`.replace(/\s+/g, ' ').trim();
+    const dateLabel = formatEpochDate(next.simDays);
+    const fullText = [
+      shortText,
+      next.detail ? `(${next.detail})` : '',
+      dateLabel ? `on ${dateLabel}` : '',
+      '— Tap to open all alerts',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return { event: next, shortText, fullText, isLive: Math.abs(deltaDays) < 0.02 };
+  }, [displayedEvents, displaySimDays, formatEpochDate]);
+
   // Dynamic relaxed scroll duration (~38-45 px/s) regardless of how many events are queued
   const tickerDurationSec = Math.max(85, Math.round(displayedEvents.length * 8.5));
 
@@ -453,8 +493,8 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       aria-label="Upcoming orbital events timeline"
       style={{
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-        paddingLeft: 'env(safe-area-inset-left, 0px)',
-        paddingRight: 'env(safe-area-inset-right, 0px)',
+        paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
       }}
       className="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 min-h-9 max-w-full overflow-x-clip flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >
@@ -980,28 +1020,59 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
       {/* Continuous Timeline Ticker Track (relaxed speed; pauses on hover/focus/toggle) */}
       <div className="orrery-ticker-wrap flex-1 min-w-0 h-full overflow-hidden motion-reduce:overflow-x-auto orrery-scroll">
-        {displayedEvents.length === 0 ? (
-          <div className="flex items-center h-full px-4 text-xs text-slate-500 whitespace-nowrap">
-            {filter === 'transits-eclipses'
-              ? 'No solar transits or eclipses predicted in current lookahead window'
-              : 'No upcoming orbital alignments in lookahead window'}
-          </div>
-        ) : (
-          <div
-            className={`orrery-ticker-track h-full${tickerPaused ? ' orrery-ticker-paused' : ''}`}
-            style={{ animationDuration: `${tickerDurationSec}s` }}
-          >
-            <div className="flex items-center h-full shrink-0">
-              {displayedEvents.map((ev) => renderEventItem(ev, 'a'))}
-            </div>
-            <div
-              aria-hidden="true"
-              className="flex items-center h-full shrink-0 motion-reduce:hidden"
+        {/* Phone single-line next event summary (< 640 px) — ellipsis with full text in aria-label & Alerts on tap */}
+        <div className="flex sm:hidden items-center h-full min-w-0 w-full overflow-hidden">
+          {phoneNextEvent ? (
+            <button
+              type="button"
+              onClick={() => {
+                setFilterMenuOpen(false);
+                if (transitAlertSettings && onUpdateTransitAlertSettings) {
+                  setAlertsPopoverOpen((prev) => !prev);
+                } else {
+                  onJumpToEvent(phoneNextEvent.event);
+                }
+              }}
+              aria-label={phoneNextEvent.fullText}
+              title={phoneNextEvent.fullText}
+              className="w-full h-full min-w-0 px-2 flex items-center text-left text-[11px] font-medium text-slate-100 hover:bg-slate-800/55 transition-colors cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cyan-400"
             >
-              {displayedEvents.map((ev) => renderEventItem(ev, 'b'))}
+              <span className="block min-w-0 flex-1 truncate">{phoneNextEvent.shortText}</span>
+            </button>
+          ) : (
+            <span className="px-2 text-[11px] text-slate-500 truncate min-w-0 flex-1">
+              {filter === 'transits-eclipses'
+                ? 'No upcoming eclipses'
+                : 'No upcoming events'}
+            </span>
+          )}
+        </div>
+
+        {/* Tablet & Desktop Continuous Marquee Track (>= 640 px) */}
+        <div className="hidden sm:block h-full overflow-hidden">
+          {displayedEvents.length === 0 ? (
+            <div className="flex items-center h-full px-4 text-xs text-slate-500 whitespace-nowrap">
+              {filter === 'transits-eclipses'
+                ? 'No solar transits or eclipses predicted in current lookahead window'
+                : 'No upcoming orbital alignments in lookahead window'}
             </div>
-          </div>
-        )}
+          ) : (
+            <div
+              className={`orrery-ticker-track h-full${tickerPaused ? ' orrery-ticker-paused' : ''}`}
+              style={{ animationDuration: `${tickerDurationSec}s` }}
+            >
+              <div className="flex items-center h-full shrink-0">
+                {displayedEvents.map((ev) => renderEventItem(ev, 'a'))}
+              </div>
+              <div
+                aria-hidden="true"
+                className="flex items-center h-full shrink-0 motion-reduce:hidden"
+              >
+                {displayedEvents.map((ev) => renderEventItem(ev, 'b'))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </aside>
   );

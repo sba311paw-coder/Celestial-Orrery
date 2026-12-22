@@ -208,6 +208,10 @@ import {
   HudSheetSnap,
   resolveNextActivePanelId,
 } from './data/hudLayout';
+import {
+  computePhoneLayout,
+  PHONE_CARD_PEEK_HEIGHT_PX,
+} from './data/phoneLayout';
 import { useHudBarMetrics } from './hooks/useHudBarMetrics';
 import { BLACK_HOLES_CATALOG } from './data/blackHoles';
 import {
@@ -508,9 +512,13 @@ export default function App() {
     [celestialSearchItems, systemSearchQuery]
   );
   const [searchDropdownOpen, setSearchDropdownOpen] = useState<boolean>(false);
+  const [phoneSearchOpen, setPhoneSearchOpen] = useState<boolean>(false);
   const [searchActiveIndex, setSearchActiveIndex] = useState<number>(0);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const phoneSearchBoxRef = useRef<HTMLDivElement | null>(null);
+  const phoneSearchInputRef = useRef<HTMLInputElement | null>(null);
   const searchDropdownRef = useRef<HTMLDivElement | null>(null);
+  const lastFullDockHeightRef = useRef<number>(200);
   const [searchDropdownRect, setSearchDropdownRect] = useState<{
     left: number;
     top: number;
@@ -2660,12 +2668,23 @@ export default function App() {
   }, [systemSearchQuery]);
 
   useEffect(() => {
+    if (!phoneSearchOpen) return;
+    const id = window.setTimeout(() => phoneSearchInputRef.current?.focus(), 0);
+    return () => window.clearTimeout(id);
+  }, [phoneSearchOpen]);
+
+  useEffect(() => {
     if (!searchDropdownOpen) return;
     const syncRect = () => {
-      const box = searchBoxRef.current;
+      const box =
+        phoneSearchOpen && phoneSearchBoxRef.current
+          ? phoneSearchBoxRef.current
+          : searchBoxRef.current;
       if (!box) return;
       const r = box.getBoundingClientRect();
-      const desiredWidth = Math.min(372, window.innerWidth - 24);
+      const desiredWidth = phoneSearchOpen
+        ? Math.max(200, window.innerWidth - 24)
+        : Math.min(372, window.innerWidth - 24);
       const clampedLeft = Math.max(12, Math.min(r.left, window.innerWidth - desiredWidth - 12));
       setSearchDropdownRect({
         left: clampedLeft,
@@ -2679,6 +2698,7 @@ export default function App() {
       if (
         target &&
         !searchBoxRef.current?.contains(target) &&
+        !phoneSearchBoxRef.current?.contains(target) &&
         !searchDropdownRef.current?.contains(target)
       ) {
         setSearchDropdownOpen(false);
@@ -2692,7 +2712,7 @@ export default function App() {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('touchstart', onPointerDown);
     };
-  }, [searchDropdownOpen, systemSearchQuery]);
+  }, [searchDropdownOpen, phoneSearchOpen, systemSearchQuery]);
 
   const handleFlyToGalaxyTarget = useCallback(() => {
     setGalaxyFocusSignal((n) => n + 1);
@@ -5497,12 +5517,13 @@ export default function App() {
       setActiveBelowLgPanelId(nextActive);
     }
 
-    if (
-      (explicitNewlyOpened.length > 0 ||
-        (focusChanged && (focusedBodyId !== null || focusedMoonId !== null))) &&
-      hudMetrics.layoutMode === 'phone-sheet'
-    ) {
-      setHudSheetSnap((prev) => (prev === 'collapsed' ? 'half' : prev));
+    if (hudMetrics.layoutMode === 'phone-sheet') {
+      if (explicitNewlyOpened.length > 0) {
+        setHudSheetSnap((prev) => (prev === 'collapsed' ? 'half' : prev));
+      } else if (focusChanged && (focusedBodyId !== null || focusedMoonId !== null)) {
+        // Open newly picked body cards at peek height (title, name, close button visible)
+        setHudSheetSnap('collapsed');
+      }
     }
   }, [
     openPanelIdsKey,
@@ -5758,38 +5779,241 @@ export default function App() {
       <header
         ref={topHeaderRef}
         data-label-keepout="true"
-        className="pointer-events-none relative z-30 w-full flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-3 sm:px-4 2xl:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top"
+        className="pointer-events-none relative z-30 w-full flex flex-col min-[1420px]:flex-row min-[1420px]:items-center min-[1420px]:justify-between gap-1.5 min-[1420px]:gap-2 2xl:gap-3 px-2.5 sm:px-4 2xl:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 min-[1420px]:py-2.5 hud-mount-top"
       >
+        {/* Phone full-width expandable search field (< 640 px) — replaces row 1 cleanly so top area stays <= 2 rows */}
+        {phoneSearchOpen && !zenMode && (
+          <div
+            ref={phoneSearchBoxRef}
+            className="sm:hidden pointer-events-auto flex items-center gap-2 min-h-[44px] w-full px-2.5 py-1 rounded-lg border border-cyan-400/65 bg-[#0a0f1c]/98 shadow-xl"
+          >
+            <Search className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+            <input
+              ref={phoneSearchInputRef}
+              type="text"
+              role="combobox"
+              aria-expanded={searchDropdownOpen && systemSearchQuery.trim().length > 0}
+              aria-controls="celestial-search-results"
+              aria-autocomplete="list"
+              value={systemSearchQuery}
+              onFocus={() => setSearchDropdownOpen(true)}
+              onChange={(e) => {
+                setSystemSearchQuery(e.target.value);
+                setSearchDropdownOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setSearchDropdownOpen(false);
+                  setPhoneSearchOpen(false);
+                } else if (e.key === 'ArrowDown' && celestialSearchResults.length > 0) {
+                  e.preventDefault();
+                  setSearchDropdownOpen(true);
+                  setSearchActiveIndex((idx) => (idx + 1) % celestialSearchResults.length);
+                } else if (e.key === 'ArrowUp' && celestialSearchResults.length > 0) {
+                  e.preventDefault();
+                  setSearchDropdownOpen(true);
+                  setSearchActiveIndex(
+                    (idx) => (idx - 1 + celestialSearchResults.length) % celestialSearchResults.length
+                  );
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const targetItem =
+                    celestialSearchResults[searchActiveIndex] ?? celestialSearchResults[0];
+                  if (targetItem) {
+                    handleSelectCelestialSearchItem(targetItem);
+                    setPhoneSearchOpen(false);
+                  } else if (filteredStarSystems.length > 0) {
+                    handleSelectSystem(filteredStarSystems[0].id);
+                    setSearchDropdownOpen(false);
+                    setPhoneSearchOpen(false);
+                  }
+                }
+              }}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Search worlds, Hubble…"
+              aria-label="Search planets, moons, NASA spacecraft like Hubble, star systems, and galaxies"
+              className="bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none min-w-0 flex-1"
+            />
+            {systemSearchQuery.trim().length > 0 && (
+              <span
+                aria-live="polite"
+                className="font-mono-tabular text-[11px] text-cyan-300 shrink-0 select-none"
+              >
+                {celestialSearchResults.length}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSearchDropdownOpen(false);
+                setPhoneSearchOpen(false);
+              }}
+              aria-label="Close search"
+              className="hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-md text-slate-300 hover:text-white hover:bg-slate-800/80 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {/* Top Row Wrapper on Mobile/Tablet/1280px (transparent via min-[1420px]:contents on Wide Desktop) */}
         <div
           ref={topRow1Ref}
-          className="@container flex items-center justify-between gap-2 min-w-0 min-[1420px]:contents"
+          className={`${
+            phoneSearchOpen ? 'hidden sm:flex' : 'flex'
+          } @container flex items-center justify-between gap-1.5 sm:gap-2 min-w-0 min-[1420px]:contents`}
         >
           {/* Zone 1: Brand Wordmark */}
           <div
             ref={topBrandRef}
-            className="pointer-events-auto flex items-center shrink-0 min-[1420px]:order-1"
+            className="pointer-events-auto flex items-center min-w-0 shrink min-[1420px]:shrink-0 min-[1420px]:order-1"
           >
             <button
               type="button"
               onClick={handleResetOverview}
-              className="hud-touch-target font-display text-sm sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer hud-btn-interactive"
+              className="hud-touch-target font-display text-[13px] sm:text-base font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap truncate max-w-full cursor-pointer hud-btn-interactive"
             >
               Celestial Orrery
             </button>
           </div>
 
-          {/* Zone 3: Screenshot, Share, Soundscape, Voice, Observatory Tools Menu & Zen */}
+          {/* Zone 3: Phone Search & Systems, Screenshot, Share, Soundscape, Voice, Observatory Tools Menu & Zen */}
           <div
             ref={topRightZoneRef}
-            className="pointer-events-auto relative flex items-center gap-1.5 shrink-0 min-[1420px]:order-3"
+            className="pointer-events-auto relative flex items-center gap-1 sm:gap-1.5 shrink-0 min-[1420px]:order-3"
           >
             <div
               aria-hidden={zenMode}
-              className={`flex items-center gap-1.5 shrink-0 zen-hud-layer ${
+              className={`flex items-center gap-1 sm:gap-1.5 shrink-0 zen-hud-layer ${
                 zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
               }`}
             >
+              {/* Phone Search Icon Button (< 640 px) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setToolsMenuOpen(false);
+                  setPhoneSearchOpen(true);
+                  setSearchDropdownOpen(true);
+                }}
+                aria-label="Open search"
+                title="Search planets, moons, spacecraft, star systems, or galaxies"
+                className="sm:hidden hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200 hover:text-white hover:border-cyan-500/45 transition-colors cursor-pointer shrink-0"
+              >
+                <Search className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+              </button>
+
+              {/* Phone Systems Dropdown (< 640 px) — folds full star-systems ribbon into row 1 */}
+              {(() => {
+                const phoneSolarSystem =
+                  allStarSystems.find((s) => s.id === 'solar') ?? STAR_SYSTEMS[0];
+                const phoneIsSolarSelected =
+                  phoneSolarSystem.id === activeSystem.id &&
+                  !displaySettings.galaxyView &&
+                  !celestialVoyageActive &&
+                  !(displaySettings.showVoyagerTrajectories && !focusedBodyId);
+                const phoneSolarSpectralCode = extractStarSpectralCode(phoneSolarSystem);
+                const phoneDiscoveryMatchCounts = new Map<string, number>();
+                for (const item of discoveryCatalog.systemSummaries) {
+                  phoneDiscoveryMatchCounts.set(item.system.id, item.matchingCount);
+                }
+                const phoneMoreSystems = getMoreSystemsList(
+                  systemSearchQuery.trim().length > 0 ? filteredStarSystems : allStarSystems
+                );
+                const phoneIsActiveInMoreMenu =
+                  activeSystem.id !== 'solar' &&
+                  !displaySettings.galaxyView &&
+                  !celestialVoyageActive;
+                const phoneImportedIdSet = new Set(importedSystems.map((s) => s.id));
+                const phoneOverflowActions: TopBarOverflowItem[] = [
+                  {
+                    id: 'galaxy',
+                    label: 'Galaxy',
+                    title: 'Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\\)',
+                    active: displaySettings.galaxyView && !celestialVoyageActive,
+                    activeClass: 'bg-violet-500/25 text-violet-100 border border-violet-400/70',
+                    icon: (
+                      <Orbit className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                    ),
+                    onSelect: () => {
+                      setCelestialVoyageActive(false);
+                      handleToggleGalaxyView();
+                    },
+                  },
+                  {
+                    id: 'solar',
+                    label: phoneSolarSystem.shortLabel,
+                    title: `${phoneSolarSystem.name} · ${phoneSolarSystem.star.spectralOrClass}`,
+                    active: phoneIsSolarSelected,
+                    badge: phoneSolarSpectralCode,
+                    onSelect: () => {
+                      setCelestialVoyageActive(false);
+                      handleSelectSystem(phoneSolarSystem.id);
+                    },
+                  },
+                  {
+                    id: 'voyager',
+                    label: 'Voyager 1 & 2',
+                    title: 'Live NASA/JPL Voyager 1 & 2 Interstellar Trajectories & Telemetry',
+                    active: displaySettings.showVoyagerTrajectories && !celestialVoyageActive,
+                    activeClass: 'bg-amber-500/22 text-amber-100 border border-amber-400/65',
+                    icon: (
+                      <Rocket className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                    ),
+                    onSelect: () => {
+                      setCelestialVoyageActive(false);
+                      handleToggleVoyagerTracker();
+                    },
+                  },
+                  {
+                    id: 'voyage',
+                    label: 'A Celestial Voyage',
+                    title:
+                      'Start a guided journey from Earth across the Milky Way and neighboring galaxies',
+                    active: celestialVoyageActive,
+                    activeClass: 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/75',
+                    icon: (
+                      <Compass className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                    ),
+                    onSelect: handleToggleCelestialVoyage,
+                  },
+                  {
+                    id: 'archive',
+                    label: 'Archive',
+                    title:
+                      'Search and import any confirmed planetary system from the live NASA Exoplanet Archive (TAP)',
+                    icon: (
+                      <Plus className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                    ),
+                    onSelect: () => setExoplanetArchiveOpen(true),
+                  },
+                ];
+                return (
+                  <div className="sm:hidden shrink-0">
+                    <MoreSystemsDropdown
+                      systems={phoneMoreSystems}
+                      activeSystemId={activeSystem.id}
+                      isActiveInMenu={phoneIsActiveInMoreMenu}
+                      activeSystem={phoneIsActiveInMoreMenu ? activeSystem : null}
+                      importedSystemIds={phoneImportedIdSet}
+                      searchQuery={systemSearchQuery}
+                      discoveryMode={discoveryMode}
+                      discoveryMatchCounts={phoneDiscoveryMatchCounts}
+                      overflowActions={phoneOverflowActions}
+                      triggerLabelOverride="Systems"
+                      listboxId="phone-systems-listbox"
+                      compactTriggerClassName="hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] px-2 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-200 hover:text-white hover:border-slate-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                      onOpenChange={setMoreSystemsMenuOpen}
+                      onSelectSystem={(sysId) => {
+                        setCelestialVoyageActive(false);
+                        handleSelectSystem(sysId);
+                      }}
+                    />
+                  </div>
+                );
+              })()}
 
               {visibleRow1Set.has('screenshot') && (
               <button
@@ -6584,12 +6808,12 @@ export default function App() {
           </div>
         </div>
 
-        {/* Zone 2: Star System Switcher Ribbon with Name & Spectral Class Filter */}
+        {/* Zone 2: Star System Switcher Ribbon with Name & Spectral Class Filter (tablet/desktop >= 640 px) */}
         <nav
           ref={navBarRef}
           aria-label="Star Systems"
           aria-hidden={zenMode}
-          className={`pointer-events-auto flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 w-full sm:w-fit sm:max-w-full min-[1420px]:w-auto min-[1420px]:max-w-none min-[1420px]:order-2 min-w-0 overflow-hidden zen-hud-layer ${
+          className={`pointer-events-auto hidden sm:flex items-center gap-1.5 p-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 w-full sm:w-fit sm:max-w-full min-[1420px]:w-auto min-[1420px]:max-w-none min-[1420px]:order-2 min-w-0 overflow-hidden zen-hud-layer ${
             zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
           }`}
         >
@@ -7515,6 +7739,13 @@ export default function App() {
         };
 
         if (hudMetrics.layoutMode === 'phone-sheet') {
+          const hasPhoneBodySelection = focusedBodyId !== null || focusedMoonId !== null;
+          const onlyDefaultTelemetryOpen =
+            openHudPanelsMeta.length === 1 && openHudPanelsMeta[0]?.id === 'telemetry';
+          // Stop drawing an empty dark band between the top bars and dock on phones when nothing is selected
+          if (!hasPhoneBodySelection && onlyDefaultTelemetryOpen) {
+            return null;
+          }
           const activePanel =
             openHudPanelsMeta.find((p) => p.id === activeBelowLgPanelId) ??
             openHudPanelsMeta[0] ??
@@ -7528,6 +7759,17 @@ export default function App() {
               accentColor: p.accentColor,
               onSelect: () => handleSelectHudChip(p.id),
             }));
+          const resolvedOnClose =
+            activePanel.onClose ??
+            (activePanel.id === 'telemetry' && hasPhoneBodySelection
+              ? () => {
+                  handleSelectBody(null);
+                  setFocusedMoonId(null);
+                }
+              : undefined);
+          const resolvedCloseLabel =
+            activePanel.closeLabel ??
+            (activePanel.id === 'telemetry' ? `Close ${activePanel.label}` : undefined);
           return (
             <HudContainerProvider value={{ inSheet: true, layoutMode: 'phone-sheet' }}>
               <HudBottomSheet
@@ -7540,8 +7782,8 @@ export default function App() {
                 hudBottomPx={hudMetrics.hudBottomPx}
                 reducedMotion={hudMetrics.reducedMotion}
                 chips={chips}
-                onCloseActive={activePanel.onClose}
-                closeLabel={activePanel.closeLabel}
+                onCloseActive={resolvedOnClose}
+                closeLabel={resolvedCloseLabel}
                 zenMode={zenMode}
               >
                 {activePanel.id === 'telemetry'
@@ -7700,7 +7942,28 @@ export default function App() {
       })()}
 
       {/* Unified Collapsible Bottom Control Dock */}
-      {!surfaceWalkBodyId && (
+      {!surfaceWalkBodyId && (() => {
+        const hasPhoneSheetShown =
+          hudMetrics.layoutMode === 'phone-sheet' &&
+          (focusedBodyId !== null ||
+            focusedMoonId !== null ||
+            openHudPanelsMeta.some((p) => p.id !== 'telemetry'));
+        const measuredDockH = dockWrapMeasureRef.current?.offsetHeight ?? 0;
+        const measuredTickerH = tickerMeasureRef.current?.offsetHeight ?? 40;
+        const rawPhoneLayout = computePhoneLayout({
+          viewportW: hudMetrics.viewportWidth,
+          viewportH: hudMetrics.viewportHeight,
+          hudTopPx: hudMetrics.hudTopPx,
+          dockHeightPx: Math.max(lastFullDockHeightRef.current, 160),
+          tickerHeightPx: Math.max(36, Math.ceil(measuredTickerH)),
+          cardPeekPx: PHONE_CARD_PEEK_HEIGHT_PX,
+        });
+        const collapseDockToMenuBarOnly =
+          hasPhoneSheetShown && !dockCollapsed && rawPhoneLayout.collapseDockToMenuBarOnly;
+        if (!collapseDockToMenuBarOnly && !dockCollapsed && measuredDockH > 110) {
+          lastFullDockHeightRef.current = Math.ceil(measuredDockH);
+        }
+        return (
       <div
         aria-hidden={zenMode}
         className={`pointer-events-none fixed inset-0 z-30 zen-hud-layer ${
@@ -7757,11 +8020,13 @@ export default function App() {
           }}
           usingHorizonsPositions={usingHorizonsPositions}
           horizonsRangeLabel={horizonsRangeLabel}
+          menuBarOnly={collapseDockToMenuBarOnly}
           dockWrapMeasureRef={dockWrapMeasureRef}
           dockTabMeasureRef={dockTabMeasureRef}
         />
       </div>
-      )}
+        );
+      })()}
 
       {/* Persistent Bottom Orbital Events Timeline Ticker */}
       {!surfaceWalkBodyId && (

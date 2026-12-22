@@ -194,6 +194,9 @@ export interface MoreSystemsDropdownProps {
   overflowActions?: TopBarOverflowItem[];
   initialOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  triggerLabelOverride?: string;
+  compactTriggerClassName?: string;
+  listboxId?: string;
 }
 
 export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
@@ -209,6 +212,9 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
   overflowActions = [],
   initialOpen = false,
   onOpenChange,
+  triggerLabelOverride,
+  compactTriggerClassName,
+  listboxId = 'more-systems-listbox',
 }) => {
   const [open, setOpen] = useState(initialOpen);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -372,7 +378,9 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
     : 'text-cyan-300';
   const activeMatches = activeSystem ? discoveryMatchCounts.get(activeSystem.id) ?? 0 : 0;
 
-  const triggerLabel = isActiveInMenu && activeSystem ? activeSystem.shortLabel : 'More systems';
+  const triggerLabel =
+    triggerLabelOverride ??
+    (isActiveInMenu && activeSystem ? activeSystem.shortLabel : 'More systems');
   const hasSearchFilter = searchQuery.trim().length > 0;
   const hasActiveOverflow = overflowActions.some((item) => Boolean(item.active));
 
@@ -389,7 +397,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
   const menuElement = open ? (
     <div
       ref={menuRef}
-      id="more-systems-listbox"
+      id={listboxId}
       role="listbox"
       aria-label="More star systems"
       onKeyDown={handleKeyDown}
@@ -543,7 +551,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls="more-systems-listbox"
+        aria-controls={listboxId}
         onClick={() => {
           if (open) {
             setOpen(false);
@@ -557,10 +565,13 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
             ? `${activeSystem.name} · ${activeSystem.star.spectralOrClass} — click to switch star system`
             : 'Switch to TRAPPIST-1, exoplanet systems, and imported archive systems'
         }
-        className={`hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${triggerClass}`}
+        className={
+          compactTriggerClassName ??
+          `hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${triggerClass}`
+        }
       >
         <span className="max-w-[94px] sm:max-w-[128px] truncate">{triggerLabel}</span>
-        {isActiveInMenu && activeSpectralCode ? (
+        {!triggerLabelOverride && isActiveInMenu && activeSpectralCode ? (
           <span
             className={`font-mono-tabular text-[10px] font-normal ${
               isActiveInMenu ? 'text-cyan-300/90' : activeSpectralClass
@@ -568,7 +579,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
           >
             {activeSpectralCode}
           </span>
-        ) : hasSearchFilter ? (
+        ) : !triggerLabelOverride && hasSearchFilter ? (
           <span className="font-mono-tabular text-[10px] text-cyan-300">{systems.length}</span>
         ) : null}
         <ChevronDown

@@ -127,6 +127,28 @@ input[type='range'].orrery-slider::-moz-range-thumb {
   display: none;
 }
 
+/* Always-visible thin horizontal scrollbar for dock rows on touch & desktop */
+.orrery-scroll-visible {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(94, 234, 212, 0.72) rgba(15, 23, 42, 0.48);
+  -webkit-overflow-scrolling: touch;
+}
+
+.orrery-scroll-visible::-webkit-scrollbar {
+  height: 4px;
+  display: block;
+}
+
+.orrery-scroll-visible::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.48);
+  border-radius: 9999px;
+}
+
+.orrery-scroll-visible::-webkit-scrollbar-thumb {
+  background: rgba(94, 234, 212, 0.72);
+  border-radius: 9999px;
+}
+
 /* Dark theme styling for Epoch date-picker input */
 input[type='date'].orrery-date-input {
   color-scheme: dark;

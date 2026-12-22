@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight, History, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, History, RotateCcw } from 'lucide-react';
 import {
   canStepBack,
   canStepForward,
@@ -82,7 +82,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
     <nav
       data-label-keepout="true"
       aria-label="Navigation History"
-      className="pointer-events-auto flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/97 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
+      className="pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 sm:py-1 min-h-[44px] max-h-[44px] sm:min-h-0 sm:max-h-none rounded-lg border border-slate-800/90 bg-[#0a0f1c]/97 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
     >
       {/* Back / Forward Controls */}
       <div className="flex items-center gap-0.5 shrink-0">
@@ -130,19 +130,30 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
       {/* Scrollable Breadcrumb Trail */}
       <ol
         ref={scrollContainerRef}
-        className="flex items-center gap-0.5 overflow-x-auto orrery-scroll min-w-0 flex-1"
+        className="flex flex-nowrap items-center gap-0.5 overflow-x-auto orrery-scroll min-w-0 flex-1"
       >
+        {history.entries.length > 2 && (
+          <li className="flex sm:hidden items-center shrink-0 text-slate-400" aria-hidden="true">
+            <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+          </li>
+        )}
         {history.entries.map((entry: NavigationHistoryEntry, idx: number) => {
           const isCurrent = idx === history.cursor;
           const isFuture = idx > history.cursor;
+          const hideOnPhone =
+            history.entries.length > 2 && idx < history.entries.length - 2;
           return (
             <li
               key={`${entry.key}-${idx}`}
-              className="flex items-center gap-0.5 shrink-0 hud-crumb-enter"
+              className={`${hideOnPhone ? 'hidden sm:flex' : 'flex'} items-center gap-0.5 shrink-0 hud-crumb-enter`}
             >
               {idx > 0 && (
                 <ChevronRight
-                  className={`w-3 h-3 shrink-0 ${
+                  className={`${
+                    history.entries.length > 2 && idx === history.entries.length - 2
+                      ? 'hidden sm:block'
+                      : ''
+                  } w-3 h-3 shrink-0 ${
                     isFuture ? 'text-slate-700' : 'text-slate-600'
                   }`}
                   aria-hidden="true"

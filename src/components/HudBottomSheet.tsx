@@ -188,10 +188,10 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
       data-hud-sheet-snap={snap}
       style={{
         top: 'var(--hud-top, 128px)',
-        bottom: 'calc(var(--hud-bottom, 68px) + env(safe-area-inset-bottom, 0px))',
-        maxHeight: 'calc(100dvh - var(--hud-top, 128px) - var(--hud-bottom, 68px) - env(safe-area-inset-bottom, 0px))',
-        paddingLeft: 'env(safe-area-inset-left, 0px)',
-        paddingRight: 'env(safe-area-inset-right, 0px)',
+        bottom: 'var(--hud-bottom, 68px)',
+        maxHeight: 'calc(100dvh - var(--hud-top, 128px) - var(--hud-bottom, 68px))',
+        paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
       }}
       className={`pointer-events-none fixed left-0 right-0 z-20 overflow-hidden flex flex-col justify-end zen-hud-layer ${
         zenMode ? 'zen-hud-hidden zen-hud-offset-bottom' : 'zen-hud-visible'
