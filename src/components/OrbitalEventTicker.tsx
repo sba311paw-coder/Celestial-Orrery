@@ -643,7 +643,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             }`}
           >
             <FastForward className="w-3 h-3 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
+            <span className="hidden sm:inline phone:hidden!">{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
           </button>
         )}
 
@@ -657,7 +657,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>Log</span>
             {observedTransitCount > 0 && (
-              <span className="font-mono-tabular text-[11px] sm:text-[9.5px] text-emerald-300">
+              <span className="font-mono-tabular text-[11px] sm:text-[9.5px] phone:text-[11px]! text-emerald-300">
                 · {observedTransitCount}
               </span>
             )}
@@ -696,7 +696,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               )}
               <span>Alerts</span>
               {displayedAlertCount > 0 && (
-                <span className="font-mono-tabular text-[11px] sm:text-[9.5px] text-amber-300">
+                <span className="font-mono-tabular text-[11px] sm:text-[9.5px] phone:text-[11px]! text-amber-300">
                   · {displayedAlertCount}
                 </span>
               )}

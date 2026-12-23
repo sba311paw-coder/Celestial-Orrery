@@ -25,9 +25,10 @@ describe('Prompt 26e3c: System chip in top row, deduped Systems menu, surface co
     for (const width of [1280, 1440, 1920]) {
       const layout = computeTopBarLayout(width);
       expect(layout.overviewChipMode).toBe('full');
-      expect(layout.quickButtonsMode).toBe('labeled');
+      expect(layout.quickButtonsMode).toBe(width >= 1440 ? 'labeled' : 'icons');
     }
-    expect(computeTopBarLayout(1180).overviewChipMode).toBe('name-only');
+    expect(computeTopBarLayout(1180).overviewChipMode).toBe('full');
+    expect(computeTopBarLayout(1000).overviewChipMode).toBe('name-only');
     expect(computeTopBarLayout(820).overviewChipMode).toBe('menu');
 
     const appSrc = readProjectFile('src/App.tsx');

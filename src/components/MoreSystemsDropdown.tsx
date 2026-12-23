@@ -570,7 +570,15 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
           `hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${triggerClass}`
         }
       >
-        <span className="max-w-[94px] sm:max-w-[128px] truncate">{triggerLabel}</span>
+        <span
+          className={
+            triggerLabelOverride
+              ? 'whitespace-nowrap'
+              : 'max-w-[94px] sm:max-w-[128px] truncate'
+          }
+        >
+          {triggerLabel}
+        </span>
         {!triggerLabelOverride && isActiveInMenu && activeSpectralCode ? (
           <span
             className={`font-mono-tabular text-[10px] font-normal ${

@@ -96,12 +96,14 @@ describe('Prompt 26e3b: Minimal first screen & top-bar quick buttons', () => {
     expect(pathBlock).not.toContain('w-full');
   });
 
-  it('(b) Galaxy, Voyager 1 & 2, and A Celestial Voyage show as labeled buttons at >= 1280 px, icons-only at 1024-1279 px, and fold into Systems below that (820 px), while staying in Systems menu', () => {
-    for (const width of [1280, 1440, 1920]) {
+  it('(b) Galaxy, Voyager 1 & 2, and A Celestial Voyage show as labeled buttons at >= 1440 px, icons-only at 1180-1280 px to preserve the full Systems label, and fold into Systems below that (820 px), while staying in Systems menu', () => {
+    for (const width of [1440, 1920]) {
       const layout = computeTopBarLayout(width);
       expect(layout.quickButtonsMode).toBe('labeled');
     }
-    expect(computeTopBarLayout(1180).quickButtonsMode).toBe('icons');
+    for (const width of [1180, 1280]) {
+      expect(computeTopBarLayout(width).quickButtonsMode).toBe('icons');
+    }
     expect(computeTopBarLayout(820).quickButtonsMode).toBe('menu');
 
     const appSrc = readProjectFile('src/App.tsx');

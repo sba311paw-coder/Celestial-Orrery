@@ -5825,7 +5825,19 @@ export default function App() {
       {/* Top Navigation, System Switcher Ribbon & Breadcrumb Bar (measured together for --hud-top) */}
       {!surfaceWalkBodyId && (() => {
         const isWideHeaderRow = hudMetrics.viewportWidth >= 1420;
-        const topBarLayout = computeTopBarLayout(hudMetrics.viewportWidth);
+        const longestSystemLabel = allStarSystems.reduce(
+          (longest, s) => (s.shortLabel.length > longest.length ? s.shortLabel : longest),
+          "Barnard's Star"
+        );
+        const topBarLayoutOptions = {
+          hasPath: navigationHistory.entries.length >= 2,
+          pathSteps: navigationHistory.entries.length,
+          longestSystemLabel,
+        };
+        const topBarLayout = computeTopBarLayout(
+          hudMetrics.viewportWidth,
+          topBarLayoutOptions
+        );
         const soundscapeAudibleForRow1 =
           soundscapeSettings.enabled &&
           countActiveSoundscapeLayers(soundscapeSettings) > 0 &&
@@ -5833,6 +5845,7 @@ export default function App() {
         const row1Layout = computeRow1Layout({
           rowWidthPx: topRow1Width,
           isWideDesktop: isWideHeaderRow,
+          isPhone,
           hasInstallButton: hasHeaderInstallButton,
           activeToolsCount,
           zenMode,
@@ -5955,7 +5968,8 @@ export default function App() {
         const desktopSystemsOverflowActions = filterDesktopSystemsMenuActions(
           sharedSystemsOverflowActions,
           hudMetrics.viewportWidth,
-          overviewChipOverflowAction
+          overviewChipOverflowAction,
+          topBarLayoutOptions
         );
         const desktopCurrentSystemLabel = celestialVoyageActive
           ? 'Voyage'
@@ -6443,6 +6457,7 @@ export default function App() {
                   <NavigationBreadcrumbBar
                     inline
                     maxVisibleSteps={topBarLayout.pathMaxSteps === 'all' ? undefined : topBarLayout.pathMaxSteps}
+                    collapseEarlierIntoDropdown={topBarLayout.pathMode === 'collapsed-parent'}
                     history={navigationHistory}
                     onStepBack={handleHistoryBack}
                     onStepForward={handleHistoryForward}
@@ -6642,22 +6657,24 @@ export default function App() {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setZenMode((z) => !z)}
-              title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
-              aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
-              className="hud-touch-target flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
-            >
-              {zenMode ? (
-                <>
-                  <Eye className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span className="hidden sm:inline">Show HUD</span>
-                </>
-              ) : (
-                <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              )}
-            </button>
+            {!(isPhone && isPhoneLandscape && !zenMode) && (
+              <button
+                type="button"
+                onClick={() => setZenMode((z) => !z)}
+                title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
+                aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
+                className="hud-touch-target flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
+              >
+                {zenMode ? (
+                  <>
+                    <Eye className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span className="hidden sm:inline">Show HUD</span>
+                  </>
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                )}
+              </button>
+            )}
 
             {/* Observatory Tools Popover Menu */}
             {toolsMenuOpen && !zenMode && (
@@ -7182,6 +7199,25 @@ export default function App() {
                       variant="menu"
                       onAfterAction={() => setToolsMenuOpen(false)}
                     />
+                  )}
+
+                  {isPhone && isPhoneLandscape && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setToolsMenuOpen(false);
+                        setZenMode(true);
+                      }}
+                      title="Hide HUD for clean view (H)"
+                      className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        <span>Hide HUD</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-500">H</span>
+                    </button>
                   )}
 
                   <button

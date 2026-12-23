@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, History, RotateCcw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, History, RotateCcw } from 'lucide-react';
 import {
   canStepBack,
   canStepForward,
@@ -15,6 +16,7 @@ interface NavigationBreadcrumbBarProps {
   onClearHistory: () => void;
   inline?: boolean;
   maxVisibleSteps?: number;
+  collapseEarlierIntoDropdown?: boolean;
 }
 
 function getKindAccentClass(kind: NavigationLocationKind, isActive: boolean): string {
@@ -63,17 +65,35 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
   onClearHistory,
   inline = false,
   maxVisibleSteps,
+  collapseEarlierIntoDropdown = false,
 }) => {
   const scrollContainerRef = useRef<HTMLOListElement | null>(null);
   const activeCrumbRef = useRef<HTMLButtonElement | null>(null);
+  const parentBtnRef = useRef<HTMLButtonElement | null>(null);
+  const parentMenuRef = useRef<HTMLDivElement | null>(null);
+  const [parentMenuOpen, setParentMenuOpen] = useState(false);
+  const [parentMenuPos, setParentMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   const backEnabled = canStepBack(history);
   const forwardEnabled = canStepForward(history);
   const hasTrail = history.entries.length > 1;
   const effectiveMaxSteps =
     typeof maxVisibleSteps === 'number' && maxVisibleSteps > 0 ? maxVisibleSteps : null;
+  const useCollapsedParent = inline && collapseEarlierIntoDropdown && history.entries.length >= 2;
+  const currentIdx = Math.max(0, Math.min(history.entries.length - 1, history.cursor));
+  const currentEntry = history.entries[currentIdx];
+  const earlierEntries = useCollapsedParent
+    ? history.entries
+        .map((entry, idx) => ({ entry, idx }))
+        .filter(({ idx }) => idx !== currentIdx)
+    : [];
+  const parentEntry =
+    useCollapsedParent && earlierEntries.length > 0
+      ? history.entries[Math.max(0, currentIdx - 1)] ?? earlierEntries[earlierEntries.length - 1].entry
+      : null;
+
   const isTrimmedInline =
-    effectiveMaxSteps !== null && history.entries.length > effectiveMaxSteps;
+    !useCollapsedParent && effectiveMaxSteps !== null && history.entries.length > effectiveMaxSteps;
   const visibleEntries = isTrimmedInline
     ? history.entries
         .map((entry, idx) => ({ entry, idx }))
@@ -89,6 +109,34 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
       });
     }
   }, [history.cursor, history.entries.length]);
+
+  useEffect(() => {
+    if (!parentMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (
+        !target ||
+        parentBtnRef.current?.contains(target) ||
+        parentMenuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setParentMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setParentMenuOpen(false);
+        parentBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [parentMenuOpen]);
 
   if (inline && history.entries.length < 2) {
     return null;
@@ -149,72 +197,158 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
         </span>
       )}
 
-      {/* Scrollable Breadcrumb Trail */}
-      <ol
-        ref={scrollContainerRef}
-        className={`flex flex-nowrap items-center gap-0.5 overflow-x-auto orrery-scroll min-w-0 ${
-          inline ? '' : 'flex-1'
-        }`}
-      >
-        {!inline && history.entries.length > 2 && (
-          <li className="flex sm:hidden phone:flex! items-center shrink-0 text-slate-400" aria-hidden="true">
-            <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
-          </li>
-        )}
-        {isTrimmedInline && (
-          <li className="flex items-center shrink-0 text-slate-400" aria-hidden="true">
-            <ChevronLeft className="w-3 h-3 shrink-0" />
-          </li>
-        )}
-        {visibleEntries.map(({ entry, idx }, visiblePos: number) => {
-          const isCurrent = idx === history.cursor;
-          const isFuture = idx > history.cursor;
-          const hideOnPhone =
-            !inline && history.entries.length > 2 && idx < history.entries.length - 2;
-          const showChevron = inline ? visiblePos > 0 : idx > 0;
-          return (
-            <li
-              key={`${entry.key}-${idx}`}
-              className={`${hideOnPhone ? 'hidden sm:flex phone:hidden!' : 'flex'} items-center gap-0.5 shrink-0 hud-crumb-enter`}
-            >
-              {showChevron && (
-                <ChevronRight
-                  className={`${
-                    !inline && history.entries.length > 2 && idx === history.entries.length - 2
-                      ? 'hidden sm:block phone:hidden!'
-                      : ''
-                  } w-3 h-3 shrink-0 ${
-                    isFuture ? 'text-slate-700' : 'text-slate-600'
-                  }`}
-                  aria-hidden="true"
-                />
-              )}
-              <button
-                ref={isCurrent ? activeCrumbRef : null}
-                type="button"
-                aria-current={isCurrent ? 'location' : undefined}
-                onClick={() => {
-                  if (!isCurrent) onJumpToIndex(idx);
-                }}
-                title={
-                  entry.contextLabel
-                    ? `${entry.label} · ${entry.contextLabel} (${getKindShortTag(entry.kind)})`
-                    : `${entry.label} (${getKindShortTag(entry.kind)})`
+      {useCollapsedParent && parentEntry && currentEntry ? (
+        <div
+          data-testid="path-collapsed-parent"
+          className="flex items-center gap-0.5 min-w-0 shrink"
+        >
+          <button
+            ref={parentBtnRef}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={parentMenuOpen}
+            aria-label={`Earlier path levels (${parentEntry.label})`}
+            title={`Jump to ${earlierEntries.length === 1 ? parentEntry.label : 'an earlier level in path'}`}
+            onClick={() => {
+              if (!parentMenuOpen && parentBtnRef.current) {
+                const rect = parentBtnRef.current.getBoundingClientRect();
+                setParentMenuPos({
+                  top: Math.round(rect.bottom + 6),
+                  left: Math.round(Math.max(12, Math.min(rect.left, window.innerWidth - 220))),
+                });
+              }
+              setParentMenuOpen((o) => !o);
+            }}
+            className="hud-touch-target flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-700/80 bg-[#070b14] text-[11px] font-medium text-slate-200 hover:text-white hover:border-cyan-400/50 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+          >
+            <span>{parentEntry.label}</span>
+            <ChevronDown
+              className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
+                parentMenuOpen ? 'rotate-180 text-cyan-300' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+          <ChevronRight className="w-3 h-3 shrink-0 text-slate-600" aria-hidden="true" />
+          <button
+            type="button"
+            aria-current="location"
+            title={
+              currentEntry.contextLabel
+                ? `${currentEntry.label} · ${currentEntry.contextLabel} (${getKindShortTag(currentEntry.kind)})`
+                : `${currentEntry.label} (${getKindShortTag(currentEntry.kind)})`
+            }
+            className={`hud-touch-target flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-default ${getKindAccentClass(
+              currentEntry.kind,
+              true
+            )}`}
+          >
+            <span>{currentEntry.label}</span>
+          </button>
+
+          {parentMenuOpen &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                ref={parentMenuRef}
+                role="menu"
+                aria-label="Earlier path locations"
+                style={
+                  parentMenuPos
+                    ? { top: `${parentMenuPos.top}px`, left: `${parentMenuPos.left}px` }
+                    : undefined
                 }
-                className={`hud-touch-target flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                  isCurrent
-                    ? `${getKindAccentClass(entry.kind, true)} cursor-default`
-                    : isFuture
-                      ? 'text-slate-500 border-transparent hover:text-slate-200 hover:bg-slate-800/60 cursor-pointer'
-                      : `${getKindAccentClass(entry.kind, false)} cursor-pointer`
-                }`}
+                className="fixed z-[95] min-w-[180px] max-w-[260px] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 p-1.5 shadow-2xl space-y-0.5 hud-popover-enter"
               >
-                <span>{entry.label}</span>
-              </button>
+                {earlierEntries.map(({ entry, idx }) => (
+                  <button
+                    key={`${entry.key}-${idx}`}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onJumpToIndex(idx);
+                      setParentMenuOpen(false);
+                    }}
+                    className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-slate-800/85 cursor-pointer transition-colors"
+                  >
+                    <span className="truncate">{entry.label}</span>
+                    <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                      {getKindShortTag(entry.kind)}
+                    </span>
+                  </button>
+                ))}
+              </div>,
+              document.body
+            )}
+        </div>
+      ) : (
+        /* Scrollable Breadcrumb Trail */
+        <ol
+          ref={scrollContainerRef}
+          className={`flex flex-nowrap items-center gap-0.5 overflow-x-auto orrery-scroll min-w-0 ${
+            inline ? '' : 'flex-1'
+          }`}
+        >
+          {!inline && history.entries.length > 2 && (
+            <li className="flex sm:hidden phone:flex! items-center shrink-0 text-slate-400" aria-hidden="true">
+              <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
             </li>
-          );
-        })}
-      </ol>
+          )}
+          {isTrimmedInline && (
+            <li className="flex items-center shrink-0 text-slate-400" aria-hidden="true">
+              <ChevronLeft className="w-3 h-3 shrink-0" />
+            </li>
+          )}
+          {visibleEntries.map(({ entry, idx }, visiblePos: number) => {
+            const isCurrent = idx === history.cursor;
+            const isFuture = idx > history.cursor;
+            const hideOnPhone =
+              !inline && history.entries.length > 2 && idx < history.entries.length - 2;
+            const showChevron = inline ? visiblePos > 0 : idx > 0;
+            return (
+              <li
+                key={`${entry.key}-${idx}`}
+                className={`${hideOnPhone ? 'hidden sm:flex phone:hidden!' : 'flex'} items-center gap-0.5 shrink-0 hud-crumb-enter`}
+              >
+                {showChevron && (
+                  <ChevronRight
+                    className={`${
+                      !inline && history.entries.length > 2 && idx === history.entries.length - 2
+                        ? 'hidden sm:block phone:hidden!'
+                        : ''
+                    } w-3 h-3 shrink-0 ${
+                      isFuture ? 'text-slate-700' : 'text-slate-600'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <button
+                  ref={isCurrent ? activeCrumbRef : null}
+                  type="button"
+                  aria-current={isCurrent ? 'location' : undefined}
+                  onClick={() => {
+                    if (!isCurrent) onJumpToIndex(idx);
+                  }}
+                  title={
+                    entry.contextLabel
+                      ? `${entry.label} · ${entry.contextLabel} (${getKindShortTag(entry.kind)})`
+                      : `${entry.label} (${getKindShortTag(entry.kind)})`
+                  }
+                  className={`hud-touch-target flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                    isCurrent
+                      ? `${getKindAccentClass(entry.kind, true)} cursor-default`
+                      : isFuture
+                        ? 'text-slate-500 border-transparent hover:text-slate-200 hover:bg-slate-800/60 cursor-pointer'
+                        : `${getKindAccentClass(entry.kind, false)} cursor-pointer`
+                  }`}
+                >
+                  <span>{entry.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
       {/* Step Counter & Clear */}
       {hasTrail && !inline && (

@@ -135,7 +135,76 @@ export function isPhoneViewport(widthPx: number, heightPx: number): boolean {
 }
 
 export function isPhoneLandscapeViewport(widthPx: number, heightPx: number): boolean {
+  return isLandscapePhone(widthPx, heightPx);
+}
+
+/**
+ * Single landscape-phone rule shared across layout code, hooks, and tests:
+ * true when the viewport is a phone (short side < 500 px) and wider than tall.
+ */
+export function isLandscapePhone(widthPx: number, heightPx: number): boolean {
   return isPhoneViewport(widthPx, heightPx) && widthPx > heightPx;
+}
+
+export const LANDSCAPE_MIN_CLEAR_3D_FRACTION = 0.55;
+export const LANDSCAPE_MAX_DOCK_FRACTION = 0.30;
+
+export interface LandscapeBudgetInput {
+  viewportW: number;
+  viewportH: number;
+  topPx: number;
+  dockPx: number;
+  tickerPx: number;
+}
+
+export interface LandscapeBudgetResult {
+  viewportW: number;
+  viewportH: number;
+  topPx: number;
+  tickerPx: number;
+  maxDockPx: number;
+  effectiveDockPx: number;
+  clear3dHeightPx: number;
+  clear3dFraction: number;
+  meetsMinClear3d: boolean;
+  dockWithinCap: boolean;
+}
+
+/**
+ * Computes the open-dock vertical budget for landscape phones (e.g. 844 x 390, 932 x 430):
+ * caps the open dock at min(30% of viewport height, remaining space that keeps >= 55%
+ * of the viewport height clear for the 3D scene).
+ */
+export function computeLandscapeBudget(input: LandscapeBudgetInput): LandscapeBudgetResult {
+  const viewportW = clampNonNegative(input.viewportW, 844);
+  const viewportH = Math.max(1, clampNonNegative(input.viewportH, 390));
+  const topPx = Math.min(viewportH, clampNonNegative(input.topPx, 52));
+  const tickerPx = Math.min(viewportH, clampNonNegative(input.tickerPx, 36));
+  const dockPx = clampNonNegative(input.dockPx, 160);
+
+  const dockCapByPercentPx = Math.floor(viewportH * LANDSCAPE_MAX_DOCK_FRACTION);
+  const maxAllowedForClear3dPx = Math.max(
+    0,
+    Math.floor(viewportH * (1 - LANDSCAPE_MIN_CLEAR_3D_FRACTION) - topPx - tickerPx)
+  );
+  const maxDockPx = Math.min(dockCapByPercentPx, maxAllowedForClear3dPx);
+  const effectiveDockPx = Math.min(dockPx, maxDockPx);
+
+  const clear3dHeightPx = Math.max(0, viewportH - topPx - effectiveDockPx - tickerPx);
+  const clear3dFraction = clear3dHeightPx / viewportH;
+
+  return {
+    viewportW,
+    viewportH,
+    topPx,
+    tickerPx,
+    maxDockPx,
+    effectiveDockPx,
+    clear3dHeightPx,
+    clear3dFraction,
+    meetsMinClear3d: clear3dFraction >= LANDSCAPE_MIN_CLEAR_3D_FRACTION,
+    dockWithinCap: effectiveDockPx <= dockCapByPercentPx,
+  };
 }
 
 export interface CollapsedTabTopInput {

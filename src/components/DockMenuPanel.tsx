@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isTrueTapOutside } from '../utils/tapGesture';
-import { isPhoneViewport } from '../data/phoneLayout';
+import { isLandscapePhone, isPhoneViewport } from '../data/phoneLayout';
 
 export const DOCK_SHEET_BREAKPOINT_PX = 640;
 
@@ -26,6 +26,11 @@ export interface DockMenuPanelProps {
 function readIsMobileViewport(): boolean {
   if (typeof window === 'undefined') return false;
   return isPhoneViewport(window.innerWidth, window.innerHeight);
+}
+
+function readIsLandscapeSideSheet(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isLandscapePhone(window.innerWidth, window.innerHeight);
 }
 
 /**
@@ -53,6 +58,9 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   children,
 }) => {
   const [isMobileSheet, setIsMobileSheet] = useState<boolean>(readIsMobileViewport);
+  const [isLandscapeSideSheet, setIsLandscapeSideSheet] = useState<boolean>(
+    readIsLandscapeSideSheet
+  );
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
 
   const internalPanelRef = useRef<HTMLDivElement | null>(null);
@@ -111,7 +119,9 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   const updatePopoverPosition = useCallback(() => {
     if (typeof window === 'undefined') return;
     const mobile = isPhoneViewport(window.innerWidth, window.innerHeight);
+    const landscapeSide = isLandscapePhone(window.innerWidth, window.innerHeight);
     setIsMobileSheet(mobile);
+    setIsLandscapeSideSheet(landscapeSide);
     if (mobile) {
       setPopoverStyle(undefined);
       return;
@@ -359,19 +369,30 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
         id={id}
         role={role}
         aria-label={ariaLabel}
+        data-sheet-mode={
+          isLandscapeSideSheet ? 'side' : isMobileSheet ? 'bottom' : 'popover'
+        }
         onKeyDown={handlePanelKeyDown}
         style={
-          isMobileSheet
-            ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }
-            : popoverStyle
+          isLandscapeSideSheet
+            ? {
+                top: 'var(--hud-top, 52px)',
+                bottom: 'var(--hud-ticker-height, 36px)',
+                paddingRight: 'env(safe-area-inset-right, 0px)',
+              }
+            : isMobileSheet
+              ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }
+              : popoverStyle
         }
         className={
-          isMobileSheet
-            ? `fixed inset-x-0 bottom-0 z-[91] max-h-[70dvh] rounded-t-2xl border-t border-x ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-sheet-enter ${popoverClassName}`
-            : `fixed z-[91] w-[320px] ${popoverMaxHeightClassName} rounded-xl border ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-up-enter ${popoverClassName}`
+          isLandscapeSideSheet
+            ? `fixed right-0 z-[91] w-[min(50vw,420px)] max-w-[50vw] rounded-l-2xl border-l border-y ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-enter ${popoverClassName}`
+            : isMobileSheet
+              ? `fixed inset-x-0 bottom-0 z-[91] max-h-[70dvh] rounded-t-2xl border-t border-x ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-sheet-enter ${popoverClassName}`
+              : `fixed z-[91] w-[320px] ${popoverMaxHeightClassName} rounded-xl border ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-up-enter ${popoverClassName}`
         }
       >
-        {isMobileSheet && (
+        {isMobileSheet && !isLandscapeSideSheet && (
           <div
             aria-hidden="true"
             className="w-10 h-1 rounded-full bg-slate-600/80 mx-auto mt-2 mb-1 shrink-0"
