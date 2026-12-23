@@ -212,6 +212,37 @@ export function estimateSystemsButtonWidthPx(
   return Math.ceil(fullLabel.length * 7.2 + 44);
 }
 
+export interface TopBarMeasuredWidths {
+  /** Measured inner width of the top row (`rowEl.clientWidth`), excluding header horizontal padding. */
+  rowWidthPx?: number;
+  /** Measured flex gap between top-row items in px (defaults to 8). */
+  gapPx?: number;
+  /** Measured width of the brand wordmark wrapper (including its right margin). */
+  brandWidthPx?: number;
+  /** Measured width of the search box / icon button. */
+  searchWidthPx?: number;
+  /** Measured width of the Systems dropdown button wrapper. */
+  systemsWidthPx?: number;
+  /** Measured width of the quick buttons group when labeled. */
+  quickLabeledWidthPx?: number;
+  /** Measured width of the quick buttons group when icons-only. */
+  quickIconsWidthPx?: number;
+  /** Measured width of the system overview chip when showing full retrograde count. */
+  overviewChipFullWidthPx?: number;
+  /** Measured width of the system overview chip when showing name-only. */
+  overviewChipNameOnlyWidthPx?: number;
+  /** Measured width of the Screenshot / Share QR / Voice utility icon group. */
+  utilityIconsWidthPx?: number;
+  /** Measured unclipped width of the full breadcrumb path box. */
+  pathFullWidthPx?: number;
+  /** Measured unclipped width of the collapsed parent drop-down path box. */
+  pathCollapsedWidthPx?: number;
+  /** Measured width of the right zone (Tools + Hide HUD). */
+  rightZoneWidthPx?: number;
+  /** True when the overview chip is actually rendered in the current UI state. */
+  overviewChipVisible?: boolean;
+}
+
 export interface ComputeTopBarLayoutOptions {
   /** True when the navigation trail has >= 2 steps (e.g. a planet is picked) so the path box is visible. */
   hasPath?: boolean;
@@ -219,6 +250,8 @@ export interface ComputeTopBarLayoutOptions {
   pathSteps?: number;
   /** Longest system shortLabel to reserve room for (defaults to "Barnard's Star"). */
   longestSystemLabel?: string;
+  /** Real DOM-measured widths of the top row and its items (takes priority over estimates). */
+  measured?: TopBarMeasuredWidths;
 }
 
 export interface TopBarLayoutResult {
@@ -232,42 +265,58 @@ export interface TopBarLayoutResult {
   pathMaxSteps: 2 | 'all';
   systemsReservedWidthPx: number;
   pathReservedWidthPx: number;
+  rowInnerWidthPx: number;
+  usedWidthPx: number;
   showSeparateSystemsRow: false;
   showSeparatePathRow: false;
   utilitiesInTools: true;
 }
 
+const DEFAULT_GAP_PX = 8;
+const HEADER_HORIZONTAL_PADDING_PX = 32; // px-4 on both sides on sm+
 const QUICK_LABELED_WIDTH_PX = 344;
 const QUICK_ICONS_WIDTH_PX = 116;
 const OVERVIEW_CHIP_FULL_WIDTH_PX = 192;
 const OVERVIEW_CHIP_NAME_ONLY_WIDTH_PX = 132;
 const UTILITY_ICONS_WIDTH_PX = 116;
 const RIGHT_ZONE_WIDTH_PX = 126; // Tools + Hide HUD
-const OUTER_PADDING_AND_GAPS_PX = 80;
 const PATH_FULL_BASE_WIDTH_PX = 232;
 const PATH_EXTRA_STEP_WIDTH_PX = 96;
 const PATH_COLLAPSED_WIDTH_PX = 205;
 
+const positiveOr = (value: number | undefined, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+
 /**
  * Computes the single-row top bar configuration for iPad and desktop viewports.
- * Reserves the full width of the "Systems: <longest label>" button and, when a
- * body is picked (`hasPath`), counts the path box width too.
+ * Prefers real DOM-measured widths (`options.measured`) when provided, falling
+ * back to conservative estimates before mount or in pure unit tests.
  *
- * Folding order when space is short (never truncating Systems or path):
- * 1. Utility icons (Screenshot, Share QR, Voice) fold FIRST into Tools.
- * 2. Quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage) compact to icons
- *    or fold into the Systems menu.
- * 3. System overview chip compacts to name-only or folds into Systems below 900 px.
- * 4. If the path trail still exceeds the remaining width, earlier levels collapse
- *    into a parent drop-down ([Back] [Sol System v] > [Earth]).
+ * Folding order when space is short (never cutting off Systems, path, Tools, or Hide):
+ * 1. Utility icons (Screenshot, Share QR, Voice) fold into Tools.
+ * 2. Quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage) fold into the Systems menu.
+ * 3. System overview chip compacts to name-only.
+ * 4. Earlier path trail levels collapse into the parent drop-down ([Back] [Sol System v] > [Saturn]).
+ * 5. Last resort (if still overflowing while the chip is visible): fold the chip into Systems.
  */
 export function computeTopBarLayout(
   widthPx: number,
   options: ComputeTopBarLayoutOptions = {}
 ): TopBarLayoutResult {
   const safeWidth = Number.isFinite(widthPx) ? widthPx : 1280;
+  const m = options.measured;
+  const hasMeasured = Boolean(m && positiveOr(m.rowWidthPx, 0) > 0);
+  const gapPx =
+    m && typeof m.gapPx === 'number' && Number.isFinite(m.gapPx) && m.gapPx >= 0
+      ? m.gapPx
+      : DEFAULT_GAP_PX;
+
+  const rowInnerWidthPx = Math.floor(
+    positiveOr(m?.rowWidthPx, Math.max(0, safeWidth - HEADER_HORIZONTAL_PADDING_PX))
+  );
+
   const searchMode: 'icon' | 'field' = safeWidth < 1024 ? 'icon' : 'field';
-  const searchWidthPx =
+  const estSearchWidthPx =
     searchMode === 'icon'
       ? 44
       : safeWidth >= 1536
@@ -276,31 +325,66 @@ export function computeTopBarLayout(
           ? 184
           : 144;
 
-  const systemsReservedWidthPx = estimateSystemsButtonWidthPx(options.longestSystemLabel);
+  const brandW = positiveOr(m?.brandWidthPx, TOP_BAR_BRAND_ESTIMATE_PX + TOP_BAR_BRAND_GAP_PX);
+  const searchW = positiveOr(m?.searchWidthPx, estSearchWidthPx);
+  const systemsReservedWidthPx = Math.ceil(
+    positiveOr(m?.systemsWidthPx, estimateSystemsButtonWidthPx(options.longestSystemLabel))
+  );
+  const rightZoneW = positiveOr(m?.rightZoneWidthPx, RIGHT_ZONE_WIDTH_PX);
+  const utilityIconsW = positiveOr(m?.utilityIconsWidthPx, UTILITY_ICONS_WIDTH_PX);
+  const quickLabeledW = positiveOr(m?.quickLabeledWidthPx, QUICK_LABELED_WIDTH_PX);
+  const quickIconsW = positiveOr(m?.quickIconsWidthPx, QUICK_ICONS_WIDTH_PX);
+  const chipFullW = positiveOr(m?.overviewChipFullWidthPx, OVERVIEW_CHIP_FULL_WIDTH_PX);
+  const chipNameOnlyW = positiveOr(
+    m?.overviewChipNameOnlyWidthPx,
+    OVERVIEW_CHIP_NAME_ONLY_WIDTH_PX
+  );
+
   const pathSteps = options.pathSteps ?? (options.hasPath ? 2 : 1);
   const hasPath = Boolean(options.hasPath || pathSteps >= 2);
-  const fullPathWidthPx = hasPath
-    ? PATH_FULL_BASE_WIDTH_PX + Math.max(0, pathSteps - 2) * PATH_EXTRA_STEP_WIDTH_PX
-    : 0;
-  const collapsedPathWidthPx = hasPath ? PATH_COLLAPSED_WIDTH_PX : 0;
+  const chipVisible = m?.overviewChipVisible ?? !hasPath;
 
-  const fixedWidthPx =
-    TOP_BAR_BRAND_ESTIMATE_PX +
-    TOP_BAR_BRAND_GAP_PX +
-    searchWidthPx +
-    systemsReservedWidthPx +
-    RIGHT_ZONE_WIDTH_PX +
-    OUTER_PADDING_AND_GAPS_PX;
-  const availablePx = Math.max(0, safeWidth - fixedWidthPx);
+  const pathFullW = hasPath
+    ? Math.ceil(
+        positiveOr(
+          m?.pathFullWidthPx,
+          PATH_FULL_BASE_WIDTH_PX + Math.max(0, pathSteps - 2) * PATH_EXTRA_STEP_WIDTH_PX
+        )
+      )
+    : 0;
+  const pathCollapsedW = hasPath
+    ? Math.ceil(positiveOr(m?.pathCollapsedWidthPx, PATH_COLLAPSED_WIDTH_PX))
+    : 0;
+
+  // Fixed items: brand | middle(search, systems) | rightZone => 3 inter-item gaps
+  const measureCandidate = (
+    utilities: TopBarUtilitiesMode,
+    quick: TopBarQuickButtonsMode,
+    chip: TopBarOverviewChipMode,
+    path: TopBarPathMode
+  ): number => {
+    let total = brandW + searchW + systemsReservedWidthPx + rightZoneW + gapPx * 3;
+    if (quick === 'labeled') total += quickLabeledW + gapPx;
+    else if (quick === 'icons') total += quickIconsW + gapPx;
+    if (chipVisible) {
+      if (chip === 'full') total += chipFullW + gapPx;
+      else if (chip === 'name-only') total += chipNameOnlyW + gapPx;
+    }
+    if (utilities === 'icons') total += utilityIconsW + gapPx;
+    if (hasPath) {
+      total += (path === 'collapsed-parent' ? pathCollapsedW : pathFullW) + gapPx;
+    }
+    return Math.ceil(total);
+  };
 
   let topRowUtilitiesMode: TopBarUtilitiesMode = 'icons';
   let quickButtonsMode: TopBarQuickButtonsMode = 'labeled';
   let overviewChipMode: TopBarOverviewChipMode = 'full';
   let pathMode: TopBarPathMode = 'full';
-  let pathReservedWidthPx = fullPathWidthPx;
+  let usedWidthPx = 0;
 
-  if (!hasPath) {
-    // No body picked: overview chip sits in the row when >= 900 px.
+  if (!hasPath && !hasMeasured) {
+    // Pure estimate mode without path (preserves desktop/iPad first-screen breakpoints).
     if (safeWidth < 900) {
       topRowUtilitiesMode = 'tools';
       quickButtonsMode = 'menu';
@@ -309,65 +393,120 @@ export function computeTopBarLayout(
       topRowUtilitiesMode = 'tools';
       quickButtonsMode = 'menu';
       overviewChipMode = 'name-only';
-    } else if (
-      UTILITY_ICONS_WIDTH_PX + QUICK_LABELED_WIDTH_PX + OVERVIEW_CHIP_FULL_WIDTH_PX <=
-      availablePx
-    ) {
-      topRowUtilitiesMode = 'icons';
-      quickButtonsMode = 'labeled';
-      overviewChipMode = 'full';
-    } else if (QUICK_LABELED_WIDTH_PX + OVERVIEW_CHIP_FULL_WIDTH_PX <= availablePx) {
-      // Fold utility icons first.
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'labeled';
-      overviewChipMode = 'full';
-    } else if (QUICK_ICONS_WIDTH_PX + OVERVIEW_CHIP_FULL_WIDTH_PX <= availablePx) {
-      // Keep Systems full label intact by folding quick buttons to icons-only.
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'icons';
-      overviewChipMode = 'full';
-    } else if (QUICK_ICONS_WIDTH_PX + OVERVIEW_CHIP_NAME_ONLY_WIDTH_PX <= availablePx) {
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'icons';
-      overviewChipMode = 'name-only';
     } else {
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'menu';
-      overviewChipMode = OVERVIEW_CHIP_NAME_ONLY_WIDTH_PX <= availablePx ? 'name-only' : 'menu';
+      const candidates: Array<{
+        utilities: TopBarUtilitiesMode;
+        quick: TopBarQuickButtonsMode;
+        chip: TopBarOverviewChipMode;
+      }> = [
+        { utilities: 'icons', quick: 'labeled', chip: 'full' },
+        { utilities: 'tools', quick: 'labeled', chip: 'full' },
+        { utilities: 'tools', quick: 'icons', chip: 'full' },
+        { utilities: 'tools', quick: 'icons', chip: 'name-only' },
+        { utilities: 'tools', quick: 'menu', chip: 'name-only' },
+        { utilities: 'tools', quick: 'menu', chip: 'menu' },
+      ];
+      const chosen =
+        candidates.find(
+          (c) => measureCandidate(c.utilities, c.quick, c.chip, 'full') <= rowInnerWidthPx
+        ) ?? candidates[candidates.length - 1];
+      topRowUtilitiesMode = chosen.utilities;
+      quickButtonsMode = chosen.quick;
+      overviewChipMode = chosen.chip;
     }
+    usedWidthPx = measureCandidate(
+      topRowUtilitiesMode,
+      quickButtonsMode,
+      overviewChipMode,
+      pathMode
+    );
+  } else if (safeWidth < 900 && !hasMeasured) {
+    topRowUtilitiesMode = 'tools';
+    quickButtonsMode = 'menu';
+    overviewChipMode = 'menu';
+    pathMode = hasPath ? 'collapsed-parent' : 'full';
+    usedWidthPx = measureCandidate(
+      topRowUtilitiesMode,
+      quickButtonsMode,
+      overviewChipMode,
+      pathMode
+    );
   } else {
-    // Body picked: system chip is hidden (body card shows instead), so budget goes to path box.
-    overviewChipMode = safeWidth < 900 ? 'menu' : safeWidth < 1280 ? 'name-only' : 'full';
-    if (UTILITY_ICONS_WIDTH_PX + QUICK_LABELED_WIDTH_PX + fullPathWidthPx <= availablePx) {
-      topRowUtilitiesMode = 'icons';
-      quickButtonsMode = 'labeled';
-      pathMode = 'full';
-      pathReservedWidthPx = fullPathWidthPx;
-    } else if (QUICK_LABELED_WIDTH_PX + fullPathWidthPx <= availablePx) {
-      // Fold utility icons first into Tools.
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'labeled';
-      pathMode = 'full';
-      pathReservedWidthPx = fullPathWidthPx;
-    } else if (QUICK_LABELED_WIDTH_PX + collapsedPathWidthPx <= availablePx) {
-      // Fold utility icons and collapse earlier path levels into a parent drop-down.
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'labeled';
-      pathMode = 'collapsed-parent';
-      pathReservedWidthPx = collapsedPathWidthPx;
-    } else if (QUICK_ICONS_WIDTH_PX + collapsedPathWidthPx <= availablePx) {
-      // Fold quick buttons down to make room for the collapsed path box.
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'menu';
-      pathMode = 'collapsed-parent';
-      pathReservedWidthPx = collapsedPathWidthPx;
-    } else {
-      topRowUtilitiesMode = 'tools';
-      quickButtonsMode = 'menu';
-      pathMode = 'collapsed-parent';
-      pathReservedWidthPx = collapsedPathWidthPx;
+    // Strict folding order:
+    // 1. All fit
+    // 2. Fold icons (Screenshot, Share QR, Voice) into Tools
+    // 3. Fold quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage) into Systems menu
+    // 4. Compact system overview chip to name-only
+    // 5. Collapse earlier trail levels into parent drop-down
+    // 6. Final fallback: fold chip into Systems menu if still overflowing
+    const candidates: Array<{
+      utilities: TopBarUtilitiesMode;
+      quick: TopBarQuickButtonsMode;
+      chip: TopBarOverviewChipMode;
+      path: TopBarPathMode;
+    }> = [
+      { utilities: 'icons', quick: 'labeled', chip: 'full', path: 'full' },
+      { utilities: 'tools', quick: 'labeled', chip: 'full', path: 'full' },
+      { utilities: 'tools', quick: 'menu', chip: 'full', path: 'full' },
+    ];
+    if (chipVisible) {
+      candidates.push({
+        utilities: 'tools',
+        quick: 'menu',
+        chip: 'name-only',
+        path: 'full',
+      });
     }
+    if (hasPath) {
+      candidates.push({
+        utilities: 'tools',
+        quick: 'menu',
+        chip: chipVisible ? 'name-only' : 'full',
+        path: 'collapsed-parent',
+      });
+    }
+    if (chipVisible) {
+      candidates.push({
+        utilities: 'tools',
+        quick: 'menu',
+        chip: 'menu',
+        path: hasPath ? 'collapsed-parent' : 'full',
+      });
+    }
+
+    let chosen = candidates[candidates.length - 1];
+    let chosenWidth = measureCandidate(
+      chosen.utilities,
+      chosen.quick,
+      chosen.chip,
+      chosen.path
+    );
+    for (const candidate of candidates) {
+      const w = measureCandidate(
+        candidate.utilities,
+        candidate.quick,
+        candidate.chip,
+        candidate.path
+      );
+      if (w <= rowInnerWidthPx) {
+        chosen = candidate;
+        chosenWidth = w;
+        break;
+      }
+    }
+
+    topRowUtilitiesMode = chosen.utilities;
+    quickButtonsMode = chosen.quick;
+    overviewChipMode = chipVisible ? chosen.chip : safeWidth < 900 ? 'menu' : safeWidth < 1280 ? 'name-only' : 'full';
+    pathMode = hasPath ? chosen.path : 'full';
+    usedWidthPx = chosenWidth;
   }
+
+  const pathReservedWidthPx = !hasPath
+    ? 0
+    : pathMode === 'collapsed-parent'
+      ? pathCollapsedW
+      : pathFullW;
 
   return {
     rowCount: 1,
@@ -380,6 +519,8 @@ export function computeTopBarLayout(
     pathMaxSteps: pathMode === 'collapsed-parent' || safeWidth < 1100 ? 2 : 'all',
     systemsReservedWidthPx,
     pathReservedWidthPx,
+    rowInnerWidthPx,
+    usedWidthPx,
     showSeparateSystemsRow: false,
     showSeparatePathRow: false,
     utilitiesInTools: true,

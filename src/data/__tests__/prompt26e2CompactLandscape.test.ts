@@ -167,7 +167,7 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
     });
     expect(at1280.topRowUtilitiesMode).toBe('tools');
     expect(at1280.quickButtonsMode).toBe('menu');
-    expect(at1280.pathMode).toBe('collapsed-parent');
+    expect(at1280.usedWidthPx).toBeLessThanOrEqual(at1280.rowInnerWidthPx);
 
     const at1440 = computeTopBarLayout(1440, {
       hasPath: true,
@@ -177,14 +177,28 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
     expect(at1440.topRowUtilitiesMode).toBe('tools');
     expect(at1440.quickButtonsMode).toBe('labeled');
     expect(at1440.pathMode).toBe('full');
+    expect(at1440.usedWidthPx).toBeLessThanOrEqual(at1440.rowInnerWidthPx);
 
+    // Longer trail folds icons then quick buttons into Systems before collapsing path
     const at1440Long = computeTopBarLayout(1440, {
       hasPath: true,
       pathSteps: 4,
       longestSystemLabel: longestLabel,
     });
     expect(at1440Long.topRowUtilitiesMode).toBe('tools');
-    expect(at1440Long.pathMode).toBe('collapsed-parent');
+    expect(at1440Long.quickButtonsMode).toBe('menu');
+    expect(at1440Long.usedWidthPx).toBeLessThanOrEqual(at1440Long.rowInnerWidthPx);
+
+    // Very long trail collapses earlier levels into parent drop-down too
+    const at1440VeryLong = computeTopBarLayout(1440, {
+      hasPath: true,
+      pathSteps: 7,
+      longestSystemLabel: longestLabel,
+    });
+    expect(at1440VeryLong.topRowUtilitiesMode).toBe('tools');
+    expect(at1440VeryLong.quickButtonsMode).toBe('menu');
+    expect(at1440VeryLong.pathMode).toBe('collapsed-parent');
+    expect(at1440VeryLong.usedWidthPx).toBeLessThanOrEqual(at1440VeryLong.rowInnerWidthPx);
 
     const at1575 = computeTopBarLayout(1575, {
       hasPath: true,
@@ -194,6 +208,7 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
     expect(at1575.topRowUtilitiesMode).toBe('icons');
     expect(at1575.quickButtonsMode).toBe('labeled');
     expect(at1575.pathMode).toBe('full');
+    expect(at1575.usedWidthPx).toBeLessThanOrEqual(at1575.rowInnerWidthPx);
 
     const at1575Long = computeTopBarLayout(1575, {
       hasPath: true,
@@ -201,8 +216,8 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
       longestSystemLabel: longestLabel,
     });
     expect(at1575Long.topRowUtilitiesMode).toBe('tools');
-    expect(at1575Long.quickButtonsMode).toBe('labeled');
-    expect(at1575Long.pathMode).toBe('collapsed-parent');
+    expect(at1575Long.quickButtonsMode).toBe('menu');
+    expect(at1575Long.usedWidthPx).toBeLessThanOrEqual(at1575Long.rowInnerWidthPx);
 
     const at1920 = computeTopBarLayout(1920, {
       hasPath: true,
@@ -213,6 +228,7 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
     expect(at1920.topRowUtilitiesMode).toBe('icons');
     expect(at1920.quickButtonsMode).toBe('labeled');
     expect(at1920.pathMode).toBe('full');
+    expect(at1920.usedWidthPx).toBeLessThanOrEqual(at1920.rowInnerWidthPx);
 
     // Collapsed parent dropdown renders [Back] [Sol System v] > [Earth]
     const collapsedHtml = renderToStaticMarkup(
@@ -264,5 +280,103 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
     expect(collapsedHtml).toContain('aria-haspopup="menu"');
     expect(collapsedHtml).toContain('Sol System');
     expect(collapsedHtml).toContain('Earth');
+  });
+
+  it('(g) with Saturn picked and real measured widths at 1366, 1460, and 1575 px, nothing passes the right edge and Tools and Hide remain fully visible', () => {
+    // Realistic DOM-measured widths (Space Grotesk / Inter loaded) including Tools + Hide HUD
+    const baseMeasured = {
+      gapPx: 8,
+      brandWidthPx: 180,
+      systemsWidthPx: 176,
+      quickLabeledWidthPx: 376,
+      quickIconsWidthPx: 120,
+      utilityIconsWidthPx: 124,
+      overviewChipFullWidthPx: 204,
+      overviewChipNameOnlyWidthPx: 138,
+      pathFullWidthPx: 262, // "Back | Sol System > Saturn"
+      pathCollapsedWidthPx: 214,
+      rightZoneWidthPx: 140, // Tools + Hide HUD + gap
+    };
+
+    for (const width of [1366, 1460, 1575]) {
+      const rowWidthPx = width - 32; // px-4 left + right inside <header>
+      const searchWidthPx = width >= 1536 ? 224 : 184;
+
+      // Case 1: Saturn picked, system chip hidden
+      const picked = computeTopBarLayout(width, {
+        hasPath: true,
+        pathSteps: 2,
+        measured: {
+          ...baseMeasured,
+          rowWidthPx,
+          searchWidthPx,
+          overviewChipVisible: false,
+        },
+      });
+      expect(picked.usedWidthPx).toBeLessThanOrEqual(rowWidthPx);
+
+      // Case 2: Saturn in trail while system chip is also visible (e.g. Back/Forward showing both)
+      const withChip = computeTopBarLayout(width, {
+        hasPath: true,
+        pathSteps: 2,
+        measured: {
+          ...baseMeasured,
+          rowWidthPx,
+          searchWidthPx,
+          overviewChipVisible: true,
+        },
+      });
+      expect(withChip.usedWidthPx).toBeLessThanOrEqual(rowWidthPx);
+
+      // Verify Tools and Hide HUD always fit completely inside the row budget
+      const fixedAndRight =
+        baseMeasured.brandWidthPx + searchWidthPx + baseMeasured.systemsWidthPx + baseMeasured.rightZoneWidthPx;
+      expect(fixedAndRight).toBeLessThanOrEqual(rowWidthPx);
+    }
+
+    // Specifically confirm the 1460 px regression case folds icons -> quick buttons instead of overflowing
+    const at1460WithChip = computeTopBarLayout(1460, {
+      hasPath: true,
+      pathSteps: 2,
+      measured: {
+        ...baseMeasured,
+        rowWidthPx: 1428,
+        searchWidthPx: 184,
+        overviewChipVisible: true,
+      },
+    });
+    expect(at1460WithChip.topRowUtilitiesMode).toBe('tools');
+    expect(at1460WithChip.quickButtonsMode).toBe('menu');
+    expect(at1460WithChip.usedWidthPx).toBeLessThanOrEqual(1428);
+
+    // Tight trail + chip triggers full order: icons -> quick -> chip name-only -> collapsed parent
+    const at1366LongWithChip = computeTopBarLayout(1366, {
+      hasPath: true,
+      pathSteps: 5,
+      measured: {
+        ...baseMeasured,
+        rowWidthPx: 1334,
+        searchWidthPx: 184,
+        pathFullWidthPx: 540,
+        overviewChipVisible: true,
+      },
+    });
+    expect(at1366LongWithChip.topRowUtilitiesMode).toBe('tools');
+    expect(at1366LongWithChip.quickButtonsMode).toBe('menu');
+    expect(at1366LongWithChip.overviewChipMode).toBe('name-only');
+    expect(at1366LongWithChip.pathMode).toBe('collapsed-parent');
+    expect(at1366LongWithChip.usedWidthPx).toBeLessThanOrEqual(1334);
+
+    // Confirm App.tsx wires ResizeObserver, offsetWidth, scrollWidth, and document.fonts.ready
+    const appSrc = readProjectFile('src/App.tsx');
+    expect(appSrc).toContain('topSearchWrapRef');
+    expect(appSrc).toContain('topSystemsWrapRef');
+    expect(appSrc).toContain('topQuickButtonsRef');
+    expect(appSrc).toContain('topUtilityIconsRef');
+    expect(appSrc).toContain('topPathWrapRef');
+    expect(appSrc).toContain('document.fonts.ready');
+    expect(appSrc).toContain('navInnerEl.scrollWidth');
+    expect(appSrc).toContain('navigationTrailSignature');
+    expect(appSrc).toContain('overviewChipVisible: overviewChipVisibleNow');
   });
 });

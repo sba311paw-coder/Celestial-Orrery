@@ -163,6 +163,10 @@ import {
   computeRow1Layout,
   computeTopBarLayout,
   filterDesktopSystemsMenuActions,
+  type TopBarMeasuredWidths,
+  type TopBarOverviewChipMode,
+  type TopBarPathMode,
+  type TopBarQuickButtonsMode,
 } from './data/topBarResponsive';
 import {
   dedupeAlertsByKeyAndSignature,
@@ -908,10 +912,42 @@ export default function App() {
   const topHeaderRef = useRef<HTMLElement | null>(null);
   const topRow1Ref = useRef<HTMLDivElement | null>(null);
   const topBrandRef = useRef<HTMLDivElement | null>(null);
+  const topSearchWrapRef = useRef<HTMLDivElement | null>(null);
+  const topSystemsWrapRef = useRef<HTMLDivElement | null>(null);
+  const topQuickButtonsRef = useRef<HTMLDivElement | null>(null);
+  const topUtilityIconsRef = useRef<HTMLDivElement | null>(null);
+  const topPathWrapRef = useRef<HTMLDivElement | null>(null);
   const topRightZoneRef = useRef<HTMLDivElement | null>(null);
   const [topRow1Width, setTopRow1Width] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440
   );
+  const [topBarMeasured, setTopBarMeasured] = useState<TopBarMeasuredWidths>({});
+  const topBarWidthCacheRef = useRef<{
+    chipKey: string;
+    trailKey: string;
+    utilityIconsWidthPx?: number;
+    quickLabeledWidthPx?: number;
+    quickIconsWidthPx?: number;
+    overviewChipFullWidthPx?: number;
+    overviewChipNameOnlyWidthPx?: number;
+    pathFullWidthPx?: number;
+    pathCollapsedWidthPx?: number;
+  }>({ chipKey: '', trailKey: '' });
+  const topBarLiveContextRef = useRef<{
+    overviewChipVisible: boolean;
+    chipKey: string;
+    trailKey: string;
+    quickMode: TopBarQuickButtonsMode;
+    chipMode: TopBarOverviewChipMode;
+    pathMode: TopBarPathMode;
+  }>({
+    overviewChipVisible: true,
+    chipKey: '',
+    trailKey: '',
+    quickMode: 'labeled',
+    chipMode: 'full',
+    pathMode: 'full',
+  });
   const [isCoarsePointer, setIsCoarsePointer] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(pointer: coarse)').matches
@@ -1079,6 +1115,111 @@ export default function App() {
           ? headerEl.clientWidth
           : vw;
     setTopRow1Width((prev) => (Math.abs(prev - measuredRow1Width) <= 1 ? prev : measuredRow1Width));
+
+    if (row1El && row1El.clientWidth > 0) {
+      const rowStyle = window.getComputedStyle(row1El);
+      const measuredGapPx = parseFloat(rowStyle.columnGap || rowStyle.gap) || 8;
+      const ctx = topBarLiveContextRef.current;
+      const cache = topBarWidthCacheRef.current;
+
+      if (cache.chipKey !== ctx.chipKey) {
+        cache.chipKey = ctx.chipKey;
+        delete cache.overviewChipFullWidthPx;
+        delete cache.overviewChipNameOnlyWidthPx;
+      }
+      if (cache.trailKey !== ctx.trailKey) {
+        cache.trailKey = ctx.trailKey;
+        delete cache.pathFullWidthPx;
+        delete cache.pathCollapsedWidthPx;
+      }
+
+      const brandW = topBrandRef.current?.offsetWidth ?? 0;
+      const searchW =
+        topSearchWrapRef.current?.offsetWidth || searchBoxRef.current?.offsetWidth || 0;
+      const systemsW = topSystemsWrapRef.current?.offsetWidth ?? 0;
+      const rightW = topRightZoneRef.current?.offsetWidth ?? 0;
+
+      const utilEl = topUtilityIconsRef.current;
+      if (utilEl && utilEl.offsetWidth > 0) {
+        cache.utilityIconsWidthPx = utilEl.offsetWidth;
+      }
+      const quickEl = topQuickButtonsRef.current;
+      if (quickEl && quickEl.offsetWidth > 0) {
+        if (ctx.quickMode === 'labeled') {
+          cache.quickLabeledWidthPx = quickEl.offsetWidth;
+        } else if (ctx.quickMode === 'icons') {
+          cache.quickIconsWidthPx = quickEl.offsetWidth;
+        }
+      }
+      const chipEl = overviewChipBtnRef.current;
+      if (chipEl && chipEl.offsetWidth > 0) {
+        if (ctx.chipMode === 'full') {
+          cache.overviewChipFullWidthPx = chipEl.offsetWidth;
+        } else if (ctx.chipMode === 'name-only') {
+          cache.overviewChipNameOnlyWidthPx = chipEl.offsetWidth;
+        }
+      }
+      const pathWrapEl = topPathWrapRef.current;
+      if (pathWrapEl) {
+        const navInnerEl = pathWrapEl.querySelector('nav');
+        const unclippedPathW = Math.max(
+          navInnerEl ? navInnerEl.scrollWidth : 0,
+          pathWrapEl.offsetWidth
+        );
+        if (unclippedPathW > 0) {
+          if (pathWrapEl.querySelector('[data-testid="path-collapsed-parent"]')) {
+            cache.pathCollapsedWidthPx = unclippedPathW;
+          } else {
+            cache.pathFullWidthPx = unclippedPathW;
+          }
+        }
+      }
+
+      const nextMeasured: TopBarMeasuredWidths = {
+        rowWidthPx: row1El.clientWidth,
+        gapPx: measuredGapPx,
+        brandWidthPx: brandW > 0 ? brandW : undefined,
+        searchWidthPx: searchW > 0 ? searchW : undefined,
+        systemsWidthPx: systemsW > 0 ? systemsW : undefined,
+        rightZoneWidthPx: rightW > 0 ? rightW : undefined,
+        utilityIconsWidthPx: cache.utilityIconsWidthPx,
+        quickLabeledWidthPx: cache.quickLabeledWidthPx,
+        quickIconsWidthPx: cache.quickIconsWidthPx,
+        overviewChipFullWidthPx: cache.overviewChipFullWidthPx,
+        overviewChipNameOnlyWidthPx: cache.overviewChipNameOnlyWidthPx,
+        pathFullWidthPx: cache.pathFullWidthPx,
+        pathCollapsedWidthPx: cache.pathCollapsedWidthPx,
+        overviewChipVisible: ctx.overviewChipVisible,
+      };
+
+      const numSame = (a: number | undefined, b: number | undefined): boolean => {
+        if (a === undefined && b === undefined) return true;
+        if (a === undefined || b === undefined) return false;
+        return Math.abs(a - b) <= 1;
+      };
+
+      setTopBarMeasured((prev) => {
+        if (
+          prev.overviewChipVisible === nextMeasured.overviewChipVisible &&
+          numSame(prev.rowWidthPx, nextMeasured.rowWidthPx) &&
+          numSame(prev.gapPx, nextMeasured.gapPx) &&
+          numSame(prev.brandWidthPx, nextMeasured.brandWidthPx) &&
+          numSame(prev.searchWidthPx, nextMeasured.searchWidthPx) &&
+          numSame(prev.systemsWidthPx, nextMeasured.systemsWidthPx) &&
+          numSame(prev.rightZoneWidthPx, nextMeasured.rightZoneWidthPx) &&
+          numSame(prev.utilityIconsWidthPx, nextMeasured.utilityIconsWidthPx) &&
+          numSame(prev.quickLabeledWidthPx, nextMeasured.quickLabeledWidthPx) &&
+          numSame(prev.quickIconsWidthPx, nextMeasured.quickIconsWidthPx) &&
+          numSame(prev.overviewChipFullWidthPx, nextMeasured.overviewChipFullWidthPx) &&
+          numSame(prev.overviewChipNameOnlyWidthPx, nextMeasured.overviewChipNameOnlyWidthPx) &&
+          numSame(prev.pathFullWidthPx, nextMeasured.pathFullWidthPx) &&
+          numSame(prev.pathCollapsedWidthPx, nextMeasured.pathCollapsedWidthPx)
+        ) {
+          return prev;
+        }
+        return nextMeasured;
+      });
+    }
 
     const navOrderedIds = ['galaxy', 'solar', 'voyager', 'voyage'] as const;
     for (const id of [...navOrderedIds, 'archive'] as const) {
@@ -1320,6 +1461,7 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let cancelled = false;
     const onResize = () => recomputeTopNavOverflow();
     window.addEventListener('resize', onResize);
 
@@ -1328,14 +1470,39 @@ export default function App() {
         ? new ResizeObserver(() => recomputeTopNavOverflow())
         : null;
     if (observer) {
-      if (topHeaderRef.current) observer.observe(topHeaderRef.current);
-      if (topRow1Ref.current) observer.observe(topRow1Ref.current);
-      if (topRightZoneRef.current) observer.observe(topRightZoneRef.current);
-      if (navMoreWrapRef.current) observer.observe(navMoreWrapRef.current);
+      for (const el of [
+        topHeaderRef.current,
+        topRow1Ref.current,
+        topBrandRef.current,
+        topSearchWrapRef.current,
+        topSystemsWrapRef.current,
+        topQuickButtonsRef.current,
+        overviewChipBtnRef.current,
+        topUtilityIconsRef.current,
+        topPathWrapRef.current,
+        topRightZoneRef.current,
+        navMoreWrapRef.current,
+      ]) {
+        if (el) observer.observe(el);
+      }
+    }
+
+    const onFontsLoaded = () => {
+      if (!cancelled) recomputeTopNavOverflow();
+    };
+    if (typeof document !== 'undefined' && document.fonts) {
+      if (document.fonts.ready) {
+        document.fonts.ready.then(onFontsLoaded).catch(() => undefined);
+      }
+      document.fonts.addEventListener?.('loadingdone', onFontsLoaded);
     }
 
     return () => {
+      cancelled = true;
       window.removeEventListener('resize', onResize);
+      if (typeof document !== 'undefined' && document.fonts) {
+        document.fonts.removeEventListener?.('loadingdone', onFontsLoaded);
+      }
       observer?.disconnect();
     };
   }, [recomputeTopNavOverflow]);
@@ -5318,6 +5485,54 @@ export default function App() {
 
   // Responsive HUD panel coordination (< 640px phone bottom sheet, 640–1023px single expanded panel + chips, >= 1024px desktop)
   const showTelemetryCard = !realSizeSpacecraftId && !surfaceWalkBodyId;
+  const navigationTrailSignature = useMemo(
+    () => navigationHistory.entries.map((entry) => entry.label).join('>'),
+    [navigationHistory.entries]
+  );
+
+  useLayoutEffect(() => {
+    recomputeTopNavOverflow();
+  }, [
+    recomputeTopNavOverflow,
+    focusedBodyId,
+    focusedMoonId,
+    navigationTrailSignature,
+    navigationHistory.cursor,
+    showTelemetryCard,
+    isPhone,
+    activeSystem.name,
+    hudMetrics.viewportWidth,
+    topBarMeasured.rowWidthPx,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => recomputeTopNavOverflow());
+    for (const el of [
+      topRow1Ref.current,
+      topBrandRef.current,
+      topSearchWrapRef.current,
+      topSystemsWrapRef.current,
+      topQuickButtonsRef.current,
+      overviewChipBtnRef.current,
+      topUtilityIconsRef.current,
+      topPathWrapRef.current,
+      topRightZoneRef.current,
+    ]) {
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [
+    recomputeTopNavOverflow,
+    focusedBodyId,
+    focusedMoonId,
+    navigationTrailSignature,
+    navigationHistory.cursor,
+    showTelemetryCard,
+    isPhone,
+    zenMode,
+    activeSystem.id,
+  ]);
   const inInteriorDive = interiorJourneyStep !== null && !realSizeSpacecraftId;
   const focusedPlanetData = focusedPlanetForInterior;
   const showPlanetInterior =
@@ -5829,15 +6044,36 @@ export default function App() {
           (longest, s) => (s.shortLabel.length > longest.length ? s.shortLabel : longest),
           "Barnard's Star"
         );
+        const overviewRetrogradeCount =
+          !focusedBodyId && !focusedMoonId
+            ? activeSystem.planets.filter(
+                (p) => liveTelemetry[p.id]?.apparentMotion?.state === 'retrograde'
+              ).length
+            : 0;
+        const overviewChipVisibleNow =
+          !isPhone && showTelemetryCard && !focusedBodyId && !focusedMoonId;
+        const chipKeyNow = `${activeSystem.id}|${activeSystem.name}|${overviewRetrogradeCount}`;
         const topBarLayoutOptions = {
           hasPath: navigationHistory.entries.length >= 2,
           pathSteps: navigationHistory.entries.length,
           longestSystemLabel,
+          measured: {
+            ...topBarMeasured,
+            overviewChipVisible: overviewChipVisibleNow,
+          },
         };
         const topBarLayout = computeTopBarLayout(
           hudMetrics.viewportWidth,
           topBarLayoutOptions
         );
+        topBarLiveContextRef.current = {
+          overviewChipVisible: overviewChipVisibleNow,
+          chipKey: chipKeyNow,
+          trailKey: navigationTrailSignature,
+          quickMode: topBarLayout.quickButtonsMode,
+          chipMode: topBarLayout.overviewChipMode,
+          pathMode: topBarLayout.pathMode,
+        };
         const soundscapeAudibleForRow1 =
           soundscapeSettings.enabled &&
           countActiveSoundscapeLayers(soundscapeSettings) > 0 &&
@@ -5939,12 +6175,6 @@ export default function App() {
             onSelect: () => setExoplanetArchiveOpen(true),
           },
         ];
-        const overviewRetrogradeCount =
-          !focusedBodyId && !focusedMoonId
-            ? activeSystem.planets.filter(
-                (p) => liveTelemetry[p.id]?.apparentMotion?.state === 'retrograde'
-              ).length
-            : 0;
         const overviewChipOverflowAction: TopBarOverflowItem | null =
           showTelemetryCard && !focusedBodyId && !focusedMoonId
             ? {
@@ -6181,6 +6411,7 @@ export default function App() {
           {/* iPad & Desktop inline slots: Search -> Systems dropdown -> inline Path */}
           {!isPhone && !zenMode && (
             <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              <div ref={topSearchWrapRef} className="shrink-0">
               {topBarLayout.searchMode === 'icon' ? (
                 <button
                   type="button"
@@ -6281,7 +6512,9 @@ export default function App() {
                 </div>
               )}
 
-              <div className="shrink-0">
+              </div>
+
+              <div ref={topSystemsWrapRef} className="shrink-0">
                 <MoreSystemsDropdown
                   systems={navMoreSystems}
                   activeSystemId={activeSystem.id}
@@ -6305,6 +6538,7 @@ export default function App() {
 
               {topBarLayout.quickButtonsMode !== 'menu' && (
                 <div
+                  ref={topQuickButtonsRef}
                   data-testid="top-bar-quick-buttons"
                   className="flex items-center gap-1 shrink-0"
                 >
@@ -6410,6 +6644,7 @@ export default function App() {
 
               {topBarLayout.topRowUtilitiesMode === 'icons' && (
                 <div
+                  ref={topUtilityIconsRef}
                   data-testid="top-bar-utility-icons"
                   className="flex items-center gap-1 shrink-0"
                 >
@@ -6453,7 +6688,7 @@ export default function App() {
               )}
 
               {navigationHistory.entries.length >= 2 && (
-                <div className="min-w-0 shrink overflow-hidden">
+                <div ref={topPathWrapRef} className="min-w-0 shrink overflow-hidden">
                   <NavigationBreadcrumbBar
                     inline
                     maxVisibleSteps={topBarLayout.pathMaxSteps === 'all' ? undefined : topBarLayout.pathMaxSteps}
