@@ -188,6 +188,7 @@ export interface DockMenuBarProps {
   onOpenCameraSpring: () => void;
   onOpenLightingFineTune?: () => void;
   isPhone?: boolean;
+  isPhoneLandscape?: boolean;
   onBeforeOpenMenu?: () => void;
   onMenuOpenChange?: (open: boolean) => void;
 }
@@ -264,6 +265,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   onOpenCameraSpring,
   onOpenLightingFineTune,
   isPhone = false,
+  isPhoneLandscape = false,
   onBeforeOpenMenu,
   onMenuOpenChange,
 }) => {
@@ -339,7 +341,9 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     () => computeMenuBarLayout(barWidthPx, isPhone ? 6 : 5),
     [barWidthPx, isPhone]
   );
-  const isStacked = isPhone || barLayout.mode === 'stacked';
+  const isPortraitPhone = isPhone && !isPhoneLandscape;
+  const isStacked = isPortraitPhone || (!isPhoneLandscape && barLayout.mode === 'stacked');
+  const isCompactPhoneBar = isStacked || isPhoneLandscape;
 
   const isGoToOpen = openMenu === 'goto';
   const isTimeOpen = openMenu === 'time';
@@ -991,13 +995,19 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
   const buttonDirectionClass = isStacked
     ? 'flex-1 flex-col gap-0.5 px-1 py-1'
-    : 'flex-row gap-1.5 px-3';
+    : isPhoneLandscape
+      ? 'flex-1 flex-row gap-1.5 px-2.5 h-[44px]'
+      : 'flex-row gap-1.5 px-3';
 
   const labelSizeClass = isStacked ? 'text-[11px] leading-tight' : 'text-xs';
 
   return (
     <>
-      <div className="relative w-full not-phone:w-auto min-w-0 shrink-0">
+      <div
+        className={`relative min-w-0 ${
+          isPhoneLandscape ? 'flex-1' : 'w-full not-phone:w-auto shrink-0'
+        }`}
+      >
         {/* Non-pushing slim notice when an eclipse slows playback */}
         {eclipseDilatedSpeed !== null && isPlaying && (
           <div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-10">
@@ -1058,7 +1068,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               aria-hidden="true"
             />
             <span className={labelSizeClass}>Go to</span>
-            {!isStacked && (
+            {!isCompactPhoneBar && (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-sky-300/80 shrink-0 transition-transform duration-150 ${
                   isGoToOpen ? 'rotate-180' : ''
@@ -1087,9 +1097,9 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           >
             <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
             <span className={labelSizeClass}>
-              {isStacked ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}
+              {isCompactPhoneBar ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}
             </span>
-            {!isStacked && (
+            {!isCompactPhoneBar && (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
                   isTimeOpen ? 'rotate-180' : ''
@@ -1117,7 +1127,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           >
             <Eye className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
             <span className={labelSizeClass}>View</span>
-            {!isStacked && (
+            {!isCompactPhoneBar && (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
                   isViewOpen ? 'rotate-180' : ''
@@ -1148,7 +1158,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           >
             <Layers className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
             <span className={labelSizeClass}>
-              {isStacked ? (
+              {isCompactPhoneBar ? (
                 'Layers'
               ) : (
                 <>
@@ -1156,7 +1166,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 </>
               )}
             </span>
-            {!isStacked && (
+            {!isCompactPhoneBar && (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
                   isLayersOpen ? 'rotate-180' : ''

@@ -22,7 +22,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     // BottomControlDock renders DockMenuBar as the first row inside #bottom-control-dock-panel
     const panelIdx = dockSrc.indexOf('id="bottom-control-dock-panel"');
     expect(panelIdx).toBeGreaterThan(0);
-    const panelTop = dockSrc.slice(panelIdx, panelIdx + 900);
+    const panelTop = dockSrc.slice(panelIdx, panelIdx + 1100);
     expect(panelTop).toContain('<DockMenuBar');
     const dockMenuIdx = panelTop.indexOf('<DockMenuBar');
     const firstScrollRowIdx = panelTop.indexOf('<DockScrollRow');

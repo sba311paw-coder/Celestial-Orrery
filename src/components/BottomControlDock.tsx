@@ -154,6 +154,7 @@ interface BottomControlDockProps {
   horizonsRangeLabel?: string;
   menuBarOnly?: boolean;
   isPhone?: boolean;
+  isPhoneLandscape?: boolean;
   dockWrapMeasureRef?: React.RefObject<HTMLDivElement | null>;
   dockTabMeasureRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -211,6 +212,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   horizonsRangeLabel = '2026-01-01 – 2029-01-01',
   menuBarOnly = false,
   isPhone = false,
+  isPhoneLandscape = false,
   dockWrapMeasureRef,
   dockTabMeasureRef,
 }) => {
@@ -344,8 +346,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     const panelEl = dockPanelRef.current;
     const clipEl = dockClipRef.current;
     const chevronEl = dockChevronRef.current;
-    if (!springEl || !tabEl || !panelEl || !clipEl) return;
-    const tabHeight = tabEl.offsetHeight;
+    if (!springEl || !panelEl || !clipEl) return;
+    const tabHeight = tabEl ? tabEl.offsetHeight : 0;
 
     // Once fully collapsed and settled, remove the panel from layout so the tab sits
     // flush above the events bar even if Reduce Motion disables transforms.
@@ -2162,32 +2164,40 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         data-dock-state={dockCollapsed ? 'collapsed' : 'expanded'}
         className={`${dockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'} hud-dock-spring`}
       >
-      {/* Collapse / Expand Tab */}
+      {/* Collapse / Expand Tab (centered above dock except on open landscape phones, where it attaches to the bar's right end) */}
+      {(!isPhoneLandscape || dockCollapsed) && (
       <div
         ref={(node) => {
           dockTabRowRef.current = node;
           if (dockTabMeasureRef) dockTabMeasureRef.current = node;
         }}
-        className="flex justify-center"
+        className={`flex ${isPhoneLandscape ? 'justify-end' : 'justify-center'}`}
       >
         <button
           type="button"
+          data-testid={isPhoneLandscape ? 'dock-landscape-toggle-tab' : undefined}
           onClick={onToggleDockCollapsed}
           aria-expanded={!dockCollapsed}
           aria-controls="bottom-control-dock-panel"
-          className="hud-touch-target pointer-events-auto flex items-center justify-center gap-1.5 px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap hud-btn-interactive"
+          aria-label={dockCollapsed ? 'Show Controls' : 'Hide Controls'}
+          className={`hud-touch-target pointer-events-auto flex items-center justify-center gap-1.5 ${
+            isPhoneLandscape
+              ? 'min-h-[44px] min-w-[44px] p-0 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200'
+              : 'px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300'
+          } hover:text-white transition-colors cursor-pointer whitespace-nowrap hud-btn-interactive`}
         >
           <ChevronUp
             ref={dockChevronRef}
             aria-hidden="true"
             style={{ transform: dockCollapsed ? 'rotate(0deg)' : 'rotate(180deg)' }}
-            className={`w-3.5 h-3.5 transition-colors duration-200 ${
-              dockCollapsed ? 'text-cyan-400' : 'text-slate-400'
+            className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-3.5 h-3.5'} transition-colors duration-200 ${
+              dockCollapsed ? 'text-cyan-400' : 'text-slate-300'
             }`}
           />
-          <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>
+          {!isPhoneLandscape && <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>}
         </button>
       </div>
+      )}
 
       {/* Main Dock Container */}
       <div
@@ -2197,12 +2207,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         inert={dockCollapsed ? true : undefined}
         className={`${
           dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
-        } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
+        } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 ${
+          isPhone ? 'px-2 py-1 space-y-0' : 'px-2.5 sm:px-3.5 py-2 sm:py-2.5 space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll'
+        } shadow-2xl hud-shimmer-panel`}
       >
-        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View + Layers) + desktop/iPad Sun/Star Glow/Bloom & Flares */}
+        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View + Layers [+ Look on phones]) + desktop/iPad Sun/Star Glow/Bloom & Flares */}
         <div
           data-testid="dock-line-1"
-          className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0"
+          className={`flex ${isPhoneLandscape ? 'flex-nowrap gap-2' : 'flex-wrap gap-x-2.5 gap-y-2'} items-center min-w-0`}
         >
         <DockMenuBar
           system={system}
@@ -2316,6 +2328,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             setLightingFineTuneOpen(true);
           }}
           isPhone={isPhone}
+          isPhoneLandscape={isPhoneLandscape}
           onBeforeOpenMenu={() => {
             setOrbitColorsOpen(false);
             setCameraSpringOpen(false);
@@ -2429,10 +2442,30 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             )}
           </div>
         )}
+        {isPhoneLandscape && !dockCollapsed && (
+          <button
+            type="button"
+            data-testid="dock-landscape-toggle-tab"
+            onClick={onToggleDockCollapsed}
+            aria-expanded={true}
+            aria-controls="bottom-control-dock-panel"
+            aria-label="Hide Controls"
+            title="Hide Controls"
+            className="hud-touch-target inline-flex items-center justify-center h-[44px] w-[44px] min-h-[44px] min-w-[44px] shrink-0 rounded-lg border border-slate-700/90 bg-slate-900/90 text-slate-200 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+          >
+            <ChevronUp
+              ref={dockChevronRef}
+              aria-hidden="true"
+              style={{ transform: 'rotate(180deg)' }}
+              className="w-4 h-4 text-slate-300 transition-transform duration-200"
+            />
+          </button>
+        )}
         </div>
 
         {!menuBarOnly && !isPhone && (
         /* Row 2 (iPad landscape & desktop): 7 controls in order (+ Headset fallback when narrow) */
+        <div id="bottom-control-dock-scroll-area" className="min-w-0">
         <div
           data-testid="dock-line-2"
           className="flex flex-wrap hud-short-dock-strip items-center gap-1.5 pt-1.5 border-t border-slate-800/80 min-w-0"
@@ -2690,6 +2723,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
           {/* Fallback when line 1 is too narrow to hold Headset */}
           {!headsetFitsLine1 && headsetQualityControl}
+        </div>
         </div>
         )}
       </div>

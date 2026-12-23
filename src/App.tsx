@@ -8707,6 +8707,7 @@ export default function App() {
           horizonsRangeLabel={horizonsRangeLabel}
           menuBarOnly={collapseDockToMenuBarOnly}
           isPhone={isPhone}
+          isPhoneLandscape={isPhone && isPhoneLandscape}
           dockWrapMeasureRef={dockWrapMeasureRef}
           dockTabMeasureRef={dockTabMeasureRef}
         />

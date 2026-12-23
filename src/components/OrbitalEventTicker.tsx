@@ -707,25 +707,23 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               title={
                 transitAlertSettings.enabled
                   ? 'Transit Orbit Alerts active — click to configure approaching and live transit alerts'
-                  : 'Transit Orbit Alerts muted — click to enable'
+                  : 'Alerts are off, tap to turn on'
               }
               className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 transitAlertSettings.enabled
                   ? displayedAlertCount > 0 || alertsPopoverOpen
                     ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
                     : 'border-amber-500/40 bg-amber-500/12 hover:bg-amber-500/22 text-amber-200'
-                  : displayedAlertCount > 0
-                    ? 'border-amber-500/50 bg-amber-500/12 text-amber-200'
-                    : 'border-slate-700/80 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                  : 'border-slate-500/80 bg-slate-900/95 text-slate-100 hover:bg-slate-800 hover:text-white'
               }`}
             >
               {transitAlertSettings.enabled ? (
                 <Bell className="w-3 h-3 shrink-0" aria-hidden="true" />
               ) : (
-                <BellOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <BellOff className="w-3 h-3 shrink-0 text-slate-200" aria-hidden="true" />
               )}
-              <span>Alerts</span>
-              {displayedAlertCount > 0 && (
+              <span>{transitAlertSettings.enabled ? 'Alerts' : 'Alerts off'}</span>
+              {transitAlertSettings.enabled && displayedAlertCount > 0 && (
                 <span className="font-mono-tabular text-[11px] sm:text-[9.5px] phone:text-[11px]! text-amber-300">
                   · {displayedAlertCount}
                 </span>

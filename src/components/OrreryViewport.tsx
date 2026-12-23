@@ -2159,7 +2159,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     );
     const getSolarOpeningPos = (w: number, h: number): [number, number, number] => {
       const sys = propsRef.current.system;
-      const { topInsetPx, bottomInsetPx } = estimateOpeningInsetsPx(w, h);
+      let measuredTop: number | null = null;
+      let measuredBottom: number | null = null;
+      if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
+        const rootStyle = getComputedStyle(document.documentElement);
+        const parsedTop = parseFloat(rootStyle.getPropertyValue('--hud-top'));
+        const parsedBottom = parseFloat(rootStyle.getPropertyValue('--hud-bottom'));
+        if (Number.isFinite(parsedTop) && parsedTop > 0) measuredTop = parsedTop;
+        if (Number.isFinite(parsedBottom) && parsedBottom > 0) measuredBottom = parsedBottom;
+      }
+      const { topInsetPx, bottomInsetPx } = estimateOpeningInsetsPx(w, h, {
+        topInsetPx: measuredTop,
+        bottomInsetPx: measuredBottom,
+      });
       const neptune = sys.planets.find((p) => p.id === 'neptune');
       const outerOrbitRadius = neptune ? neptune.orbitRadiusScene : sys.orreryOuterRadius;
       return computeOpeningCameraPos(
@@ -4863,6 +4875,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     window.addEventListener('resize', scheduleResize);
     window.addEventListener('orientationchange', scheduleResize);
+    window.addEventListener('orrery:hud-metrics', scheduleResize);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(container);
@@ -15283,6 +15296,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       window.removeEventListener('resize', scheduleResize);
       window.removeEventListener('orientationchange', scheduleResize);
+      window.removeEventListener('orrery:hud-metrics', scheduleResize);
       window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);

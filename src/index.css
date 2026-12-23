@@ -1282,22 +1282,27 @@ button.hud-touch-target:active {
   }
 }
 
-/* Phones held sideways (< 500 px tall): keep bottom dock <= 30% height with >= 55% clear 3D view and visible scrollbar */
+/* Phones held sideways (< 500 px tall): keep the one-line bar always unclipped; cap/scroll only content below it */
 @media (max-height: 499px) {
   #bottom-control-dock-panel {
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0.25rem 0.5rem !important;
+  }
+
+  #bottom-control-dock-scroll-area {
     max-height: min(30dvh, calc(45dvh - var(--hud-top, 52px) - var(--hud-ticker-height, 36px))) !important;
     overflow-y: scroll !important;
-    padding: 0.375rem 0.625rem !important;
     scrollbar-width: thin !important;
     scrollbar-color: rgba(94, 234, 212, 0.78) rgba(15, 23, 42, 0.45) !important;
   }
 
-  #bottom-control-dock-panel::-webkit-scrollbar {
+  #bottom-control-dock-scroll-area::-webkit-scrollbar {
     width: 5px !important;
     height: 5px !important;
   }
 
-  #bottom-control-dock-panel::-webkit-scrollbar-thumb {
+  #bottom-control-dock-scroll-area::-webkit-scrollbar-thumb {
     background: rgba(94, 234, 212, 0.78) !important;
     border-radius: 9999px !important;
   }

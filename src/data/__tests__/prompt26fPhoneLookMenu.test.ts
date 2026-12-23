@@ -41,9 +41,12 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
     expect(computeMenuBarLayout(375 - 46, 6).perButtonWidthPx).toBeGreaterThanOrEqual(44);
 
     const menuBarSrc = readProjectFile('src/components/DockMenuBar.tsx');
-    // Both portrait and landscape phones use stacked icon-above-label style with >= 11 pt label
+    // Portrait phones use stacked icon-above-label style (>= 11 pt); landscape phones use one-line 44 pt buttons (26f2)
     expect(menuBarSrc).toContain('computeMenuBarLayout(barWidthPx, isPhone ? 6 : 5)');
-    expect(menuBarSrc).toContain("const isStacked = isPhone || barLayout.mode === 'stacked';");
+    expect(menuBarSrc).toContain(
+      "const isStacked = isPortraitPhone || (!isPhoneLandscape && barLayout.mode === 'stacked');"
+    );
+    expect(menuBarSrc).toContain('const isCompactPhoneBar = isStacked || isPhoneLandscape;');
     expect(menuBarSrc).toContain("const labelSizeClass = isStacked ? 'text-[11px] leading-tight' : 'text-xs';");
     expect(menuBarSrc).toContain(".replace(' days/s', ' d/s')");
     expect(menuBarSrc).toContain(".replace(' day/s', ' d/s')");
@@ -64,7 +67,7 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
     expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
     expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
-    expect(barButtons[2]).toContain('isStacked ? shortSpeedReadout');
+    expect(barButtons[2]).toContain('isCompactPhoneBar ? shortSpeedReadout');
     expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
     expect(barButtons[4]).toContain('aria-controls={LAYERS_MENU_ID}');
     expect(barButtons[5]).toContain('data-testid="dock-look-button"');
@@ -244,7 +247,7 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
     expect(line1Start).toBeGreaterThan(-1);
     expect(line2Start).toBeGreaterThan(line1Start);
     expect(dockSrc.slice(line1Start, line2Start)).toContain('{!menuBarOnly && !isPhone && (');
-    expect(dockSrc.slice(line2Start - 160, line2Start)).toContain('{!menuBarOnly && !isPhone && (');
+    expect(dockSrc.slice(line2Start - 240, line2Start)).toContain('{!menuBarOnly && !isPhone && (');
     expect(dockSrc.slice(line1Start, line2Start)).toContain('id="sun-intensity-slider"');
     expect(dockSrc.slice(line1Start, line2Start)).toContain('id="star-glow-intensity-slider"');
     expect(dockSrc.slice(line1Start, line2Start)).toContain('Bloom &amp; Flares');

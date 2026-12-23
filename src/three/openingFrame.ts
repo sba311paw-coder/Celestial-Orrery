@@ -8,6 +8,7 @@ export const DEFAULT_DESKTOP_TOP_INSET_PX = 56;
 export const DEFAULT_DESKTOP_BOTTOM_INSET_PX = 36;
 export const DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX = 96;
 export const DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX = 52;
+export const DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX = 54;
 export const DEFAULT_PHONE_TICKER_HEIGHT_PX = 36;
 
 /**
@@ -16,18 +17,35 @@ export const DEFAULT_PHONE_TICKER_HEIGHT_PX = 36;
  */
 export function estimateOpeningInsetsPx(
   width: number,
-  height: number
+  height: number,
+  measured?: { topInsetPx?: number | null; bottomInsetPx?: number | null }
 ): { topInsetPx: number; bottomInsetPx: number } {
   const safeW = Number.isFinite(width) && width > 0 ? width : 1280;
   const safeH = Number.isFinite(height) && height > 0 ? height : 720;
 
   if (isPhoneViewport(safeW, safeH)) {
     const isLandscape = safeW > safeH;
-    const topInsetPx = isLandscape
+    const defaultTop = isLandscape
       ? DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX
       : DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX;
-    // Collapsed phone dock sits directly above the bottom events bar.
-    const bottomInsetPx = PHONE_MENU_BAR_ONLY_DOCK_HEIGHT_PX + DEFAULT_PHONE_TICKER_HEIGHT_PX;
+    const dockHeightPx = isLandscape
+      ? DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX
+      : PHONE_MENU_BAR_ONLY_DOCK_HEIGHT_PX;
+    const defaultBottom = dockHeightPx + DEFAULT_PHONE_TICKER_HEIGHT_PX;
+    const topInsetPx =
+      isLandscape &&
+      typeof measured?.topInsetPx === 'number' &&
+      Number.isFinite(measured.topInsetPx) &&
+      measured.topInsetPx > 0
+        ? Math.min(safeH * 0.4, measured.topInsetPx)
+        : defaultTop;
+    const bottomInsetPx =
+      isLandscape &&
+      typeof measured?.bottomInsetPx === 'number' &&
+      Number.isFinite(measured.bottomInsetPx) &&
+      measured.bottomInsetPx > 0
+        ? Math.min(safeH * 0.45, measured.bottomInsetPx)
+        : defaultBottom;
     return { topInsetPx, bottomInsetPx };
   }
 

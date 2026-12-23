@@ -104,8 +104,8 @@ describe('Prompt 26a — Privacy link in Tools menu & 44 × 44 pt touch targets'
     const applyIdx = dockSrc.indexOf('const applyDockSpringVisuals = useCallback');
     expect(applyIdx).toBeGreaterThan(0);
     const applySnippet = dockSrc.slice(applyIdx, applyIdx + 650);
-    expect(applySnippet).toContain('if (!springEl || !tabEl || !panelEl || !clipEl) return;');
-    expect(applySnippet).toContain('const tabHeight = tabEl.offsetHeight;');
+    expect(applySnippet).toContain('if (!springEl || !panelEl || !clipEl) return;');
+    expect(applySnippet).toContain('const tabHeight = tabEl ? tabEl.offsetHeight : 0;');
     expect(applySnippet).not.toContain(': 26');
 
     expect(dockSrc).toContain('if (tabEl) observer.observe(tabEl);');

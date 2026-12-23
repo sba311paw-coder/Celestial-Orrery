@@ -86,7 +86,7 @@ describe('Prompt 26e2b — Keep top-row icons visible, easy real time, and smoot
     const menuBarSrc = readProjectFile('src/components/DockMenuBar.tsx');
     expect(menuBarSrc).toContain('const speedReadoutLabel = formatSpeedForReadout(liveSpeed, liveSpeedPlaying);');
     expect(menuBarSrc).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
-    expect(menuBarSrc).toContain('{isStacked ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}');
+    expect(menuBarSrc).toContain('{isCompactPhoneBar ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}');
     expect(formatSpeedForReadout(REAL_TIME_DAYS_PER_SEC, true)).toBe('Real time');
     expect(formatSpeedForReadout(5, true)).toBe('5 days/s');
     expect(formatSpeedForReadout(5, false)).toBe('Paused');
