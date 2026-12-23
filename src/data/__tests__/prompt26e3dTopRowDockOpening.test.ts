@@ -230,6 +230,8 @@ describe('Prompt 26e3d: Dock Headset on line 1, top-row utility icons, typograph
     const viewportSrc = readProjectFile('src/components/OrreryViewport.tsx');
     expect(viewportSrc).toContain('computeOpeningCameraPos');
     expect(viewportSrc).toContain('solarUserInteractedRef');
-    expect(viewportSrc).toContain("window.addEventListener('orientationchange', scheduleResize)");
+    expect(viewportSrc).toContain(
+      "window.addEventListener('orientationchange', handleOrientationRefit)"
+    );
   });
 });

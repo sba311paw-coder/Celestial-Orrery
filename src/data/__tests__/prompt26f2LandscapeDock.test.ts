@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { OrbitalEventTicker } from '../../components/OrbitalEventTicker';
 import {
   computeOpeningCameraPos,
+  DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
   DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX,
   DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX,
   DEFAULT_PHONE_TICKER_HEIGHT_PX,
@@ -132,15 +133,18 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
       const insets = estimateOpeningInsetsPx(vp.w, vp.h);
       expect(insets.topInsetPx).toBe(DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX);
       expect(insets.bottomInsetPx).toBe(
-        DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX + DEFAULT_PHONE_TICKER_HEIGHT_PX
+        DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + DEFAULT_PHONE_TICKER_HEIGHT_PX
       );
 
-      // Measured insets override defaults on landscape phones
+      // Measured top bar and ticker height override defaults while keeping closed-dock height
       const measuredInsets = estimateOpeningInsetsPx(vp.w, vp.h, {
         topInsetPx: 48,
-        bottomInsetPx: 98,
+        tickerHeightPx: 40,
       });
-      expect(measuredInsets).toEqual({ topInsetPx: 48, bottomInsetPx: 98 });
+      expect(measuredInsets).toEqual({
+        topInsetPx: 48,
+        bottomInsetPx: DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + 40,
+      });
 
       const openingPos = computeOpeningCameraPos(
         vp.w,
@@ -166,12 +170,16 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
     });
     expect(withSafeArea.clear3dFraction).toBeGreaterThanOrEqual(LANDSCAPE_MIN_CLEAR_3D_FRACTION);
 
-    // OrreryViewport reads live --hud-top / --hud-bottom and re-frames on orrery:hud-metrics
+    // OrreryViewport reads live --hud-top / --hud-ticker-height (closed dock) and re-frames once on orrery:hud-metrics
     const viewportSrc = readProjectFile('src/components/OrreryViewport.tsx');
     expect(viewportSrc).toContain("rootStyle.getPropertyValue('--hud-top')");
-    expect(viewportSrc).toContain("rootStyle.getPropertyValue('--hud-bottom')");
-    expect(viewportSrc).toContain("window.addEventListener('orrery:hud-metrics', scheduleResize)");
-    expect(viewportSrc).toContain("window.removeEventListener('orrery:hud-metrics', scheduleResize)");
+    expect(viewportSrc).toContain("rootStyle.getPropertyValue('--hud-ticker-height')");
+    expect(viewportSrc).toContain(
+      "window.addEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit)"
+    );
+    expect(viewportSrc).toContain(
+      "window.removeEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit)"
+    );
   });
 
   it('(d) renders the landscape Hide / Show Controls control as a 44 pt chevron attached to the bar right end (never over the 3D view centre)', () => {

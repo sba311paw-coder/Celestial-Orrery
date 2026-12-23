@@ -9,16 +9,18 @@ export const DEFAULT_DESKTOP_BOTTOM_INSET_PX = 36;
 export const DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX = 96;
 export const DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX = 52;
 export const DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX = 54;
+export const DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX = 44;
 export const DEFAULT_PHONE_TICKER_HEIGHT_PX = 36;
 
 /**
- * Estimates the vertical HUD space occupied by the top bar and bottom bar/events ticker
- * for opening-camera framing across phones, iPads, and desktops using the shared layout helpers.
+ * Estimates the vertical HUD space occupied by the top row and the *closed* dock
+ * (bar or Show Controls tab) plus the events ticker for opening-camera framing.
+ * Never uses an open dock or sheet height.
  */
 export function estimateOpeningInsetsPx(
   width: number,
   height: number,
-  measured?: { topInsetPx?: number | null; bottomInsetPx?: number | null }
+  measured?: { topInsetPx?: number | null; tickerHeightPx?: number | null }
 ): { topInsetPx: number; bottomInsetPx: number } {
   const safeW = Number.isFinite(width) && width > 0 ? width : 1280;
   const safeH = Number.isFinite(height) && height > 0 ? height : 720;
@@ -28,31 +30,60 @@ export function estimateOpeningInsetsPx(
     const defaultTop = isLandscape
       ? DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX
       : DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX;
-    const dockHeightPx = isLandscape
-      ? DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX
-      : PHONE_MENU_BAR_ONLY_DOCK_HEIGHT_PX;
-    const defaultBottom = dockHeightPx + DEFAULT_PHONE_TICKER_HEIGHT_PX;
+    const tickerHeightPx =
+      typeof measured?.tickerHeightPx === 'number' &&
+      Number.isFinite(measured.tickerHeightPx) &&
+      measured.tickerHeightPx > 0
+        ? measured.tickerHeightPx
+        : DEFAULT_PHONE_TICKER_HEIGHT_PX;
+    const defaultBottom = DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + tickerHeightPx;
     const topInsetPx =
-      isLandscape &&
       typeof measured?.topInsetPx === 'number' &&
       Number.isFinite(measured.topInsetPx) &&
       measured.topInsetPx > 0
         ? Math.min(safeH * 0.4, measured.topInsetPx)
         : defaultTop;
-    const bottomInsetPx =
-      isLandscape &&
-      typeof measured?.bottomInsetPx === 'number' &&
-      Number.isFinite(measured.bottomInsetPx) &&
-      measured.bottomInsetPx > 0
-        ? Math.min(safeH * 0.45, measured.bottomInsetPx)
-        : defaultBottom;
+    const bottomInsetPx = Math.min(safeH * 0.45, defaultBottom);
     return { topInsetPx, bottomInsetPx };
   }
 
   const topBar = computeTopBarLayout(safeW);
-  const topInsetPx = topBar.rowCount * DEFAULT_DESKTOP_TOP_INSET_PX;
-  const bottomInsetPx = DEFAULT_DESKTOP_BOTTOM_INSET_PX;
+  const defaultTop = topBar.rowCount * DEFAULT_DESKTOP_TOP_INSET_PX;
+  const topInsetPx =
+    typeof measured?.topInsetPx === 'number' &&
+    Number.isFinite(measured.topInsetPx) &&
+    measured.topInsetPx > 0
+      ? Math.min(safeH * 0.4, measured.topInsetPx)
+      : defaultTop;
+  const bottomInsetPx =
+    typeof measured?.tickerHeightPx === 'number' &&
+    Number.isFinite(measured.tickerHeightPx) &&
+    measured.tickerHeightPx > 0
+      ? Math.min(safeH * 0.4, measured.tickerHeightPx)
+      : DEFAULT_DESKTOP_BOTTOM_INSET_PX;
   return { topInsetPx, bottomInsetPx };
+}
+
+/**
+ * Pure helper returning the vertical Three.js `camera.setViewOffset` pixel offset
+ * that aims the scene origin (the Sun) at the exact vertical centre of the free band
+ * between `topInsetPx` and `height - bottomInsetPx`.
+ *
+ * Sign convention matches `PerspectiveCamera.setViewOffset(w, h, 0, offsetY, w, h)`:
+ * positive `offsetY` shifts the rendered image upward on screen.
+ */
+export function computeOpeningViewOffsetY(
+  height: number,
+  topInsetPx: number,
+  bottomInsetPx: number
+): number {
+  const safeH = Number.isFinite(height) && height > 0 ? height : 720;
+  const safeTop = Math.max(0, Math.min(safeH * 0.45, Number.isFinite(topInsetPx) ? topInsetPx : 0));
+  const safeBot = Math.max(
+    0,
+    Math.min(safeH * 0.45, Number.isFinite(bottomInsetPx) ? bottomInsetPx : 0)
+  );
+  return (safeBot - safeTop) * 0.5;
 }
 
 /**
@@ -63,6 +94,9 @@ export function estimateOpeningInsetsPx(
  * orbit ring of radius `outerOrbitRadius` fits both horizontally and vertically
  * inside the free viewport area (between `topInsetPx` and `height - bottomInsetPx`)
  * with at least `marginFraction` (default 4%) breathing room on each side.
+ *
+ * When `viewOffsetY` is supplied (from `computeOpeningViewOffsetY`), projection
+ * accounts for `camera.setViewOffset(width, height, 0, viewOffsetY, width, height)`.
  */
 export function computeOpeningCameraPos(
   width: number,
@@ -72,10 +106,12 @@ export function computeOpeningCameraPos(
   fovDeg: number,
   outerOrbitRadius: number,
   viewDirection: Vec3Tuple,
-  marginFraction: number = DEFAULT_OPENING_MARGIN_FRACTION
+  marginFraction: number = DEFAULT_OPENING_MARGIN_FRACTION,
+  viewOffsetY: number = 0
 ): Vec3Tuple {
   const safeW = Number.isFinite(width) && width > 0 ? width : 1280;
   const safeH = Number.isFinite(height) && height > 0 ? height : 720;
+  const safeOffsetY = Number.isFinite(viewOffsetY) ? viewOffsetY : 0;
   const [vx, vy, vz] = viewDirection;
   const baseLen = Math.hypot(vx, vy, vz);
   if (baseLen <= 1e-6 || !Number.isFinite(outerOrbitRadius) || outerOrbitRadius <= 0) {
@@ -157,7 +193,7 @@ export function computeOpeningCameraPos(
       const ndcY = yc / (depth * tanHalfV);
       if (Math.abs(ndcX) > xNdcLimit) return false;
 
-      const screenY = (1 - ndcY) * 0.5 * safeH;
+      const screenY = (1 - ndcY) * 0.5 * safeH - safeOffsetY;
       if (screenY < topLimitPx || screenY > bottomLimitPx) return false;
     }
     return true;
