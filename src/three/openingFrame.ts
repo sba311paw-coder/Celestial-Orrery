@@ -40,6 +40,72 @@ export function getVisibleViewportSize(input?: {
   };
 }
 
+export interface OpeningRectLike {
+  top: number;
+  bottom: number;
+  width?: number;
+  height?: number;
+}
+
+const isFin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * Pure helper returning `{ topInsetPx, bottomInsetPx }` in canvas pixels from real DOM rects
+ * and visible bounds (`visualViewport.offsetTop` and `offsetTop + height`).
+ *
+ * - Band top is the lower of `topRowRect.bottom` and `visibleTop` (never double-counts overlap).
+ * - Band bottom is the higher of `bottomHudRect.top` and `visibleBottom` (never double-counts
+ *   Safari bar overlap when the dock already sits above the bar).
+ * - Missing/empty rects fall back to `estimateOpeningInsetsPx`.
+ */
+export function computeOpeningBandFromRects(input: {
+  canvasRect?: OpeningRectLike | null;
+  topRowRect?: OpeningRectLike | null;
+  bottomHudRect?: OpeningRectLike | null;
+  visibleTop?: number | null;
+  visibleBottom?: number | null;
+}): { topInsetPx: number; bottomInsetPx: number } {
+  const cRect = input.canvasRect;
+  const hasCanvas =
+    Boolean(cRect) && isFin(cRect!.top) && isFin(cRect!.bottom) && cRect!.bottom > cRect!.top;
+  const canvasTop = hasCanvas ? cRect!.top : 0;
+  const visTop = isFin(input.visibleTop) ? input.visibleTop : canvasTop;
+  const canvasBottom = hasCanvas
+    ? cRect!.bottom
+    : isFin(input.visibleBottom)
+      ? Math.max(visTop + 1, input.visibleBottom)
+      : 720;
+  const visBottom = isFin(input.visibleBottom) ? input.visibleBottom : canvasBottom;
+  const canvasWidth =
+    cRect && isFin(cRect.width) && cRect.width > 0 ? cRect.width : 1280;
+  const visHeight = Math.max(1, visBottom - visTop);
+  const fallback = estimateOpeningInsetsPx(canvasWidth, visHeight);
+
+  const hasTopRow =
+    Boolean(input.topRowRect) &&
+    isFin(input.topRowRect!.bottom) &&
+    isFin(input.topRowRect!.top) &&
+    input.topRowRect!.bottom > input.topRowRect!.top;
+  const hasBottomHud =
+    Boolean(input.bottomHudRect) &&
+    isFin(input.bottomHudRect!.top) &&
+    isFin(input.bottomHudRect!.bottom) &&
+    input.bottomHudRect!.bottom > input.bottomHudRect!.top;
+
+  const topRowBottom = hasTopRow ? input.topRowRect!.bottom : visTop + fallback.topInsetPx;
+  const bottomHudTop = hasBottomHud
+    ? input.bottomHudRect!.top
+    : visBottom - fallback.bottomInsetPx;
+
+  const bandTop = Math.max(topRowBottom, visTop);
+  const bandBottom = Math.min(bottomHudTop, visBottom);
+
+  return {
+    topInsetPx: Math.max(0, bandTop - canvasTop),
+    bottomInsetPx: Math.max(0, canvasBottom - bandBottom),
+  };
+}
+
 /**
  * Estimates the vertical HUD space occupied by the top row and the *closed* dock
  * (bar or Show Controls tab) plus the events ticker for opening-camera framing.

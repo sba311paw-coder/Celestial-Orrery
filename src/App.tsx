@@ -73,8 +73,8 @@ import {
   getJourneyLayersSurfaceToCore,
   hasInteriorProfileForMoon,
   hasInteriorProfileForPlanet,
-  resolveInteriorTarget,
-} from './data/planetaryInteriors';
+} from './data/planetaryInteriorIds';
+import type { ResolvedInteriorTarget } from './data/planetaryInteriors';
 import { formatRealSizeBannerText } from './data/realSizeHelpers';
 import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
 import { copyShareText } from './utils/shareClipboard';
@@ -1630,9 +1630,36 @@ export default function App() {
     };
   }, [recomputeTopNavOverflow]);
 
-  const activeInteriorTarget = useMemo(
-    () => resolveInteriorTarget(activeSystem, focusedBodyId, focusedMoonId),
-    [activeSystem, focusedBodyId, focusedMoonId]
+  const [activeInteriorTarget, setActiveInteriorTarget] =
+    useState<ResolvedInteriorTarget | null>(null);
+  useEffect(() => {
+    if (!focusedBodyId && !focusedMoonId) {
+      setActiveInteriorTarget(null);
+      return;
+    }
+    let cancelled = false;
+    import('./data/planetaryInteriors')
+      .then((mod) => {
+        if (cancelled) return;
+        setActiveInteriorTarget(
+          mod.resolveInteriorTarget(activeSystem, focusedBodyId, focusedMoonId)
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setActiveInteriorTarget(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSystem, focusedBodyId, focusedMoonId]);
+
+  const openingHudRefs = useMemo(
+    () => ({
+      topBarsRef,
+      dockTabRef: dockTabMeasureRef,
+      tickerRef: tickerMeasureRef,
+    }),
+    [topBarsRef, dockTabMeasureRef, tickerMeasureRef]
   );
 
   const focusedPlanetForInterior = activeInteriorTarget?.bodyData ?? null;
@@ -5982,6 +6009,7 @@ export default function App() {
       {/* Full-Bleed Interactive 3D Three.js Orrery */}
       <OrreryViewport
         system={activeSystem}
+        openingHudRefs={openingHudRefs}
         allStarSystems={allStarSystems}
         focusedBodyId={focusedBodyId}
         focusedMoonId={focusedMoonId}

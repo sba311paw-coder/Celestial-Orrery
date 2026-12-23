@@ -2764,12 +2764,4 @@ export function buildMoonInteriorProfile(): PlanetaryInteriorProfile {
   return buildPlanetaryInteriorProfile(syntheticMoon);
 }
 
-/**
- * Returns interior layers ordered from the surface down to the center (for guided
- * "Journey inside" step-by-step descent).
- */
-export function getJourneyLayersSurfaceToCore(
-  profile: PlanetaryInteriorProfile
-): PlanetaryInteriorLayer[] {
-  return [...profile.layers].reverse();
-}
+export { getJourneyLayersSurfaceToCore } from './planetaryInteriorIds';

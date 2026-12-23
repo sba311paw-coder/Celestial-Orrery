@@ -259,8 +259,8 @@ describe('Prompt 26f4 — Safari sideways opening view fits visible viewport wit
     // Reads visible viewport size via getVisibleViewportSize for opening fit and offset
     expect(viewportSrc).toContain('getVisibleViewportSize({');
     expect(viewportSrc).toContain('DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION');
-    expect(viewportSrc).toContain('const barOverlapPx = Math.max(0, fitH - vis.height);');
-    expect(viewportSrc).toContain('computeOpeningViewOffsetY(fitH, topInsetPx, effBottomInsetPx)');
+    expect(viewportSrc).toContain('computeOpeningBandFromRects({');
+    expect(viewportSrc).toContain('computeOpeningViewOffsetY(fitH, topInsetPx, bottomInsetPx)');
 
     // No one-time-per-orientation lock blocking Safari's later height changes
     expect(viewportSrc).not.toContain('didOpeningHudMetricsRefit');

@@ -31,3 +31,11 @@ export function hasInteriorProfileForPlanet(
 export function hasInteriorProfileForMoon(moonId: string | null | undefined): boolean {
   return Boolean(moonId && PROFILED_SOLAR_MOON_IDS.has(moonId));
 }
+
+/**
+ * Returns interior layers ordered from the surface down to the center (for guided
+ * "Journey inside" step-by-step descent).
+ */
+export function getJourneyLayersSurfaceToCore<T>(profile: { layers: T[] }): T[] {
+  return [...profile.layers].reverse();
+}

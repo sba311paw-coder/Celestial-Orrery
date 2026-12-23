@@ -219,11 +219,13 @@ import {
 } from '../three/cameraController';
 import { isPhoneViewport as isPhoneViewportDims } from '../data/phoneLayout';
 import {
+  computeOpeningBandFromRects,
   computeOpeningCameraPos,
   computeOpeningViewOffsetY,
+  DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
   DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
-  estimateOpeningInsetsPx,
   getVisibleViewportSize,
+  type OpeningRectLike,
 } from '../three/openingFrame';
 import {
   BASE_CAMERA_FOV_DEG,
@@ -384,11 +386,9 @@ import type {
 } from '../three/zodiacConstellations';
 const loadZodiacConstellationsModule = lazyFeature(() => import('../three/zodiacConstellations'));
 const CONSTELLATION_SKY_RADIUS = 330;
-import {
-  buildCelestialSphereGridOverlay,
-  CELESTIAL_SPHERE_RADIUS,
-  CelestialSphereGridOverlay,
-} from '../three/celestialSphereGrid';
+import type { CelestialSphereGridOverlay } from '../three/celestialSphereGrid';
+const CELESTIAL_SPHERE_RADIUS = 322;
+const loadCelestialSphereGridModule = lazyFeature(() => import('../three/celestialSphereGrid'));
 import type {
   AllVelocityVectorsOverlay,
   VelocityVectorEntry,
@@ -431,15 +431,15 @@ import {
   LightDelayScaleMode,
   LightDelayTelemetry,
 } from '../data/lightTravelDelay';
-import {
-  buildLightDelayOverlay,
+import type {
   BuiltLightDelayOverlay,
   PlanetLightDelayUpdateInput,
 } from '../three/lightDelayOverlay';
+const loadLightDelayOverlayModule = lazyFeature(() => import('../three/lightDelayOverlay'));
 import type { BuiltPlanetInteriorCutaway } from '../three/planetInteriorCutaway';
 import type { BuiltPlanetInteriorCutawayJourney } from '../three/planetInteriorDive';
 const loadPlanetInteriorDiveModule = lazyFeature(() => import('../three/planetInteriorDive'));
-import { resolveInteriorTarget } from '../data/planetaryInteriors';
+const loadPlanetaryInteriorsModule = lazyFeature(() => import('../data/planetaryInteriors'));
 import {
   CHASE_ATMOSPHERE_CLEARANCE_FACTOR,
   CHASE_CAMERA_EASE_DURATION_SEC,
@@ -530,11 +530,11 @@ import {
   formatRadialVelocityKmS,
   SystemDopplerSummary,
 } from '../data/dopplerShift';
-import {
-  buildDopplerShiftOverlay,
+import type {
   BuiltDopplerShiftOverlay,
   DopplerBodyFrameInput,
 } from '../three/dopplerShiftOverlay';
+const loadDopplerShiftOverlayModule = lazyFeature(() => import('../three/dopplerShiftOverlay'));
 import { compositeWebGlAndLabelsToDataUrl } from '../three/screenshotCompositor';
 import {
   CustomSmallBody,
@@ -602,6 +602,11 @@ export interface GalaxyZoomCommand {
 
 export interface OrreryViewportProps {
   system: StarSystemData;
+  openingHudRefs?: {
+    topBarsRef?: React.RefObject<HTMLElement | null>;
+    dockTabRef?: React.RefObject<HTMLElement | null>;
+    tickerRef?: React.RefObject<HTMLElement | null>;
+  };
   allStarSystems?: StarSystemData[];
   focusedBodyId: string | null;
   focusedMoonId?: string | null;
@@ -989,6 +994,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   onSurfaceWalkLoadError,
   onXrInfoPanelAction,
   onXrMenuAction,
+  openingHudRefs,
 }) => {
   const {
     showCircularOrbits,
@@ -1253,6 +1259,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   vrToggleHandlerRef.current = toggleVrSessionRef;
   const arToggleHandlerRef = useRef(toggleArSessionRef);
   arToggleHandlerRef.current = toggleArSessionRef;
+  const openingHudRefsRef = useRef(openingHudRefs);
+  openingHudRefsRef.current = openingHudRefs;
+  const fitDebugEnabledRef = useRef<boolean>(false);
+  const [fitDebugText, setFitDebugText] = useState<string | null>(null);
+  if (!fitDebugEnabledRef.current && typeof window !== 'undefined') {
+    try {
+      fitDebugEnabledRef.current =
+        new URLSearchParams(window.location.search).get('fitdebug') === '1';
+    } catch {
+      fitDebugEnabledRef.current = false;
+    }
+  }
   const [contextLost, setContextLost] = useState(false);
   const [activeResonances, setActiveResonances] = useState<ActiveResonanceSnapshot[]>([]);
   const [activeProximities, setActiveProximities] = useState<ActiveProximitySnapshot[]>([]);
@@ -2165,6 +2183,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let openingRefitTimer: ReturnType<typeof setTimeout> | null = null;
     let lastOpeningVisW = 0;
     let lastOpeningVisH = 0;
+    let lastOpeningVisTop = 0;
+    let didLogFitDebug = false;
     const clearOpeningViewOffset = () => {
       if (!hasOpeningViewOffset) return;
       hasOpeningViewOffset = false;
@@ -2178,41 +2198,69 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         containerWidth: container?.clientWidth,
         containerHeight: container?.clientHeight,
       });
+    const toRectLike = (el: Element | null | undefined): OpeningRectLike | null => {
+      if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+      const r = el.getBoundingClientRect();
+      return r && r.height > 0 ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
+    };
     const getSolarOpeningFraming = (
       canvasW: number,
       canvasH: number
     ): { pos: [number, number, number]; viewOffsetY: number } => {
       const sys = propsRef.current.system;
       const vis = getOpeningVisibleSize();
-      const fitW = canvasW > 0 ? canvasW : vis.width;
-      const fitH = canvasH > 0 ? canvasH : vis.height;
-      let measuredTop: number | null = null;
-      let measuredTicker: number | null = null;
-      if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
-        const rootStyle = getComputedStyle(document.documentElement);
-        const parsedTop = parseFloat(rootStyle.getPropertyValue('--hud-top'));
-        const parsedTicker = parseFloat(rootStyle.getPropertyValue('--hud-ticker-height'));
-        if (Number.isFinite(parsedTop) && parsedTop > 0) measuredTop = parsedTop;
-        if (Number.isFinite(parsedTicker) && parsedTicker > 0) measuredTicker = parsedTicker;
+      const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+      const canvasRect = toRectLike(container);
+      const fitW = canvasRect?.width && canvasRect.width > 0 ? canvasRect.width : canvasW > 0 ? canvasW : vis.width;
+      const fitH = canvasRect?.height && canvasRect.height > 0 ? canvasRect.height : canvasH > 0 ? canvasH : vis.height;
+      const visibleTop = vv ? vv.offsetTop : canvasRect ? canvasRect.top : 0;
+      const visibleBottom = vv ? vv.offsetTop + vv.height : visibleTop + vis.height;
+      const hudRefs = openingHudRefsRef.current;
+      const topRowRect = toRectLike(hudRefs?.topBarsRef?.current);
+      const tickerRect = toRectLike(hudRefs?.tickerRef?.current);
+      const dockTabRect = toRectLike(hudRefs?.dockTabRef?.current);
+      const isPhone = isPhoneViewportDims(vis.width, vis.height);
+      const dockLine1Rect =
+        isPhone && vis.width > vis.height && typeof document !== 'undefined'
+          ? toRectLike(document.querySelector('[data-testid="dock-line-1"]'))
+          : null;
+      let bottomHudRect: OpeningRectLike | null = null;
+      if (!isPhone) {
+        bottomHudRect = tickerRect;
+      } else if (dockTabRect && tickerRect) {
+        bottomHudRect = {
+          top: Math.min(dockTabRect.top, tickerRect.top),
+          bottom: Math.max(dockTabRect.bottom, tickerRect.bottom),
+        };
+      } else if (dockTabRect) {
+        bottomHudRect = dockTabRect;
+      } else if (dockLine1Rect && dockLine1Rect.height! <= 72 && tickerRect) {
+        bottomHudRect = {
+          top: Math.min(dockLine1Rect.top, tickerRect.top),
+          bottom: Math.max(dockLine1Rect.bottom, tickerRect.bottom),
+        };
+      } else if (tickerRect) {
+        bottomHudRect = {
+          top: tickerRect.top - DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
+          bottom: tickerRect.bottom,
+        };
       }
-      const { topInsetPx, bottomInsetPx } = estimateOpeningInsetsPx(vis.width, vis.height, {
-        topInsetPx: measuredTop,
-        tickerHeightPx: measuredTicker,
+      const { topInsetPx, bottomInsetPx } = computeOpeningBandFromRects({
+        canvasRect,
+        topRowRect,
+        bottomHudRect,
+        visibleTop,
+        visibleBottom,
       });
-      // When Safari bars overlap the bottom of the layout container, extend the bottom inset in canvas px
-      const barOverlapPx = Math.max(0, fitH - vis.height);
-      const effBottomInsetPx = bottomInsetPx + barOverlapPx;
-      const viewOffsetY = computeOpeningViewOffsetY(fitH, topInsetPx, effBottomInsetPx);
+      const viewOffsetY = computeOpeningViewOffsetY(fitH, topInsetPx, bottomInsetPx);
       const neptune = sys.planets.find((p) => p.id === 'neptune');
       const outerOrbitRadius = neptune ? neptune.orbitRadiusScene : sys.orreryOuterRadius;
-      const bottomMargin = isPhoneViewportDims(vis.width, vis.height)
-        ? DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION
-        : undefined;
+      const bottomMargin = isPhone ? DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION : undefined;
       const pos = computeOpeningCameraPos(
         fitW,
         fitH,
         topInsetPx,
-        effBottomInsetPx,
+        bottomInsetPx,
         BASE_CAMERA_FOV_DEG,
         outerOrbitRadius,
         sys.defaultCameraPos,
@@ -2220,6 +2268,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         viewOffsetY,
         bottomMargin
       );
+      if (fitDebugEnabledRef.current) {
+        const dist = Math.hypot(pos[0], pos[1], pos[2]);
+        const f = (n: number) => Math.round(n * 10) / 10;
+        const fmtR = (r: OpeningRectLike | null) => (r ? `t=${f(r.top)} b=${f(r.bottom)} h=${f(r.height ?? r.bottom - r.top)}` : 'none');
+        const txt = [
+          `canvas: ${fmtR(canvasRect)} (${f(fitW)}x${f(fitH)})`,
+          `win.innerH: ${typeof window !== 'undefined' ? window.innerHeight : 0}`,
+          `vv: h=${vv ? f(vv.height) : 'n/a'} offTop=${vv ? f(vv.offsetTop) : 'n/a'}`,
+          `topRow: ${fmtR(topRowRect)}`,
+          `botHud: ${fmtR(bottomHudRect)}`,
+          `band: top=${f(topInsetPx)} bot=${f(bottomInsetPx)} freeH=${f(fitH - topInsetPx - bottomInsetPx)}`,
+          `cam: dist=${f(dist)} offsetY=${f(viewOffsetY)}`,
+        ].join('\n');
+        setFitDebugText(txt);
+        if (!didLogFitDebug) {
+          didLogFitDebug = true;
+          console.log('[fitdebug]\n' + txt);
+        }
+      }
       return { pos, viewOffsetY };
     };
     const getSolarOpeningPos = (w: number, h: number): [number, number, number] =>
@@ -2230,6 +2297,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const initVis = getOpeningVisibleSize();
       lastOpeningVisW = initVis.width;
       lastOpeningVisH = initVis.height;
+      lastOpeningVisTop =
+        typeof window !== 'undefined' && window.visualViewport
+          ? window.visualViewport.offsetTop
+          : 0;
       const initW = container.clientWidth || initVis.width;
       const initH = container.clientHeight || initVis.height;
       const { pos: openingPos, viewOffsetY } = getSolarOpeningFraming(initW, initH);
@@ -4893,10 +4964,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       pendingResizeRaf = 0;
       if (disposed || !container) return;
       const vis = getOpeningVisibleSize();
+      const visTop =
+        typeof window !== 'undefined' && window.visualViewport
+          ? window.visualViewport.offsetTop
+          : 0;
       const visChanged =
         Math.abs(vis.width - lastOpeningVisW) > 0.5 ||
-        Math.abs(vis.height - lastOpeningVisH) > 0.5;
+        Math.abs(vis.height - lastOpeningVisH) > 0.5 ||
+        Math.abs(visTop - lastOpeningVisTop) > 0.5;
       if (visChanged && canApplySolarOpeningRefit()) {
+        lastOpeningVisTop = visTop;
         scheduleOpeningRefit();
       }
       const w = Math.max(1, container.clientWidth);
@@ -6058,8 +6135,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       const lightDelayActive = lightDelayBlend > 0.0005;
       if (lightDelayActive && !lightDelayOverlay) {
-        lightDelayOverlay = buildLightDelayOverlay(curSys);
-        systemRoot.add(lightDelayOverlay.root);
+        const mod = loadLightDelayOverlayModule.peek();
+        if (mod) {
+          lightDelayOverlay = mod.buildLightDelayOverlay(curSys);
+          systemRoot.add(lightDelayOverlay.root);
+        } else {
+          void loadLightDelayOverlayModule.load().catch(() => {});
+        }
       }
       if (lightDelayOverlay && !lightDelayActive) {
         lightDelayOverlay.root.visible = false;
@@ -8831,9 +8913,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // `[innerFrac * R, outerFrac * R]` centred on that planet or moon.
       const curRealSizeCraftId = propsRef.current.realSizeSpacecraftId ?? null;
       const curInteriorJourneyStep = propsRef.current.interiorJourneyStep ?? null;
-      const resolvedInterior =
+      const interiorsMod =
         curInteriorJourneyStep !== null && !curRealSizeCraftId
-          ? resolveInteriorTarget(curSys, curFocus, curMoonFocus)
+          ? loadPlanetaryInteriorsModule.peek()
+          : null;
+      if (curInteriorJourneyStep !== null && !curRealSizeCraftId && !interiorsMod) {
+        void loadPlanetaryInteriorsModule.load().catch(() => {});
+      }
+      const resolvedInterior =
+        interiorsMod && curInteriorJourneyStep !== null && !curRealSizeCraftId
+          ? interiorsMod.resolveInteriorTarget(curSys, curFocus, curMoonFocus)
           : null;
       const diveBuiltPlanet = resolvedInterior
         ? builtPlanets.find((bp) => bp.data.id === resolvedInterior.parentBodyId) ?? null
@@ -9463,9 +9552,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         !curParallaxView;
       if (dopplerActive) {
         if (!dopplerShiftOverlay) {
-          dopplerShiftOverlay = buildDopplerShiftOverlay(curSys);
-          systemRoot.add(dopplerShiftOverlay.root);
+          const mod = loadDopplerShiftOverlayModule.peek();
+          if (mod) {
+            dopplerShiftOverlay = mod.buildDopplerShiftOverlay(curSys);
+            systemRoot.add(dopplerShiftOverlay.root);
+          } else {
+            void loadDopplerShiftOverlayModule.load().catch(() => {});
+          }
         }
+        if (!dopplerShiftOverlay) {
+          // Wait for lazy doppler overlay chunk
+        } else {
         dopplerShiftOverlay.root.visible = true;
         while (dopplerInputsScratch.length < builtPlanets.length) {
           dopplerInputsScratch.push({
@@ -9508,6 +9605,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           lastDopplerEmitMs = nowMs;
           lastDopplerActive = true;
           propsRef.current.onDopplerUpdate?.(dopplerSummary);
+        }
         }
       } else {
         if (dopplerShiftOverlay) dopplerShiftOverlay.root.visible = false;
@@ -10591,8 +10689,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       if (celestialSphereVis && !celestialSphereOverlay) {
-        celestialSphereOverlay = buildCelestialSphereGridOverlay();
-        scene.add(celestialSphereOverlay.root);
+        const mod = loadCelestialSphereGridModule.peek();
+        if (mod) {
+          celestialSphereOverlay = mod.buildCelestialSphereGridOverlay();
+          scene.add(celestialSphereOverlay.root);
+        } else {
+          void loadCelestialSphereGridModule.load().catch(() => {});
+        }
       }
       if (celestialSphereOverlay) {
         celestialSphereOverlay.root.visible = celestialSphereVis;
@@ -18826,6 +18929,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             </p>
           </div>
         </div>
+      )}
+      {/* Optional ?fitdebug=1 opening-fit diagnostic overlay */}
+      {fitDebugText !== null && (
+        <pre
+          data-testid="fit-debug-overlay"
+          className="fixed top-1 left-1 z-[9999] pointer-events-none font-mono text-[11px] leading-tight bg-black/80 text-lime-300 border border-lime-500/40 rounded px-2 py-1 whitespace-pre"
+        >
+          {fitDebugText}
+        </pre>
       )}
     </div>
   );

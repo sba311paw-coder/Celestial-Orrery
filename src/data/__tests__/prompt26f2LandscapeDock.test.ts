@@ -170,10 +170,10 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
     });
     expect(withSafeArea.clear3dFraction).toBeGreaterThanOrEqual(LANDSCAPE_MIN_CLEAR_3D_FRACTION);
 
-    // OrreryViewport reads live --hud-top / --hud-ticker-height (closed dock) and re-frames on orrery:hud-metrics
+    // OrreryViewport measures real DOM rects via computeOpeningBandFromRects and re-frames on orrery:hud-metrics
     const viewportSrc = readProjectFile('src/components/OrreryViewport.tsx');
-    expect(viewportSrc).toContain("rootStyle.getPropertyValue('--hud-top')");
-    expect(viewportSrc).toContain("rootStyle.getPropertyValue('--hud-ticker-height')");
+    expect(viewportSrc).toContain('computeOpeningBandFromRects({');
+    expect(viewportSrc).toContain('getBoundingClientRect');
     expect(viewportSrc).toContain(
       "window.addEventListener('orrery:hud-metrics', scheduleOpeningRefit)"
     );

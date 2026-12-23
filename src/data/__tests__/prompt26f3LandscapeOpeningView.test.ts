@@ -248,8 +248,9 @@ describe('Prompt 26f3 — Solar System opening view fills the free band on sidew
     expect(framingEnd).toBeGreaterThan(framingStart);
 
     const framingBlock = viewportSrc.slice(framingStart, framingEnd);
-    expect(framingBlock).toContain("rootStyle.getPropertyValue('--hud-top')");
-    expect(framingBlock).toContain("rootStyle.getPropertyValue('--hud-ticker-height')");
+    expect(framingBlock).toContain('computeOpeningBandFromRects({');
+    expect(framingBlock).toContain('topRowRect');
+    expect(framingBlock).toContain('bottomHudRect');
     expect(framingBlock).not.toContain('--hud-bottom');
     expect(framingBlock).toContain('computeOpeningViewOffsetY');
 
