@@ -231,7 +231,7 @@ describe('Prompt 26e3d: Dock Headset on line 1, top-row utility icons, typograph
     expect(viewportSrc).toContain('computeOpeningCameraPos');
     expect(viewportSrc).toContain('solarUserInteractedRef');
     expect(viewportSrc).toContain(
-      "window.addEventListener('orientationchange', handleOrientationRefit)"
+      "window.addEventListener('orientationchange', handleViewportChange)"
     );
   });
 });

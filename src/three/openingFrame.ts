@@ -1,9 +1,10 @@
-import { isPhoneViewport, PHONE_MENU_BAR_ONLY_DOCK_HEIGHT_PX } from '../data/phoneLayout';
+import { isPhoneViewport } from '../data/phoneLayout';
 import { computeTopBarLayout } from '../data/topBarResponsive';
 
 export type Vec3Tuple = [number, number, number];
 
 export const DEFAULT_OPENING_MARGIN_FRACTION = 0.04;
+export const DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION = 0.08;
 export const DEFAULT_DESKTOP_TOP_INSET_PX = 56;
 export const DEFAULT_DESKTOP_BOTTOM_INSET_PX = 36;
 export const DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX = 96;
@@ -11,6 +12,33 @@ export const DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX = 52;
 export const DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX = 54;
 export const DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX = 44;
 export const DEFAULT_PHONE_TICKER_HEIGHT_PX = 36;
+
+/**
+ * Pure helper returning the visible viewport size, preferring `visualViewport`,
+ * then the container, then `window.innerWidth`/`innerHeight`, and never returning 0.
+ */
+export function getVisibleViewportSize(input?: {
+  innerWidth?: number | null;
+  innerHeight?: number | null;
+  visualViewport?: { width?: number | null; height?: number | null } | null;
+  containerWidth?: number | null;
+  containerHeight?: number | null;
+}): { width: number; height: number } {
+  const pos = (v: unknown): number =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+  return {
+    width:
+      pos(input?.visualViewport?.width) ||
+      pos(input?.containerWidth) ||
+      pos(input?.innerWidth) ||
+      1,
+    height:
+      pos(input?.visualViewport?.height) ||
+      pos(input?.containerHeight) ||
+      pos(input?.innerHeight) ||
+      1,
+  };
+}
 
 /**
  * Estimates the vertical HUD space occupied by the top row and the *closed* dock
@@ -107,7 +135,8 @@ export function computeOpeningCameraPos(
   outerOrbitRadius: number,
   viewDirection: Vec3Tuple,
   marginFraction: number = DEFAULT_OPENING_MARGIN_FRACTION,
-  viewOffsetY: number = 0
+  viewOffsetY: number = 0,
+  bottomMarginFraction?: number
 ): Vec3Tuple {
   const safeW = Number.isFinite(width) && width > 0 ? width : 1280;
   const safeH = Number.isFinite(height) && height > 0 ? height : 720;
@@ -159,8 +188,14 @@ export function computeOpeningCameraPos(
   );
   const freeH = Math.max(1, safeH - safeTop - safeBot);
 
+  const safeBotMargin =
+    typeof bottomMarginFraction === 'number' && Number.isFinite(bottomMarginFraction)
+      ? Math.max(0, Math.min(0.25, bottomMarginFraction))
+      : isPhoneViewport(safeW, safeH)
+        ? DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION
+        : safeMargin;
   const topLimitPx = safeTop + safeMargin * freeH;
-  const bottomLimitPx = safeH - safeBot - safeMargin * freeH;
+  const bottomLimitPx = safeH - safeBot - safeBotMargin * freeH;
   const xNdcLimit = 1 - 2 * safeMargin;
 
   // Pre-sample Neptune's orbital ring in the ecliptic (XZ) plane at 1° intervals.

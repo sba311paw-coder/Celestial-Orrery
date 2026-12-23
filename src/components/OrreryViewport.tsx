@@ -217,10 +217,13 @@ import {
   stepCameraFlightAndTracking,
   stepFlightDynamicFov,
 } from '../three/cameraController';
+import { isPhoneViewport as isPhoneViewportDims } from '../data/phoneLayout';
 import {
   computeOpeningCameraPos,
   computeOpeningViewOffsetY,
+  DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
   estimateOpeningInsetsPx,
+  getVisibleViewportSize,
 } from '../three/openingFrame';
 import {
   BASE_CAMERA_FOV_DEG,
@@ -2159,17 +2162,30 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       4200
     );
     let hasOpeningViewOffset = false;
-    let didOpeningHudMetricsRefit = false;
+    let openingRefitTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastOpeningVisW = 0;
+    let lastOpeningVisH = 0;
     const clearOpeningViewOffset = () => {
       if (!hasOpeningViewOffset) return;
       hasOpeningViewOffset = false;
       camera.clearViewOffset();
     };
+    const getOpeningVisibleSize = () =>
+      getVisibleViewportSize({
+        innerWidth: typeof window !== 'undefined' ? window.innerWidth : null,
+        innerHeight: typeof window !== 'undefined' ? window.innerHeight : null,
+        visualViewport: typeof window !== 'undefined' ? window.visualViewport : null,
+        containerWidth: container?.clientWidth,
+        containerHeight: container?.clientHeight,
+      });
     const getSolarOpeningFraming = (
-      w: number,
-      h: number
+      canvasW: number,
+      canvasH: number
     ): { pos: [number, number, number]; viewOffsetY: number } => {
       const sys = propsRef.current.system;
+      const vis = getOpeningVisibleSize();
+      const fitW = canvasW > 0 ? canvasW : vis.width;
+      const fitH = canvasH > 0 ? canvasH : vis.height;
       let measuredTop: number | null = null;
       let measuredTicker: number | null = null;
       if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
@@ -2179,23 +2195,30 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (Number.isFinite(parsedTop) && parsedTop > 0) measuredTop = parsedTop;
         if (Number.isFinite(parsedTicker) && parsedTicker > 0) measuredTicker = parsedTicker;
       }
-      const { topInsetPx, bottomInsetPx } = estimateOpeningInsetsPx(w, h, {
+      const { topInsetPx, bottomInsetPx } = estimateOpeningInsetsPx(vis.width, vis.height, {
         topInsetPx: measuredTop,
         tickerHeightPx: measuredTicker,
       });
-      const viewOffsetY = computeOpeningViewOffsetY(h, topInsetPx, bottomInsetPx);
+      // When Safari bars overlap the bottom of the layout container, extend the bottom inset in canvas px
+      const barOverlapPx = Math.max(0, fitH - vis.height);
+      const effBottomInsetPx = bottomInsetPx + barOverlapPx;
+      const viewOffsetY = computeOpeningViewOffsetY(fitH, topInsetPx, effBottomInsetPx);
       const neptune = sys.planets.find((p) => p.id === 'neptune');
       const outerOrbitRadius = neptune ? neptune.orbitRadiusScene : sys.orreryOuterRadius;
+      const bottomMargin = isPhoneViewportDims(vis.width, vis.height)
+        ? DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION
+        : undefined;
       const pos = computeOpeningCameraPos(
-        w,
-        h,
+        fitW,
+        fitH,
         topInsetPx,
-        bottomInsetPx,
+        effBottomInsetPx,
         BASE_CAMERA_FOV_DEG,
         outerOrbitRadius,
         sys.defaultCameraPos,
         undefined,
-        viewOffsetY
+        viewOffsetY,
+        bottomMargin
       );
       return { pos, viewOffsetY };
     };
@@ -2204,8 +2227,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     let activeSolarOpeningMaxDist = 270;
     if (propsRef.current.system.id === 'solar') {
-      const initW = container.clientWidth || window.innerWidth;
-      const initH = container.clientHeight || window.innerHeight;
+      const initVis = getOpeningVisibleSize();
+      lastOpeningVisW = initVis.width;
+      lastOpeningVisH = initVis.height;
+      const initW = container.clientWidth || initVis.width;
+      const initH = container.clientHeight || initVis.height;
       const { pos: openingPos, viewOffsetY } = getSolarOpeningFraming(initW, initH);
       camera.position.set(...openingPos);
       if (Math.abs(viewOffsetY) > 0.5) {
@@ -2501,6 +2527,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const cancelTransitionOnUserDrag = () => {
       solarUserInteractedRef.current = true;
+      if (openingRefitTimer) {
+        clearTimeout(openingRefitTimer);
+        openingRefitTimer = null;
+      }
       if (!hasGalaxyViewOffset) {
         clearOpeningViewOffset();
       }
@@ -4814,10 +4844,61 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
 
     // 8. Resize Handling (coalesced to once per rAF; skips WebXR and unchanged size/DPR)
+    const canApplySolarOpeningRefit = () =>
+      !solarUserInteractedRef.current &&
+      propsRef.current.system.id === 'solar' &&
+      !propsRef.current.focusedBodyId &&
+      !propsRef.current.focusedMoonId &&
+      !propsRef.current.displaySettings.galaxyView &&
+      !propsRef.current.displaySettings.starClusterView &&
+      !propsRef.current.displaySettings.showVoyagerTrajectories &&
+      !cameraFlightRef.current.active &&
+      !cameraFlightRef.current.useCustomGoal &&
+      !renderer.xr.isPresenting;
+    const applySolarOpeningFraming = (w: number, h: number) => {
+      const vis = getOpeningVisibleSize();
+      lastOpeningVisW = vis.width;
+      lastOpeningVisH = vis.height;
+      const { pos: openingPos, viewOffsetY } = getSolarOpeningFraming(w, h);
+      activeSolarOpeningMaxDist = Math.max(
+        270,
+        Math.ceil(Math.hypot(openingPos[0], openingPos[1], openingPos[2]) * 1.15)
+      );
+      controls.maxDistance = Math.max(controls.maxDistance, activeSolarOpeningMaxDist);
+      camera.position.set(...openingPos);
+      if (Math.abs(viewOffsetY) > 0.5) {
+        camera.setViewOffset(w, h, 0, viewOffsetY, w, h);
+        hasOpeningViewOffset = true;
+      } else {
+        clearOpeningViewOffset();
+      }
+      controls.target.set(0, 0, 0);
+      controls.update();
+    };
+    const scheduleOpeningRefit = () => {
+      if (disposed || solarUserInteractedRef.current) return;
+      if (openingRefitTimer) clearTimeout(openingRefitTimer);
+      openingRefitTimer = setTimeout(() => {
+        openingRefitTimer = null;
+        if (disposed || !container || !canApplySolarOpeningRefit()) return;
+        const vis = getOpeningVisibleSize();
+        applySolarOpeningFraming(
+          Math.max(1, container.clientWidth || vis.width),
+          Math.max(1, container.clientHeight || vis.height)
+        );
+      }, 150);
+    };
     let pendingResizeRaf = 0;
     const onResize = () => {
       pendingResizeRaf = 0;
       if (disposed || !container) return;
+      const vis = getOpeningVisibleSize();
+      const visChanged =
+        Math.abs(vis.width - lastOpeningVisW) > 0.5 ||
+        Math.abs(vis.height - lastOpeningVisH) > 0.5;
+      if (visChanged && canApplySolarOpeningRefit()) {
+        scheduleOpeningRefit();
+      }
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       const dpr = computeEffectiveCanvasDpr(isSoftwareGl, window.devicePixelRatio);
@@ -4870,33 +4951,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (activeRealSizeShowcase && !realSizeUserOrbited) {
         applyRealSizeDesktopFraming(activeRealSizeShowcase);
-      } else if (
-        !solarUserInteractedRef.current &&
-        propsRef.current.system.id === 'solar' &&
-        !propsRef.current.focusedBodyId &&
-        !propsRef.current.focusedMoonId &&
-        !propsRef.current.displaySettings.galaxyView &&
-        !propsRef.current.displaySettings.starClusterView &&
-        !propsRef.current.displaySettings.showVoyagerTrajectories &&
-        !cameraFlightRef.current.active &&
-        !cameraFlightRef.current.useCustomGoal &&
-        !renderer.xr.isPresenting
-      ) {
-        const { pos: openingPos, viewOffsetY } = getSolarOpeningFraming(w, h);
-        activeSolarOpeningMaxDist = Math.max(
-          270,
-          Math.ceil(Math.hypot(openingPos[0], openingPos[1], openingPos[2]) * 1.15)
-        );
-        controls.maxDistance = Math.max(controls.maxDistance, activeSolarOpeningMaxDist);
-        camera.position.set(...openingPos);
-        if (Math.abs(viewOffsetY) > 0.5) {
-          camera.setViewOffset(w, h, 0, viewOffsetY, w, h);
-          hasOpeningViewOffset = true;
-        } else {
-          clearOpeningViewOffset();
-        }
-        controls.target.set(0, 0, 0);
-        controls.update();
+      } else if (canApplySolarOpeningRefit()) {
+        applySolarOpeningFraming(w, h);
       } else if (!hasGalaxyViewOffset) {
         clearOpeningViewOffset();
       }
@@ -4905,18 +4961,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (disposed || pendingResizeRaf) return;
       pendingResizeRaf = requestAnimationFrame(onResize);
     };
-    const handleOrientationRefit = () => {
-      didOpeningHudMetricsRefit = false;
+    const handleViewportChange = () => {
       scheduleResize();
+      scheduleOpeningRefit();
     };
-    const handleHudMetricsOpeningRefit = () => {
-      if (didOpeningHudMetricsRefit || solarUserInteractedRef.current) return;
-      didOpeningHudMetricsRefit = true;
-      scheduleResize();
-    };
-    window.addEventListener('resize', handleOrientationRefit);
-    window.addEventListener('orientationchange', handleOrientationRefit);
-    window.addEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit);
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orientationchange', handleViewportChange);
+    vv?.addEventListener('resize', handleViewportChange);
+    window.addEventListener('orrery:hud-metrics', scheduleOpeningRefit);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(container);
@@ -15351,9 +15404,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         cancelAnimationFrame(pendingResizeRaf);
         pendingResizeRaf = 0;
       }
-      window.removeEventListener('resize', handleOrientationRefit);
-      window.removeEventListener('orientationchange', handleOrientationRefit);
-      window.removeEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit);
+      if (openingRefitTimer) {
+        clearTimeout(openingRefitTimer);
+        openingRefitTimer = null;
+      }
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('orientationchange', handleViewportChange);
+      vv?.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('orrery:hud-metrics', scheduleOpeningRefit);
       window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);

@@ -170,15 +170,15 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
     });
     expect(withSafeArea.clear3dFraction).toBeGreaterThanOrEqual(LANDSCAPE_MIN_CLEAR_3D_FRACTION);
 
-    // OrreryViewport reads live --hud-top / --hud-ticker-height (closed dock) and re-frames once on orrery:hud-metrics
+    // OrreryViewport reads live --hud-top / --hud-ticker-height (closed dock) and re-frames on orrery:hud-metrics
     const viewportSrc = readProjectFile('src/components/OrreryViewport.tsx');
     expect(viewportSrc).toContain("rootStyle.getPropertyValue('--hud-top')");
     expect(viewportSrc).toContain("rootStyle.getPropertyValue('--hud-ticker-height')");
     expect(viewportSrc).toContain(
-      "window.addEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit)"
+      "window.addEventListener('orrery:hud-metrics', scheduleOpeningRefit)"
     );
     expect(viewportSrc).toContain(
-      "window.removeEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit)"
+      "window.removeEventListener('orrery:hud-metrics', scheduleOpeningRefit)"
     );
   });
 

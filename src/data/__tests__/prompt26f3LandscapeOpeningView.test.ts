@@ -255,20 +255,20 @@ describe('Prompt 26f3 — Solar System opening view fills the free band on sidew
 
     // Separate tracking flag from hasGalaxyViewOffset
     expect(viewportSrc).toContain('let hasOpeningViewOffset = false;');
-    expect(viewportSrc).toContain('let didOpeningHudMetricsRefit = false;');
+    expect(viewportSrc).toContain('let openingRefitTimer:');
     expect(viewportSrc).toContain('clearOpeningViewOffset();');
     expect(viewportSrc).toContain('} else if (!hasGalaxyViewOffset) {');
     expect(viewportSrc).toContain('hasOpeningViewOffset &&');
 
-    // One-shot hud-metrics refit per orientation
+    // Debounced opening refit on viewport/HUD changes
     expect(viewportSrc).toContain(
-      "window.addEventListener('orientationchange', handleOrientationRefit);"
+      "window.addEventListener('orientationchange', handleViewportChange);"
     );
     expect(viewportSrc).toContain(
-      "window.addEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit);"
+      "window.addEventListener('orrery:hud-metrics', scheduleOpeningRefit);"
     );
     expect(viewportSrc).toContain(
-      "window.removeEventListener('orrery:hud-metrics', handleHudMetricsOpeningRefit);"
+      "window.removeEventListener('orrery:hud-metrics', scheduleOpeningRefit);"
     );
   });
 });
