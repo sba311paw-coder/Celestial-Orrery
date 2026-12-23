@@ -197,7 +197,7 @@ const PlanetaryAtmosphereTelemetry: React.FC<{
           <Globe2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
           <span>Planets &amp; Atmospheric Data</span>
         </span>
-        <span className="font-mono-tabular text-[10px] text-slate-400 truncate">
+        <span className="font-mono-tabular text-caption-2 text-slate-400 truncate">
           {data.metallicityLabel}
         </span>
       </div>
@@ -206,19 +206,19 @@ const PlanetaryAtmosphereTelemetry: React.FC<{
       <div className="grid grid-cols-1 gap-1.5 text-[11px]">
         <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-slate-500">Planets</span>
+            <span className="text-caption-2 text-slate-400">Planets</span>
             <span className={`font-mono-tabular font-medium ${planetColor}`}>
               {data.planetStatusLabel}
             </span>
           </div>
-          <div className="text-[10px] text-slate-400 mt-0.5 font-mono-tabular">
+          <div className="text-caption-2 text-slate-400 mt-0.5 font-mono-tabular">
             {data.confirmedCountLabel}
           </div>
         </div>
 
         <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-[10px] text-slate-500">
+            <span className="flex items-center gap-1 text-caption-2 text-slate-400">
               <Wind className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
               <span>Atmosphere / Gas</span>
             </span>
@@ -227,12 +227,12 @@ const PlanetaryAtmosphereTelemetry: React.FC<{
             </span>
           </div>
           {data.detectedSpecies.length > 0 && (
-            <div className="text-[10px] text-slate-300 mt-1 font-mono-tabular leading-relaxed">
-              <span className="text-slate-500">Detected: </span>
+            <div className="text-caption-2 text-slate-300 mt-1 font-mono-tabular leading-relaxed">
+              <span className="text-slate-400">Detected: </span>
               {data.detectedSpecies.join(' · ')}
             </div>
           )}
-          <div className="text-[10px] text-slate-500 mt-0.5 truncate">
+          <div className="text-caption-2 text-slate-400 mt-0.5 truncate">
             Source: {data.spectroscopySource}
           </div>
         </div>
@@ -240,7 +240,7 @@ const PlanetaryAtmosphereTelemetry: React.FC<{
 
       {/* Peer-reviewed Extragalactic Planet Candidate Details (M51-ULS-1b / PA-99-N2 b) */}
       {data.notableCandidate && (
-        <div className="px-2.5 py-2 rounded bg-amber-950/25 border border-amber-500/35 space-y-1 text-[10px]">
+        <div className="px-2.5 py-2 rounded bg-amber-950/25 border border-amber-500/35 space-y-1 text-caption-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-amber-200 font-mono-tabular">
               Candidate: {data.notableCandidate.name}
@@ -261,7 +261,7 @@ const PlanetaryAtmosphereTelemetry: React.FC<{
       {/* Interactive Jump Links Into Simulated Milky Way Planetary Systems */}
       {data.explorableSystemIds && data.explorableSystemIds.length > 0 && onJumpToSystem && (
         <div className="pt-1.5 border-t border-slate-800/80 space-y-1.5">
-          <div className="text-[10px] text-slate-400">
+          <div className="text-caption-2 text-slate-400">
             Explore planets &amp; atmospheres in 3D Orrery:
           </div>
           <div className="flex flex-wrap gap-1">
@@ -270,7 +270,7 @@ const PlanetaryAtmosphereTelemetry: React.FC<{
                 key={sysId}
                 type="button"
                 onClick={() => onJumpToSystem(sysId)}
-                className="flex items-center gap-1 px-2 py-1 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+                className="flex items-center gap-1 px-2 py-1 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer"
               >
                 <span>{EXPLORABLE_SYSTEM_LABELS[sysId] ?? sysId}</span>
                 <ArrowUpRight className="w-2.5 h-2.5 text-cyan-300" aria-hidden="true" />
@@ -363,7 +363,7 @@ const InteriorAnatomyViewer: React.FC<{
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-[10.5px] font-medium truncate">
+                    <span className="flex items-center gap-1.5 text-caption-2 font-medium truncate">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ backgroundColor: layer.colorHex }}
@@ -372,12 +372,12 @@ const InteriorAnatomyViewer: React.FC<{
                         {idx + 1}. {layer.name}
                       </span>
                     </span>
-                    <span className="text-[9.5px] font-mono-tabular text-cyan-300/90 shrink-0">
+                    <span className="text-caption-2 font-mono-tabular text-cyan-300/90 shrink-0">
                       {layer.scaleLabel}
                     </span>
                   </div>
                   {isAct && (
-                    <div className="mt-1 pt-1 border-t border-slate-800/70 space-y-0.5 text-[10px]">
+                    <div className="mt-1 pt-1 border-t border-slate-800/70 space-y-0.5 text-caption-2">
                       <div className="text-amber-200/90 font-mono-tabular">
                         {layer.temperatureOrEnergy}
                       </div>
@@ -425,60 +425,60 @@ const BlackHoleScienceDetails: React.FC<{
               Central Black Hole: {blackHole.name}
             </span>
           </div>
-          <span className="font-mono-tabular text-[10px] text-amber-300/90 shrink-0">
+          <span className="font-mono-tabular text-caption-2 text-amber-300/90 shrink-0">
             {blackHole.massLabel}
           </span>
         </div>
       )}
 
       {/* General Relativity Physics Metrics */}
-      <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[10px]">
+      <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-caption-2">
         <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-          <div className="text-[9px] text-slate-500">Event Horizon (Rₛ)</div>
+          <div className="text-caption-2 text-slate-400">Event Horizon (Rₛ)</div>
           <div className="text-cyan-200 font-medium truncate">
             {formatBhLength(physics.schwarzschildRadiusKm)}
           </div>
         </div>
         <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-          <div className="text-[9px] text-slate-500">Photon Sphere (1.5 Rₛ)</div>
+          <div className="text-caption-2 text-slate-400">Photon Sphere (1.5 Rₛ)</div>
           <div className="text-amber-200 font-medium truncate">
             {formatBhLength(physics.photonSphereKm)}
           </div>
         </div>
         <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-          <div className="text-[9px] text-slate-500">ISCO (3 Rₛ, non-spin)</div>
+          <div className="text-caption-2 text-slate-400">ISCO (3 Rₛ, non-spin)</div>
           <div className="text-sky-200 font-medium truncate">
             {formatBhLength(physics.iscoKm)}
           </div>
         </div>
         <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-          <div className="text-[9px] text-slate-500">Shadow (≈5.2 Rₛ)</div>
+          <div className="text-caption-2 text-slate-400">Shadow (≈5.2 Rₛ)</div>
           <div className="text-orange-200 font-medium truncate">
             {formatBhLength(physics.shadowDiameterKm)}
           </div>
-          <div className="text-[9px] text-slate-400 truncate">
+          <div className="text-caption-2 text-slate-400 truncate">
             Predicted: {formatBhAngularMicroarcsec(physics.shadowAngularMicroarcsec)}
           </div>
         </div>
         <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-          <div className="text-[9px] text-slate-500">Hawking Temp</div>
+          <div className="text-caption-2 text-slate-400">Hawking Temp</div>
           <div className="text-violet-200 font-medium truncate">
             {formatHawkingTemp(physics.hawkingTempK)}
           </div>
         </div>
         <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-          <div className="text-[9px] text-slate-500">Spaghettification (~100 g)</div>
+          <div className="text-caption-2 text-slate-400">Spaghettification (~100 g)</div>
           <div className="text-rose-200 font-medium truncate">
             {formatBhLength(physics.spaghettificationRadiusKm)}
           </div>
-          <div className="text-[9px] text-slate-400 truncate">
+          <div className="text-caption-2 text-slate-400 truncate">
             {physics.spaghettificationInsideHorizon ? 'Inside horizon' : 'Outside horizon'}
           </div>
         </div>
       </div>
 
       {/* Predicted Shadow vs EHT Measured Ring comparison */}
-      <div className="rounded-lg border border-slate-800/90 bg-[#080f1d] px-2.5 py-2 space-y-1 text-[10px]">
+      <div className="rounded-lg border border-slate-800/90 bg-[#080f1d] px-2.5 py-2 space-y-1 text-caption-2">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-slate-400">Predicted shadow from mass and distance:</span>
           <span className="font-mono-tabular font-semibold text-orange-200 shrink-0">
@@ -493,7 +493,7 @@ const BlackHoleScienceDetails: React.FC<{
                 {blackHole.ehtImage.measuredRingShort}
               </span>
             </div>
-            <p className="text-[9.5px] text-slate-400 leading-snug pt-0.5 border-t border-slate-800/70">
+            <p className="text-caption-2 text-slate-400 leading-snug pt-0.5 border-t border-slate-800/70">
               In-scene shadow is greatly magnified for visibility (true width is ~
               {blackHole.id === 'bh-sgr-a' ? '52' : '44'} µas from Earth), with nearby bulge stars cleared in close-up.
             </p>
@@ -517,21 +517,21 @@ const BlackHoleScienceDetails: React.FC<{
               loading="lazy"
               className="w-full h-28 object-cover"
             />
-            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 border border-emerald-400/40 text-[9px] font-medium text-emerald-200">
+            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 border border-emerald-400/40 text-caption-2 font-medium text-emerald-200">
               Real EHT radio image
             </span>
           </div>
-          <div className="p-2 space-y-1 text-[10px]">
+          <div className="p-2 space-y-1 text-caption-2">
             <div className="text-amber-200/95 font-medium">
               EHT measured ring: {blackHole.ehtImage.measuredRingUas}
             </div>
             <p className="text-slate-400 leading-snug">{blackHole.ehtImage.caption}</p>
             {blackHole.newsLine && (
-              <p className="text-[10px] text-cyan-200/90 bg-cyan-950/35 border border-cyan-500/25 rounded px-2 py-1.5 leading-snug">
+              <p className="text-caption-2 text-cyan-200/90 bg-cyan-950/35 border border-cyan-500/25 rounded px-2 py-1.5 leading-snug">
                 {blackHole.newsLine}
               </p>
             )}
-            <div className="flex items-center justify-between gap-2 pt-0.5 text-[9px] text-slate-400">
+            <div className="flex items-center justify-between gap-2 pt-0.5 text-caption-2 text-slate-400">
               <span className="truncate">
                 {blackHole.ehtImage.credit} · {blackHole.ehtImage.license}
               </span>
@@ -580,15 +580,15 @@ const BlackHoleScienceDetails: React.FC<{
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] font-semibold text-slate-100 group-hover:text-cyan-200 truncate">
+            <span className="text-caption-2 font-semibold text-slate-100 group-hover:text-cyan-200 truncate">
               {NASA_SVS_BLACK_HOLE_GUIDE.title}
             </span>
             <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" aria-hidden="true" />
           </div>
-          <p className="text-[9px] text-slate-400 line-clamp-2 leading-snug">
+          <p className="text-caption-2 text-slate-400 line-clamp-2 leading-snug">
             {NASA_SVS_BLACK_HOLE_GUIDE.summary}
           </p>
-          <div className="text-[9px] text-slate-500 truncate mt-0.5">
+          <div className="text-caption-2 text-slate-400 truncate mt-0.5">
             {NASA_SVS_BLACK_HOLE_GUIDE.credit}
           </div>
         </div>
@@ -903,7 +903,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 aria-pressed={scaleMode === 'milky-way'}
                 onClick={() => onChangeScaleMode('milky-way')}
                 title="Milky Way Galaxy (105.7 kly)"
-                className={`px-1.5 py-1.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-1.5 py-1.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   scaleMode === 'milky-way'
                     ? 'bg-violet-500/25 text-violet-100 border border-violet-400/55'
                     : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -919,7 +919,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   onChangeScaleMode('local-group');
                 }}
                 title={`All ${allGalaxyNodes.length} Galaxies (up to 590 Mly)`}
-                className={`px-1.5 py-1.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-1.5 py-1.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   scaleMode === 'local-group' && !enteredGalaxyNode
                     ? 'bg-violet-500/25 text-violet-100 border border-violet-400/55'
                     : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -932,7 +932,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 aria-pressed={scaleMode === 'cosmic-web'}
                 onClick={() => onChangeScaleMode('cosmic-web')}
                 title="Laniakea Supercluster, Cosmic Voids & JWST Cosmic Dawn"
-                className={`px-1.5 py-1.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-1.5 py-1.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   scaleMode === 'cosmic-web'
                     ? 'bg-fuchsia-500/25 text-fuchsia-100 border border-fuchsia-400/55'
                     : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -968,7 +968,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
             {(onGalaxyZoomStep || onGalaxyZoomSetDistance) && (
               <div className="rounded-lg border border-slate-800/90 bg-[#070b14] px-2.5 py-2 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                  <span className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
                     Galaxy Zoom
                   </span>
                   <span className="text-[11px] font-mono-tabular font-medium text-violet-300">
@@ -1022,7 +1022,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     onChangeLayerOptions({ rotateGalaxies: !layerOptions.rotateGalaxies })
                   }
                   title="Toggle galaxy disk rotation on or off"
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-[10.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                     layerOptions.rotateGalaxies
                       ? 'border-cyan-400/55 bg-cyan-500/16 text-cyan-100'
                       : 'border-slate-800 bg-[#0b1222] text-slate-400 hover:text-slate-200'
@@ -1044,7 +1044,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       onChangeLayerOptions({ turntableOrbit: !layerOptions.turntableOrbit })
                     }
                     title="Gently rotate the 3D extragalactic map like a spatial observatory turntable"
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
                       layerOptions.turntableOrbit && layerOptions.rotateGalaxies
                         ? 'border-violet-400/55 bg-violet-500/20 text-violet-100'
                         : 'border-slate-800 bg-[#0b1222] text-slate-400 hover:text-slate-200'
@@ -1057,7 +1057,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               </div>
               {layerOptions.rotateGalaxies && (
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[10px] text-slate-500">Spin Speed</span>
+                  <span className="text-caption-2 text-slate-400">Spin Speed</span>
                   <div className="flex items-center gap-1" role="group" aria-label="Galaxy rotation speed">
                     {GALAXY_ROTATION_SPEED_PRESETS.map((spd) => {
                       const active = Math.abs(layerOptions.rotationSpeed - spd) < 0.05;
@@ -1067,7 +1067,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => onChangeLayerOptions({ rotationSpeed: spd })}
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular border transition-colors cursor-pointer ${
+                          className={`px-1.5 py-0.5 rounded text-caption-2 font-mono-tabular border transition-colors cursor-pointer ${
                             active
                               ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
                               : 'border-slate-800 bg-[#0b1222] text-slate-400 hover:text-slate-200'
@@ -1091,7 +1091,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     aria-pressed={galaxyPositionMode}
                     onClick={() => onToggleGalaxyPositionMode?.(!galaxyPositionMode)}
                     title="Enable direct canvas dragging to position the galaxy anywhere on screen (or hold Shift + Drag anytime)"
-                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-[10.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                       galaxyPositionMode
                         ? 'border-violet-400/65 bg-violet-500/24 text-violet-100'
                         : 'border-slate-800 bg-[#0b1222] text-slate-300 hover:text-white hover:border-violet-400/45'
@@ -1105,7 +1105,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     disabled={isGalaxyCentered}
                     onClick={() => onChangeGalaxyScreenPos({ x: 0, y: 0 })}
                     title="Recenter galaxy to middle of screen"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border border-slate-800 bg-[#0b1222] text-slate-300 hover:text-white hover:border-cyan-400/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-caption-2 font-medium border border-slate-800 bg-[#0b1222] text-slate-300 hover:text-white hover:border-cyan-400/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Crosshair className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>Center</span>
@@ -1176,11 +1176,11 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-[10px] text-slate-400 leading-snug">
+                    <div className="text-caption-2 text-slate-400 leading-snug">
                       Drag pad, toggle <span className="text-violet-200">Move</span>, or hold{' '}
                       <span className="font-mono-tabular text-slate-300">Shift+Drag</span>.
                     </div>
-                    <div className="font-mono-tabular text-[10px] text-slate-300 flex items-center gap-2">
+                    <div className="font-mono-tabular text-caption-2 text-slate-300 flex items-center gap-2">
                       <span>
                         X:{' '}
                         <span className="text-cyan-300">
@@ -1209,7 +1209,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 onClick={() =>
                   onChangeLayerOptions({ showDistanceRings: !layerOptions.showDistanceRings })
                 }
-                className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                   layerOptions.showDistanceRings
                     ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
                     : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1225,7 +1225,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     onClick={() =>
                       onChangeLayerOptions({ showArmLabels: !layerOptions.showArmLabels })
                     }
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showArmLabels
                         ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1242,7 +1242,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       })
                     }
                     title="Toggle 3D Fermi/eROSITA Bubbles, Local Bubble, Radcliffe Wave, and Sagittarius Stream"
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showGalacticStructures
                         ? 'border-pink-400/55 bg-pink-500/18 text-pink-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1263,7 +1263,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       });
                     }}
                     title="Gamma/X-ray view (false colour): reveals Fermi gamma-ray & eROSITA X-ray bubble colours"
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showGammaXrayBubbles
                         ? 'border-rose-400/60 bg-rose-500/20 text-rose-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1278,7 +1278,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       onChangeLayerOptions({ showBlackHoles: !layerOptions.showBlackHoles })
                     }
                     title="Show public-domain Milky Way black holes (ESA Gaia DR4, Chandra, HST, EHT)"
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showBlackHoles
                         ? 'border-amber-400/60 bg-amber-500/18 text-amber-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1295,7 +1295,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     onClick={() =>
                       onChangeLayerOptions({ showDropStems: !layerOptions.showDropStems })
                     }
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showDropStems
                         ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1311,7 +1311,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                         showGroupFilaments: !layerOptions.showGroupFilaments,
                       })
                     }
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showGroupFilaments
                         ? 'border-violet-400/50 bg-violet-500/18 text-violet-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1329,7 +1329,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       })
                     }
                     title="Filter to galaxies with confirmed planets, candidates, or observed protoplanetary disks"
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       filters.planetEvidenceOnly
                         ? 'border-emerald-400/55 bg-emerald-500/18 text-emerald-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1346,7 +1346,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     onClick={() =>
                       onChangeLayerOptions({ showDropStems: !layerOptions.showDropStems })
                     }
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showDropStems
                         ? 'border-fuchsia-400/50 bg-fuchsia-500/18 text-fuchsia-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1361,7 +1361,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       onChangeLayerOptions({ showCosmicFlows: !layerOptions.showCosmicFlows })
                     }
                     title="Toggle animated Cosmicflows-4 peculiar-velocity streamlines toward Laniakea & Shapley"
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showCosmicFlows
                         ? 'border-cyan-400/55 bg-cyan-500/18 text-cyan-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1376,7 +1376,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       onChangeLayerOptions({ showCosmicVoids: !layerOptions.showCosmicVoids })
                     }
                     title="Toggle 3D Cosmic Void spheres (Local Void, Dipole Repeller, Boötes Void)"
-                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                       layerOptions.showCosmicVoids
                         ? 'border-indigo-400/55 bg-indigo-500/20 text-indigo-100'
                         : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1400,7 +1400,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   <Database className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
                   <span>SIMBAD Live Catalog Lookup</span>
                 </span>
-                <span className="flex items-center gap-1 text-[10px] font-mono-tabular text-slate-400">
+                <span className="flex items-center gap-1 text-caption-2 font-mono-tabular text-slate-400">
                   <span>{simbadResult ? simbadResult.mainId : 'CDS TAP'}</span>
                   {simbadOpen ? (
                     <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1431,7 +1431,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                         placeholder="M87, NGC 1275, 3C 273, Betelgeuse..."
                         aria-label="Search CDS SIMBAD astronomical database"
                         maxLength={64}
-                        className="w-full pl-7 pr-2 py-1 rounded border border-slate-700/90 bg-[#050811] text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                        className="w-full pl-7 pr-2 py-1 rounded border border-slate-700/90 bg-[#050811] text-[11px] text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400"
                       />
                     </div>
                     <button
@@ -1454,7 +1454,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                         type="button"
                         disabled={simbadLoading}
                         onClick={() => void runSimbadLookup(ex)}
-                        className="px-1.5 py-0.5 rounded border border-slate-800 bg-[#0b1222] hover:border-cyan-400/50 hover:text-cyan-100 disabled:opacity-50 text-[10px] font-mono-tabular text-slate-300 transition-colors cursor-pointer whitespace-nowrap"
+                        className="px-1.5 py-0.5 rounded border border-slate-800 bg-[#0b1222] hover:border-cyan-400/50 hover:text-cyan-100 disabled:opacity-50 text-caption-2 font-mono-tabular text-slate-300 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         {ex}
                       </button>
@@ -1464,14 +1464,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   {simbadError && (
                     <div
                       role="alert"
-                      className="rounded border border-rose-500/40 bg-rose-950/30 px-2 py-1.5 text-[10.5px] text-rose-200 leading-snug"
+                      className="rounded border border-rose-500/40 bg-rose-950/30 px-2 py-1.5 text-caption-2 text-rose-200 leading-snug"
                     >
                       {simbadError}
                     </div>
                   )}
 
                   {simbadResult && (
-                    <div className="rounded border border-slate-800 bg-[#0b1222] p-2.5 space-y-1.5 text-[10.5px]">
+                    <div className="rounded border border-slate-800 bg-[#0b1222] p-2.5 space-y-1.5 text-caption-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-semibold text-white truncate">
@@ -1492,7 +1492,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                               </>
                             )}
                             {simbadResult.cached && (
-                              <span className="text-slate-500"> · Cached</span>
+                              <span className="text-slate-400"> · Cached</span>
                             )}
                           </div>
                         </div>
@@ -1501,27 +1501,27 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Open official CDS SIMBAD entry"
-                          className="inline-flex items-center gap-1 text-[10px] text-cyan-300 hover:text-cyan-200 shrink-0"
+                          className="inline-flex items-center gap-1 text-caption-2 text-cyan-300 hover:text-cyan-200 shrink-0"
                         >
                           <span>SIMBAD</span>
                           <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                         </a>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-x-2 gap-y-1 font-mono-tabular text-[10px] pt-1 border-t border-slate-800/80">
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1 font-mono-tabular text-caption-2 pt-1 border-t border-slate-800/80">
                         <div>
-                          <span className="text-slate-500">Distance: </span>
+                          <span className="text-slate-400">Distance: </span>
                           <span className="text-slate-200">{simbadResult.distanceLabel}</span>
                         </div>
                         {simbadResult.magnitudeV !== null && (
                           <div>
-                            <span className="text-slate-500">V Mag: </span>
+                            <span className="text-slate-400">V Mag: </span>
                             <span className="text-slate-200">{simbadResult.magnitudeV.toFixed(2)}</span>
                           </div>
                         )}
                         {simbadResult.raDeg !== null && simbadResult.decDeg !== null && (
                           <div className="col-span-2">
-                            <span className="text-slate-500">J2000: </span>
+                            <span className="text-slate-400">J2000: </span>
                             <span className="text-slate-200">
                               RA {simbadResult.raDeg.toFixed(3)}° · Dec{' '}
                               {simbadResult.decDeg >= 0 ? '+' : ''}
@@ -1531,7 +1531,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                         )}
                         {simbadResult.galLonDeg !== null && simbadResult.galLatDeg !== null && (
                           <div className="col-span-2">
-                            <span className="text-slate-500">Galactic: </span>
+                            <span className="text-slate-400">Galactic: </span>
                             <span className="text-violet-300">
                               l = {simbadResult.galLonDeg.toFixed(2)}° · b ={' '}
                               {simbadResult.galLatDeg >= 0 ? '+' : ''}
@@ -1543,7 +1543,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           <div className="col-span-2">
                             {simbadResult.radialVelocityKmS !== null && (
                               <>
-                                <span className="text-slate-500">RV: </span>
+                                <span className="text-slate-400">RV: </span>
                                 <span className="text-slate-200">
                                   {simbadResult.radialVelocityKmS > 0 ? '+' : ''}
                                   {simbadResult.radialVelocityKmS.toFixed(1)} km/s
@@ -1551,11 +1551,11 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                               </>
                             )}
                             {simbadResult.radialVelocityKmS !== null && simbadResult.redshift !== null && (
-                              <span className="text-slate-600"> · </span>
+                              <span className="text-slate-400"> · </span>
                             )}
                             {simbadResult.redshift !== null && (
                               <>
-                                <span className="text-slate-500">z: </span>
+                                <span className="text-slate-400">z: </span>
                                 <span className="text-slate-200">{simbadResult.redshift.toFixed(5)}</span>
                               </>
                             )}
@@ -1582,14 +1582,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     onChange={(e) => onChangeFilters({ ...filters, query: e.target.value })}
                     placeholder="Search galaxy, candidate (M51-ULS-1b), or gas..."
                     aria-label="Search neighboring galaxies, planet candidates, or detected gases"
-                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/65"
+                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-violet-400/65"
                   />
                   {filters.query && (
                     <button
                       type="button"
                       onClick={() => onChangeFilters({ ...filters, query: '' })}
                       aria-label="Clear galaxy search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1608,7 +1608,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       type="button"
                       aria-pressed={filters.region === opt.id}
                       onClick={() => onChangeFilters({ ...filters, region: opt.id })}
-                      className={`px-2 py-1 rounded text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded text-caption-2 font-medium whitespace-nowrap transition-colors cursor-pointer ${
                         filters.region === opt.id
                           ? 'bg-violet-500/25 text-violet-100 border border-violet-400/50'
                           : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -1637,7 +1637,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     }
                     placeholder="Search Laniakea, Shapley, Void, MoM-z14..."
                     aria-label="Search cosmic web superclusters, clusters, voids, or JWST horizon"
-                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-fuchsia-400/65"
+                    className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-fuchsia-400/65"
                   />
                   {cosmicWebFilters.query && (
                     <button
@@ -1646,7 +1646,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                         onChangeCosmicWebFilters({ ...cosmicWebFilters, query: '' })
                       }
                       aria-label="Clear cosmic web search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1667,7 +1667,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       onClick={() =>
                         onChangeCosmicWebFilters({ ...cosmicWebFilters, category: opt.id })
                       }
-                      className={`px-2 py-1 rounded text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded text-caption-2 font-medium whitespace-nowrap transition-colors cursor-pointer ${
                         cosmicWebFilters.category === opt.id
                           ? 'bg-fuchsia-500/25 text-fuchsia-100 border border-fuchsia-400/50'
                           : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -1697,7 +1697,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectInteriorObject?.(null, false)}
-                  className="text-[10px] text-slate-400 hover:text-white px-2 py-1 rounded border border-slate-800 hover:border-slate-600 cursor-pointer"
+                  className="text-caption-2 text-slate-400 hover:text-white px-2 py-1 rounded border border-slate-800 hover:border-slate-600 cursor-pointer"
                 >
                   Galaxy Overview
                 </button>
@@ -1713,15 +1713,15 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     />
                     <span className="truncate">{enteredGalaxyNode.galaxy.name}</span>
                   </span>
-                  <span className="text-[10px] font-mono-tabular text-violet-300 shrink-0">
+                  <span className="text-caption-2 font-mono-tabular text-violet-300 shrink-0">
                     {formatGalacticDistance(enteredGalaxyNode.galaxy.distanceMly)}
                   </span>
                 </div>
-                <div className="text-[10px] font-mono-tabular text-slate-400">
+                <div className="text-caption-2 font-mono-tabular text-slate-400">
                   {enteredGalaxyNode.galaxy.catalogId} · {enteredGalaxyNode.galaxy.diameterKly.toFixed(0)} kly ·{' '}
                   {enteredGalaxyNode.galaxy.massLabel}
                 </div>
-                <p className="text-[10.5px] text-slate-300 leading-snug">
+                <p className="text-caption-2 text-slate-300 leading-snug">
                   Click any visible nebula, star cluster, black hole, planet disk, or asteroid belt in 3D to fly close and inspect inside.
                 </p>
               </div>
@@ -1744,28 +1744,28 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           {selectedInteriorObject.name}
                         </h3>
                       </div>
-                      <p className="text-[10px] text-cyan-300/90 font-mono-tabular mt-0.5 truncate">
+                      <p className="text-caption-2 text-cyan-300/90 font-mono-tabular mt-0.5 truncate">
                         {selectedInteriorObject.categoryLabel} · {selectedInteriorObject.catalogTag}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onSelectInteriorObject?.(null, false)}
-                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                      className="text-caption-2 text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
                     >
                       Overview
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[10.5px]">
+                  <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-caption-2">
                     <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Scale / Mass</div>
+                      <div className="text-caption-2 text-slate-400">Scale / Mass</div>
                       <div className="text-amber-200 font-medium truncate">
                         {selectedInteriorObject.massOrScaleLabel}
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">From Core</div>
+                      <div className="text-caption-2 text-slate-400">From Core</div>
                       <div className="text-sky-200 font-medium truncate">
                         {selectedInteriorObject.distanceFromCoreKly === 0
                           ? 'Galactic Core'
@@ -1773,7 +1773,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       </div>
                     </div>
                     <div className="col-span-2 px-2 py-1.5 rounded bg-[#070b14] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Age / Physical State</div>
+                      <div className="text-caption-2 text-slate-400">Age / Physical State</div>
                       <div className="text-violet-200 font-medium truncate">
                         {selectedInteriorObject.ageOrStateLabel}
                       </div>
@@ -1788,14 +1788,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     {selectedInteriorObject.composition.map((comp) => (
                       <span
                         key={comp}
-                        className="px-1.5 py-0.5 rounded bg-[#070b14] border border-slate-800 text-[9.5px] font-mono-tabular text-slate-300"
+                        className="px-1.5 py-0.5 rounded bg-[#070b14] border border-slate-800 text-caption-2 font-mono-tabular text-slate-300"
                       >
                         {comp}
                       </span>
                     ))}
                   </div>
 
-                  <div className="text-[9.5px] font-mono-tabular text-emerald-300/80 truncate">
+                  <div className="text-caption-2 font-mono-tabular text-emerald-300/80 truncate">
                     Source: {selectedInteriorObject.observatorySource}
                   </div>
 
@@ -1838,7 +1838,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>Objects Inside {enteredGalaxyNode.galaxy.name} ({enteredGalaxyObjects.length})</span>
-                  <span className="font-mono-tabular text-[10px] text-cyan-300/80">
+                  <span className="font-mono-tabular text-caption-2 text-cyan-300/80">
                     All clickable
                   </span>
                 </div>
@@ -1863,14 +1863,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           />
                           <div className="min-w-0">
                             <div className="text-xs font-semibold truncate">{obj.name}</div>
-                            <div className="text-[10px] text-slate-400 font-mono-tabular truncate">
+                            <div className="text-caption-2 text-slate-400 font-mono-tabular truncate">
                               <span className="text-cyan-300/90">{obj.categoryLabel}</span>
                               <span aria-hidden="true"> · </span>
                               <span>{obj.massOrScaleLabel}</span>
                             </div>
                           </div>
                         </div>
-                        <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                        <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                           {obj.distanceFromCoreKly === 0
                             ? 'Core'
                             : `${obj.distanceFromCoreKly.toFixed(1)} kly`}
@@ -1899,7 +1899,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           {selectedBlackHole.name}
                         </h3>
                       </div>
-                      <p className="text-[10px] text-amber-300/90 font-mono-tabular mt-0.5 truncate">
+                      <p className="text-caption-2 text-amber-300/90 font-mono-tabular mt-0.5 truncate">
                         {selectedBlackHole.categoryLabel} · {selectedBlackHole.yearLabel}
                       </p>
                     </div>
@@ -1907,7 +1907,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       type="button"
                       onClick={() => onSelectBlackHole?.(null)}
                       aria-label="Clear selected black hole"
-                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                      className="text-caption-2 text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
                     >
                       Overview
                     </button>
@@ -1915,19 +1915,19 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
 
                   <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Black Hole Mass</div>
+                      <div className="text-caption-2 text-slate-400">Black Hole Mass</div>
                       <div className="text-amber-200 font-medium">
                         {selectedBlackHole.massLabel}
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Distance from Earth</div>
+                      <div className="text-caption-2 text-slate-400">Distance from Earth</div>
                       <div className="text-sky-200 font-medium">
                         {selectedBlackHole.distanceLabel}
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80 col-span-2">
-                      <div className="text-[9px] text-slate-500">Constellation · Environment</div>
+                      <div className="text-caption-2 text-slate-400">Constellation · Environment</div>
                       <div className="text-violet-200 font-medium truncate">
                         {selectedBlackHole.constellation} · {selectedBlackHole.environmentLabel}
                       </div>
@@ -1939,13 +1939,13 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     onOpenCloseUp={setCloseUpBlackHole}
                   />
 
-                  <div className="rounded-lg border border-slate-800/80 bg-[#0b1222] p-2.5 space-y-1 text-[10px]">
+                  <div className="rounded-lg border border-slate-800/80 bg-[#0b1222] p-2.5 space-y-1 text-caption-2">
                     <div className="text-slate-400 font-mono-tabular">
-                      <span className="text-slate-500">Method: </span>
+                      <span className="text-slate-400">Method: </span>
                       {selectedBlackHole.discoveryMethod}
                     </div>
                     <div className="text-emerald-300/80 font-mono-tabular">
-                      <span className="text-slate-500">Source: </span>
+                      <span className="text-slate-400">Source: </span>
                       {selectedBlackHole.publicDomainSource}
                     </div>
                   </div>
@@ -1976,14 +1976,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           {selectedMwStructure.name}
                         </h3>
                       </div>
-                      <p className="text-[10px] text-pink-300/90 font-mono-tabular mt-0.5 truncate">
+                      <p className="text-caption-2 text-pink-300/90 font-mono-tabular mt-0.5 truncate">
                         3D Galactic Structure · {selectedMwStructure.scaleLabel}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onSelectMilkyWayStructure?.(null)}
-                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                      className="text-caption-2 text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
                     >
                       Overview
                     </button>
@@ -1991,7 +1991,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   <p className="text-[11px] text-slate-300 leading-relaxed">
                     {selectedMwStructure.summary}
                   </p>
-                  <div className="text-[10px] font-mono-tabular text-emerald-300/80">
+                  <div className="text-caption-2 font-mono-tabular text-emerald-300/80">
                     Source: {selectedMwStructure.source}
                   </div>
                   <button
@@ -2021,13 +2021,13 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                               getNasaSupernovaAssetByLandmarkId(selectedLandmark.id)
                                 ?.observatorySource
                             }
-                            className="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-400/35 text-[9px] font-mono-tabular text-teal-200 shrink-0"
+                            className="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-400/35 text-caption-2 font-mono-tabular text-teal-200 shrink-0"
                           >
                             NASA 3D Shell
                           </span>
                         )}
                       </div>
-                      <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5">
+                      <p className="text-caption-2 text-slate-400 font-mono-tabular mt-0.5">
                         {selectedLandmark.massLabel} · {selectedLandmark.ageOrPeriodLabel}
                       </p>
                     </div>
@@ -2035,20 +2035,20 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       type="button"
                       onClick={() => onSelectLandmark(null)}
                       aria-label="Clear selected landmark"
-                      className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                      className="text-caption-2 text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
                     >
                       Overview
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">From Sgr A*</div>
+                      <div className="text-caption-2 text-slate-400">From Sgr A*</div>
                       <div className="text-violet-200 font-medium">
                         {selectedLandmark.distanceFromCenterKly.toFixed(1)} kly
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">From Sol</div>
+                      <div className="text-caption-2 text-slate-400">From Sol</div>
                       <div className="text-sky-200 font-medium">
                         {selectedLandmark.distanceFromSunKly.toFixed(1)} kly
                       </div>
@@ -2103,25 +2103,25 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Virial Mass</div>
+                      <div className="text-caption-2 text-slate-400">Virial Mass</div>
                       <div className="text-amber-200 font-medium">
                         {MILKY_WAY_SUMMARY.virialMassSolar}
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Sol Galactocentric</div>
+                      <div className="text-caption-2 text-slate-400">Sol Galactocentric</div>
                       <div className="text-sky-200 font-medium">
                         {MILKY_WAY_SUMMARY.solarRadiusKly.toFixed(2)} kly
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Central SMBH</div>
+                      <div className="text-caption-2 text-slate-400">Central SMBH</div>
                       <div className="text-violet-200 font-medium">
                         {MILKY_WAY_SUMMARY.smbhMassSolar}
                       </div>
                     </div>
                     <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                      <div className="text-[9px] text-slate-500">Galactic Year</div>
+                      <div className="text-caption-2 text-slate-400">Galactic Year</div>
                       <div className="text-emerald-200 font-medium">
                         {MILKY_WAY_SUMMARY.galacticYearMyr} Myr
                       </div>
@@ -2162,14 +2162,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       {selectedGalaxyNode.galaxy.name}
                     </h3>
                   </div>
-                  <p className="text-[10px] text-slate-400 font-mono-tabular mt-0.5 truncate">
+                  <p className="text-caption-2 text-slate-400 font-mono-tabular mt-0.5 truncate">
                     {selectedGalaxyNode.galaxy.catalogId} · {selectedGalaxyNode.galaxy.morphology}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onSelectGalaxy(null)}
-                  className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                  className="text-caption-2 text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
                 >
                   Overview
                 </button>
@@ -2177,25 +2177,25 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Distance</div>
+                  <div className="text-caption-2 text-slate-400">Distance</div>
                   <div className="text-sky-200 font-medium">
                     {formatGalacticDistance(selectedGalaxyNode.galaxy.distanceMly)}
                     {selectedGalaxyNode.distanceMpc >= 0.05 && (
-                      <span className="text-[10px] text-slate-400 ml-1">
+                      <span className="text-caption-2 text-slate-400 ml-1">
                         ({selectedGalaxyNode.distanceMpc.toFixed(2)} Mpc)
                       </span>
                     )}
                   </div>
                 </div>
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Diameter / Mass</div>
+                  <div className="text-caption-2 text-slate-400">Diameter / Mass</div>
                   <div className="text-amber-200 font-medium truncate">
                     {selectedGalaxyNode.galaxy.diameterKly.toFixed(0)} kly ·{' '}
                     {selectedGalaxyNode.galaxy.massLabel}
                   </div>
                 </div>
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Radial Velocity</div>
+                  <div className="text-caption-2 text-slate-400">Radial Velocity</div>
                   <div
                     className={`font-medium truncate ${
                       selectedGalaxyNode.galaxy.radialVelocityKmS < 0
@@ -2209,7 +2209,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   </div>
                 </div>
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Galactic (l, b)</div>
+                  <div className="text-caption-2 text-slate-400">Galactic (l, b)</div>
                   <div className="text-violet-200 font-medium">
                     {selectedGalaxyNode.galaxy.galLonDeg.toFixed(1)}°,{' '}
                     {selectedGalaxyNode.galaxy.galLatDeg >= 0 ? '+' : ''}
@@ -2314,14 +2314,14 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                       {selectedCosmicWebNode.record.name}
                     </h3>
                   </div>
-                  <p className="text-[10px] text-fuchsia-300/90 font-mono-tabular mt-0.5 truncate">
+                  <p className="text-caption-2 text-fuchsia-300/90 font-mono-tabular mt-0.5 truncate">
                     {selectedCosmicWebNode.record.categoryLabel} · {selectedCosmicWebNode.record.basinLabel}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onSelectCosmicWeb?.(null)}
-                  className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
+                  className="text-caption-2 text-slate-400 hover:text-white px-1.5 py-0.5 rounded border border-slate-800 cursor-pointer shrink-0"
                 >
                   Overview
                 </button>
@@ -2329,19 +2329,19 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Distance / Redshift</div>
+                  <div className="text-caption-2 text-slate-400">Distance / Redshift</div>
                   <div className="text-sky-200 font-medium truncate">
                     {selectedCosmicWebNode.record.distanceLabel}
                   </div>
                 </div>
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Mass / Density</div>
+                  <div className="text-caption-2 text-slate-400">Mass / Density</div>
                   <div className="text-amber-200 font-medium truncate">
                     {selectedCosmicWebNode.record.massOrDensityLabel}
                   </div>
                 </div>
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Physical Scale</div>
+                  <div className="text-caption-2 text-slate-400">Physical Scale</div>
                   <div className="text-fuchsia-200 font-medium truncate">
                     {selectedCosmicWebNode.record.diameterMly >= 1
                       ? `${selectedCosmicWebNode.record.diameterMly.toFixed(0)} Mly`
@@ -2349,7 +2349,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                   </div>
                 </div>
                 <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                  <div className="text-[9px] text-slate-500">Galactic (l, b)</div>
+                  <div className="text-caption-2 text-slate-400">Galactic (l, b)</div>
                   <div className="text-violet-200 font-medium">
                     {selectedCosmicWebNode.record.galLonDeg.toFixed(0)}°,{' '}
                     {selectedCosmicWebNode.record.galLatDeg >= 0 ? '+' : ''}
@@ -2358,17 +2358,17 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-800/80 bg-[#0b1222] p-2.5 space-y-1 text-[10px]">
+              <div className="rounded-lg border border-slate-800/80 bg-[#0b1222] p-2.5 space-y-1 text-caption-2">
                 <div className="text-cyan-200/90 font-mono-tabular">
-                  <span className="text-slate-500">Cosmic Flow: </span>
+                  <span className="text-slate-400">Cosmic Flow: </span>
                   {selectedCosmicWebNode.record.flowSummary}
                 </div>
                 <div className="text-slate-400 font-mono-tabular">
-                  <span className="text-slate-500">Catalog: </span>
+                  <span className="text-slate-400">Catalog: </span>
                   {selectedCosmicWebNode.record.catalogId}
                 </div>
                 <div className="text-emerald-300/80 font-mono-tabular">
-                  <span className="text-slate-500">Data Source: </span>
+                  <span className="text-slate-400">Data Source: </span>
                   {selectedCosmicWebNode.record.dataSource}
                 </div>
               </div>
@@ -2414,7 +2414,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 <div className="text-[11px] font-semibold text-violet-100 truncate">
                   What Lies Beyond the Galaxies?
                 </div>
-                <div className="text-[10px] text-slate-400 truncate">
+                <div className="text-caption-2 text-slate-400 truncate">
                   Quipu · Voids · JWST MoM-z14 · CMB Wall · Naked-Eye vs. Telescope
                 </div>
               </div>
@@ -2435,7 +2435,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>Milky Way Landmarks ({MILKY_WAY_LANDMARKS.length})</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     Click to inspect
                   </span>
                 </div>
@@ -2463,12 +2463,12 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                             <div className="flex items-center gap-1.5">
                               <span className="text-xs font-semibold truncate">{lm.name}</span>
                               {getNasaSupernovaAssetByLandmarkId(lm.id) && (
-                                <span className="px-1 py-0.5 rounded bg-teal-500/15 border border-teal-400/30 text-[8.5px] font-mono-tabular text-teal-200 shrink-0">
+                                <span className="px-1 py-0.5 rounded bg-teal-500/15 border border-teal-400/30 text-caption-2 font-mono-tabular text-teal-200 shrink-0">
                                   3D
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                            <div className="text-caption-2 text-slate-400 truncate font-mono-tabular">
                               <span className={pColor}>
                                 {formatPlanetStatusCompact(lm.planetaryData)}
                               </span>
@@ -2495,7 +2495,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     <CircleDot className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                     <span>Known Milky Way Black Holes</span>
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-slate-400">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     ESA Gaia DR4 · Chandra
                   </span>
                 </div>
@@ -2528,7 +2528,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           />
                           <div className="min-w-0">
                             <div className="text-xs font-semibold truncate">{bh.name}</div>
-                            <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                            <div className="text-caption-2 text-slate-400 truncate font-mono-tabular">
                               <span className="text-amber-300/90">{bh.massLabel}</span>
                               <span aria-hidden="true"> · </span>
                               <span>rₛ {rsLabel}</span>
@@ -2549,7 +2549,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>Mapped Spiral Arms (BeSSeL VLBI)</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     {MILKY_WAY_SPIRAL_ARMS.length} arms
                   </span>
                 </div>
@@ -2568,7 +2568,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           {arm.name}
                         </span>
                       </div>
-                      <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                         {arm.isMajor ? 'Primary' : 'Local/Minor'} · {arm.pitchAngleDeg}°
                       </span>
                     </div>
@@ -2580,7 +2580,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
                 <div className="flex items-center justify-between text-[11px] text-pink-200/90">
                   <span>3D Galactic Structures ({MILKY_WAY_STRUCTURES.length})</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-400">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     {layerOptions.showGalacticStructures ? 'Click to fly' : 'Hidden'}
                   </span>
                 </div>
@@ -2613,12 +2613,12 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                               {st.name}
                             </span>
                           </div>
-                          <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                             {st.scaleLabel}
                           </span>
                         </div>
-                        <p className="text-[10px] text-slate-400 leading-snug">{st.summary}</p>
-                        <div className="text-[9.5px] font-mono-tabular text-slate-500">
+                        <p className="text-caption-2 text-slate-400 leading-snug">{st.summary}</p>
+                        <div className="text-caption-2 font-mono-tabular text-slate-400">
                           {st.source}
                         </div>
                       </button>
@@ -2627,7 +2627,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2 flex items-start gap-1.5 text-[10px] text-slate-500 border-t border-slate-800/70 leading-snug">
+              <div className="pt-2 flex items-start gap-1.5 text-caption-2 text-slate-400 border-t border-slate-800/70 leading-snug">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{BLACK_HOLE_PUBLIC_DOMAIN_ATTRIBUTION}</span>
               </div>
@@ -2641,7 +2641,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     <CircleDot className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                     <span>Extragalactic SMBHs ({EXTRAGALACTIC_BLACK_HOLES.length})</span>
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     Click to fly
                   </span>
                 </div>
@@ -2675,7 +2675,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           />
                           <div className="min-w-0">
                             <div className="text-[11px] font-semibold truncate">{bh.name}</div>
-                            <div className="text-[10px] text-slate-400 font-mono-tabular truncate">
+                            <div className="text-caption-2 text-slate-400 font-mono-tabular truncate">
                               <span className="text-amber-300/90">{bh.massLabel}</span>
                               <span aria-hidden="true"> · </span>
                               <span>rₛ {rsLabel}</span>
@@ -2686,7 +2686,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           type="button"
                           onClick={() => setCloseUpBlackHole(bh)}
                           title={`See ${bh.name} up close`}
-                          className="px-1.5 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 shrink-0 cursor-pointer"
+                          className="px-1.5 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-200 shrink-0 cursor-pointer"
                         >
                           Close-up
                         </button>
@@ -2699,7 +2699,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               <div className="space-y-1.5 pt-1 border-t border-slate-800/70">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>All Clickable Galaxies</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     Sorted by distance
                   </span>
                 </div>
@@ -2743,12 +2743,12 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                                 {node.galaxy.name}
                               </span>
                               {node.galaxy.hasRelativisticJet && (
-                                <span className="font-mono-tabular text-[9px] text-amber-300 shrink-0">
+                                <span className="font-mono-tabular text-caption-2 text-amber-300 shrink-0">
                                   AGN
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                            <div className="text-caption-2 text-slate-400 truncate font-mono-tabular">
                               <span className={pColor}>{formatPlanetStatusCompact(pd)}</span>
                               <span aria-hidden="true"> · </span>
                               <span>{formatAtmosphereStatusCompact(pd)}</span>
@@ -2760,7 +2760,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                           <div className="text-[11px] font-medium text-violet-300">
                             {formatGalacticDistance(node.galaxy.distanceMly)}
                           </div>
-                          <div className="text-[10px] text-slate-500">
+                          <div className="text-caption-2 text-slate-400">
                             {node.galaxy.diameterKly.toFixed(0)} kly
                           </div>
                         </div>
@@ -2770,7 +2770,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 </div>
               )}
 
-              <div className="pt-2 space-y-1 text-[10px] text-slate-500 border-t border-slate-800/70">
+              <div className="pt-2 space-y-1 text-caption-2 text-slate-400 border-t border-slate-800/70">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1">
                     <Compass className="w-3 h-3" aria-hidden="true" />
@@ -2790,7 +2790,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>Cosmic Web Structures ({filteredCosmicWebNodes.length})</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     Click to inspect
                   </span>
                 </div>
@@ -2842,7 +2842,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                               <div className="text-xs font-semibold truncate">
                                 {node.record.name}
                               </div>
-                              <div className="text-[10px] text-slate-400 truncate font-mono-tabular">
+                              <div className="text-caption-2 text-slate-400 truncate font-mono-tabular">
                                 <span className={catColor}>{node.record.categoryLabel}</span>
                                 <span aria-hidden="true"> · </span>
                                 <span>{node.record.basinLabel}</span>
@@ -2857,7 +2857,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                                   ? 'Origin'
                                   : `${node.record.distanceMly.toFixed(0)} Mly`}
                             </div>
-                            <div className="text-[10px] text-slate-500">
+                            <div className="text-caption-2 text-slate-400">
                               {node.record.massOrDensityLabel.split(' ')[0]}
                             </div>
                           </div>
@@ -2868,7 +2868,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 )}
               </div>
 
-              <div className="pt-2 space-y-1 text-[10px] text-slate-500 border-t border-slate-800/70">
+              <div className="pt-2 space-y-1 text-caption-2 text-slate-400 border-t border-slate-800/70">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1">
                     <Compass className="w-3 h-3" aria-hidden="true" />

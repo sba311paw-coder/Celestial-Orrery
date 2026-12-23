@@ -463,7 +463,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
             )}
             <span>{isListening ? 'Listening…' : 'Voice'}</span>
           </span>
-          <span className="font-mono-tabular text-[10px] text-slate-400">
+          <span className="font-mono-tabular text-caption-2 text-slate-400">
             {isListening ? 'Live' : permissionMode === 'always' ? 'Ready' : 'Mic'}
           </span>
         </button>
@@ -530,7 +530,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
               />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white truncate">Voice Commands</div>
-                <div className="text-[10px] text-slate-400 truncate">{permissionStatusLabel}</div>
+                <div className="text-caption-2 text-slate-400 truncate">{permissionStatusLabel}</div>
               </div>
             </div>
 
@@ -592,7 +592,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-cyan-400/55 bg-cyan-500/18 text-cyan-100 hover:bg-cyan-500/28 text-xs font-medium transition-colors cursor-pointer"
                   >
                     <span>Allow one time</span>
-                    <span className="text-[10px] text-cyan-300">Single command</span>
+                    <span className="text-caption-2 text-cyan-300">Single command</span>
                   </button>
 
                   <button
@@ -601,7 +601,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-700/90 bg-slate-900/90 text-slate-100 hover:border-cyan-400/50 hover:text-white text-xs font-medium transition-colors cursor-pointer"
                   >
                     <span>Allow always</span>
-                    <span className="text-[10px] text-slate-400">Remember choice</span>
+                    <span className="text-caption-2 text-slate-400">Remember choice</span>
                   </button>
 
                   <button
@@ -610,7 +610,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-800 bg-slate-950/80 text-slate-300 hover:border-rose-500/50 hover:text-rose-200 text-xs font-medium transition-colors cursor-pointer"
                   >
                     <span>Do not allow</span>
-                    <span className="text-[10px] text-slate-500">Keep muted</span>
+                    <span className="text-caption-2 text-slate-400">Keep muted</span>
                   </button>
                 </div>
               </div>
@@ -667,7 +667,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400 px-0.5">
                   <span>
                     Mic preference:{' '}
                     <span className="text-slate-200 font-medium">
@@ -697,7 +697,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
             {/* Live Transcript / Status Readout */}
             {interimTranscript && (
               <div className="rounded-lg border border-cyan-500/40 bg-cyan-950/30 px-3 py-2 text-xs text-cyan-100">
-                <span className="text-[10px] uppercase tracking-wider text-cyan-400 block mb-0.5">
+                <span className="text-caption-2 uppercase tracking-wider text-cyan-400 block mb-0.5">
                   Hearing
                 </span>
                 “{interimTranscript}”
@@ -742,7 +742,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                 onChange={(e) => setTypedCommand(e.target.value)}
                 placeholder='Type command (e.g. "Focus Mars")'
                 aria-label="Type a voice command"
-                className="flex-1 min-w-0 rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
+                className="flex-1 min-w-0 rounded-lg border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400/60"
               />
               <button
                 type="submit"
@@ -757,7 +757,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
             <div className="space-y-2 pt-1 border-t border-slate-800/80 max-h-44 overflow-y-auto orrery-scroll">
               {VOICE_COMMAND_EXAMPLES.map((group) => (
                 <div key={group.category} className="space-y-1">
-                  <div className="text-[10px] font-medium text-slate-400">{group.category}</div>
+                  <div className="text-caption-2 font-medium text-slate-400">{group.category}</div>
                   <div className="flex flex-wrap gap-1">
                     {group.commands.map((cmd) => (
                       <button

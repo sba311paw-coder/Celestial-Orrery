@@ -308,7 +308,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       aria-label="Headset quality setting"
       className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
     >
-      <span className="px-1 text-[10px] font-medium text-slate-500 whitespace-nowrap select-none">
+      <span className="px-1 text-caption-2 font-medium text-slate-400 whitespace-nowrap select-none">
         Headset:
       </span>
       <button
@@ -746,7 +746,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               <h3 className="font-display text-xs font-semibold text-white truncate">
                 Camera Spring Physics
               </h3>
-              <p className="text-[10px] text-slate-400 truncate">
+              <p className="text-caption-2 text-slate-400 truncate">
                 Tune focus transition stiffness &amp; deceleration damping
               </p>
             </div>
@@ -761,7 +761,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 })
               }
               title="Reset spring stiffness and damping to preset defaults"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-[10px] font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-caption-2 font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Reset</span>
@@ -815,11 +815,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 </svg>
                 <div className="min-w-0 flex-1 space-y-1">
                   <span
-                    className={`inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-medium ${springRegimeMeta.badgeClass}`}
+                    className={`inline-block px-1.5 py-0.5 rounded border text-caption-2 font-medium ${springRegimeMeta.badgeClass}`}
                   >
                     {springRegimeMeta.label}
                   </span>
-                  <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono-tabular text-[10px]">
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono-tabular text-caption-2">
                     <span className="text-slate-400">
                       ζ{' '}
                       <strong className="text-slate-100 font-medium">
@@ -880,7 +880,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   }}
                   className="orrery-slider w-full"
                 />
-                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>Gentle orbital float</span>
                   <span>Snappy focus lock</span>
                 </div>
@@ -915,7 +915,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                         });
                       }}
                       title="Set damping to exact critical damping (ζ = 1.00) for fastest zero-overshoot deceleration"
-                      className="px-1.5 py-0.5 rounded border border-emerald-400/45 bg-emerald-500/15 text-[9.5px] font-medium text-emerald-200 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                      className="px-1.5 py-0.5 rounded border border-emerald-400/45 bg-emerald-500/15 text-caption-2 font-medium text-emerald-200 hover:bg-emerald-500/25 transition-colors cursor-pointer"
                     >
                       Critical ζ=1
                     </button>
@@ -939,7 +939,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   }}
                   className="orrery-slider w-full"
                 />
-                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>Elastic cushion (overshoot)</span>
                   <span>Viscous glide (no bounce)</span>
                 </div>
@@ -948,14 +948,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               {/* Curve Presets + Trajectory Particles */}
               <div className="pt-2 border-t border-slate-800/80 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                  <span className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
                     Easing Curve Preset
                   </span>
                   <button
                     type="button"
                     aria-pressed={showTrajectoryParticles}
                     onClick={() => onToggleSetting('showTrajectoryParticles')}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-caption-2 font-medium transition-colors cursor-pointer ${
                       showTrajectoryParticles
                         ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
                         : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
@@ -985,7 +985,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                           })
                         }
                         title={`${preset.label}: ${preset.description}`}
-                        className={`px-1.5 py-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer truncate border ${
+                        className={`px-1.5 py-1 rounded-md text-caption-2 font-medium transition-colors cursor-pointer truncate border ${
                           active
                             ? 'bg-emerald-500/20 text-white border-emerald-400/60'
                             : 'bg-[#070b14] text-slate-400 border-slate-800 hover:text-slate-200 hover:border-slate-700'
@@ -1016,7 +1016,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   <h3 className="font-display text-xs font-semibold text-white truncate">
                     Lighting Fine-Tune
                   </h3>
-                  <p className="text-[10px] text-slate-400 truncate">
+                  <p className="text-caption-2 text-slate-400 truncate">
                     Calibrate ambient fill &amp; directional sunlight intensity
                   </p>
                 </div>
@@ -1033,7 +1033,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                     })
                   }
                   title="Reset ambient lighting and directional sunlight to 100%"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-[10px] font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 text-caption-2 font-medium text-slate-300 hover:text-white hover:border-slate-500 transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>Reset</span>
@@ -1068,7 +1068,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       role="switch"
                       aria-checked={ambientLightEnabled}
                       onClick={() => onToggleSetting('ambientLightEnabled')}
-                      className={`px-1.5 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded border text-caption-2 font-medium transition-colors cursor-pointer ${
                         ambientLightEnabled
                           ? 'border-cyan-400/55 bg-cyan-500/18 text-cyan-200'
                           : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
@@ -1095,7 +1095,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   }}
                   className="orrery-slider w-full"
                 />
-                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>Deep vacuum night sides</span>
                   <span>Bright observatory fill</span>
                 </div>
@@ -1127,7 +1127,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   }
                   className="orrery-slider w-full"
                 />
-                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>Soft diffuse rays</span>
                   <span>Crisp high-key solar beam</span>
                 </div>
@@ -1136,7 +1136,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               {/* Quick Environment Preset Selector & Shadows */}
               <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                  <span className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
                     Environment Base
                   </span>
                   <button
@@ -1144,7 +1144,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                     role="switch"
                     aria-checked={dynamicLighting}
                     onClick={() => onToggleSetting('dynamicLighting')}
-                    className={`px-2 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-0.5 rounded border text-caption-2 font-medium transition-colors cursor-pointer ${
                       dynamicLighting
                         ? 'border-amber-400/55 bg-amber-500/18 text-amber-200'
                         : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
@@ -1162,7 +1162,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => onUpdateSettings({ lightingEnvironment: preset.id })}
-                        className={`px-2 py-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer truncate ${
+                        className={`px-2 py-1 rounded-md text-caption-2 font-medium transition-colors cursor-pointer truncate ${
                           active
                             ? preset.activeButtonClass
                             : 'border border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -1198,7 +1198,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   <h3 className="font-display text-xs font-semibold text-white truncate">
                     Orbital Path Colors
                   </h3>
-                  <p className="text-[10px] text-slate-400 truncate">
+                  <p className="text-caption-2 text-slate-400 truncate">
                     {system.shortLabel} · Customize orbit ellipses &amp; swept trails
                   </p>
                 </div>
@@ -1216,7 +1216,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
             {/* Quick System Actions */}
             <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/80 bg-slate-900/50">
-              <span className="text-[10px] font-mono-tabular text-slate-400">
+              <span className="text-caption-2 font-mono-tabular text-slate-400">
                 {customizedOrbitCount > 0
                   ? `${customizedOrbitCount} of ${system.planets.length} customized`
                   : `${system.planets.length} planetary orbits`}
@@ -1226,7 +1226,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   type="button"
                   onClick={handleAutoContrastOrbitColors}
                   title="Assign distinct high-contrast orbit colors to every planet in this system"
-                  className="flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+                  className="flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-3 h-3" aria-hidden="true" />
                   <span>Auto-Contrast</span>
@@ -1236,10 +1236,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   onClick={handleResetSystemOrbitColors}
                   disabled={customizedOrbitCount === 0}
                   title="Reset all orbit colors in this system to default"
-                  className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors ${
+                  className={`flex items-center gap-1 px-2 py-1 rounded-md border text-caption-2 font-medium transition-colors ${
                     customizedOrbitCount > 0
                       ? 'border-slate-700 bg-slate-900/90 text-slate-200 hover:text-white hover:border-slate-600 cursor-pointer'
-                      : 'border-slate-800/70 bg-slate-900/40 text-slate-600 cursor-not-allowed'
+                      : 'border-slate-800/70 bg-slate-900/40 text-slate-400 cursor-not-allowed'
                   }`}
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -1284,12 +1284,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                             {planet.name}
                           </span>
                           {planet.inHabitableZone && (
-                            <span className="font-mono-tabular text-[9px] font-semibold text-emerald-300 shrink-0">
+                            <span className="font-mono-tabular text-caption-2 font-semibold text-emerald-300 shrink-0">
                               HZ
                             </span>
                           )}
                         </div>
-                        <div className="font-mono-tabular text-[10px] text-slate-400 uppercase">
+                        <div className="font-mono-tabular text-caption-2 text-slate-400 uppercase">
                           {activeHex}
                         </div>
                       </div>
@@ -1368,7 +1368,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                         />
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-400 truncate">
+                    <p className="text-caption-2 text-slate-400 truncate">
                       Taper older swept trail &amp; orbit segments smoothly (Shift+O)
                     </p>
                   </div>
@@ -1407,7 +1407,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                             trailLengthFraction: preset.lengthFraction,
                           })
                         }
-                        className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`px-2 py-1 rounded-md border text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                           isActive
                             ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
                             : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
@@ -1422,7 +1422,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 {/* Fade Decay & Trail Length Sliders */}
                 <div className="grid grid-cols-2 gap-3 pt-0.5">
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
+                    <div className="flex items-center justify-between text-caption-2">
                       <label htmlFor="orbit-trail-fade-strength" className="text-slate-400">
                         Fade Decay
                       </label>
@@ -1449,7 +1449,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                     />
                   </div>
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
+                    <div className="flex items-center justify-between text-caption-2">
                       <label htmlFor="orbit-trail-length-fraction" className="text-slate-400">
                         Trail Length
                       </label>
@@ -1490,7 +1490,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       }}
                     />
                   </div>
-                  <p className="text-[10px] text-slate-400 truncate">
+                  <p className="text-caption-2 text-slate-400 truncate">
                     Attenuate distant 3D trail &amp; orbit portions by camera depth (Shift+D)
                   </p>
                 </div>
@@ -1512,7 +1512,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#070c18]">
                   <div className="min-w-0">
                     <div className="text-[11px] font-medium text-cyan-200">Share Orbit Path</div>
-                    <p className="text-[10px] text-slate-400 truncate">
+                    <p className="text-caption-2 text-slate-400 truncate">
                       Copy deep-link with epoch, visual layers &amp; orbit colors
                     </p>
                   </div>
@@ -1727,12 +1727,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             <h3 className="font-display text-xs font-semibold text-white">
               Spatial AR Passthrough
             </h3>
-            <p className="text-[10px] text-slate-400 truncate">
+            <p className="text-caption-2 text-slate-400 truncate">
               Detected: {getXrPlatformLabel(webXrStatus.platform)}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="font-mono-tabular text-[10px] text-emerald-300 shrink-0">
+            <span className="font-mono-tabular text-caption-2 text-emerald-300 shrink-0">
               {isArActive
                 ? webXrStatus.arSurfacePlaced
                   ? 'Anchored'
@@ -1754,19 +1754,19 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll">
             <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
-              <div className="text-[10px] font-medium text-slate-400">
+              <div className="text-caption-2 font-medium text-slate-400">
                 Spatial Platform Support
               </div>
-              <div className="divide-y divide-slate-800/70 text-[10.5px]">
+              <div className="divide-y divide-slate-800/70 text-caption-2">
                 <div className="flex items-center justify-between gap-2 py-1.5">
                   <div className="min-w-0">
                     <div className="font-medium text-slate-100">Google Android XR</div>
-                    <div className="text-[9.5px] text-slate-400">
+                    <div className="text-caption-2 text-slate-400">
                       WebXR Passthrough · Hit-Test Anchors · Hand Tracking
                     </div>
                   </div>
                   <span
-                    className={`font-mono-tabular text-[10px] shrink-0 ${
+                    className={`font-mono-tabular text-caption-2 shrink-0 ${
                       webXrStatus.platform === 'google-xr'
                         ? 'text-emerald-300'
                         : 'text-slate-400'
@@ -1779,12 +1779,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <div className="flex items-center justify-between gap-2 py-1.5">
                   <div className="min-w-0">
                     <div className="font-medium text-slate-100">Meta Quest</div>
-                    <div className="text-[9.5px] text-slate-400">
+                    <div className="text-caption-2 text-slate-400">
                       Full-Color Passthrough · Plane Detection · Controllers
                     </div>
                   </div>
                   <span
-                    className={`font-mono-tabular text-[10px] shrink-0 ${
+                    className={`font-mono-tabular text-caption-2 shrink-0 ${
                       webXrStatus.platform === 'meta-quest'
                         ? 'text-emerald-300'
                         : 'text-slate-400'
@@ -1797,12 +1797,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <div className="flex items-center justify-between gap-2 py-1.5">
                   <div className="min-w-0">
                     <div className="font-medium text-slate-100">Apple visionOS</div>
-                    <div className="text-[9.5px] text-slate-400">
+                    <div className="text-caption-2 text-slate-400">
                       WebXR Gaze-Pinch + Native Quick Look (.USDZ)
                     </div>
                   </div>
                   <span
-                    className={`font-mono-tabular text-[10px] shrink-0 ${
+                    className={`font-mono-tabular text-caption-2 shrink-0 ${
                       webXrStatus.platform === 'apple-vision-os'
                         ? 'text-emerald-300'
                         : 'text-cyan-300'
@@ -1815,7 +1815,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             </div>
 
             <div className="px-3.5 py-2.5 border-b border-slate-800/80 space-y-2">
-              <div className="flex items-center justify-between text-[10px]">
+              <div className="flex items-center justify-between text-caption-2">
                 <span className="font-medium text-slate-300">Physical Orrery Scale</span>
                 <span className="font-mono-tabular text-emerald-300">
                   {activeArScalePreset.diameterMeters.toFixed(2)} m
@@ -1830,7 +1830,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       type="button"
                       onClick={() => onUpdateSettings({ arScalePreset: preset.id })}
                       aria-pressed={active}
-                      className={`px-2 py-1.5 rounded-lg border text-[10.5px] font-medium transition-colors cursor-pointer ${
+                      className={`px-2 py-1.5 rounded-lg border text-caption-2 font-medium transition-colors cursor-pointer ${
                         active
                           ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-100'
                           : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
@@ -1845,7 +1845,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   );
                 })}
               </div>
-              <p className="text-[9.5px] text-slate-400 leading-snug">
+              <p className="text-caption-2 text-slate-400 leading-snug">
                 {activeArScalePreset.description}
               </p>
             </div>
@@ -1853,7 +1853,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             <div className="px-3.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[11px] font-medium text-slate-200">Headset Quality</div>
-                <div className="text-[9.5px] text-slate-400">
+                <div className="text-caption-2 text-slate-400">
                   Smooth hides heavy overlays &amp; caps textures at 2048 px in VR/AR
                 </div>
               </div>
@@ -1862,7 +1862,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   type="button"
                   onClick={() => onUpdateSettings({ headsetQuality: 'smooth' })}
                   aria-pressed={headsetQuality === 'smooth'}
-                  className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-md border text-caption-2 font-medium transition-colors cursor-pointer ${
                     headsetQuality === 'smooth'
                       ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                       : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -1874,7 +1874,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   type="button"
                   onClick={() => onUpdateSettings({ headsetQuality: 'full' })}
                   aria-pressed={headsetQuality === 'full'}
-                  className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-md border text-caption-2 font-medium transition-colors cursor-pointer ${
                     headsetQuality === 'full'
                       ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
                       : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -1890,7 +1890,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <div className="text-[11px] font-medium text-slate-200">
                   Surface Hit-Test Reticle
                 </div>
-                <div className="text-[9.5px] text-slate-400">
+                <div className="text-caption-2 text-slate-400">
                   Tap or pinch detected tabletop/floor planes to anchor system
                 </div>
               </div>
@@ -1898,7 +1898,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 type="button"
                 onClick={() => onToggleSetting('arHitTestPlacement')}
                 aria-pressed={arHitTestPlacement}
-                className={`px-2.5 py-1 rounded-md border text-[10px] font-mono-tabular font-medium shrink-0 transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md border text-caption-2 font-mono-tabular font-medium shrink-0 transition-colors cursor-pointer ${
                   arHitTestPlacement
                     ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
                     : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -1981,7 +1981,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             <h3 className="font-display text-xs font-semibold text-white">
               VR Celestial Office
             </h3>
-            <p className="text-[10px] text-slate-400 truncate">
+            <p className="text-caption-2 text-slate-400 truncate">
               360° high-resolution background environments
             </p>
           </div>
@@ -1991,7 +1991,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               onClick={() => onToggleSetting('vrEnvironmentDesktopPreview')}
               aria-pressed={vrEnvironmentDesktopPreview}
               title="Preview the selected Celestial Office environment in desktop 3D view (always active in VR)"
-              className={`px-2 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2 py-1 rounded-md text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 vrEnvironmentDesktopPreview
                   ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -2048,16 +2048,16 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                           loading="lazy"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[10px] font-mono-tabular text-sky-300/80">
+                        <div className="w-full h-full flex items-center justify-center text-caption-2 font-mono-tabular text-sky-300/80">
                           360° Starfield
                         </div>
                       )}
                       <div className="absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-[#070b14]/90 to-transparent" />
-                      <span className="absolute bottom-1 left-1.5 text-[9px] font-mono-tabular text-slate-300">
+                      <span className="absolute bottom-1 left-1.5 text-caption-2 font-mono-tabular text-slate-300">
                         {preset.category}
                       </span>
                       {isActive && (
-                        <span className="absolute top-1.5 right-1.5 text-[9px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-[#070b14]/85 text-violet-200 border border-violet-400/60">
+                        <span className="absolute top-1.5 right-1.5 text-caption-2 font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-[#070b14]/85 text-violet-200 border border-violet-400/60">
                           Active
                         </span>
                       )}
@@ -2072,7 +2072,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                           {preset.name}
                         </span>
                       </div>
-                      <p className="text-[9.5px] leading-snug text-slate-400 line-clamp-2">
+                      <p className="text-caption-2 leading-snug text-slate-400 line-clamp-2">
                         {preset.description}
                       </p>
                     </div>
@@ -2081,9 +2081,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               })}
             </div>
 
-            <div className="px-3.5 py-2 border-t border-slate-800/80 bg-[#070b14]/70 flex items-center justify-between gap-2 text-[10px] text-slate-400">
+            <div className="px-3.5 py-2 border-t border-slate-800/80 bg-[#070b14]/70 flex items-center justify-between gap-2 text-caption-2 text-slate-400">
               <span>Applied automatically in WebXR VR</span>
-              <span className="font-mono-tabular text-slate-500">Shift+V cycle</span>
+              <span className="font-mono-tabular text-slate-400">Shift+V cycle</span>
             </div>
         </div>
       </DockMenuPanel>
@@ -2182,8 +2182,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           aria-label={dockCollapsed ? 'Show Controls' : 'Hide Controls'}
           className={`hud-touch-target pointer-events-auto flex items-center justify-center gap-1.5 ${
             isPhoneLandscape
-              ? 'min-h-[44px] min-w-[44px] p-0 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200'
-              : 'px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300'
+              ? 'glass-chip min-h-[44px] min-w-[44px] p-0 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200'
+              : 'glass-chip px-3 py-1 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-300'
           } hover:text-white transition-colors cursor-pointer whitespace-nowrap hud-btn-interactive`}
         >
           <ChevronUp
@@ -2207,7 +2207,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         inert={dockCollapsed ? true : undefined}
         className={`${
           dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
-        } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 ${
+        } glass-panel origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 ${
           isPhone ? 'px-2 py-1 space-y-0' : 'px-2.5 sm:px-3.5 py-2 sm:py-2.5 space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll'
         } shadow-2xl hud-shimmer-panel`}
       >
@@ -2411,7 +2411,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               >
                 {Math.round(starGlowIntensity * 100)}%
               </button>
-              <span className="font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap">
+              <span className="font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap">
                 {activeStarGlow.mkCode}
               </span>
             </label>
@@ -2429,7 +2429,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             >
               <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span>Bloom &amp; Flares</span>
-              <span className="hidden lg:inline font-mono-tabular text-[10px] opacity-80">
+              <span className="hidden lg:inline font-mono-tabular text-caption-2 opacity-80">
                 {activeStarOptics.luminosityClass}
               </span>
             </button>
@@ -2531,7 +2531,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             <span>Dynamic Lighting</span>
             <span
               className={`font-mono-tabular ${
-                dynamicLighting ? 'text-amber-300' : 'text-slate-500'
+                dynamicLighting ? 'text-amber-300' : 'text-slate-400'
               }`}
             >
               {dynamicLighting ? 'On' : 'Off'}
@@ -2553,7 +2553,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             <span>Ambient Starlight</span>
             <span
               className={`font-mono-tabular ${
-                ambientLightEnabled ? 'text-cyan-300' : 'text-slate-500'
+                ambientLightEnabled ? 'text-cyan-300' : 'text-slate-400'
               }`}
             >
               {ambientLightEnabled ? 'On' : 'Off'}
@@ -2584,7 +2584,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             <SlidersHorizontal className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
             <span>Fine-Tune</span>
             {isLightingCustomized && (
-              <span className="font-mono-tabular text-[10px] text-amber-300">
+              <span className="font-mono-tabular text-caption-2 text-amber-300">
                 · {Math.round(ambientLightIntensity * 100)}/{Math.round(directionalSunlightIntensity * 100)}
               </span>
             )}
@@ -2640,7 +2640,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             aria-label="Sky background mode"
             className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
           >
-            <span className="px-1 text-[10px] font-medium text-slate-500 whitespace-nowrap select-none">
+            <span className="px-1 text-caption-2 font-medium text-slate-400 whitespace-nowrap select-none">
               Sky:
             </span>
             <button
@@ -2677,7 +2677,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             aria-label="Real stars catalogue density"
             className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
           >
-            <span className="px-1 text-[10px] font-medium text-slate-500 whitespace-nowrap select-none">
+            <span className="px-1 text-caption-2 font-medium text-slate-400 whitespace-nowrap select-none">
               Stars:
             </span>
             <button

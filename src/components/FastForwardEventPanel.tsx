@@ -100,7 +100,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
             <h2 className="font-display text-xs font-semibold text-white truncate">
               Fast Forward to Event
             </h2>
-            <p className="text-[10.5px] text-slate-400 truncate">
+            <p className="text-caption-2 text-slate-400 truncate">
               {systemName} · Smooth orbital time-warp to alignment
             </p>
           </div>
@@ -130,7 +130,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
                 type="button"
                 onClick={() => onChangeCategory(cat.id)}
                 aria-pressed={active}
-                className={`px-2 py-1 rounded-md text-[10.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`px-2 py-1 rounded-md text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
                     : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200 hover:border-slate-700'
@@ -144,7 +144,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
 
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <span className="text-[10.5px] text-slate-400 whitespace-nowrap">Warp Speed</span>
+            <span className="text-caption-2 text-slate-400 whitespace-nowrap">Warp Speed</span>
             <div
               role="group"
               aria-label="Fast forward warp speed"
@@ -157,7 +157,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
                   onClick={() => onChangeWarpSpeed(preset.id)}
                   aria-pressed={warpSpeedId === preset.id}
                   title={preset.label}
-                  className={`px-2 py-0.5 rounded text-[10.5px] font-mono-tabular transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2 py-0.5 rounded text-caption-2 font-mono-tabular transition-colors cursor-pointer whitespace-nowrap ${
                     warpSpeedId === preset.id
                       ? 'bg-cyan-500/25 text-cyan-100'
                       : 'text-slate-400 hover:text-white'
@@ -169,7 +169,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
             </div>
           </div>
 
-          <label className="inline-flex items-center gap-1.5 text-[10.5px] text-slate-300 cursor-pointer select-none whitespace-nowrap">
+          <label className="inline-flex items-center gap-1.5 text-caption-2 text-slate-300 cursor-pointer select-none whitespace-nowrap">
             <input
               type="checkbox"
               checked={autoFocusBody}
@@ -191,7 +191,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
               <div className="text-[11px] font-semibold text-cyan-100 truncate">
                 Fast Forward to {recommendedNext.label}: {recommendedNext.title}
               </div>
-              <div className="text-[10px] font-mono-tabular text-cyan-200/80 truncate mt-0.5">
+              <div className="text-caption-2 font-mono-tabular text-cyan-200/80 truncate mt-0.5">
                 {formatFastForwardCountdown(recommendedNext.simDays - currentSimDays)} ·{' '}
                 {formatEpochDate(recommendedNext.simDays)}
                 {recommendedNext.detail ? ` · ${recommendedNext.detail}` : ''}
@@ -223,19 +223,19 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
                   <span className={`font-medium whitespace-nowrap ${getCategoryAccent(ev.category)}`}>
                     {ev.label}
                   </span>
-                  <span className="text-slate-600" aria-hidden="true">
+                  <span className="text-slate-400" aria-hidden="true">
                     ·
                   </span>
                   <span className="font-medium text-slate-100 truncate">{ev.title}</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular text-slate-400 mt-0.5">
+                <div className="flex items-center gap-1.5 text-caption-2 font-mono-tabular text-slate-400 mt-0.5">
                   <span className="text-slate-300">{formatFastForwardCountdown(deltaDays)}</span>
                   <span aria-hidden="true">·</span>
                   <span>{formatEpochDate(ev.simDays)}</span>
                   {ev.detail && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-slate-500 truncate">{ev.detail}</span>
+                      <span className="text-slate-400 truncate">{ev.detail}</span>
                     </>
                   )}
                 </div>
@@ -246,7 +246,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
                   type="button"
                   onClick={() => onStartFastForward(ev)}
                   title={`Smoothly fast forward to ${ev.label}: ${ev.title}`}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/14 hover:bg-cyan-500/26 text-[10.5px] font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-500/45 bg-cyan-500/14 hover:bg-cyan-500/26 text-caption-2 font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FastForward className="w-3 h-3" aria-hidden="true" />
                   <span>Warp</span>
@@ -299,7 +299,7 @@ export const FastForwardWarpHud: React.FC<FastForwardWarpHudProps> = ({
         <span className="text-[11px] font-semibold text-cyan-200 whitespace-nowrap">
           Fast Forward
         </span>
-        <span className="text-slate-600" aria-hidden="true">
+        <span className="text-slate-400" aria-hidden="true">
           ·
         </span>
         <span className="text-xs font-medium text-white truncate max-w-[170px] sm:max-w-[240px]">
@@ -308,7 +308,7 @@ export const FastForwardWarpHud: React.FC<FastForwardWarpHudProps> = ({
         <span className="font-mono-tabular text-[11px] text-amber-200 whitespace-nowrap">
           {formatFastForwardCountdown(remainingDays)}
         </span>
-        <span className="hidden sm:inline font-mono-tabular text-[10.5px] text-slate-400 whitespace-nowrap">
+        <span className="hidden sm:inline font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap">
           +{formatFastForwardRate(instantaneousRateDaysPerSec)}
         </span>
 
@@ -318,7 +318,7 @@ export const FastForwardWarpHud: React.FC<FastForwardWarpHudProps> = ({
           type="button"
           onClick={onSnapNow}
           title="Snap immediately to event epoch"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-400/50 bg-cyan-500/18 hover:bg-cyan-500/28 text-[10.5px] font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-400/50 bg-cyan-500/18 hover:bg-cyan-500/28 text-caption-2 font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
         >
           <SkipForward className="w-3 h-3" aria-hidden="true" />
           <span>Snap</span>
@@ -327,7 +327,7 @@ export const FastForwardWarpHud: React.FC<FastForwardWarpHudProps> = ({
           type="button"
           onClick={onCancel}
           title="Cancel fast forward"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-500/45 bg-rose-500/14 hover:bg-rose-500/24 text-[10.5px] font-medium text-rose-100 transition-colors cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-500/45 bg-rose-500/14 hover:bg-rose-500/24 text-caption-2 font-medium text-rose-100 transition-colors cursor-pointer whitespace-nowrap"
         >
           <X className="w-3 h-3" aria-hidden="true" />
           <span>Stop</span>

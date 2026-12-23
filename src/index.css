@@ -12,6 +12,20 @@
   }
 }
 
+@theme {
+  /* Apple HIG text scale in rem so labels grow with iOS/iPadOS Dynamic Type */
+  --text-caption-2: 0.6875rem; /* 11px */
+  --text-caption-2--line-height: 1.25;
+  --text-caption: 0.75rem; /* 12px */
+  --text-caption--line-height: 1.33;
+  --text-footnote: 0.8125rem; /* 13px */
+  --text-footnote--line-height: 1.38;
+  --text-subhead: 0.9375rem; /* 15px */
+  --text-subhead--line-height: 1.35;
+  --text-body: 1.0625rem; /* 17px */
+  --text-body--line-height: 1.4;
+}
+
 @layer base {
   :root {
     --font-display: 'Outfit', system-ui, sans-serif;
@@ -19,11 +33,46 @@
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     --hud-top: 128px;
     --hud-bottom: 68px;
+    --glass-alpha: 0.9;
+    --glass-blur: 14px;
+    --glass-text-alpha: 0.92;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root {
+      --glass-alpha: 0.98;
+      --glass-blur: 0px;
+      --glass-text-alpha: 0.98;
+    }
+  }
+
+  @media (max-width: 639px), (max-height: 499px) {
+    :root {
+      --glass-blur: 8px;
+    }
+    :root[data-glass-mode='clear'] {
+      --glass-blur: 6px;
+    }
+    :root[data-glass-mode='solid'] {
+      --glass-blur: 0px;
+    }
   }
 
   @media (min-width: 1420px) {
     :root {
       --hud-top: 94px;
+    }
+  }
+
+  html {
+    font-size: 16px;
+  }
+
+  /* Follow iPhone/iPad Text Size (Dynamic Type), clamped to 100%–135% (16–21.6px) via pre-paint script */
+  @supports (-webkit-touch-callout: none) {
+    html {
+      font: -apple-system-body;
+      font-family: var(--font-sans);
     }
   }
 
@@ -435,6 +484,9 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   --tc-tx: 0px;
   --tc-scale: 1;
   background-color: rgba(10, 15, 28, 0.97);
+  background-color: rgba(10, 15, 28, var(--glass-alpha, 0.9));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
   transform: translate3d(0, 0, 0) scale(1);
   box-shadow:
     0 24px 48px -12px rgba(2, 6, 23, 0.78),
@@ -450,6 +502,9 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   --tc-tx: -4px;
   --tc-scale: 0.99;
   background-color: rgba(10, 15, 28, 0.96);
+  background-color: rgba(10, 15, 28, var(--glass-alpha, 0.9));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
   transform: translate3d(-4px, 0, 0) scale(0.99);
   box-shadow:
     0 10px 24px -8px rgba(2, 6, 23, 0.55),
@@ -1430,9 +1485,67 @@ button.hud-touch-target:active {
   }
 }
 
+/* Shared Liquid Glass surfaces driven by --glass-alpha / --glass-blur / --glass-text-alpha */
+.glass-panel {
+  background-color: rgba(10, 15, 28, var(--glass-alpha, 0.9));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+}
+
+.glass-chip {
+  background-color: rgba(7, 11, 20, var(--glass-text-alpha, 0.92));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+}
+
+.glass-btn {
+  background-color: rgba(15, 23, 42, var(--glass-text-alpha, 0.92));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+}
+
+/* Floating glass-panel text readability scrim in Clear mode */
+:root[data-glass-mode='clear'] .glass-panel-text {
+  background-color: rgba(7, 11, 20, var(--glass-text-alpha, 0.86));
+}
+
+/* Remove GPU backdrop-filter layer completely in Solid mode or reduced transparency */
+:root[data-glass-mode='solid'] .glass-panel,
+:root[data-glass-mode='solid'] .glass-chip,
+:root[data-glass-mode='solid'] .glass-btn,
+:root[data-glass-mode='solid'] .telemetry-card-expanded,
+:root[data-glass-mode='solid'] .telemetry-card-collapsed {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-panel,
+  .glass-chip,
+  .glass-btn,
+  .telemetry-card-expanded,
+  .telemetry-card-collapsed {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Floating 3D scene labels stay readable over the bright Sun or Milky Way */
 .orrery-label-fade {
+  background-color: rgba(7, 11, 20, 0.88);
+  text-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.92),
+    0 0 8px rgba(0, 0, 0, 0.78);
   transition-property: color, background-color, border-color, opacity;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+/* Narrow phone guard (< 360 px): dock menu buttons show icons only with accessible aria-label */
+@media (max-width: 359px) {
+  .dock-bar-label-narrow-hide {
+    display: none !important;
+  }
+}
+
 

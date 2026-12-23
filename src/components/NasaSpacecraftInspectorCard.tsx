@@ -114,7 +114,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
             <Navigation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Chase view</span>
           </span>
-          <span className="text-[10px] font-semibold uppercase tracking-wide">
+          <span className="text-caption-2 font-semibold uppercase tracking-wide">
             {chaseViewEnabled ? 'On' : 'Off'}
           </span>
         </button>
@@ -192,7 +192,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
               <h2 className="font-display text-xs font-semibold text-white leading-snug">
                 {card.title}
               </h2>
-              <p className="text-[10.5px] text-sky-300/90 truncate">{card.subtitle}</p>
+              <p className="text-caption-2 text-sky-300/90 truncate">{card.subtitle}</p>
             </div>
           </div>
           <button
@@ -213,7 +213,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
           data-testid="craft-card-time-slow-notice"
           className="flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-amber-400/35 bg-amber-500/12 text-amber-100 shrink-0"
         >
-          <span className="text-[10.5px] font-medium leading-tight truncate min-w-0">
+          <span className="text-caption-2 font-medium leading-tight truncate min-w-0">
             {timeSlowedNotice}
           </span>
           {onRestoreSpeed && (
@@ -221,7 +221,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
               type="button"
               onClick={onRestoreSpeed}
               data-testid="craft-card-restore-speed"
-              className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 rounded border border-amber-300/60 bg-amber-500/20 hover:bg-amber-500/35 text-[10.5px] font-semibold text-amber-50 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
+              className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 rounded border border-amber-300/60 bg-amber-500/20 hover:bg-amber-500/35 text-caption-2 font-semibold text-amber-50 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
             >
               <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span>Restore speed</span>
@@ -238,20 +238,20 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
       >
         {/* 2. What it does */}
         <div className="space-y-1">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
             {card.summaryLabel ?? 'What it does'}
           </div>
           <p className="text-[11.5px] text-slate-100 leading-relaxed">{card.summary}</p>
         </div>
 
         {/* 3. Fact grid (Operator, Launched, Where it is, Size) */}
-        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-[10.5px]">
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-caption-2">
           {card.facts.map((fact) => (
             <div
               key={fact.label}
               className="rounded-md bg-[#060a14] border border-slate-800/80 px-2 py-1.5 min-w-0"
             >
-              <div className="text-[9.5px] uppercase tracking-wide text-slate-400">
+              <div className="text-caption-2 uppercase tracking-wide text-slate-400">
                 {fact.label}
               </div>
               <div className="text-slate-100 leading-snug mt-0.5 break-words">{fact.value}</div>
@@ -265,7 +265,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         {/* 4. Instruments */}
         {instrumentsSection && instrumentsSection.items.length > 0 && (
           <div className="space-y-1 pt-2 border-t border-slate-800/80">
-            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+            <div className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
               {instrumentsSection.heading}
             </div>
             <ul className="space-y-0.5 text-[11px] text-slate-200 list-disc pl-4">
@@ -281,7 +281,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         {/* 5. Key discoveries */}
         {discoveriesSection && discoveriesSection.items.length > 0 && (
           <div className="space-y-1 pt-2 border-t border-slate-800/80">
-            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+            <div className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
               {discoveriesSection.heading}
             </div>
             <ul className="space-y-1 text-[11px] text-slate-200 list-disc pl-4">
@@ -297,10 +297,10 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         {/* Preserve Roman's detailed mission facts / summary notes when present */}
         {asset.missionFacts && asset.missionFacts.length > 0 && (
           <div className="space-y-1 pt-2 border-t border-slate-800/80">
-            <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+            <div className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
               Mission Timeline & Notes
             </div>
-            <ul className="space-y-1 text-[10.5px] text-slate-300 list-disc pl-4">
+            <ul className="space-y-1 text-caption-2 text-slate-300 list-disc pl-4">
               {asset.missionFacts.map((fact, idx) => (
                 <li key={idx} className="leading-snug">
                   {fact}
@@ -313,17 +313,17 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         {/* 6. Status */}
         <div className="pt-2 border-t border-slate-800/80 space-y-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+            <span className="text-caption-2 font-medium uppercase tracking-wider text-slate-400">
               Status
             </span>
             <span
-              className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${statusBadgeClass}`}
+              className={`px-2 py-0.5 rounded border text-caption-2 font-semibold ${statusBadgeClass}`}
             >
               {card.statusLabel}
             </span>
           </div>
           {card.statusText && (
-            <p className="text-[10.5px] text-slate-300 leading-snug">{card.statusText}</p>
+            <p className="text-caption-2 text-slate-300 leading-snug">{card.statusText}</p>
           )}
         </div>
 
@@ -331,11 +331,11 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         {!inSheet && actionsBlock}
 
         {/* 7. Model credit and Sources */}
-        <div className="pt-2 border-t border-slate-800/80 space-y-0.5 text-[10px] text-slate-400">
+        <div className="pt-2 border-t border-slate-800/80 space-y-0.5 text-caption-2 text-slate-400">
           {card.footerCredit && <div>{card.footerCredit}</div>}
           {card.sources && card.sources.length > 0 && (
             <div>
-              <span className="text-slate-500">Sources: </span>
+              <span className="text-slate-400">Sources: </span>
               {card.sources.join(', ')}
             </div>
           )}

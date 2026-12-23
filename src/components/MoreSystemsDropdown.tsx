@@ -414,7 +414,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
     >
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800/90 bg-[#070b14]">
         <span className="text-[11px] font-medium text-slate-300">Exoplanet &amp; Archive Systems</span>
-        <span className="font-mono-tabular text-[10px] text-slate-400">
+        <span className="font-mono-tabular text-caption-2 text-slate-400">
           {systems.length} {systems.length === 1 ? 'system' : 'systems'}
         </span>
       </div>
@@ -429,7 +429,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
             aria-label="Additional navigation views"
             className="mb-1.5 pb-1.5 border-b border-slate-800/90 space-y-0.5"
           >
-            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="px-2.5 py-1 text-caption-2 font-semibold uppercase tracking-wider text-slate-400">
               Views &amp; Navigation
             </div>
             {overflowActions.map((item) => (
@@ -456,7 +456,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   {item.badge && (
-                    <span className="font-mono-tabular text-[10px] text-slate-400">
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">
                       {item.badge}
                     </span>
                   )}
@@ -503,12 +503,12 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-xs font-medium truncate">{sys.shortLabel}</span>
                     {importedSystemIds?.has(sys.id) && (
-                      <span className="font-mono-tabular text-[9px] uppercase tracking-wider px-1 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-300 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 uppercase tracking-wider px-1 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-300 shrink-0">
                         Archive
                       </span>
                     )}
                   </div>
-                  <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                  <div className="text-caption-2 text-slate-400 truncate mt-0.5">
                     {sys.star.spectralOrClass}
                   </div>
                 </div>
@@ -516,8 +516,8 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   {discoveryMode && (
                     <span
-                      className={`font-mono-tabular text-[10px] ${
-                        hasMatches ? 'text-emerald-300' : 'text-slate-500'
+                      className={`font-mono-tabular text-caption-2 ${
+                        hasMatches ? 'text-emerald-300' : 'text-slate-400'
                       }`}
                     >
                       · {matchCount}
@@ -581,14 +581,14 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
         </span>
         {!triggerLabelOverride && isActiveInMenu && activeSpectralCode ? (
           <span
-            className={`font-mono-tabular text-[10px] font-normal ${
+            className={`font-mono-tabular text-caption-2 font-normal ${
               isActiveInMenu ? 'text-cyan-300/90' : activeSpectralClass
             }`}
           >
             {activeSpectralCode}
           </span>
         ) : !triggerLabelOverride && hasSearchFilter ? (
-          <span className="font-mono-tabular text-[10px] text-cyan-300">{systems.length}</span>
+          <span className="font-mono-tabular text-caption-2 text-cyan-300">{systems.length}</span>
         ) : null}
         <ChevronDown
           className={`w-3 h-3 shrink-0 transition-transform ${

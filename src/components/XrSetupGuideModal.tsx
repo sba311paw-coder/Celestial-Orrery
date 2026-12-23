@@ -365,7 +365,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
         >
           <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-slate-300">
             <span>
-              <span className="text-slate-500">Environment: </span>
+              <span className="text-slate-400">Environment: </span>
               <span className="font-medium text-slate-100">
                 {getXrPlatformLabel(webXrStatus.platform)}
               </span>
@@ -388,7 +388,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
 
           <div className="flex items-center gap-4 font-mono-tabular text-[11px]">
             <span>
-              <span className="text-slate-500">VR: </span>
+              <span className="text-slate-400">VR: </span>
               <span
                 className={
                   webXrStatus.support === 'supported'
@@ -400,7 +400,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
               </span>
             </span>
             <span>
-              <span className="text-slate-500">AR: </span>
+              <span className="text-slate-400">AR: </span>
               <span
                 className={
                   webXrStatus.arSupport === 'supported'
@@ -412,7 +412,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
               </span>
             </span>
             <span>
-              <span className="text-slate-500">Quick Look: </span>
+              <span className="text-slate-400">Quick Look: </span>
               <span className="text-cyan-300 font-medium">.USDZ Ready</span>
             </span>
           </div>

@@ -339,13 +339,13 @@ export const LagrangePotentialSparklineOverlay: React.FC<
             <h2 className="font-display text-xs @xs:text-[13px] font-semibold text-white truncate leading-tight">
               L1–L5 Potential History
             </h2>
-            <p className="font-mono-tabular text-[10px] text-slate-400 truncate leading-tight mt-0.5">
+            <p className="font-mono-tabular text-caption-2 text-slate-400 truncate leading-tight mt-0.5">
               <span>Last {history.orbitSpan} orbits</span>
-              <span className="mx-1 text-slate-600" aria-hidden="true">
+              <span className="mx-1 text-slate-400" aria-hidden="true">
                 ·
               </span>
               <span>{history.targetPlanetName}</span>
-              <span className="mx-1 text-slate-600" aria-hidden="true">
+              <span className="mx-1 text-slate-400" aria-hidden="true">
                 ·
               </span>
               <span>{history.perturberCount} perturbers</span>
@@ -409,7 +409,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
             <div
               role="group"
               aria-label="Potential signal component"
-              className="flex items-center rounded-md border border-slate-800 bg-slate-950/90 p-0.5 text-[10px] shrink-0"
+              className="flex items-center rounded-md border border-slate-800 bg-slate-950/90 p-0.5 text-caption-2 shrink-0"
             >
               <button
                 type="button"
@@ -419,7 +419,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                 title="Isolate N-body planetary conjunction perturbations across 100 orbits"
                 className={`px-2 py-0.5 rounded transition-colors whitespace-nowrap ${
                   history.perturberCount === 0
-                    ? 'text-slate-600 cursor-not-allowed'
+                    ? 'text-slate-400 cursor-not-allowed'
                     : effectiveSignalMode === 'nbody'
                       ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/45 cursor-pointer'
                       : 'text-slate-400 border border-transparent hover:text-slate-200 cursor-pointer'
@@ -517,7 +517,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                         </span>
                       ) : (
                         <span
-                          className="text-[9px]"
+                          className="text-caption-2"
                           style={{ color: series.isStable ? '#34d399' : '#94a3b8' }}
                           title={series.stabilityLabel}
                         >
@@ -526,10 +526,10 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                       )}
                     </div>
                     <div
-                      className={`font-mono-tabular text-[9px] mt-0.5 truncate ${
+                      className={`font-mono-tabular text-caption-2 mt-0.5 truncate ${
                         liveCrossing
                           ? 'text-cyan-300 font-semibold lagrange-crossing-banner-enter'
-                          : 'text-slate-500'
+                          : 'text-slate-400'
                       }`}
                     >
                       {liveCrossing
@@ -618,12 +618,12 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                   {/* Right: Instantaneous Perturbation & Potential Readout */}
                   <div className="text-right font-mono-tabular leading-tight">
                     <div
-                      className="text-[10px] font-semibold"
+                      className="text-caption-2 font-semibold"
                       style={{ color: isSelected ? series.color : '#e2e8f0' }}
                     >
                       {formatPotentialShiftPpm(deltaPpm)}
                     </div>
-                    <div className="text-[9px] text-slate-400 mt-0.5">
+                    <div className="text-caption-2 text-slate-400 mt-0.5">
                       U {sample.totalPotential.toFixed(4)}
                     </div>
                   </div>
@@ -633,15 +633,15 @@ export const LagrangePotentialSparklineOverlay: React.FC<
 
             {/* Shared 100-Orbit Horizontal Time Axis */}
             <div className="grid grid-cols-[54px_1fr_64px] items-center gap-2 px-1.5 pt-0.5">
-              <span className="text-[9px] font-mono-tabular text-slate-500">Orbits</span>
-              <div className="flex items-center justify-between font-mono-tabular text-[9px] text-slate-500">
+              <span className="text-caption-2 font-mono-tabular text-slate-400">Orbits</span>
+              <div className="flex items-center justify-between font-mono-tabular text-caption-2 text-slate-400">
                 <span>−{history.orbitSpan}</span>
                 <span>−{Math.round(history.orbitSpan * 0.75)}</span>
                 <span>−{Math.round(history.orbitSpan * 0.5)}</span>
                 <span>−{Math.round(history.orbitSpan * 0.25)}</span>
                 <span className="text-slate-300">Now</span>
               </div>
-              <span className="text-right text-[9px] font-mono-tabular text-slate-500">
+              <span className="text-right text-caption-2 font-mono-tabular text-slate-400">
                 Click to seek
               </span>
             </div>
@@ -808,7 +808,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                   x={5}
                   y={11}
                   fill="#94a3b8"
-                  fontSize={8}
+                  fontSize={11}
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 >
                   {selectedPointId}
@@ -822,12 +822,12 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                 <span className="font-mono-tabular font-semibold text-white whitespace-nowrap">
                   {formatOrbitOffset(activeSnapshot.orbitOffset)}
                 </span>
-                <span className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <span className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   {activeSnapshot.orbitalPhaseLabel} · {activeSnapshot.targetRadiusAU.toFixed(3)} AU
                 </span>
               </div>
 
-              <div className="font-mono-tabular text-[10px] text-slate-300 space-y-0.5">
+              <div className="font-mono-tabular text-caption-2 text-slate-300 space-y-0.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-400">
                     {selectedPointId} Shift ({effectiveSignalMode === 'nbody' ? 'N-Body' : 'Total'})
@@ -881,7 +881,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                   type="button"
                   onClick={handleSeekPeakDip}
                   title={`Jump 3D simulation to the strongest ${selectedPointId} stability perturbation in the last ${history.orbitSpan} orbits`}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Crosshair className="w-3 h-3" aria-hidden="true" />
                   <span>Seek Peak Dip</span>
@@ -892,7 +892,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                     type="button"
                     onClick={handleReturnLive}
                     title="Return simulation clock to live epoch before inspection"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-medium text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-caption-2 font-medium text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
                     <span>Return Live</span>
@@ -902,7 +902,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                     type="button"
                     onClick={onEnableLagrangePoints}
                     title="Display 3D L1–L5 markers in the orrery"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-caption-2 font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <span>Show 3D L1–L5</span>
                   </button>
@@ -911,7 +911,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
                     type="button"
                     onClick={() => onOpenPotentialSurface(selectedPointId)}
                     title={`Open D3 3D potential well surface for ${selectedPointId}`}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-caption-2 font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Mountain className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                     <span>Well Surface</span>

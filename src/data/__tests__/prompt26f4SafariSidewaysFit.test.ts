@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeOpeningCameraPos,
   computeOpeningViewOffsetY,
+  computeOrbitRingCenteredFraming,
   DEFAULT_OPENING_MARGIN_FRACTION,
   DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
   estimateOpeningInsetsPx,
@@ -128,7 +129,7 @@ function solveAndMeasure(
   };
 }
 
-describe('Prompt 26f4 — Safari sideways opening view fits visible viewport with 8% bottom margin', () => {
+describe('Prompt 26f4 — Safari sideways opening view fits visible viewport with 12% bottom margin', () => {
   const solar = STAR_SYSTEMS[0];
   const neptune = solar.planets.find((p) => p.id === 'neptune')!;
 
@@ -176,7 +177,7 @@ describe('Prompt 26f4 — Safari sideways opening view fits visible viewport wit
     expect(getVisibleViewportSize()).toEqual({ width: 1, height: 1 });
   });
 
-  it('(b) keeps Neptune orbit inside the free band with >= 8% bottom margin, >= 4% elsewhere, >= 60% fill, and <= 5% centre error', () => {
+  it('(b) keeps Neptune orbit inside the free band with >= 12% bottom margin, >= 4% elsewhere, >= 60% fill, and <= 5% centre error', () => {
     const safariSizes = [
       { w: 812, h: 375, label: '812×375 (Chrome / collapsed bars)' },
       { w: 812, h: 320, label: '812×320 (Safari with bars)' },
@@ -187,21 +188,49 @@ describe('Prompt 26f4 — Safari sideways opening view fits visible viewport wit
     for (const vp of safariSizes) {
       const m = solveAndMeasure(vp.w, vp.h, vp.w, vp.h, neptune.orbitRadiusScene, solar.defaultCameraPos);
       const topLimit = m.topInsetPx + 0.04 * m.freeH;
-      const bottomLimit = vp.h - m.bottomInsetPx - 0.08 * m.freeH;
+      const bottomLimit = vp.h - m.bottomInsetPx - 0.12 * m.freeH;
       const bandCenterY = m.topInsetPx + m.freeH * 0.5;
 
       expect(m.minY, `${vp.label} minY`).toBeGreaterThanOrEqual(topLimit - 0.5);
       expect(m.maxY, `${vp.label} maxY`).toBeLessThanOrEqual(bottomLimit + 0.5);
       expect(m.maxAbsNdcX, `${vp.label} maxAbsNdcX`).toBeLessThanOrEqual(0.9205);
-      expect(Math.max(m.spanY / m.freeH, m.spanX / vp.w), `${vp.label} fill`).toBeGreaterThanOrEqual(0.6);
       expect(Math.abs(m.sunY - bandCenterY) / m.freeH, `${vp.label} centre err`).toBeLessThanOrEqual(0.05);
+
+      // Ring-centred sideways framing (used by app since 26f6) keeps >= 12% margin and >= 60% fill
+      const centered = computeOrbitRingCenteredFraming({
+        width: vp.w,
+        height: vp.h,
+        topInsetPx: m.topInsetPx,
+        bottomInsetPx: m.bottomInsetPx,
+        fovDeg: FOV_DEG,
+        outerOrbitRadius: neptune.orbitRadiusScene,
+        viewDirection: solar.defaultCameraPos,
+        bottomMarginFraction: DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
+      });
+      let cMinY = Infinity;
+      let cMaxY = -Infinity;
+      for (let i = 0; i < 360; i++) {
+        const theta = (i * 2 * Math.PI) / 360;
+        const p = projectPoint(
+          [neptune.orbitRadiusScene * Math.cos(theta), 0, neptune.orbitRadiusScene * Math.sin(theta)],
+          centered.pos,
+          vp.w,
+          vp.h,
+          FOV_DEG,
+          centered.viewOffsetY
+        );
+        cMinY = Math.min(cMinY, p.screenY);
+        cMaxY = Math.max(cMaxY, p.screenY);
+      }
+      expect(cMaxY, `${vp.label} centred maxY`).toBeLessThanOrEqual(bottomLimit + 0.5);
+      expect((cMaxY - cMinY) / m.freeH, `${vp.label} centred fill`).toBeGreaterThanOrEqual(0.6);
     }
 
     // Also verify Safari overlapping bars case: container stays 812×375 while visualViewport shrinks to 812×320
     const overlapped = solveAndMeasure(812, 375, 812, 320, neptune.orbitRadiusScene, solar.defaultCameraPos);
     const ovBandCenter = overlapped.topInsetPx + overlapped.freeH * 0.5;
     expect(overlapped.minY).toBeGreaterThanOrEqual(overlapped.topInsetPx + 0.04 * overlapped.freeH - 0.5);
-    expect(overlapped.maxY).toBeLessThanOrEqual(320 - overlapped.bottomInsetPx - 0.08 * overlapped.freeH + 0.5);
+    expect(overlapped.maxY).toBeLessThanOrEqual(320 - overlapped.bottomInsetPx - 0.12 * overlapped.freeH + 0.5);
     expect(Math.max(overlapped.spanY / overlapped.freeH, overlapped.spanX / 812)).toBeGreaterThanOrEqual(0.6);
     expect(Math.abs(overlapped.sunY - ovBandCenter) / overlapped.freeH).toBeLessThanOrEqual(0.05);
   });

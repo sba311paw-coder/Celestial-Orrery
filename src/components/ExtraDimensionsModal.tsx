@@ -92,10 +92,10 @@ const PhysicsSchematicSvg: React.FC<{ kind: PhysicsSchematicKind }> = ({ kind })
         {/* Central Mass Well */}
         <circle cx="160" cy="78" r="14" fill="rgba(16, 185, 129, 0.18)" stroke="#34d399" strokeWidth="1.5" />
         <circle cx="160" cy="78" r="4.5" fill="#34d399" />
-        <text x="16" y="18" fill="#94a3b8" fontSize="9.5" fontFamily="monospace">
+        <text x="16" y="18" fill="#94a3b8" fontSize="11" fontFamily="monospace">
           4D SPACETIME · g_μν CURVATURE
         </text>
-        <text x="16" y="148" fill="#34d399" fontSize="9" fontFamily="monospace">
+        <text x="16" y="148" fill="#34d399" fontSize="11" fontFamily="monospace">
           ● EMPIRICALLY CONFIRMED (GR + LIGO GW170817)
         </text>
       </svg>
@@ -141,16 +141,16 @@ const PhysicsSchematicSvg: React.FC<{ kind: PhysicsSchematicKind }> = ({ kind })
           strokeDasharray="3 2"
           className="hud-svg-drift"
         />
-        <text x="16" y="18" fill="#94a3b8" fontSize="9.5" fontFamily="monospace">
+        <text x="16" y="18" fill="#94a3b8" fontSize="11" fontFamily="monospace">
           10D / 11D BRANE-BULK SCHEMATIC (THEORETICAL)
         </text>
-        <text x="86" y="128" fill="#fbbf24" fontSize="8.5" fontFamily="monospace">
+        <text x="86" y="128" fill="#fbbf24" fontSize="11" fontFamily="monospace">
           OPEN STRING (GAUGE)
         </text>
-        <text x="190" y="28" fill="#38bdf8" fontSize="8.5" fontFamily="monospace">
+        <text x="190" y="28" fill="#38bdf8" fontSize="11" fontFamily="monospace">
           CLOSED LOOP (GRAVITON)
         </text>
-        <text x="16" y="148" fill="#f59e0b" fontSize="9" fontFamily="monospace">
+        <text x="16" y="148" fill="#f59e0b" fontSize="11" fontFamily="monospace">
           ▲ UNVERIFIED THEORY · NO DIRECT DETECTION
         </text>
       </svg>
@@ -202,10 +202,10 @@ const PhysicsSchematicSvg: React.FC<{ kind: PhysicsSchematicKind }> = ({ kind })
             />
           </g>
         ))}
-        <text x="16" y="18" fill="#94a3b8" fontSize="9.5" fontFamily="monospace">
+        <text x="16" y="18" fill="#94a3b8" fontSize="11" fontFamily="monospace">
           6D CALABI–YAU COMPACTIFICATION (CONCEPTUAL)
         </text>
-        <text x="16" y="148" fill="#f59e0b" fontSize="9" fontFamily="monospace">
+        <text x="16" y="148" fill="#f59e0b" fontSize="11" fontFamily="monospace">
           ▲ CURLED AT ~10⁻³⁴ m · UNTESTED BY COLLIDERS
         </text>
       </svg>
@@ -234,16 +234,16 @@ const PhysicsSchematicSvg: React.FC<{ kind: PhysicsSchematicKind }> = ({ kind })
       <path d="M 119 100 Q 160 86 201 100" fill="none" stroke="rgba(6, 182, 212, 0.5)" strokeWidth="1" />
       <path d="M 140 39 Q 154 80 140 121" fill="none" stroke="rgba(6, 182, 212, 0.5)" strokeWidth="1" />
       <path d="M 180 39 Q 166 80 180 121" fill="none" stroke="rgba(6, 182, 212, 0.5)" strokeWidth="1" />
-      <text x="16" y="18" fill="#94a3b8" fontSize="9.5" fontFamily="monospace">
+      <text x="16" y="18" fill="#94a3b8" fontSize="11" fontFamily="monospace">
         AdS/CFT HOLOGRAPHIC DUALITY ((d+1)D ↔ dD)
       </text>
-      <text x="218" y="68" fill="#38bdf8" fontSize="8.5" fontFamily="monospace">
+      <text x="218" y="68" fill="#38bdf8" fontSize="11" fontFamily="monospace">
         dD BOUNDARY QFT
       </text>
-      <text x="218" y="88" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">
+      <text x="218" y="88" fill="#94a3b8" fontSize="11" fontFamily="monospace">
         (d+1)D AdS BULK
       </text>
-      <text x="16" y="148" fill="#38bdf8" fontSize="9" fontFamily="monospace">
+      <text x="16" y="148" fill="#38bdf8" fontSize="11" fontFamily="monospace">
         ◇ VALIDATED MATH TOOL · REAL COSMOS IS dS, NOT AdS
       </text>
     </svg>
@@ -444,7 +444,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
                   </h3>
                   <div className="grid grid-cols-3 gap-3 pt-2">
                     <div className="border border-slate-800 bg-[#070b14] rounded-lg px-3 py-2">
-                      <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400">
+                      <div className="text-caption-2 font-mono-tabular uppercase tracking-wider text-slate-400">
                         Length Scale
                       </div>
                       <div className="font-mono-tabular text-xs sm:text-sm font-semibold text-cyan-200 mt-0.5">
@@ -452,7 +452,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
                       </div>
                     </div>
                     <div className="border border-slate-800 bg-[#070b14] rounded-lg px-3 py-2">
-                      <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400">
+                      <div className="text-caption-2 font-mono-tabular uppercase tracking-wider text-slate-400">
                         Energy Regime
                       </div>
                       <div className="font-mono-tabular text-xs sm:text-sm font-semibold text-slate-100 mt-0.5">
@@ -460,7 +460,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
                       </div>
                     </div>
                     <div className="border border-slate-800 bg-[#070b14] rounded-lg px-3 py-2">
-                      <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400">
+                      <div className="text-caption-2 font-mono-tabular uppercase tracking-wider text-slate-400">
                         Dimensions
                       </div>
                       <div className="font-mono-tabular text-xs sm:text-sm font-semibold text-slate-100 mt-0.5">
@@ -516,7 +516,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                       <div className="text-slate-300">
-                        <span className="text-slate-500 font-mono-tabular uppercase text-[10px]">
+                        <span className="text-slate-400 font-mono-tabular uppercase text-caption-2">
                           Probed Scale:{' '}
                         </span>
                         <span className="font-mono-tabular text-cyan-200">
@@ -524,7 +524,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
                         </span>
                       </div>
                       <div className="text-slate-300">
-                        <span className="text-slate-500 font-mono-tabular uppercase text-[10px]">
+                        <span className="text-slate-400 font-mono-tabular uppercase text-caption-2">
                           Models Tested:{' '}
                         </span>
                         <span>{record.targetModels}</span>
@@ -594,7 +594,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
                     <span className={`font-medium ${getStatusTextClass(activeFramework.status)}`}>
                       {getStatusGlyph(activeFramework.status)} {activeFramework.statusLabel}
                     </span>
-                    <span className="text-slate-600" aria-hidden="true">
+                    <span className="text-slate-400" aria-hidden="true">
                       ·
                     </span>
                     <span className="font-mono-tabular text-slate-300">

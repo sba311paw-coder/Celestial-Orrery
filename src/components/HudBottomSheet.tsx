@@ -269,7 +269,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
                 key={chip.id}
                 type="button"
                 onClick={chip.onSelect}
-                className="hud-panel-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700/90 bg-[#0a0f1c]/98 hover:border-cyan-400/65 text-[11px] font-medium text-slate-100 shadow-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="glass-chip hud-panel-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700/90 bg-[#0a0f1c]/98 hover:border-cyan-400/65 text-[11px] font-medium text-slate-100 shadow-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span
                   aria-hidden="true"
@@ -290,7 +290,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             height: `${heights.full}px`,
             maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%',
           }}
-          className="@container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
+          className="glass-panel @container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
         >
           {/* Drag Handle & 1-line Title Bar */}
           <div

@@ -8,7 +8,19 @@ import {
   showBootRecoveryErrorScreen,
 } from './utils/bootRecovery.ts';
 import {registerServiceWorker} from './utils/registerServiceWorker.ts';
+import {applyGlassModeToRoot, getInitialGlassMode} from './data/glassSetting.ts';
 import './index.css';
+
+applyGlassModeToRoot(getInitialGlassMode());
+if (typeof window !== 'undefined') {
+  const syncGlass = () => applyGlassModeToRoot(getInitialGlassMode());
+  window.addEventListener('resize', syncGlass);
+  try {
+    window.matchMedia?.('(prefers-reduced-transparency: reduce)')?.addEventListener?.('change', syncGlass);
+  } catch {
+    // Ignore unsupported listener API
+  }
+}
 
 initBootLoader();
 installBootWatchdog({

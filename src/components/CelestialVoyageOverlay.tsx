@@ -240,7 +240,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
         <div className="px-4 py-3 border-b border-slate-800/90 bg-[#060a13] space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-slate-300">Share Voyage Deep Link</span>
-            <div className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5 text-[10px]">
+            <div className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5 text-caption-2">
               <button
                 type="button"
                 onClick={() => setShareScope('stop')}
@@ -385,7 +385,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
                     ? 'bg-cyan-500/15 text-cyan-200'
                     : isCompletedChapter
                       ? 'text-slate-300 hover:bg-slate-800/60'
-                      : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/60'
+                      : 'text-slate-400 hover:text-slate-300 hover:bg-slate-800/60'
                 }`}
               >
                 <div
@@ -397,7 +397,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
                         : 'bg-slate-800'
                   }`}
                 />
-                <div className="text-[10px] font-medium truncate">{chapter.shortLabel}</div>
+                <div className="text-caption-2 font-medium truncate">{chapter.shortLabel}</div>
               </button>
             );
           })}
@@ -428,7 +428,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
         <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
           {stop.metrics.map((metric) => (
             <div key={metric.label} className="min-w-0">
-              <div className="text-[10px] text-slate-400 truncate">{metric.label}</div>
+              <div className="text-caption-2 text-slate-400 truncate">{metric.label}</div>
               <div className="font-mono-tabular text-xs font-semibold text-slate-100 mt-0.5 truncate">
                 {metric.value}
               </div>
@@ -469,7 +469,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
             disabled={isFirst}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               isFirst
-                ? 'border-slate-800/70 text-slate-600 cursor-not-allowed'
+                ? 'border-slate-800/70 text-slate-400 cursor-not-allowed'
                 : 'border-slate-700/90 bg-slate-900/80 text-slate-200 hover:text-white hover:border-slate-600 cursor-pointer'
             }`}
           >
@@ -506,7 +506,7 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
             disabled={isLast}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               isLast
-                ? 'border-slate-800/70 text-slate-600 cursor-not-allowed'
+                ? 'border-slate-800/70 text-slate-400 cursor-not-allowed'
                 : 'border-slate-700/90 bg-slate-900/80 text-slate-200 hover:text-white hover:border-slate-600 cursor-pointer'
             }`}
           >
@@ -559,17 +559,17 @@ export const CelestialVoyageOverlay: React.FC<CelestialVoyageOverlayProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono-tabular text-[11px] text-slate-500 w-4 shrink-0">
+                  <span className="font-mono-tabular text-[11px] text-slate-400 w-4 shrink-0">
                     {String(item.order).padStart(2, '0')}
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium truncate">{item.title}</div>
-                    <div className="text-[10px] text-slate-400 truncate">
+                    <div className="text-caption-2 text-slate-400 truncate">
                       {item.chapterLabel}
                     </div>
                   </div>
                 </div>
-                <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                   {item.distanceFromEarthLabel}
                 </span>
               </button>

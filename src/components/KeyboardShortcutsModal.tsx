@@ -160,7 +160,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
                     <span className="flex items-center gap-1 shrink-0">
                       {item.keys.map((k, idx) =>
                         k === '–' ? (
-                          <span key={`${k}-${idx}`} className="text-slate-500 text-[11px]">
+                          <span key={`${k}-${idx}`} className="text-slate-400 text-[11px]">
                             –
                           </span>
                         ) : (

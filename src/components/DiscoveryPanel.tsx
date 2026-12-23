@@ -175,7 +175,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
             >
               <History className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span>Recent</span>
-              <span className="font-mono-tabular text-[10px] text-cyan-300/90">
+              <span className="font-mono-tabular text-caption-2 text-cyan-300/90">
                 {recentSearches.length}
               </span>
             </button>
@@ -227,7 +227,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                   <span className="text-[11px] font-semibold text-slate-200 truncate">
                     Recent
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500 shrink-0">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                     {recentSearches.length}/{MAX_RECENT_SEARCHES}
                   </span>
                 </div>
@@ -237,7 +237,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                     onClick={onClearRecentSearches}
                     title="Clear recent history"
                     aria-label="Clear recent history"
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-rose-300 hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-caption-2 text-slate-400 hover:text-rose-300 hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
                     <span>Clear</span>
@@ -252,7 +252,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                       className="w-4 h-4 text-slate-500 mx-auto"
                       aria-hidden="true"
                     />
-                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                    <p className="text-caption-2 text-slate-400 leading-relaxed">
                       Focus any exoplanet or star system to quickly revisit your last{' '}
                       {MAX_RECENT_SEARCHES} targets here.
                     </p>
@@ -293,7 +293,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                                 {entry.label}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between gap-1 mt-1 text-[9.5px] font-mono-tabular">
+                            <div className="flex items-center justify-between gap-1 mt-1 text-caption-2 font-mono-tabular">
                               <span
                                 className={`truncate ${
                                   entry.kind === 'system'
@@ -307,11 +307,11 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                                     ? `ESI ${entry.esi.toFixed(2)}`
                                     : 'PLANET'}
                               </span>
-                              <span className="text-slate-500 shrink-0">
+                              <span className="text-slate-400 shrink-0">
                                 {formatRelativeVisitTime(entry.visitedAt)}
                               </span>
                             </div>
-                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                            <div className="text-caption-2 text-slate-400 truncate mt-0.5">
                               {entry.subtitle}
                             </div>
                           </button>
@@ -323,7 +323,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                             }}
                             title={`Remove ${entry.label} from recent history`}
                             aria-label={`Remove ${entry.label} from recent history`}
-                            className="absolute top-1.5 right-1 p-0.5 rounded text-slate-500 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-300 hover:bg-slate-800/80 transition-opacity cursor-pointer"
+                            className="absolute top-1.5 right-1 p-0.5 rounded text-slate-400 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 hover:text-rose-300 hover:bg-slate-800/80 transition-opacity cursor-pointer"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -442,7 +442,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span>Host Systems</span>
-                <span className="font-mono-tabular text-[10px] text-slate-500">
+                <span className="font-mono-tabular text-caption-2 text-slate-400">
                   HZ matches highlighted
                 </span>
               </div>
@@ -467,13 +467,13 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                             : 'bg-cyan-500/18 border-cyan-400/55 text-cyan-200'
                           : hasMatches
                             ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/18'
-                            : 'bg-slate-900/50 border-slate-800/80 text-slate-500 opacity-55 hover:opacity-90 hover:text-slate-300'
+                            : 'bg-slate-900/50 border-slate-800/80 text-slate-400 opacity-55 hover:opacity-90 hover:text-slate-300'
                       }`}
                     >
                       <span>{summary.system.shortLabel}</span>
                       <span
-                        className={`font-mono-tabular text-[10px] ${
-                          hasMatches ? 'text-emerald-300' : 'text-slate-500'
+                        className={`font-mono-tabular text-caption-2 ${
+                          hasMatches ? 'text-emerald-300' : 'text-slate-400'
                         }`}
                       >
                         {summary.matchingCount}
@@ -489,7 +489,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
           <div className="p-3.5 space-y-2">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span>Ranked Habitable Candidates</span>
-              <span className="font-mono-tabular text-[10px] text-slate-500">
+              <span className="font-mono-tabular text-caption-2 text-slate-400">
                 Sorted by ESI
               </span>
             </div>
@@ -553,7 +553,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2 mt-1 text-[10px] font-mono-tabular text-slate-400">
+                      <div className="flex items-center gap-2 mt-1 text-caption-2 font-mono-tabular text-slate-400">
                         <span>{candidate.radiusEarth.toFixed(2)} R⊕</span>
                         <span aria-hidden="true">·</span>
                         <span>

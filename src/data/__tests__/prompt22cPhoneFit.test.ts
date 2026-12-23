@@ -40,8 +40,8 @@ describe('Prompt 22c: Phone ticker Alerts fit, menu pop-up hold, and 1-column To
     expect(html).toContain('hidden sm:flex items-center');
 
     // Text sizes on phone stay >= 11 px and scrolling track yields width first
-    expect(html).toContain('text-[11px] sm:text-[10px]');
-    expect(html).toContain('text-[11px] sm:text-[9.5px]');
+    expect(html).toContain('text-[11px] sm:text-caption-2');
+    expect(html).toContain('text-[11px] sm:text-caption-2');
     expect(html).toContain('orrery-ticker-wrap flex-1 min-w-0');
     expect(html).toContain('<span>Log</span>');
     expect(html).toContain('· 60');

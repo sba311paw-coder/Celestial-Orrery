@@ -99,13 +99,13 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                 Resonance Chains
               </h2>
               {analysis.overallStabilityScore > 0 && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/45 bg-emerald-500/15 font-mono-tabular text-[10px] font-medium text-emerald-200 shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/45 bg-emerald-500/15 font-mono-tabular text-caption-2 font-medium text-emerald-200 shrink-0">
                   <ShieldCheck className="w-2.5 h-2.5 text-emerald-300" aria-hidden="true" />
                   {analysis.overallStabilityScore}% lock
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-slate-400 truncate mt-0.5">
+            <p className="text-caption-2 text-slate-400 truncate mt-0.5">
               {system.shortLabel} · {visibleLinks.length} active dashed link
               {visibleLinks.length === 1 ? '' : 's'}
             </p>
@@ -147,7 +147,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                     type="button"
                     onClick={() => onChangeFilterMode(opt.id)}
                     aria-pressed={active}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer ${
                       active
                         ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/50'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -163,7 +163,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectLink(null)}
-                className="text-[10px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
+                className="text-caption-2 text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
               >
                 Show all links
               </button>
@@ -171,7 +171,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
           </div>
 
           {/* Harmonic Color & Dash Key */}
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1.5 rounded-lg border border-slate-800/80 bg-slate-950/60 text-[10px]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1.5 rounded-lg border border-slate-800/80 bg-slate-950/60 text-caption-2">
             {RESONANCE_MAP_LEGEND_ITEMS.map((item) => (
               <span
                 key={item.family}
@@ -228,7 +228,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                           <span className="text-[11px] font-semibold text-slate-100">
                             {chain.label}
                           </span>
-                          <span className="font-mono-tabular text-[10px] text-emerald-300">
+                          <span className="font-mono-tabular text-caption-2 text-emerald-300">
                             {chain.stabilityScore}% stable
                           </span>
                         </div>
@@ -252,7 +252,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                                   type="button"
                                   onClick={() => onSelectBody(bodyId)}
                                   title={`Focus ${chain.bodyNames[idx]} in 3D orrery`}
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium transition-colors cursor-pointer ${
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-caption-2 font-medium transition-colors cursor-pointer ${
                                     isFocused
                                       ? 'border-cyan-400/75 bg-cyan-500/20 text-white'
                                       : 'border-slate-700/80 bg-[#070b15] text-slate-200 hover:border-slate-500 hover:text-white'
@@ -289,7 +289,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                                       style={{ borderColor: outgoingLink.style.cssHex }}
                                     />
                                     <span
-                                      className={`font-mono-tabular text-[10px] font-semibold ${outgoingLink.style.badgeTextClass}`}
+                                      className={`font-mono-tabular text-caption-2 font-semibold ${outgoingLink.style.badgeTextClass}`}
                                     >
                                       {outgoingLink.ratioLabel}
                                     </span>
@@ -305,7 +305,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                           })}
                         </div>
 
-                        <p className="text-[10px] text-slate-400 leading-snug">
+                        <p className="text-caption-2 text-slate-400 leading-snug">
                           {chain.stabilitySummary}
                         </p>
                       </div>
@@ -318,7 +318,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
               {filterMode !== 'chain-adjacent' &&
                 analysis.crossLinks.some((l) => visibleLinkIds.has(l.id)) && (
                   <div className="space-y-1.5">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    <div className="text-caption-2 uppercase tracking-wider text-slate-400">
                       Non-Adjacent Harmonic Links
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -333,7 +333,7 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                               onClick={() => handleToggleLink(link.id)}
                               onMouseEnter={() => onHoverLink(link.id)}
                               onMouseLeave={() => onHoverLink(null)}
-                              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] transition-colors cursor-pointer ${
+                              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-caption-2 transition-colors cursor-pointer ${
                                 isSelected
                                   ? 'border-white/70 bg-slate-800/95 text-white'
                                   : `${link.style.badgeBorderClass} bg-slate-950/75 text-slate-200 hover:bg-slate-900`
@@ -382,26 +382,26 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
 
                   <div className="grid grid-cols-3 gap-1.5 text-center">
                     <div className="rounded border border-slate-800/90 bg-slate-950/80 px-2 py-1">
-                      <div className="text-[9px] uppercase text-slate-400">Period Ratio</div>
+                      <div className="text-caption-2 uppercase text-slate-400">Period Ratio</div>
                       <div className="font-mono-tabular text-[11px] font-semibold text-slate-100">
                         {selectedLink.actualRatio.toFixed(3)}×
                       </div>
                     </div>
                     <div className="rounded border border-slate-800/90 bg-slate-950/80 px-2 py-1">
-                      <div className="text-[9px] uppercase text-slate-400">Detuning Δ</div>
+                      <div className="text-caption-2 uppercase text-slate-400">Detuning Δ</div>
                       <div className="font-mono-tabular text-[11px] font-semibold text-emerald-300">
                         {selectedLink.deviationPct.toFixed(2)}%
                       </div>
                     </div>
                     <div className="rounded border border-slate-800/90 bg-slate-950/80 px-2 py-1">
-                      <div className="text-[9px] uppercase text-slate-400">Conjunction</div>
+                      <div className="text-caption-2 uppercase text-slate-400">Conjunction</div>
                       <div className="font-mono-tabular text-[11px] font-semibold text-cyan-300">
                         {formatSynodicPeriod(selectedLink.synodicPeriodDays)}
                       </div>
                     </div>
                   </div>
 
-                  <p className="text-[10px] text-slate-300 leading-relaxed">
+                  <p className="text-caption-2 text-slate-300 leading-relaxed">
                     {selectedLink.stabilityInsight}
                   </p>
 
@@ -409,14 +409,14 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectBody(selectedLink.innerId)}
-                      className="flex-1 px-2 py-1 rounded border border-slate-700/90 bg-slate-900 hover:bg-slate-800 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer truncate"
+                      className="flex-1 px-2 py-1 rounded border border-slate-700/90 bg-slate-900 hover:bg-slate-800 text-caption-2 font-medium text-slate-200 transition-colors cursor-pointer truncate"
                     >
                       Focus {selectedLink.innerName}
                     </button>
                     <button
                       type="button"
                       onClick={() => onSelectBody(selectedLink.outerId)}
-                      className="flex-1 px-2 py-1 rounded border border-slate-700/90 bg-slate-900 hover:bg-slate-800 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer truncate"
+                      className="flex-1 px-2 py-1 rounded border border-slate-700/90 bg-slate-900 hover:bg-slate-800 text-caption-2 font-medium text-slate-200 transition-colors cursor-pointer truncate"
                     >
                       Focus {selectedLink.outerName}
                     </button>
@@ -427,17 +427,17 @@ export const ResonanceChainOverlay: React.FC<ResonanceChainOverlayProps> = ({
               {/* 3-Body Laplace Chain Relations (e.g. TRAPPIST-1) */}
               {analysis.laplaceTriplets.length > 0 && (
                 <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
-                  <div className="flex items-center justify-between text-[10px]">
+                  <div className="flex items-center justify-between text-caption-2">
                     <span className="uppercase tracking-wider text-slate-400">
                       3-Body Laplace Locks ({analysis.laplaceTriplets.length})
                     </span>
-                    <span className="text-slate-500">Phase-locked triplets</span>
+                    <span className="text-slate-400">Phase-locked triplets</span>
                   </div>
                   <div className="space-y-1">
                     {analysis.laplaceTriplets.slice(0, 5).map((triplet) => (
                       <div
                         key={triplet.id}
-                        className="flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/80 bg-slate-950/60 text-[10px]"
+                        className="flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/80 bg-slate-950/60 text-caption-2"
                       >
                         <span className="font-mono-tabular text-slate-200 truncate">
                           {triplet.relationFormula}

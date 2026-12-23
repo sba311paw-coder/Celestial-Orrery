@@ -395,7 +395,7 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
 
               {/* Log AU Scale Ticks */}
               <div className="flex items-center gap-3">
-                <div className="w-24 shrink-0 text-[10px] font-mono-tabular text-slate-500">
+                <div className="w-24 shrink-0 text-caption-2 font-mono-tabular text-slate-400">
                   Scale (AU)
                 </div>
                 <div className="relative flex-1 h-4">
@@ -405,7 +405,7 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
                       style={{ left: `${auToPct(tick)}%` }}
                       className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
                     >
-                      <span className="text-[10px] font-mono-tabular text-slate-400">
+                      <span className="text-caption-2 font-mono-tabular text-slate-400">
                         {tick}
                       </span>
                     </div>
@@ -516,25 +516,25 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
 
                         <div className="mt-2 grid grid-cols-4 gap-2 text-[11px]">
                           <div>
-                            <div className="text-slate-500">Orbit a / e</div>
+                            <div className="text-slate-400">Orbit a / e</div>
                             <div className="font-mono-tabular text-slate-200 mt-0.5">
                               {planet.semiMajorAxisAU} AU · {planet.eccentricity.toFixed(3)}
                             </div>
                           </div>
                           <div>
-                            <div className="text-slate-500">Period / Speed</div>
+                            <div className="text-slate-400">Period / Speed</div>
                             <div className="font-mono-tabular text-slate-200 mt-0.5">
                               {formatPeriodCompact(planet.orbitalPeriodDays)} · {meanVel.toFixed(1)} km/s
                             </div>
                           </div>
                           <div>
-                            <div className="text-slate-500">Radius / Mass</div>
+                            <div className="text-slate-400">Radius / Mass</div>
                             <div className="font-mono-tabular text-slate-200 mt-0.5">
                               {rEarth.toFixed(2)} R⊕ · {formatMassCompact(planet.massEarth)}
                             </div>
                           </div>
                           <div>
-                            <div className="text-slate-500">Temp / Grav</div>
+                            <div className="text-slate-400">Temp / Grav</div>
                             <div className="font-mono-tabular text-slate-200 mt-0.5">
                               {planet.meanTempK} K · {formatGravityG(planet.gravityG)}g
                             </div>

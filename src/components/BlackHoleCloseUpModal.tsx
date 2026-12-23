@@ -587,12 +587,12 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
 
       {/* Top viewing-angle & angular-scale badge */}
       <div className="absolute left-2.5 top-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
-        <span className="rounded border border-cyan-400/35 bg-black/80 px-2 py-0.5 text-[10px] font-mono-tabular text-cyan-200">
+        <span className="rounded border border-cyan-400/35 bg-black/80 px-2 py-0.5 text-caption-2 font-mono-tabular text-cyan-200">
           Inclination: {inclinationDeg}°
           {inclinationDeg === defaultInc.deg ? ` · ${defaultInc.label}` : ''}
         </span>
         {isSquareComparison && fovUas > 0 && (
-          <span className="rounded border border-white/15 bg-black/80 px-2 py-0.5 text-[10px] font-mono-tabular text-slate-300">
+          <span className="rounded border border-white/15 bg-black/80 px-2 py-0.5 text-caption-2 font-mono-tabular text-slate-300">
             Width ≈ {fovUas} µas{blurToEht ? ' · 20 µas EHT blur' : ''}
           </span>
         )}
@@ -600,10 +600,10 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
 
       {/* Permanent simulation honesty notice */}
       <div className="absolute left-2.5 bottom-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
-        <span className="rounded-md border border-amber-400/40 bg-black/85 px-2.5 py-1 text-[10px] font-medium text-amber-200 leading-snug">
+        <span className="rounded-md border border-amber-400/40 bg-black/85 px-2.5 py-1 text-caption-2 font-medium text-amber-200 leading-snug">
           {BLACK_HOLE_SIMULATION_LABEL}
         </span>
-        <span className="rounded-md border border-white/10 bg-black/75 px-2 py-0.5 text-[9.5px] text-slate-300">
+        <span className="rounded-md border border-white/10 bg-black/75 px-2 py-0.5 text-caption-2 text-slate-300">
           Drag to rotate
         </span>
       </div>
@@ -624,7 +624,7 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
       headerClassName="px-4 py-3 border-b border-slate-800 bg-[#060a14]"
       title={
         <div className="min-w-0">
-          <div className="hidden sm:flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-wider text-amber-300">
+          <div className="hidden sm:flex items-center gap-2 text-caption-2 font-mono-tabular uppercase tracking-wider text-amber-300">
             <Eye className="w-3.5 h-3.5 shrink-0" />
             <span>Black Hole Close-Up · {blackHole.categoryLabel}</span>
           </div>
@@ -727,13 +727,13 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
                       alt={`${blackHole.name} real Event Horizon Telescope radio image`}
                       className="w-full h-full object-cover object-center"
                     />
-                    <span className="absolute top-2.5 left-2.5 rounded border border-emerald-400/45 bg-black/85 px-2 py-0.5 text-[10px] font-medium text-emerald-200">
+                    <span className="absolute top-2.5 left-2.5 rounded border border-emerald-400/45 bg-black/85 px-2 py-0.5 text-caption-2 font-medium text-emerald-200">
                       Real EHT radio image
                     </span>
-                    <span className="absolute top-2.5 right-2.5 rounded border border-white/15 bg-black/80 px-2 py-0.5 text-[10px] font-mono-tabular text-slate-200">
+                    <span className="absolute top-2.5 right-2.5 rounded border border-white/15 bg-black/80 px-2 py-0.5 text-caption-2 font-mono-tabular text-slate-200">
                       Width ≈ {fovUas} µas
                     </span>
-                    <div className="absolute left-2.5 right-2.5 bottom-2.5 flex items-center justify-between gap-2 rounded-md border border-white/10 bg-black/80 px-2.5 py-1 text-[10px] text-slate-200">
+                    <div className="absolute left-2.5 right-2.5 bottom-2.5 flex items-center justify-between gap-2 rounded-md border border-white/10 bg-black/80 px-2.5 py-1 text-caption-2 text-slate-200">
                       <span className="truncate">
                         {blackHole.ehtImage.credit} ({blackHole.ehtImage.license})
                       </span>
@@ -753,7 +753,7 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
                 {/* Right: Matched-Scale General Relativity Simulation */}
                 <div className="flex flex-col">{renderSimulationCanvas(true)}</div>
               </div>
-              <p className="text-[10.5px] text-slate-400 leading-snug">
+              <p className="text-caption-2 text-slate-400 leading-snug">
                 {blackHole.ehtImage.caption} Disk inner edge sits at the non-spinning ISCO (3 Rₛ)
                 with a Novikov–Thorne temperature profile (peaking at ≈4.08 Rₛ) and exact
                 Schwarzschild Doppler + gravitational shift (brightness ∝ g⁴).
@@ -771,44 +771,44 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono-tabular text-[11px]">
               <div className="rounded-lg border border-slate-800 bg-[#0b1222] p-2.5">
-                <div className="text-[9.5px] text-slate-400">Schwarzschild Radius (Rₛ)</div>
+                <div className="text-caption-2 text-slate-400">Schwarzschild Radius (Rₛ)</div>
                 <div className="text-cyan-200 font-semibold mt-0.5">
                   {formatBhLength(physics.schwarzschildRadiusKm)}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#0b1222] p-2.5">
-                <div className="text-[9.5px] text-slate-400">Photon Sphere (1.5 Rₛ)</div>
+                <div className="text-caption-2 text-slate-400">Photon Sphere (1.5 Rₛ)</div>
                 <div className="text-amber-200 font-semibold mt-0.5">
                   {formatBhLength(physics.photonSphereKm)}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#0b1222] p-2.5">
-                <div className="text-[9.5px] text-slate-400">ISCO (3 Rₛ, non-spinning)</div>
+                <div className="text-caption-2 text-slate-400">ISCO (3 Rₛ, non-spinning)</div>
                 <div className="text-violet-200 font-semibold mt-0.5">
                   {formatBhLength(physics.iscoKm)}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#0b1222] p-2.5">
-                <div className="text-[9.5px] text-slate-400">Shadow Diameter (≈ 5.2 Rₛ)</div>
+                <div className="text-caption-2 text-slate-400">Shadow Diameter (≈ 5.2 Rₛ)</div>
                 <div className="text-orange-200 font-semibold mt-0.5">
                   {formatBhLength(physics.shadowDiameterKm)}
                 </div>
-                <div className="text-[9.5px] text-slate-400 mt-0.5">
+                <div className="text-caption-2 text-slate-400 mt-0.5">
                   Predicted: {formatBhAngularMicroarcsec(physics.shadowAngularMicroarcsec)}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#0b1222] p-2.5">
-                <div className="text-[9.5px] text-slate-400">Hawking Temperature</div>
+                <div className="text-caption-2 text-slate-400">Hawking Temperature</div>
                 <div className="text-sky-200 font-semibold mt-0.5">
                   {formatHawkingTemp(physics.hawkingTempK)}
                 </div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#0b1222] p-2.5">
-                <div className="text-[9.5px] text-slate-400">Spaghettification (~100 g)</div>
+                <div className="text-caption-2 text-slate-400">Spaghettification (~100 g)</div>
                 <div className="text-rose-200 font-semibold mt-0.5">
                   {formatBhLength(physics.spaghettificationRadiusKm)}
                 </div>
-                <div className="text-[9.5px] text-slate-400 mt-0.5">
+                <div className="text-caption-2 text-slate-400 mt-0.5">
                   {physics.spaghettificationInsideHorizon
                     ? 'Inside event horizon'
                     : 'Outside event horizon'}
@@ -820,10 +820,10 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
           {/* NASA SVS 13326 "How this image is made" guide card */}
           <div className="rounded-xl border border-slate-800 bg-[#0b1120] overflow-hidden flex flex-col">
             <div className="px-3 py-2 border-b border-slate-800/80 flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-cyan-200">
+              <span className="text-caption-2 font-semibold uppercase tracking-wider text-cyan-200">
                 How this image is made
               </span>
-              <span className="text-[10px] font-mono-tabular text-slate-400">
+              <span className="text-caption-2 font-mono-tabular text-slate-400">
                 NASA SVS 13326 (Labeled Diagram)
               </span>
             </div>
@@ -850,7 +850,7 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
             </button>
             <div className="p-3 space-y-1.5 text-[11px]">
               <p className="text-slate-300 leading-snug">{NASA_SVS_BLACK_HOLE_GUIDE.summary}</p>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-caption-2 text-slate-400 pt-1">
                 <span>
                   Credit: {NASA_SVS_BLACK_HOLE_GUIDE.credit} ({NASA_SVS_BLACK_HOLE_GUIDE.license})
                 </span>

@@ -29,6 +29,7 @@ import type {
   StarsDisplayMode,
 } from '../utils/uiPreferences';
 import { DockMenuPanel } from './DockMenuPanel';
+import { GlassModeControl } from './GlassModeControl';
 
 export interface LookMenuPanelProps {
   open: boolean;
@@ -379,6 +380,7 @@ export const LookMenuPanel: React.FC<LookMenuPanelProps> = ({
                 {section.title}
               </div>
               {sectionItems.map(renderControl)}
+              {section.id === 'sky' && <GlassModeControl variant="look-menu" />}
             </div>
           );
         })}

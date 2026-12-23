@@ -141,7 +141,8 @@ describe('Prompt 26f3 — Solar System opening view fills the free band on sidew
         neptune.orbitRadiusScene,
         solar.defaultCameraPos,
         DEFAULT_OPENING_MARGIN_FRACTION,
-        viewOffsetY
+        viewOffsetY,
+        DEFAULT_OPENING_MARGIN_FRACTION
       );
 
       const proj = measureNeptuneProjection(

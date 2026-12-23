@@ -153,7 +153,7 @@ export const ColorTooltip: React.FC<ColorTooltipProps> = ({
                   {spec.title}
                 </div>
                 {spec.subtitle && (
-                  <div className="text-[10.5px] text-slate-400 leading-snug mt-0.5 truncate">
+                  <div className="text-caption-2 text-slate-400 leading-snug mt-0.5 truncate">
                     {spec.subtitle}
                   </div>
                 )}
@@ -171,7 +171,7 @@ export const ColorTooltip: React.FC<ColorTooltipProps> = ({
 
             {/* Solid HEX + RGB Readout */}
             {spec.hex && (
-              <div className="mt-2 flex items-center justify-between gap-2 text-[10.5px] font-mono-tabular text-slate-200 border-t border-slate-800/90 pt-1.5">
+              <div className="mt-2 flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-200 border-t border-slate-800/90 pt-1.5">
                 <span className="font-semibold text-cyan-200">{spec.hex}</span>
                 {rgbText && <span className="text-slate-400">{rgbText}</span>}
               </div>
@@ -179,7 +179,7 @@ export const ColorTooltip: React.FC<ColorTooltipProps> = ({
 
             {/* Optional Secondary Swatch (e.g., Orbit Path or Ambient Fill) */}
             {spec.secondaryHex && (
-              <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-caption-2">
                 <span className="flex items-center gap-1.5 text-slate-300 min-w-0">
                   <span
                     aria-hidden="true"
@@ -200,7 +200,7 @@ export const ColorTooltip: React.FC<ColorTooltipProps> = ({
                 {spec.legendStops.map((stop) => (
                   <div
                     key={`${stop.hex}-${stop.label}`}
-                    className="flex items-center justify-between gap-2 text-[10.5px]"
+                    className="flex items-center justify-between gap-2 text-caption-2"
                   >
                     <span className="flex items-center gap-1.5 text-slate-200 min-w-0">
                       <span
@@ -211,7 +211,7 @@ export const ColorTooltip: React.FC<ColorTooltipProps> = ({
                       <span className="truncate">{stop.label}</span>
                     </span>
                     {stop.detail && (
-                      <span className="font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap shrink-0">
+                      <span className="font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap shrink-0">
                         {stop.detail}
                       </span>
                     )}
@@ -221,12 +221,12 @@ export const ColorTooltip: React.FC<ColorTooltipProps> = ({
             )}
 
             {/* Concise Astrophysical / Visual Description */}
-            <p className="mt-2 text-[10.5px] leading-snug text-slate-400 border-t border-slate-800/80 pt-1.5">
+            <p className="mt-2 text-caption-2 leading-snug text-slate-400 border-t border-slate-800/80 pt-1.5">
               {spec.description}
             </p>
 
             {spec.contrastLabel && (
-              <div className="mt-1 text-[10px] font-mono-tabular text-emerald-300/90">
+              <div className="mt-1 text-caption-2 font-mono-tabular text-emerald-300/90">
                 {spec.contrastLabel}
               </div>
             )}

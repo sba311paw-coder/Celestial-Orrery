@@ -115,7 +115,7 @@ const NotificationToastItem: React.FC<NotificationToastItemProps> = ({
                 {titleLabel}
               </span>
             </div>
-            <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+            <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
               Δ{item.separationDeg.toFixed(1)}°
             </span>
           </div>
@@ -132,11 +132,11 @@ const NotificationToastItem: React.FC<NotificationToastItemProps> = ({
               ))}
             </span>
             <span className="truncate text-slate-200">{bodySummary}</span>
-            <span className="text-slate-600 shrink-0" aria-hidden="true">
+            <span className="text-slate-400 shrink-0" aria-hidden="true">
               ·
             </span>
             <span
-              className={`font-mono-tabular text-[10px] shrink-0 ${
+              className={`font-mono-tabular text-caption-2 shrink-0 ${
                 item.phase === 'exact' ? 'text-amber-300' : 'text-slate-400'
               }`}
             >
@@ -149,7 +149,7 @@ const NotificationToastItem: React.FC<NotificationToastItemProps> = ({
           type="button"
           onClick={handleDismissClick}
           aria-label={`Dismiss ${item.ratioLabel} resonance notification`}
-          className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          className="p-0.5 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -301,7 +301,7 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
                 Potential Threshold
               </span>
             </div>
-            <span className="font-mono-tabular text-[10px] text-slate-300 shrink-0">
+            <span className="font-mono-tabular text-caption-2 text-slate-300 shrink-0">
               {distLabel}
             </span>
           </div>
@@ -314,11 +314,11 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
               aria-hidden="true"
             />
             <span className="truncate text-slate-100 font-medium">{item.entityName}</span>
-            <span className="text-slate-500 text-[10px] shrink-0">{kindLabel}</span>
-            <span className="text-slate-600 shrink-0" aria-hidden="true">
+            <span className="text-slate-400 text-caption-2 shrink-0">{kindLabel}</span>
+            <span className="text-slate-400 shrink-0" aria-hidden="true">
               ·
             </span>
-            <span className={`font-mono-tabular text-[10px] shrink-0 ${stabilityColorClass}`}>
+            <span className={`font-mono-tabular text-caption-2 shrink-0 ${stabilityColorClass}`}>
               {stabilityGlyph} {item.stabilityLabel}
             </span>
           </div>
@@ -334,7 +334,7 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
                 }}
               />
             </div>
-            <span className="font-mono-tabular text-[10px] text-slate-300 shrink-0">
+            <span className="font-mono-tabular text-caption-2 text-slate-300 shrink-0">
               {phaseLabel} · {crossingPct}%
             </span>
           </div>
@@ -344,7 +344,7 @@ const LagrangeNotificationToastItem: React.FC<LagrangeToastItemProps> = ({
           type="button"
           onClick={handleDismissClick}
           aria-label={`Dismiss ${item.entityName} ${item.pointId} stability notification`}
-          className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          className="p-0.5 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -444,7 +444,7 @@ const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
               </span>
             </div>
             <span
-              className={`font-mono-tabular text-[10px] font-medium shrink-0 ${
+              className={`font-mono-tabular text-caption-2 font-medium shrink-0 ${
                 isLive ? 'text-amber-300' : 'text-cyan-300'
               }`}
             >
@@ -456,10 +456,10 @@ const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
             <span className="font-medium text-white group-hover:text-cyan-200 truncate transition-colors">
               {item.title}
             </span>
-            <span className="text-slate-600 shrink-0" aria-hidden="true">
+            <span className="text-slate-400 shrink-0" aria-hidden="true">
               ·
             </span>
-            <span className="font-mono-tabular text-[10px] text-slate-300 truncate">
+            <span className="font-mono-tabular text-caption-2 text-slate-300 truncate">
               {item.detail}
             </span>
           </div>
@@ -485,7 +485,7 @@ const TransitAlertToastItem: React.FC<TransitAlertToastItemProps> = ({
             type="button"
             onClick={handleDismissClick}
             aria-label={`Dismiss ${item.badgeLabel} alert for ${item.title}`}
-            className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer"
+            className="p-0.5 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>

@@ -6410,7 +6410,7 @@ export default function App() {
                     )}
                     <span>{screenshotSaved ? 'Saved' : 'Screenshot'}</span>
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">S</span>
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>
                 </button>
 
                 <button
@@ -6431,7 +6431,7 @@ export default function App() {
                     <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                     <span>Share QR</span>
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">QR</span>
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">QR</span>
                 </button>
 
                 <Suspense fallback={null}>
@@ -6534,7 +6534,7 @@ export default function App() {
               spellCheck={false}
               placeholder="Search worlds, Hubble…"
               aria-label="Search planets, moons, NASA spacecraft like Hubble, star systems, and galaxies"
-              className="bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none min-w-0 flex-1"
+              className="bg-transparent text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none min-w-0 flex-1"
             />
             {systemSearchQuery.trim().length > 0 && (
               <span
@@ -6660,13 +6660,13 @@ export default function App() {
                     placeholder="Search worlds, Hubble…"
                     aria-label="Search planets, moons, NASA spacecraft like Hubble, star systems, and galaxies"
                     title="Search planets, moons, Hubble & NASA spacecraft, star systems, or galaxies"
-                    className="bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none min-w-0 flex-1"
+                    className="bg-transparent text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none min-w-0 flex-1"
                   />
                   {systemSearchQuery.trim().length > 0 && (
                     <>
                       <span
                         aria-live="polite"
-                        className="font-mono-tabular text-[10px] text-cyan-300 shrink-0 select-none"
+                        className="font-mono-tabular text-caption-2 text-cyan-300 shrink-0 select-none"
                       >
                         {celestialSearchResults.length}
                       </span>
@@ -6803,8 +6803,8 @@ export default function App() {
                     />
                     <span className="font-display font-medium">{activeSystem.name}</span>
                     {topBarLayout.overviewChipMode === 'full' && overviewRetrogradeCount > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300">
-                        <span aria-hidden="true" className="text-slate-500">·</span>
+                      <span className="inline-flex items-center gap-1 text-caption-2 font-mono-tabular font-semibold uppercase tracking-wide text-rose-300">
+                        <span aria-hidden="true" className="text-slate-400">·</span>
                         <span>{overviewRetrogradeCount} retro</span>
                       </span>
                     )}
@@ -6904,7 +6904,7 @@ export default function App() {
                   className={`hud-touch-target inline-flex items-center justify-center rounded-md shrink-0 transition-colors ${
                     backEnabled
                       ? 'text-slate-200 hover:text-white hover:bg-slate-800/80 cursor-pointer'
-                      : 'text-slate-600 cursor-not-allowed'
+                      : 'text-slate-400 cursor-not-allowed'
                   }`}
                 >
                   <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -7140,14 +7140,14 @@ export default function App() {
                       className="orrery-date-input bg-slate-900 border border-slate-700/90 rounded px-2 py-1 font-mono-tabular font-medium text-slate-100 text-xs focus:outline-none focus:border-teal-400/70 cursor-pointer"
                     />
                   </label>
-                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-caption-2">
                     <span className={usingHorizonsPositions ? 'text-teal-300' : 'text-slate-400'}>
                       {usingHorizonsPositions
                         ? 'Positions: NASA JPL Horizons'
                         : 'Positions: orbit model'}
                     </span>
                     {activeSystem.id === 'solar' && (
-                      <span className="font-mono-tabular text-[10px] text-slate-500">
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">
                         {horizonsRangeLabel}
                       </span>
                     )}
@@ -7178,7 +7178,7 @@ export default function App() {
                         <Radar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                         <span className="sm:truncate text-left">Discovery</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-slate-500">/</span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">/</span>
                     </button>
 
                     <button
@@ -7200,7 +7200,7 @@ export default function App() {
                         <Ruler className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                         <span className="sm:truncate text-left">Scale</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-slate-500">=</span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">=</span>
                     </button>
 
                     <button
@@ -7316,7 +7316,7 @@ export default function App() {
                         <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span className="sm:truncate text-left">Compare</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-slate-500">C</span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">C</span>
                     </button>
 
                     <button
@@ -7377,7 +7377,7 @@ export default function App() {
                         <Orbit className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span className="sm:truncate text-left">Custom Asteroids &amp; Comets</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-cyan-300/90 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 text-cyan-300/90 shrink-0">
                         {activeSystemCustomBodyCount > 0
                           ? `${activeSystemCustomBodyCount} active`
                           : 'Keplerian'}
@@ -7402,7 +7402,7 @@ export default function App() {
                         <Radar className="w-3.5 h-3.5 text-teal-400 shrink-0" />
                         <span className="sm:truncate text-left">Earth Close Approaches</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-teal-300/90 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 text-teal-300/90 shrink-0">
                         NASA CNEOS
                       </span>
                     </button>
@@ -7425,7 +7425,7 @@ export default function App() {
                         <Eclipse className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                         <span className="sm:truncate text-left">Live Eclipse Data</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-amber-300/90 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 text-amber-300/90 shrink-0">
                         {activeEclipses.filter((e) => e.status !== 'imminent').length > 0
                           ? `${activeEclipses.filter((e) => e.status !== 'imminent').length} live`
                           : 'Monitor'}
@@ -7450,7 +7450,7 @@ export default function App() {
                         <ScrollText className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span className="sm:truncate text-left">Transit &amp; Eclipse Event Log</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-cyan-300/90 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 text-cyan-300/90 shrink-0">
                         CSV
                       </span>
                     </button>
@@ -7476,7 +7476,7 @@ export default function App() {
                       <Glasses className="w-3.5 h-3.5 text-violet-400" />
                       <span>VR, AR &amp; visionOS Setup Guide</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">XR</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">XR</span>
                   </button>
 
                   <button
@@ -7492,7 +7492,7 @@ export default function App() {
                       <BookMarked className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Astronomy Glossary &amp; Resources</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">Ref</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">Ref</span>
                   </button>
 
                   <button
@@ -7514,7 +7514,7 @@ export default function App() {
                       <Network className="w-3.5 h-3.5 text-indigo-400" />
                       <span>Star Cluster</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-indigo-300/90">\</span>
+                    <span className="font-mono-tabular text-caption-2 text-indigo-300/90">\</span>
                   </button>
 
                   <button
@@ -7536,7 +7536,7 @@ export default function App() {
                       <Layers className="w-3.5 h-3.5 text-violet-400" />
                       <span>String Theory</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-violet-300/90">3D</span>
+                    <span className="font-mono-tabular text-caption-2 text-violet-300/90">3D</span>
                   </button>
 
                   {isPhone && movedRow1Set.has('screenshot') && (
@@ -7562,7 +7562,7 @@ export default function App() {
                         )}
                         <span>{screenshotSaved ? 'Saved' : 'Screenshot'}</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-slate-500">S</span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>
                     </button>
                   )}
 
@@ -7585,7 +7585,7 @@ export default function App() {
                         <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span>Share QR</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-slate-500">QR</span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">QR</span>
                     </button>
                   )}
 
@@ -7636,7 +7636,7 @@ export default function App() {
                         <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                         <span>Hide HUD</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-slate-500">H</span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">H</span>
                     </button>
                   )}
 
@@ -7654,7 +7654,7 @@ export default function App() {
                       <Compass className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Beyond the Galaxies &amp; Horizon</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-cyan-300/90">Cosmo</span>
+                    <span className="font-mono-tabular text-caption-2 text-cyan-300/90">Cosmo</span>
                   </button>
 
                   <button
@@ -7671,7 +7671,7 @@ export default function App() {
                       <QrCode className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Share Orbit Path &amp; QR Code</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">QR</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">QR</span>
                   </button>
 
                   <button
@@ -7691,7 +7691,7 @@ export default function App() {
                           : 'Auto-Animate Orbital Transitions'}
                       </span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">
                       {autoAnimateTransitions ? 'On' : 'Auto'}
                     </span>
                   </button>
@@ -7709,7 +7709,7 @@ export default function App() {
                       <FileJson className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Export Orbital Data (JSON / PDF)</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">Shift+S</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+S</span>
                   </button>
 
                   <button
@@ -7725,7 +7725,7 @@ export default function App() {
                       <FileText className="w-3.5 h-3.5 text-amber-400" />
                       <span>Download PDF Data Report</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">PDF</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">PDF</span>
                   </button>
 
                   <button
@@ -7741,7 +7741,7 @@ export default function App() {
                       <BookOpen className="w-3.5 h-3.5 text-amber-400" />
                       <span>Review &amp; Reference Notes</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">N</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">N</span>
                   </button>
 
                   <button
@@ -7757,7 +7757,7 @@ export default function App() {
                       <Database className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Live NASA Exoplanet Archive</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-cyan-300">TAP</span>
+                    <span className="font-mono-tabular text-caption-2 text-cyan-300">TAP</span>
                   </button>
 
                   {!movedRow1Set.has('installApp') && (
@@ -7780,7 +7780,7 @@ export default function App() {
                       <Keyboard className="w-3.5 h-3.5 text-slate-400" />
                       <span>Keyboard Shortcuts</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">?</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">?</span>
                   </button>
 
                   <a
@@ -7795,7 +7795,7 @@ export default function App() {
                       <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                       <span>Privacy</span>
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">Policy</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">Policy</span>
                   </a>
                 </div>
               </div>
@@ -7922,10 +7922,10 @@ export default function App() {
                 style={{ backgroundColor: activeWp.swatchColor }}
                 aria-hidden="true"
               />
-              <span className="text-[10px] uppercase tracking-wider font-semibold text-indigo-300 whitespace-nowrap">
+              <span className="text-caption-2 uppercase tracking-wider font-semibold text-indigo-300 whitespace-nowrap">
                 Auto Orbit
               </span>
-              <span className="font-mono-tabular text-[10.5px] text-slate-400 whitespace-nowrap">
+              <span className="font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap">
                 {safeIdx + 1}/{autoTransitionSequence.length}
               </span>
               <span className="text-xs font-semibold text-white whitespace-nowrap truncate max-w-[140px] sm:max-w-[200px]">
@@ -7951,7 +7951,7 @@ export default function App() {
                       setAutoTransitionProgress(0);
                     }}
                     aria-pressed={autoTransitionDwellSec === sec}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular transition-colors cursor-pointer ${
+                    className={`px-1.5 py-0.5 rounded text-caption-2 font-mono-tabular transition-colors cursor-pointer ${
                       autoTransitionDwellSec === sec
                         ? 'bg-indigo-500/30 text-indigo-100'
                         : 'text-slate-400 hover:text-white'
@@ -7985,7 +7985,7 @@ export default function App() {
                 onClick={() => handleToggleAutoAnimateTransitions(false)}
                 title="Stop Auto-Animate Orbital Transitions"
                 aria-label="Stop Auto-Animate Orbital Transitions"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-500/45 bg-rose-500/14 hover:bg-rose-500/24 text-[10.5px] font-medium text-rose-100 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-500/45 bg-rose-500/14 hover:bg-rose-500/24 text-caption-2 font-medium text-rose-100 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <X className="w-3 h-3" />
                 <span>Stop</span>
@@ -8986,7 +8986,7 @@ export default function App() {
             }}
             className="fixed z-[80] rounded-xl border border-cyan-400/45 bg-[#080d1a] text-slate-100 shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/90 bg-[#060a14] text-[10px] text-slate-400">
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800/90 bg-[#060a14] text-caption-2 text-slate-400">
               <span>
                 {celestialSearchResults.length > 0 ? (
                   <>
@@ -9002,7 +9002,7 @@ export default function App() {
                   'No celestial objects found'
                 )}
               </span>
-              <span className="hud-fine-pointer-only hud-hint-inline font-mono-tabular text-slate-500">
+              <span className="hud-fine-pointer-only hud-hint-inline font-mono-tabular text-slate-400">
                 ↑↓ · ↵
               </span>
             </div>
@@ -9046,12 +9046,12 @@ export default function App() {
                           <div className="text-xs font-semibold text-white truncate">
                             {item.name}
                           </div>
-                          <div className="text-[10px] text-slate-400 truncate">
+                          <div className="text-caption-2 text-slate-400 truncate">
                             {item.subtitle}
                           </div>
                         </div>
                       </div>
-                      <span className="font-mono-tabular text-[10px] text-cyan-300 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 text-cyan-300 shrink-0">
                         {item.badge}
                       </span>
                     </button>

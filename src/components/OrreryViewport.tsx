@@ -15802,7 +15802,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 ? 'bg-[#07131d]/92 text-sky-100 border border-sky-400/65'
                 : matchTier === 'hz-edge'
                   ? 'bg-[#171207]/92 text-amber-100 border border-amber-400/65'
-                  : 'bg-[#070b14]/80 text-slate-200 border border-slate-700/60 hover:border-cyan-400/50 hover:text-white';
+                  : 'bg-[#070b14]/90 text-slate-200 border border-slate-700/70 hover:border-cyan-400/50 hover:text-white';
           return (
             <button
               key={body.id}
@@ -15859,7 +15859,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <span>{body.name}</span>
               {matchTier && typeof esiVal === 'number' ? (
                 <span
-                  className={`text-[10px] font-mono-tabular ml-0.5 ${
+                  className={`text-caption-2 font-mono-tabular ml-0.5 ${
                     matchTier === 'earth-like'
                       ? 'text-emerald-300'
                       : matchTier === 'hz-exomoon'
@@ -15871,7 +15871,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 </span>
               ) : (
                 body.inHabitableZone && (
-                  <span className="text-[10px] font-mono-tabular text-emerald-400 ml-0.5">HZ</span>
+                  <span className="text-caption-2 font-mono-tabular text-emerald-400 ml-0.5">HZ</span>
                 )
               )}
               {lightTravelDelay && body.kind !== 'star' && (
@@ -15879,7 +15879,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   ref={(el) => {
                     lightDelayBadgeRefs.current[body.id] = el;
                   }}
-                  className="text-[10px] font-mono-tabular text-amber-300 ml-0.5"
+                  className="text-caption-2 font-mono-tabular text-amber-300 ml-0.5"
                 >
                   −{formatLightTimeCompact(body.semiMajorAxisAU * 499.00478)}
                 </span>
@@ -15889,7 +15889,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   ref={(el) => {
                     dopplerBadgeRefs.current[body.id] = el;
                   }}
-                  className="text-[10px] font-mono-tabular text-sky-300 ml-0.5"
+                  className="text-caption-2 font-mono-tabular text-sky-300 ml-0.5"
                 >
                   0.0 km/s
                 </span>
@@ -15949,10 +15949,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 if (onSelectMoon) onSelectMoon(parentBodyId, moon.id);
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
+              className={`absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded text-caption-2 font-medium whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
                 isMoonSelected
                   ? 'bg-[#0b1220]/95 text-sky-300 border border-sky-400/70'
-                  : 'bg-[#070b14]/82 text-slate-300 border border-slate-700/60 hover:border-sky-400/60 hover:text-white'
+                  : 'bg-[#070b14]/90 text-slate-300 border border-slate-700/70 hover:border-sky-400/60 hover:text-white'
               }`}
             >
               <span
@@ -15978,7 +15978,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 parallaxLabelRefs.current[star.id] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
                 isParallaxStarFocused
                   ? 'bg-[#0b1526]/95 border border-cyan-300/90 shadow-lg shadow-cyan-500/20'
                   : 'bg-[#070b14]/85 border border-cyan-500/35 hover:border-cyan-300/80 hover:bg-[#0b1526]/92'
@@ -16022,7 +16022,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }}
             title={pt.title}
             style={{ opacity: 0, left: 0, top: 0 }}
-            className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-[10px] font-mono-tabular whitespace-nowrap border ${
+            className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-caption-2 font-mono-tabular whitespace-nowrap border ${
               pt.stable
                 ? 'border-emerald-400/50 text-emerald-200'
                 : 'border-amber-400/45 text-amber-200'
@@ -16033,7 +16033,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               style={{ backgroundColor: pt.color }}
             />
             <span className="font-semibold">{pt.id}</span>
-            <span className="text-[9px] text-slate-400">
+            <span className="text-caption-2 text-slate-400">
               {pt.stable ? 'Stable' : 'Saddle'}
             </span>
           </div>
@@ -16097,7 +16097,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               aria-label={`${pt.name} (${pt.stability === 'stable' ? 'Stable' : 'Unstable'})`}
               style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-              className={`absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-[10px] font-mono-tabular whitespace-nowrap border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400 ${
+              className={`absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/88 text-caption-2 font-mono-tabular whitespace-nowrap border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400 ${
                 isSelected
                   ? isStable
                     ? 'border-teal-300 text-teal-100 shadow-[0_0_10px_rgba(94,234,212,0.28)]'
@@ -16135,7 +16135,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             heliopauseLabelRefs.current['heliopause'] = el;
           }}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-sky-400/45 text-[10px] font-mono-tabular whitespace-nowrap text-sky-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-sky-400/45 text-caption-2 font-mono-tabular whitespace-nowrap text-sky-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
           <span className="font-semibold">Heliopause</span>
@@ -16147,7 +16147,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             heliopauseLabelRefs.current['termination-shock'] = el;
           }}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-teal-400/45 text-[10px] font-mono-tabular whitespace-nowrap text-teal-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-teal-400/45 text-caption-2 font-mono-tabular whitespace-nowrap text-teal-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0" />
           <span className="font-semibold">Term. Shock</span>
@@ -16185,7 +16185,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${vm.name} (${vm.constellation}, ${vm.eclipticLatDeg >= 0 ? '+' : ''}${vm.eclipticLatDeg}°) — Click to focus spacecraft`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap cursor-pointer ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 font-mono-tabular whitespace-nowrap cursor-pointer ${
                   isSelV
                     ? 'bg-[#1a1307]/95 border border-amber-300 text-amber-100'
                     : 'bg-[#070b14]/90 border border-amber-400/55 text-slate-100 hover:border-amber-300'
@@ -16291,7 +16291,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   }}
                   title={`${cb.name} (${cb.bodyType === 'comet' ? 'Comet' : 'Asteroid'} · e=${cb.eccentricity.toFixed(3)}) — Click to focus`}
                   style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                  className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono-tabular whitespace-nowrap cursor-pointer ${
+                  className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 font-mono-tabular whitespace-nowrap cursor-pointer ${
                     isSelC
                       ? 'bg-[#081b2a]/95 border border-cyan-300 text-cyan-50'
                       : 'bg-[#070b14]/90 border border-slate-700/90 text-slate-100 hover:border-cyan-400/75'
@@ -16345,7 +16345,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               title="Prograde Gravitational Slingshot indicator — click to focus planet"
               style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-              className="absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#071412]/92 border border-emerald-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 hover:border-emerald-300 cursor-pointer"
+              className="absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#071412]/92 border border-emerald-400/55 text-caption-2 font-mono-tabular whitespace-nowrap text-emerald-100 hover:border-emerald-300 cursor-pointer"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
               <span
@@ -16368,7 +16368,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={hillSphereLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-indigo-400/50 text-[10px] font-mono-tabular whitespace-nowrap text-indigo-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/88 border border-indigo-400/50 text-caption-2 font-mono-tabular whitespace-nowrap text-indigo-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
           <span className="font-semibold">Hill Sphere</span>
@@ -16379,7 +16379,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={velocityLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/90 border border-emerald-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/90 border border-emerald-400/55 text-caption-2 font-mono-tabular whitespace-nowrap text-emerald-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
           <span ref={velocityTextRef} className="font-semibold" />
@@ -16397,7 +16397,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               top: 0,
               textShadow: '0 1px 4px rgba(2, 4, 9, 0.96)',
             }}
-            className="pointer-events-none absolute orrery-label-fade px-1.5 py-0.5 rounded bg-[#070b14]/82 border border-slate-700/75 text-[10px] font-mono-tabular whitespace-nowrap"
+            className="pointer-events-none absolute orrery-label-fade px-1.5 py-0.5 rounded bg-[#070b14]/82 border border-slate-700/75 text-caption-2 font-mono-tabular whitespace-nowrap"
           >
             <span
               ref={(el) => {
@@ -16411,7 +16411,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={tidalStarLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-amber-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/60 text-caption-2 font-mono-tabular whitespace-nowrap text-amber-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
           <span ref={tidalStarTextRef} className="font-semibold" />
@@ -16420,7 +16420,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={tidalMoonLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-sky-400/60 text-[10px] font-mono-tabular whitespace-nowrap text-sky-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-sky-400/60 text-caption-2 font-mono-tabular whitespace-nowrap text-sky-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
           <span ref={tidalMoonTextRef} className="font-semibold" />
@@ -16429,7 +16429,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={ghostThrustLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/70 text-[10px] font-mono-tabular whitespace-nowrap text-amber-100 shadow-lg"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-amber-400/70 text-caption-2 font-mono-tabular whitespace-nowrap text-amber-100 shadow-lg"
         >
           <span className="text-orange-400 font-bold" aria-hidden="true">↗</span>
           <span ref={ghostThrustTextRef} className="font-semibold" />
@@ -16438,7 +16438,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={ghostFlybyLabelRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-emerald-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-emerald-100 shadow-lg"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-emerald-400/75 text-caption-2 font-mono-tabular whitespace-nowrap text-emerald-100 shadow-lg"
         >
           <span className="text-teal-300 font-bold" aria-hidden="true">↺</span>
           <span ref={ghostFlybyTextRef} className="font-semibold" />
@@ -16451,7 +16451,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               ghostProxLabelRefs.current[slotIdx] = el;
             }}
             style={{ opacity: 0, left: 0, top: 0 }}
-            className="pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-2 py-0.5 rounded bg-[#070b14]/95 border border-amber-400/75 text-[10px] font-mono-tabular whitespace-nowrap text-slate-100 shadow-lg"
+            className="pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-2 py-0.5 rounded bg-[#070b14]/95 border border-amber-400/75 text-caption-2 font-mono-tabular whitespace-nowrap text-slate-100 shadow-lg"
           >
             <span
               ref={(el) => {
@@ -16471,7 +16471,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 zodiacLabelRefs.current[c.id] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/82 border text-[10px] whitespace-nowrap ${
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/82 border text-caption-2 whitespace-nowrap ${
                 isEcliptic
                   ? 'border-sky-400/40 text-sky-200'
                   : 'border-indigo-400/40 text-indigo-200'
@@ -16479,13 +16479,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             >
               <span
                 className={`font-semibold ${
-                  isEcliptic ? 'text-sky-300' : 'font-mono-tabular text-[9px] text-indigo-300'
+                  isEcliptic ? 'text-sky-300' : 'font-mono-tabular text-caption-2 text-indigo-300'
                 }`}
               >
                 {c.symbol}
               </span>
               <span className="font-medium tracking-wide">{c.name}</span>
-              <span className="font-mono-tabular text-[9px] text-slate-400">
+              <span className="font-mono-tabular text-caption-2 text-slate-400">
                 {c.eclipticLonRange}
               </span>
             </div>
@@ -16511,10 +16511,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 top: 0,
                 textShadow: '0 1px 4px rgba(2, 4, 9, 0.95)',
               }}
-              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 text-[10px] font-medium tracking-wide whitespace-nowrap ${hueClass}`}
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 text-caption-2 font-medium tracking-wide whitespace-nowrap ${hueClass}`}
             >
               <span>{star.name}</span>
-              <span className="font-mono-tabular text-[9px] text-slate-400/80">
+              <span className="font-mono-tabular text-caption-2 text-slate-400/80">
                 {star.mag.toFixed(1)}m
               </span>
             </div>
@@ -16535,11 +16535,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   celestialMarkerRefs.current[marker.id] = el;
                 }}
                 style={{ opacity: 0, left: 0, top: 0 }}
-                className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-amber-400/50 text-[10px] whitespace-nowrap text-amber-200 shadow-md"
+                className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 border border-amber-400/50 text-caption-2 whitespace-nowrap text-amber-200 shadow-md"
               >
                 <span className="font-semibold tracking-wide">{marker.label}</span>
                 {marker.sublabel && (
-                  <span className="font-mono-tabular text-[9px] text-amber-300/80">
+                  <span className="font-mono-tabular text-caption-2 text-amber-300/80">
                     {marker.sublabel}
                   </span>
                 )}
@@ -16555,7 +16555,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   celestialMarkerRefs.current[marker.id] = el;
                 }}
                 style={{ opacity: 0, left: 0, top: 0 }}
-                className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 text-[10px] whitespace-nowrap shadow-md ${
+                className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/85 text-caption-2 whitespace-nowrap shadow-md ${
                   isEquinox
                     ? 'border border-teal-400/55 text-teal-200'
                     : 'border border-sky-400/50 text-sky-200'
@@ -16563,7 +16563,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               >
                 <span className="font-mono-tabular font-semibold">{marker.label}</span>
                 {marker.sublabel && (
-                  <span className="text-[9px] text-slate-300/85">{marker.sublabel}</span>
+                  <span className="text-caption-2 text-slate-300/85">{marker.sublabel}</span>
                 )}
               </div>
             );
@@ -16583,8 +16583,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               className={`pointer-events-none absolute orrery-label-fade font-mono-tabular whitespace-nowrap ${
                 isDec
-                  ? 'text-[9px] text-sky-300/75'
-                  : 'px-1.5 py-0.5 rounded bg-[#070b14]/70 border border-sky-400/30 text-[10px] font-medium text-sky-200/95'
+                  ? 'text-caption-2 text-sky-300/75'
+                  : 'px-1.5 py-0.5 rounded bg-[#070b14]/70 border border-sky-400/30 text-caption-2 font-medium text-sky-200/95'
               }`}
             >
               {marker.label}
@@ -16630,12 +16630,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     : `${node.star.name} · ${node.star.spectralType} (${formatLightYears(node.distanceFromOriginLy)}) — click to lock bearing`
                 }
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-400 ${
                   isSelected
                     ? 'bg-[#091224]/95 border border-sky-400/75 text-sky-100'
                     : isSimulated
                       ? 'bg-[#071513]/88 border border-emerald-400/55 text-emerald-100 hover:border-emerald-300'
-                      : 'bg-[#070b14]/78 border border-indigo-400/35 text-slate-200 hover:border-indigo-300/70 hover:text-white'
+                      : 'bg-[#070b14]/90 border border-indigo-400/45 text-slate-200 hover:border-indigo-300/70 hover:text-white'
                 }`}
               >
                 <span
@@ -16643,11 +16643,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   style={{ backgroundColor: node.colorHex }}
                 />
                 <span className="font-medium">{node.star.name}</span>
-                <span className="font-mono-tabular text-[9px] text-sky-300">
+                <span className="font-mono-tabular text-caption-2 text-sky-300">
                   {formatLightYears(node.distanceFromOriginLy)}
                 </span>
                 {isSimulated && (
-                  <span className="font-mono-tabular text-[9px] text-emerald-300">Sim</span>
+                  <span className="font-mono-tabular text-caption-2 text-emerald-300">Sim</span>
                 )}
               </button>
             );
@@ -16666,9 +16666,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 left: 0,
                 top: 0,
                 color: arm.colorHex,
-                textShadow: '0 1px 6px rgba(2, 4, 9, 0.95)',
+                textShadow: '0 1px 6px rgba(2, 4, 9, 0.98), 0 0 10px rgba(2, 4, 9, 0.85)',
               }}
-              className="pointer-events-none absolute orrery-label-fade font-display text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap"
+              className="pointer-events-none absolute orrery-label-fade px-1.5 py-0.5 rounded bg-[#070b14]/90 border border-slate-700/60 font-display text-caption-2 font-semibold tracking-wider uppercase whitespace-nowrap"
             >
               {arm.shortLabel}
             </div>
@@ -16723,14 +16723,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     : `${lm.name} — ${lm.planetaryData.planetStatusLabel} · ${lm.planetaryData.atmosphereStatusLabel}`
                 }
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
                   isSolarSystem
                     ? isSelected
                       ? 'bg-[#081d2a]/95 border border-cyan-300 text-cyan-100'
                       : 'bg-[#071520]/90 border border-cyan-400/65 text-cyan-200 hover:border-cyan-300'
                     : isSelected
                       ? 'bg-[#171229]/95 border border-violet-400/80 text-violet-100'
-                      : 'bg-[#070b14]/82 border border-slate-700/80 text-slate-200 hover:border-violet-400/65 hover:text-white'
+                      : 'bg-[#070b14]/90 border border-slate-700/80 text-slate-200 hover:border-violet-400/65 hover:text-white'
                 }`}
               >
                 <span
@@ -16738,7 +16738,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   style={{ backgroundColor: lm.colorHex }}
                 />
                 <span className="font-medium">{lm.name}</span>
-                <span className="font-mono-tabular text-[9px] text-slate-400">
+                <span className="font-mono-tabular text-caption-2 text-slate-400">
                   {lm.distanceFromCenterKly < 0.1
                     ? 'Core'
                     : `${lm.distanceFromCenterKly.toFixed(1)} kly`}
@@ -16785,7 +16785,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${bh.name} (${bh.massLabel}, ${bh.distanceLabel}) · ${bh.publicDomainSource}`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
                   isSelBh
                     ? 'bg-[#1c1306]/95 border border-amber-300 text-amber-100'
                     : 'bg-[#070b14]/88 border border-amber-500/45 text-amber-100/90 hover:border-amber-300 hover:text-white'
@@ -16796,7 +16796,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   style={{ boxShadow: `0 0 0 1.25px ${bh.colorHex}` }}
                 />
                 <span className="font-medium">{bh.name}</span>
-                <span className="font-mono-tabular text-[9px] text-amber-300/90">
+                <span className="font-mono-tabular text-caption-2 text-amber-300/90">
                   {bh.massLabel}
                 </span>
               </button>
@@ -16862,7 +16862,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${g.name} (${g.morphology}) · ${formatGalacticDistance(g.distanceMly)} — ${pd.planetStatusLabel} · ${pd.atmosphereStatusLabel} (double-click to go deep inside)`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-400 ${
                   isSelected
                     ? 'bg-[#17112b]/95 border border-violet-300 text-violet-100'
                     : isHome
@@ -16877,12 +16877,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   style={{ backgroundColor: g.colorHex }}
                 />
                 <span className="font-medium">{g.name}</span>
-                <span className="font-mono-tabular text-[9px] text-violet-300">
+                <span className="font-mono-tabular text-caption-2 text-violet-300">
                   {isHome ? 'Home' : formatGalacticDistance(g.distanceMly)}
                 </span>
                 {planetHint && (
                   <span
-                    className={`font-mono-tabular text-[9px] ${
+                    className={`font-mono-tabular text-caption-2 ${
                       pd.planetStatus === 'confirmed'
                         ? 'text-emerald-300'
                         : pd.planetStatus === 'candidate'
@@ -16941,7 +16941,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${obj.name} (${obj.categoryLabel}) · ${obj.massOrScaleLabel} — click to fly close, double-click to inspect inside`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${
                   isSelected
                     ? 'bg-[#081d2a]/95 border border-cyan-300 text-cyan-100'
                     : isSmbh
@@ -16956,7 +16956,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   style={{ backgroundColor: obj.colorHex }}
                 />
                 <span className="font-medium">{obj.name}</span>
-                <span className="font-mono-tabular text-[9px] text-cyan-300/90">
+                <span className="font-mono-tabular text-caption-2 text-cyan-300/90">
                   {obj.categoryLabel}
                 </span>
               </button>
@@ -17013,7 +17013,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   }}
                   title={`${rec.name} · ${rec.distanceLabel} — ${rec.flowSummary}${isOrigin ? ' (double-click to zoom into 44 Galaxies)' : ''}`}
                   style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                  className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                  className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
                     isSelected
                       ? 'bg-[#1a1428]/95 border border-amber-300 text-amber-100'
                       : isOrigin
@@ -17030,7 +17030,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     style={{ backgroundColor: rec.colorHex }}
                   />
                   <span className="font-medium">{rec.name}</span>
-                  <span className="font-mono-tabular text-[9px] text-amber-300/90">
+                  <span className="font-mono-tabular text-caption-2 text-amber-300/90">
                     {isOrigin
                       ? 'Home'
                       : rec.redshift && rec.category === 'jwst-horizon'
@@ -17051,7 +17051,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 resonanceLabelRefs.current[res.id] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 text-[10px] whitespace-nowrap border ${
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 text-caption-2 whitespace-nowrap border ${
                 isFirstOrder
                   ? 'border-amber-400/65 text-amber-200'
                   : 'border-sky-400/60 text-sky-200'
@@ -17074,7 +17074,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 ref={(el) => {
                   resonanceSepRefs.current[res.id] = el;
                 }}
-                className="font-mono-tabular text-[9px] text-amber-300"
+                className="font-mono-tabular text-caption-2 text-amber-300"
               />
             </div>
           );
@@ -17105,7 +17105,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               }}
               style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
               title={`${res.ratioLabel} ${style.stabilityLabel} (${res.innerBody.name} / ${res.outerBody.name}, Δ${res.deviationPct.toFixed(2)}%) — click to focus ${res.innerBody.name}`}
-              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 text-[10px] whitespace-nowrap border cursor-pointer hover:brightness-115 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${style.badgeBorderClass}`}
+              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 text-caption-2 whitespace-nowrap border cursor-pointer hover:brightness-115 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${style.badgeBorderClass}`}
             >
               <span
                 className="w-2 h-2 rounded-full shrink-0"
@@ -17151,7 +17151,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
                 title={`${link.innerName} ↔ ${link.outerName} ${link.ratioLabel} (${link.style.stabilityLabel}, Δ${link.deviationPct.toFixed(2)}%) — click to inspect chain link`}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/95 text-[10px] whitespace-nowrap border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/95 text-caption-2 whitespace-nowrap border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
                   isSelected
                     ? 'border-white/80 ring-1 ring-emerald-400/70'
                     : isHovered
@@ -17197,7 +17197,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }}
             style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
             title={`Close approach marker (${pair.bodyA.name} – ${pair.bodyB.name}) — click to inspect`}
-            className="absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-cyan-400/70 text-[10px] whitespace-nowrap cursor-pointer hover:brightness-115 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
+            className="absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/94 border border-cyan-400/70 text-caption-2 whitespace-nowrap cursor-pointer hover:brightness-115 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
           >
             <span
               ref={(el) => {
@@ -17218,7 +17218,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               ref={(el) => {
                 proximityHillRefs.current[pair.id] = el;
               }}
-              className="font-mono-tabular text-[9px] text-slate-300"
+              className="font-mono-tabular text-caption-2 text-slate-300"
             />
           </button>
         ))}
@@ -17241,7 +17241,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }}
           style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
           title={`Spectral class ${hostSpectralInfo.mkCode} (${hostSpectralInfo.spec.typeTag} · ${hostSpectralInfo.spec.tempRange}) — click to focus ${system.star.name}`}
-          className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border text-[10px] whitespace-nowrap cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-yellow-400 ${hostSpectralInfo.spec.badgeBorderClass}`}
+          className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border text-caption-2 whitespace-nowrap cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-yellow-400 ${hostSpectralInfo.spec.badgeBorderClass}`}
         >
           <span
             className="w-2 h-2 rounded-full shrink-0"
@@ -17258,7 +17258,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <span className="font-mono-tabular text-slate-400">
             {system.starTempK.toLocaleString('en-US')} K
           </span>
-          <span className="hidden sm:inline-flex items-center gap-0.5 pl-1 ml-0.5 border-l border-slate-700/80 font-mono-tabular text-[9px]">
+          <span className="hidden sm:inline-flex items-center gap-0.5 pl-1 ml-0.5 border-l border-slate-700/80 font-mono-tabular text-caption-2">
             {SPECTRAL_CLASS_ORDER.map((cls) => {
               const activeCls = cls === hostSpectralInfo.spec.key;
               return (
@@ -17267,7 +17267,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   className={
                     activeCls
                       ? 'px-1 rounded font-bold text-slate-950'
-                      : 'text-slate-500 px-0.5'
+                      : 'text-slate-400 px-0.5'
                   }
                   style={
                     activeCls
@@ -17284,7 +17284,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         <div
           ref={rotationBadgeRef}
           style={{ opacity: 0, left: 0, top: 0 }}
-          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border border-cyan-400/55 text-[10px] font-mono-tabular whitespace-nowrap text-cyan-200"
+          className="pointer-events-none absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b14]/92 border border-cyan-400/55 text-caption-2 font-mono-tabular whitespace-nowrap text-cyan-200"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
           <span ref={rotationTextRef} className="font-medium" />
@@ -17303,7 +17303,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 haloLabelRefs.current[pid] = el;
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/94 border text-[10px] font-mono-tabular whitespace-nowrap ${borderClass}`}
+              className={`pointer-events-none absolute orrery-label-fade flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#070b14]/94 border text-caption-2 font-mono-tabular whitespace-nowrap ${borderClass}`}
             >
               <span className="font-semibold">{pid}</span>
               <span className="text-slate-300">Halo</span>
@@ -17354,13 +17354,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 className="font-display text-xs font-semibold text-white truncate"
               />
             </div>
-            <span className="font-mono-tabular text-[9px] uppercase tracking-wider text-cyan-300 shrink-0">
+            <span className="font-mono-tabular text-caption-2 uppercase tracking-wider text-cyan-300 shrink-0">
               Gravity Probe
             </span>
           </div>
           <div
             ref={hillCursorSubtitleRef}
-            className="text-[10px] text-slate-400 truncate mt-1 mb-1.5"
+            className="text-caption-2 text-slate-400 truncate mt-1 mb-1.5"
           />
 
           <div className="space-y-1.5 text-[11px]">
@@ -17373,7 +17373,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 />
                 <span
                   ref={hillCursorRocheRadRef}
-                  className="font-mono-tabular text-[10px] text-amber-200/80 block"
+                  className="font-mono-tabular text-caption-2 text-amber-200/80 block"
                 />
               </div>
             </div>
@@ -17387,7 +17387,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 />
                 <span
                   ref={hillCursorSoiSubRef}
-                  className="font-mono-tabular text-[10px] text-slate-400 ml-1.5"
+                  className="font-mono-tabular text-caption-2 text-slate-400 ml-1.5"
                 />
               </div>
             </div>
@@ -17401,13 +17401,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 />
                 <span
                   ref={hillCursorHillSubRef}
-                  className="font-mono-tabular text-[10px] text-slate-400 ml-1.5"
+                  className="font-mono-tabular text-caption-2 text-slate-400 ml-1.5"
                 />
               </div>
             </div>
           </div>
 
-          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-caption-2 text-slate-400 font-mono-tabular">
             <span>
               Tidal Roche: <span ref={hillCursorLimitRef} className="text-slate-200" />
             </span>
@@ -17421,7 +17421,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             style={{ display: 'none' }}
             className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1"
           >
-            <div className="flex items-center justify-between text-[10px]">
+            <div className="flex items-center justify-between text-caption-2">
               <span className="text-slate-400">Stability Integrity</span>
               <span ref={hillCursorStabilityPctRef} className="font-mono-tabular text-sky-300" />
             </div>
@@ -17468,7 +17468,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             </div>
             <span
               ref={lagrangeTooltipPairRef}
-              className="font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap shrink-0"
+              className="font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap shrink-0"
             />
           </div>
 
@@ -17482,7 +17482,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             </div>
             <div
               ref={lagrangeTooltipStabilityDetailRef}
-              className="text-[10px] text-slate-400 leading-snug"
+              className="text-caption-2 text-slate-400 leading-snug"
             />
 
             <div className="pt-1 border-t border-slate-800/80 flex items-baseline justify-between gap-2">
@@ -17497,13 +17497,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 />
                 <span
                   ref={lagrangeTooltipPrimaryKmRef}
-                  className="font-mono-tabular text-[10px] text-slate-400 block"
+                  className="font-mono-tabular text-caption-2 text-slate-400 block"
                 />
               </div>
             </div>
           </div>
 
-          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[10px] text-slate-400 font-mono-tabular">
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-caption-2 text-slate-400 font-mono-tabular">
             <span ref={lagrangeTooltipSecondaryRef} className="truncate" />
             <span ref={lagrangeTooltipJacobiRef} className="text-slate-300 shrink-0" />
           </div>
@@ -17511,7 +17511,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <div
             ref={lagrangeTooltipHintRef}
             style={{ display: 'none' }}
-            className="mt-1 pt-1 border-t border-slate-800/70 text-[9px] font-mono-tabular text-sky-300/90"
+            className="mt-1 pt-1 border-t border-slate-800/70 text-caption-2 font-mono-tabular text-sky-300/90"
           />
 
           <div className="mt-2 pt-1.5 border-t border-slate-800/80">
@@ -17573,7 +17573,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             />
             <span
               ref={ghostTooltipProfileRef}
-              className="font-display text-[10px] text-sky-200 truncate"
+              className="font-display text-caption-2 text-sky-200 truncate"
             />
           </div>
 
@@ -17582,7 +17582,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <span className="text-slate-400 shrink-0">Time to Arrival</span>
               <span
                 ref={ghostTooltipSimRateRef}
-                className="font-mono-tabular text-[10px] text-sky-300 whitespace-nowrap"
+                className="font-mono-tabular text-caption-2 text-sky-300 whitespace-nowrap"
               />
             </div>
 
@@ -17593,7 +17593,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               />
               <span
                 ref={ghostTooltipArrivalEtaRef}
-                className="font-mono-tabular text-[10px] font-medium text-sky-200 whitespace-nowrap"
+                className="font-mono-tabular text-caption-2 font-medium text-sky-200 whitespace-nowrap"
               />
             </div>
 
@@ -17610,7 +17610,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
               <span
                 ref={ghostTooltipProgressPctRef}
-                className="font-mono-tabular text-[10px] text-slate-400 w-7 text-right shrink-0"
+                className="font-mono-tabular text-caption-2 text-slate-400 w-7 text-right shrink-0"
               />
             </div>
 
@@ -17621,21 +17621,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   ref={ghostTooltipMissionTofRef}
                   className="font-mono-tabular font-semibold text-white"
                 />
-                <span className="text-slate-600 mx-1">·</span>
+                <span className="text-slate-400 mx-1">·</span>
                 <span
                   ref={ghostTooltipMissionRemRef}
-                  className="font-mono-tabular text-[10px] text-slate-400"
+                  className="font-mono-tabular text-caption-2 text-slate-400"
                 />
               </div>
             </div>
           </div>
 
-          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
+          <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-caption-2 font-mono-tabular">
             <span ref={ghostTooltipVelocityRef} className="text-slate-300 whitespace-nowrap" />
             <span ref={ghostTooltipDeltaVRef} className="text-amber-300 whitespace-nowrap" />
           </div>
 
-          <div className="mt-1 pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
+          <div className="mt-1 pt-1 border-t border-slate-800/70 flex items-center justify-between gap-2 text-caption-2 font-mono-tabular">
             <span className="text-slate-400 shrink-0">Departure Burn</span>
             <span ref={ghostTooltipThrustRef} className="text-orange-300 font-medium truncate" />
           </div>
@@ -17643,7 +17643,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <div
             ref={ghostTooltipAssistRowRef}
             style={{ display: 'none' }}
-            className="mt-1 pt-1 border-t border-slate-800/70 items-center justify-between gap-2 text-[10px] font-mono-tabular"
+            className="mt-1 pt-1 border-t border-slate-800/70 items-center justify-between gap-2 text-caption-2 font-mono-tabular"
           >
             <span className="text-slate-400 shrink-0">Gravity Assist</span>
             <span ref={ghostTooltipAssistTextRef} className="text-emerald-300 font-medium truncate" />
@@ -17652,7 +17652,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           <div
             ref={ghostTooltipProxRowRef}
             style={{ display: 'none' }}
-            className="mt-1 pt-1 border-t border-slate-800/70 items-center justify-between gap-2 text-[10px] font-mono-tabular"
+            className="mt-1 pt-1 border-t border-slate-800/70 items-center justify-between gap-2 text-caption-2 font-mono-tabular"
           >
             <span className="text-slate-400 shrink-0">Collision Proximity</span>
             <span ref={ghostTooltipProxTextRef} className="font-medium truncate" />
@@ -17697,7 +17697,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               role="status"
               aria-live="polite"
               aria-label="Interactive orbital phasing readout"
-              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-cyan-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-cyan-400/50 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
             >
               <span className="font-display font-semibold text-cyan-200 whitespace-nowrap">
                 Orbital Phasing
@@ -17736,11 +17736,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               )}
               {orbitPhaseHud.shiftedBodies.length > 0 && !orbitPhaseHud.draggingBodyId && (
                 <>
-                  <span className="text-slate-600">|</span>
+                  <span className="text-slate-400">|</span>
                   <button
                     type="button"
                     onClick={handleResetOrbitPhases}
-                    className="px-1.5 py-0.5 rounded border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    className="px-1.5 py-0.5 rounded border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-100 text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap"
                   >
                     Reset Phases
                   </button>
@@ -17755,7 +17755,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="Ideal circular orbit versus Keplerian ellipse eccentricity comparison"
-                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-amber-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-amber-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
               >
                 <span className="font-display font-semibold text-amber-200 whitespace-nowrap">
                   Orbital Eccentricity
@@ -17772,7 +17772,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 </div>
                 {metrics && (
                   <>
-                    <span className="hidden md:inline text-slate-600">|</span>
+                    <span className="hidden md:inline text-slate-400">|</span>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tabular">
                       <span className="font-semibold text-white whitespace-nowrap">
                         {metrics.bodyName}
@@ -17780,11 +17780,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       <span className="text-amber-300 whitespace-nowrap">
                         e={metrics.eccentricity.toFixed(4)} (±{metrics.radialDeviationPct.toFixed(1)}%)
                       </span>
-                      <span className="text-slate-500">·</span>
+                      <span className="text-slate-400">·</span>
                       <span className="text-amber-200/90 whitespace-nowrap">
                         q {formatEccentricityAU(metrics.perihelionAU)}
                       </span>
-                      <span className="text-slate-500">/</span>
+                      <span className="text-slate-400">/</span>
                       <span className="text-violet-300 whitespace-nowrap">
                         Q {formatEccentricityAU(metrics.aphelionAU)}
                       </span>
@@ -17811,7 +17811,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="Lagrange Point Path mission trajectory planning overlay legend"
-                className="pointer-events-auto flex flex-col items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+                className="pointer-events-auto flex flex-col items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
               >
                 <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
                   <span className="font-display font-semibold text-emerald-200 whitespace-nowrap">
@@ -17822,7 +17822,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       {telemetry.primaryName} – {telemetry.secondaryName}
                     </span>
                   )}
-                  <span className="hidden sm:inline text-slate-600">|</span>
+                  <span className="hidden sm:inline text-slate-400">|</span>
                   <div
                     role="group"
                     aria-label="Lagrange trajectory layer filter"
@@ -17842,7 +17842,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setLagrangePathFilter(opt.id)}
-                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`px-1.5 py-0.5 rounded border text-caption-2 transition-colors cursor-pointer whitespace-nowrap ${
                             active
                               ? 'border-emerald-300/70 bg-emerald-500/20 text-emerald-100 font-semibold'
                               : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-slate-500 hover:text-white'
@@ -17853,7 +17853,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       );
                     })}
                   </div>
-                  <span className="hidden md:inline text-slate-600">|</span>
+                  <span className="hidden md:inline text-slate-400">|</span>
                   <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 font-mono-tabular text-slate-300">
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       <span className="w-2.5 h-2 rounded-xs bg-emerald-400/35 border border-emerald-400 shrink-0" />
@@ -17882,24 +17882,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   </div>
                   {telemetry && (
                     <>
-                      <span className="hidden lg:inline text-slate-600">|</span>
+                      <span className="hidden lg:inline text-slate-400">|</span>
                       <div className="hidden lg:flex items-center gap-2 font-mono-tabular text-slate-300 whitespace-nowrap">
                         <span>
                           μ={formatMassRatioScientific(telemetry.muPhys)}
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         <span>
                           L1/L2 {formatLagrangeDistanceKm(telemetry.l1DistanceKm)}
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         <span>
                           Cⱼ {telemetry.jacobiL1.toFixed(4)}
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         <span className="text-amber-300">
                           Δv ~{telemetry.l12StationKeepingMsYr.toFixed(1)} m/s·yr
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         <span
                           className={
                             telemetry.isL4L5Stable ? 'text-emerald-300' : 'text-rose-300'
@@ -17937,7 +17937,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                           onClick={() =>
                             setSelectedLagrangeTarget((prev) => (prev === lId ? null : lId))
                           }
-                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`px-1.5 py-0.5 rounded border text-caption-2 transition-colors cursor-pointer whitespace-nowrap ${
                             active
                               ? 'border-sky-300/80 bg-sky-400/20 text-sky-100 font-semibold'
                               : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-sky-400/60 hover:text-white'
@@ -17960,9 +17960,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         : 'Select a Lagrange target (L1–L5) to enable gravity assist'
                     }
                     onClick={() => setGravityAssistEnabled((prev) => !prev)}
-                    className={`px-2 py-0.5 rounded border text-[10px] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                    className={`px-2 py-0.5 rounded border text-caption-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
                       !selectedLagrangeTarget
-                        ? 'border-slate-800 bg-[#0a0f1c] text-slate-600 cursor-not-allowed'
+                        ? 'border-slate-800 bg-[#0a0f1c] text-slate-400 cursor-not-allowed'
                         : gravityAssistEnabled
                           ? 'border-emerald-300/80 bg-emerald-500/20 text-emerald-100 font-semibold cursor-pointer'
                           : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-emerald-400/60 hover:text-white cursor-pointer'
@@ -17977,14 +17977,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         onOpenLagrangePotentialSurface(selectedLagrangeTarget ?? 'L2')
                       }
                       title="Open D3 stability potential well surface around the selected Lagrange point (Shift+U)"
-                      className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                      className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
                     >
                       Potential Surface
                     </button>
                   )}
                   {maneuverTelemetry ? (
                     <>
-                      <span className="hidden sm:inline text-slate-600">|</span>
+                      <span className="hidden sm:inline text-slate-400">|</span>
                       <div
                         onPointerEnter={(e) => {
                           const rect = mountRef.current?.getBoundingClientRect();
@@ -18014,13 +18014,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         <span className="text-white font-semibold">
                           {maneuverTelemetry.secondaryName} → {maneuverTelemetry.targetId}
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         {gravityAssistTelemetry ? (
                           <>
                             <span className="text-emerald-200 font-medium">
                               via {gravityAssistTelemetry.assistBody.name}
                             </span>
-                            <span className="text-slate-600">·</span>
+                            <span className="text-slate-400">·</span>
                             <span>
                               Δv{' '}
                               <span className="text-emerald-300 font-semibold">
@@ -18028,7 +18028,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                                   gravityAssistTelemetry.assistedTotalDeltaVKmS
                                 )}
                               </span>{' '}
-                              <span className="text-slate-500 line-through">
+                              <span className="text-slate-400 line-through">
                                 {formatManeuverDeltaV(
                                   gravityAssistTelemetry.directTotalDeltaVKmS
                                 )}
@@ -18037,7 +18037,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                                 (−{Math.round(gravityAssistTelemetry.deltaVSavedPct)}%)
                               </span>
                             </span>
-                            <span className="text-slate-600">·</span>
+                            <span className="text-slate-400">·</span>
                             <span>
                               ToF{' '}
                               <span className="text-sky-200 font-semibold">
@@ -18050,14 +18050,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                             <span className="text-sky-200">
                               {maneuverTelemetry.maneuverLabel}
                             </span>
-                            <span className="text-slate-600">·</span>
+                            <span className="text-slate-400">·</span>
                             <span>
                               Δv{' '}
                               <span className="text-amber-300 font-semibold">
                                 {formatManeuverDeltaV(maneuverTelemetry.totalDeltaVKmS)}
                               </span>
                             </span>
-                            <span className="text-slate-600">·</span>
+                            <span className="text-slate-400">·</span>
                             <span>
                               ToF{' '}
                               <span className="text-emerald-300 font-semibold">
@@ -18077,11 +18077,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
                 {/* Automated Ghost-Path Collision Proximity Buffer Readout */}
                 {selectedLagrangeTarget && (
-                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 pt-1 border-t border-slate-800/70 w-full font-mono-tabular text-[10px]">
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 pt-1 border-t border-slate-800/70 w-full font-mono-tabular text-caption-2">
                     <span className="text-slate-400 font-medium whitespace-nowrap">
                       Collision Proximity
                     </span>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="text-slate-400" aria-hidden="true">·</span>
                     {ghostBufferAlerts.length === 0 ? (
                       <span className="text-emerald-300 whitespace-nowrap">
                         ● Buffer Zone Clear
@@ -18137,7 +18137,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="3D Halo Orbit trajectory families legend and controls"
-                className="pointer-events-auto flex flex-col items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+                className="pointer-events-auto flex flex-col items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
               >
                 <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
                   <span className="font-display font-semibold text-amber-200 whitespace-nowrap">
@@ -18152,7 +18152,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         aria-label="Select planet for Halo Orbit trajectories"
                         value={haloPlanet.id}
                         onChange={(e) => setHaloPlanetOverrideId(e.target.value)}
-                        className="rounded border border-slate-700/90 bg-[#0d1424] px-1.5 py-0.5 text-[10px] font-medium text-white cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                        className="rounded border border-slate-700/90 bg-[#0d1424] px-1.5 py-0.5 text-caption-2 font-medium text-white cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
                       >
                         {system.planets.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -18162,7 +18162,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       </select>
                     </div>
                   )}
-                  <span className="hidden sm:inline text-slate-600">|</span>
+                  <span className="hidden sm:inline text-slate-400">|</span>
                   <div
                     role="group"
                     aria-label="Filter Halo Orbits by Lagrange point"
@@ -18183,7 +18183,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setHaloPointFilter(opt.id)}
-                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                          className={`px-1.5 py-0.5 rounded border text-caption-2 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
                             active
                               ? 'border-amber-300/75 bg-amber-500/20 text-amber-100 font-semibold'
                               : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-slate-500 hover:text-white'
@@ -18194,7 +18194,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       );
                     })}
                   </div>
-                  <span className="hidden sm:inline text-slate-600">|</span>
+                  <span className="hidden sm:inline text-slate-400">|</span>
                   <div
                     role="group"
                     aria-label="Select Northern or Southern Halo Orbit family"
@@ -18214,7 +18214,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setHaloFamilyBranch(opt.id)}
-                          className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
+                          className={`px-1.5 py-0.5 rounded border text-caption-2 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
                             active
                               ? 'border-sky-300/75 bg-sky-500/20 text-sky-100 font-semibold'
                               : 'border-slate-700/80 bg-[#0d1424] text-slate-300 hover:border-slate-500 hover:text-white'
@@ -18230,7 +18230,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       type="button"
                       onClick={() => onOpenLagrangePotentialSurface(summaryPointId)}
                       title={`Inspect D3 potential well surface around ${summaryPointId}`}
-                      className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                      className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
                     >
                       Potential Well
                     </button>
@@ -18251,23 +18251,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       <span className="w-2.5 h-0.5 bg-rose-400 shrink-0" />
                       <span>L3</span>
                     </span>
-                    <span className="text-slate-600">|</span>
+                    <span className="text-slate-400">|</span>
                     <span className="text-white font-semibold whitespace-nowrap">
                       {summaryPointId} Nominal
                     </span>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="whitespace-nowrap">
                       Period {formatHaloPeriodDays(summaryPt.periodDays)}
                     </span>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="whitespace-nowrap">
                       Az {formatLagrangeDistanceKm(summaryPt.azAmplitudeKm)}
                     </span>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="whitespace-nowrap text-sky-300">
                       v ~{formatHaloSpeed(summaryPt.characteristicSpeedMs)}
                     </span>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="whitespace-nowrap text-amber-300">
                       Δv ~{summaryPt.stationKeepingMsYr.toFixed(1)} m/s·yr
                     </span>
@@ -18302,7 +18302,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   onClick={toggleAlbedoBannerCollapsed}
                   aria-expanded={false}
                   aria-label="Open Real Planetary Albedo Maps controls"
-                  className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[28px] rounded-lg border border-emerald-400/40 bg-[#0a0f1c]/90 hover:border-emerald-300/70 hover:bg-[#0f172a] text-[10px] font-medium text-emerald-200 shadow-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                  className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[28px] rounded-lg border border-emerald-400/40 bg-[#0a0f1c]/90 hover:border-emerald-300/70 hover:bg-[#0f172a] text-caption-2 font-medium text-emerald-200 shadow-md transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
                   <span>
@@ -18311,7 +18311,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   {overrideCount > 0 && (
                     <span className="font-mono-tabular text-amber-200">({overrideCount})</span>
                   )}
-                  <span className="text-slate-400 text-[9px]" aria-hidden="true">
+                  <span className="text-slate-400 text-caption-2" aria-hidden="true">
                     ▾
                   </span>
                 </button>
@@ -18322,14 +18322,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="Dynamic planetary surface material system status and controls"
-                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
               >
                 <span className="font-display font-semibold text-emerald-200 whitespace-nowrap">
                   {surfaceMaterialSource === 'albedo-map'
                     ? 'Real Planetary Albedo Maps'
                     : 'Custom Surface Materials'}
                 </span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 {coverage.supportedCount > 0 ? (
                   <span className="font-mono-tabular text-slate-300 whitespace-nowrap">
                     {coverage.supportedPlanets} Planets + {coverage.supportedMoons} Moons Mapped
@@ -18341,7 +18341,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 )}
                 {isFalseColorActive && (
                   <>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="text-amber-300 whitespace-nowrap">
                       False-color geological overlay active
                     </span>
@@ -18349,7 +18349,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 )}
                 {activeDesc && !isFalseColorActive && (
                   <>
-                    <span className="hidden sm:inline text-slate-600">|</span>
+                    <span className="hidden sm:inline text-slate-400">|</span>
                     <span className="font-mono-tabular text-slate-200 whitespace-nowrap">
                       {activeDesc.bodyName}:{' '}
                       <span className="text-emerald-300">
@@ -18358,7 +18358,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                           : 'Procedural'}
                       </span>
                     </span>
-                    <span className="hidden md:inline text-slate-600">·</span>
+                    <span className="hidden md:inline text-slate-400">·</span>
                     <span className="hidden md:inline font-mono-tabular text-slate-400 whitespace-nowrap">
                       Ag {formatAlbedoValue(activeDesc.geometricAlbedo)} · AB{' '}
                       {formatAlbedoValue(activeDesc.bondAlbedo)}
@@ -18372,7 +18372,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                             activeEffSource === 'albedo-map' ? 'procedural' : 'albedo-map'
                           )
                         }
-                        className="px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#0d1424] hover:border-emerald-400/60 hover:text-emerald-200 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                        className="px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#0d1424] hover:border-emerald-400/60 hover:text-emerald-200 text-caption-2 font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
                       >
                         {activeEffSource === 'albedo-map'
                           ? `Procedural ${activeDesc.bodyName}`
@@ -18385,7 +18385,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   <button
                     type="button"
                     onClick={onClearBodyMaterialOverrides}
-                    className="px-1.5 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-medium text-amber-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                    className="px-1.5 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-caption-2 font-medium text-amber-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
                   >
                     Reset {overrideCount} Override{overrideCount > 1 ? 's' : ''}
                   </button>
@@ -18394,7 +18394,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   <button
                     type="button"
                     onClick={() => onSetSurfaceMaterialSource('procedural')}
-                    className="px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#0d1424] hover:border-slate-500 text-[10px] text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+                    className="px-1.5 py-0.5 rounded border border-slate-700/80 bg-[#0d1424] hover:border-slate-500 text-caption-2 text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
                   >
                     Switch All Procedural
                   </button>
@@ -18404,7 +18404,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   onClick={toggleAlbedoBannerCollapsed}
                   aria-expanded={true}
                   aria-label="Collapse Real Planetary Albedo Maps banner"
-                  className="px-1.5 py-0.5 rounded border border-slate-700/70 bg-[#0d1424] hover:border-slate-500 text-[10px] text-slate-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                  className="px-1.5 py-0.5 rounded border border-slate-700/70 bg-[#0d1424] hover:border-slate-500 text-caption-2 text-slate-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
                 >
                   Hide ▴
                 </button>
@@ -18420,7 +18420,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="Sun–Earth L1–L5 Lagrange equilibrium overlay legend"
-                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-teal-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-teal-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
               >
                 <span className="font-display font-semibold text-teal-200 whitespace-nowrap">
                   Sun–Earth L1–L5
@@ -18448,7 +18448,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         <span>Stable L4–L5</span>
                       </span>
                     </div>
-                    <span className="hidden sm:inline text-slate-600">|</span>
+                    <span className="hidden sm:inline text-slate-400">|</span>
                     <div className="flex items-center gap-1 font-mono-tabular">
                       {SUN_EARTH_LAGRANGE_POINTS.map((pt) => {
                         const active = selectedSunEarthLPoint === pt.id;
@@ -18460,7 +18460,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                             onClick={() =>
                               setSelectedSunEarthLPoint((prev) => (prev === pt.id ? null : pt.id))
                             }
-                            className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer ${
+                            className={`px-1.5 py-0.5 rounded border text-caption-2 transition-colors cursor-pointer ${
                               active
                                 ? isStable
                                   ? 'border-teal-300 bg-teal-500/25 text-teal-100 font-semibold'
@@ -18473,7 +18473,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         );
                       })}
                     </div>
-                    <span className="hidden md:inline text-slate-600">|</span>
+                    <span className="hidden md:inline text-slate-400">|</span>
                     <span className="font-mono-tabular text-slate-300 whitespace-nowrap">
                       <span
                         className={
@@ -18520,7 +18520,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="Real-time tidal force vectors legend and telemetry"
-                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-fuchsia-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+                className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-fuchsia-400/50 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
               >
                 <span className="font-display font-semibold text-fuchsia-200 whitespace-nowrap">
                   Tidal Forces
@@ -18539,7 +18539,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     </span>
                   ))}
                 </div>
-                <span className="hidden md:inline text-slate-600">|</span>
+                <span className="hidden md:inline text-slate-400">|</span>
                 {tidalTelemetry && tidalTelemetry.active ? (
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tabular">
                     <span className="font-semibold text-white whitespace-nowrap">
@@ -18550,14 +18550,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     </span>
                     {tidalTelemetry.moonCount > 0 ? (
                       <>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         <span className="text-sky-300 whitespace-nowrap">
                           {tidalTelemetry.moonCount === 1
                             ? tidalTelemetry.dominantMoonName
                             : `${tidalTelemetry.moonCount} Moons`}{' '}
                           {tidalTelemetry.formattedTotalMoonAccel}
                         </span>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         <span
                           className={
                             tidalTelemetry.tidalPhase === 'spring'
@@ -18572,7 +18572,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       </>
                     ) : (
                       <>
-                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">·</span>
                         <span className="text-slate-400 whitespace-nowrap">
                           Stellar Tide Only
                         </span>
@@ -18602,7 +18602,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             <div
               role="note"
               aria-label="Collision proximity close-approach legend"
-              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-rose-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-rose-400/50 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
             >
               <span className="font-display font-semibold text-rose-200 whitespace-nowrap">
                 Collision Proximity
@@ -18621,7 +18621,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   </span>
                 ))}
               </div>
-              <span className="hidden md:inline text-slate-600">|</span>
+              <span className="hidden md:inline text-slate-400">|</span>
               {activeProximities.length === 0 ? (
                 <span className="font-mono-tabular text-slate-400 whitespace-nowrap">
                   All bodies outside dynamic close-approach threshold
@@ -18664,7 +18664,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             <div
               role="note"
               aria-label="Orbital resonance map color legend"
-              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg"
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3 py-1 rounded-lg border border-emerald-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg"
             >
               <span className="font-display font-semibold text-emerald-200 whitespace-nowrap">
                 Resonance Map
@@ -18683,7 +18683,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   </span>
                 ))}
               </div>
-              <span className="hidden md:inline text-slate-600">|</span>
+              <span className="hidden md:inline text-slate-400">|</span>
               {systemResonances.length === 0 ? (
                 <span className="font-mono-tabular text-slate-400 whitespace-nowrap">
                   No low-order locked pairs (≤2%) in {system.shortLabel}
@@ -18727,7 +18727,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             <div
               role="note"
               aria-label="Light-travel delay legend"
-              className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-amber-400/50 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+              className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-amber-400/50 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg whitespace-nowrap"
             >
               <span className="font-display font-semibold text-amber-300">
                 Light-Travel Delay
@@ -18735,11 +18735,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <span className="font-mono-tabular text-amber-200">
                 {lightDelayScale === 'visual' ? 'Visual (c/1500)' : 'Exact (1c)'}
               </span>
-              <span className="hidden sm:inline text-slate-500">·</span>
+              <span className="hidden sm:inline text-slate-400">·</span>
               <span className="hidden sm:inline text-slate-300">
                 Planet = Apparent Position
               </span>
-              <span className="hidden md:inline text-slate-500">·</span>
+              <span className="hidden md:inline text-slate-400">·</span>
               <span className="hidden md:inline text-amber-300/90">
                 Gold Ring = True Instantaneous Position
               </span>
@@ -18751,7 +18751,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="All-body orbital velocity vector speed scale"
-                className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-teal-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+                className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-teal-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg whitespace-nowrap"
               >
                 <span className="font-display font-semibold text-teal-200">
                   Orbital Velocity Field
@@ -18770,7 +18770,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 <span className="font-mono-tabular text-amber-300">
                   {formatVelocityKmS(range.maxKmS)}
                 </span>
-                <span className="hidden sm:inline text-slate-500">·</span>
+                <span className="hidden sm:inline text-slate-400">·</span>
                 <span className="hidden sm:inline text-slate-400">
                   Arrow length &amp; hue = relative speed
                 </span>
@@ -18783,7 +18783,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <div
                 role="note"
                 aria-label="Active VR Celestial Office background environment"
-                className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-violet-400/40 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+                className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-violet-400/40 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg whitespace-nowrap"
               >
                 <span
                   className="w-2 h-2 rounded-sm shrink-0"
@@ -18793,9 +18793,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 <span className="font-display font-semibold text-violet-200">
                   VR Celestial Office
                 </span>
-                <span className="text-slate-500">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="font-medium text-slate-100">{preset.name}</span>
-                <span className="hidden sm:inline text-slate-500">·</span>
+                <span className="hidden sm:inline text-slate-400">·</span>
                 <span className="hidden sm:inline font-mono-tabular text-slate-400">
                   Shift+V to cycle
                 </span>
@@ -18806,7 +18806,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             <div
               role="note"
               aria-label="Night sky constellations in current view"
-              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-indigo-400/40 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-indigo-400/40 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg whitespace-nowrap"
             >
               <span className="font-display font-semibold text-indigo-200">
                 Night Sky Constellations
@@ -18819,7 +18819,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 <span className="w-2.5 h-0.5 bg-indigo-300 shrink-0" />
                 Major Sky (14)
               </span>
-              <span className="text-slate-500">·</span>
+              <span className="text-slate-400">·</span>
               <span className="text-slate-400">In View:</span>
               <span
                 ref={skyOrientationFacingRef}
@@ -18833,7 +18833,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             <div
               role="note"
               aria-label="Celestial sphere reference frame legend"
-              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-sky-400/40 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-sky-400/40 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg whitespace-nowrap"
             >
               <span className="font-display font-semibold text-sky-200">
                 Celestial Sphere J2000
@@ -18856,7 +18856,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             <div
               role="note"
               aria-label="Hill sphere stability heatmap legend"
-              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-sky-400/45 bg-[#0a0f1c]/95 text-[10px] text-slate-200 shadow-lg whitespace-nowrap"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1 rounded-lg border border-sky-400/45 bg-[#0a0f1c]/95 text-caption-2 text-slate-200 shadow-lg whitespace-nowrap"
             >
               <span className="font-display font-semibold text-sky-200">
                 Hill Stability
@@ -18877,7 +18877,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
                 High Stability
               </span>
-              <span className="hidden sm:inline text-slate-500">·</span>
+              <span className="hidden sm:inline text-slate-400">·</span>
               <span className="hidden sm:inline font-mono-tabular text-rose-300/90">
                 L1/L2 Escape
               </span>
@@ -18897,25 +18897,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   <span className="font-mono-tabular font-semibold text-amber-300">
                     {res.ratioLabel} Resonance
                   </span>
-                  <span className="text-slate-500">·</span>
+                  <span className="text-slate-400">·</span>
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: res.innerColor }}
                   />
                   <span>{res.innerName}</span>
-                  <span className="text-slate-500">/</span>
+                  <span className="text-slate-400">/</span>
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: res.outerColor }}
                   />
                   <span>{res.outerName}</span>
-                  <span className="font-mono-tabular text-[10px] text-amber-300/90 ml-0.5">
+                  <span className="font-mono-tabular text-caption-2 text-amber-300/90 ml-0.5">
                     Δ{res.separationDeg.toFixed(1)}°
                   </span>
                 </button>
               ))}
               {activeResonances.length > 2 && (
-                <span className="px-2 py-1 rounded-lg border border-amber-400/40 bg-[#0a0f1c]/95 font-mono-tabular text-[10px] text-amber-300 whitespace-nowrap">
+                <span className="px-2 py-1 rounded-lg border border-amber-400/40 bg-[#0a0f1c]/95 font-mono-tabular text-caption-2 text-amber-300 whitespace-nowrap">
                   +{activeResonances.length - 2} synced
                 </span>
               )}
@@ -18949,7 +18949,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                           aria-pressed={active}
                           onClick={() => setSelectedGravityAssistPathId(path.id)}
                           title={path.summary}
-                          className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`px-2 py-0.5 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                             active
                               ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100'
                               : 'border-slate-800 bg-[#070b14] text-slate-400 hover:text-slate-200'
@@ -18960,10 +18960,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       );
                     })}
                   </div>
-                  <span className="text-slate-600 hidden sm:inline" aria-hidden="true">
+                  <span className="text-slate-400 hidden sm:inline" aria-hidden="true">
                     ·
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-amber-300 whitespace-nowrap">
+                  <span className="font-mono-tabular text-caption-2 text-amber-300 whitespace-nowrap">
                     Total +Δv {activePath.totalDeltaVKmS.toFixed(1)} km/s · Σδ{' '}
                     {activePath.totalDeflectionDeg.toFixed(0)}°
                   </span>
@@ -18985,7 +18985,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleGalaxyPositionMode(!galaxyPositionMode)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                  className={`px-2 py-0.5 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                     galaxyPositionMode
                       ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
                       : 'border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
@@ -18999,7 +18999,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeGalaxyScreenPos({ x: 0, y: 0 })}
-                    className="px-2 py-0.5 rounded text-[10px] font-medium border border-violet-400/45 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 transition-colors cursor-pointer"
+                    className="px-2 py-0.5 rounded text-caption-2 font-medium border border-violet-400/45 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25 transition-colors cursor-pointer"
                   >
                     Center
                   </button>

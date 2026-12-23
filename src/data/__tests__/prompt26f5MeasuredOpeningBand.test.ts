@@ -240,7 +240,7 @@ describe('Prompt 26f5 — Measured opening band from real rects, ?fitdebug=1 ove
       );
       expect(m.minY, `${sc.label} minY`).toBeGreaterThanOrEqual(m.topInsetPx + 0.04 * m.freeH - 0.5);
       expect(m.maxY, `${sc.label} maxY`).toBeLessThanOrEqual(
-        sc.canvas.height - m.bottomInsetPx - 0.08 * m.freeH + 0.5
+        sc.canvas.height - m.bottomInsetPx - 0.12 * m.freeH + 0.5
       );
       expect(m.maxAbsNdcX, `${sc.label} maxAbsNdcX`).toBeLessThanOrEqual(0.9205);
       expect(m.spanY / m.freeH, `${sc.label} fillH`).toBeGreaterThanOrEqual(0.6);

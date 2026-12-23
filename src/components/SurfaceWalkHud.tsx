@@ -255,7 +255,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   {formatSpeedLabel(telemetry?.verticalSpeedMs ?? 0)}
                 </span>
                 {isDescending && (
-                  <span className="ml-1.5 text-[10px] text-slate-400">(time sped up)</span>
+                  <span className="ml-1.5 text-caption-2 text-slate-400">(time sped up)</span>
                 )}
               </div>
               <div className="col-span-2 sm:col-span-1 flex items-center gap-2">
@@ -295,7 +295,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   ({telemetry?.coordinatesLabel ?? '0.674°N, 23.473°E'})
                 </span>
               </span>
-              <span className="text-slate-600">·</span>
+              <span className="text-slate-400">·</span>
               <span className="text-slate-200">
                 {isAtmospheric ? `${hardwareLabel}:` : 'Lander:'}{' '}
                 <span className="text-white font-semibold">
@@ -306,17 +306,17 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 data-expanded={moreOpen ? 'true' : 'false'}
                 className="surface-compact-extra contents"
               >
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="text-amber-200">
                   {telemetry?.landingDateLabel ?? (telemetry?.apollo11LightActive ? '20 July 1969' : 'Live sky')}
                 </span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="text-slate-200">
                   Walked <span className="text-white font-semibold">{(telemetry?.distanceWalkedM ?? 0).toFixed(1)} m</span>
                 </span>
                 {showSunElevation ? (
                   <>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="text-slate-200">
                       Sun{' '}
                       <span className="text-white font-semibold">
@@ -330,13 +330,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   </>
                 ) : (
                   <>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="text-amber-200/85">Overcast · no Sun visible</span>
                   </>
                 )}
                 {showEarthPhase && (
                   <>
-                    <span className="hidden md:inline text-slate-600">·</span>
+                    <span className="hidden md:inline text-slate-400">·</span>
                     <span className="hidden md:inline text-sky-200">
                       Earth {Math.round((telemetry?.earthLitFraction ?? 0.5) * 100)}% lit
                     </span>
@@ -462,13 +462,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
 
               <div className="hud-fine-pointer-only hud-hint-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 max-w-full rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
                 <span className="whitespace-nowrap">WASD / Up-Down walk</span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="whitespace-nowrap">Q E / Left-Right turn</span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="whitespace-nowrap">Drag / R-F look</span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="whitespace-nowrap">Space bounce</span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="whitespace-nowrap">Esc orbit</span>
               </div>
             </div>
@@ -490,7 +490,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
           data-expanded={moreOpen ? 'true' : 'false'}
           className="surface-compact-extra flex justify-center"
         >
-          <p className="pointer-events-auto rounded-lg border border-slate-800/80 bg-[#050811]/90 px-3 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center leading-snug">
+          <p className="pointer-events-auto rounded-lg border border-slate-800/80 bg-[#050811]/90 px-3 py-1 text-caption-2 sm:text-[11px] text-slate-300 text-center leading-snug">
             {isNightMode ? (
               <span className="text-sky-200 mr-1.5">
                 Lunar night here: lit by Earthshine — press Apollo 11 light for morning sun.

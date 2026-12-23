@@ -42,7 +42,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <Download className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
             <span>{isIOS ? 'Install Orrery on iOS' : 'Install App'}</span>
           </span>
-          <span className="font-mono-tabular text-[10px] text-teal-300">PWA</span>
+          <span className="font-mono-tabular text-caption-2 text-teal-300">PWA</span>
         </button>
       ) : (
         <button

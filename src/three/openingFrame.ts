@@ -4,7 +4,7 @@ import { computeTopBarLayout } from '../data/topBarResponsive';
 export type Vec3Tuple = [number, number, number];
 
 export const DEFAULT_OPENING_MARGIN_FRACTION = 0.04;
-export const DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION = 0.08;
+export const DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION = 0.12;
 export const DEFAULT_DESKTOP_TOP_INSET_PX = 56;
 export const DEFAULT_DESKTOP_BOTTOM_INSET_PX = 36;
 export const DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX = 96;

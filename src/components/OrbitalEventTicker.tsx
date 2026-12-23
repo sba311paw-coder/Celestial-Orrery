@@ -488,12 +488,12 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         className="flex items-center gap-2 px-3.5 h-9 border-r border-slate-800/75 text-xs whitespace-nowrap shrink-0 hover:bg-slate-800/55 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cyan-400 transition-colors cursor-pointer"
       >
         <span className={`font-medium ${getCategoryColorClass(ev.category)}`}>{ev.label}</span>
-        <span className="text-slate-600" aria-hidden="true">
+        <span className="text-slate-400" aria-hidden="true">
           ·
         </span>
         <span className="font-medium text-slate-100">{ev.title}</span>
         {ev.detail && (
-          <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300">
+          <span className="font-mono-tabular text-caption-2 px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300">
             {ev.detail}
           </span>
         )}
@@ -509,7 +509,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           {isCurrentlyLive ? 'Live' : formatCountdown(deltaDays)}
         </span>
         {dateLabel && (
-          <span className="font-mono-tabular text-[11px] text-slate-500">
+          <span className="font-mono-tabular text-[11px] text-slate-400">
             {dateLabel}
           </span>
         )}
@@ -533,7 +533,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         <span className="hidden sm:inline hud-short-hide text-[11px] font-medium text-slate-300 whitespace-nowrap">
           Upcoming Events
         </span>
-        <span className="hidden sm:inline hud-short-hide text-slate-600" aria-hidden="true">
+        <span className="hidden sm:inline hud-short-hide text-slate-400" aria-hidden="true">
           ·
         </span>
         <span className="hidden sm:inline hud-short-hide text-[11px] text-cyan-300 font-medium whitespace-nowrap">
@@ -636,7 +636,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             type="button"
             onClick={() => setFilter('all')}
             aria-pressed={filter === 'all'}
-            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
               filter === 'all'
                 ? 'bg-slate-800 text-slate-100'
                 : 'text-slate-400 hover:text-slate-200'
@@ -648,7 +648,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             type="button"
             onClick={() => setFilter('transits-eclipses')}
             aria-pressed={filter === 'transits-eclipses'}
-            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
               filter === 'transits-eclipses'
                 ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
                 : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -666,7 +666,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             aria-pressed={fastForwardOpen || fastForwardActive}
             aria-label={fastForwardActive ? 'Warping to orbital event' : 'Fast forward orbital events'}
             title="Fast forward smoothly to the next transit, eclipse, conjunction, opposition, or periapsis"
-            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               fastForwardOpen || fastForwardActive
                 ? 'border-cyan-400/70 bg-cyan-500/24 text-cyan-100'
                 : 'border-indigo-400/45 bg-indigo-500/14 hover:bg-indigo-500/25 text-indigo-100'
@@ -682,12 +682,12 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             type="button"
             onClick={onOpenTransitLog}
             title="Open full Transit & Eclipse Event Log (predicted ephemerides, live detections & CSV/PDF export)"
-            className="hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[11px] sm:text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[11px] sm:text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>Log</span>
             {observedTransitCount > 0 && (
-              <span className="font-mono-tabular text-[11px] sm:text-[9.5px] phone:text-[11px]! text-emerald-300">
+              <span className="font-mono-tabular text-[11px] sm:text-caption-2 phone:text-[11px]! text-emerald-300">
                 · {observedTransitCount}
               </span>
             )}
@@ -709,7 +709,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                   ? 'Transit Orbit Alerts active — click to configure approaching and live transit alerts'
                   : 'Alerts are off, tap to turn on'
               }
-              className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 transitAlertSettings.enabled
                   ? displayedAlertCount > 0 || alertsPopoverOpen
                     ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
@@ -724,7 +724,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               )}
               <span>{transitAlertSettings.enabled ? 'Alerts' : 'Alerts off'}</span>
               {transitAlertSettings.enabled && displayedAlertCount > 0 && (
-                <span className="font-mono-tabular text-[11px] sm:text-[9.5px] phone:text-[11px]! text-amber-300">
+                <span className="font-mono-tabular text-[11px] sm:text-caption-2 phone:text-[11px]! text-amber-300">
                   · {displayedAlertCount}
                 </span>
               )}
@@ -741,7 +741,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                     <div className="text-xs font-semibold text-white truncate">
                       Transit Orbit Alerts
                     </div>
-                    <div className="text-[10px] text-slate-400 truncate">
+                    <div className="text-caption-2 text-slate-400 truncate">
                       {systemLabel} · Live &amp; approaching occultations
                     </div>
                   </div>
@@ -753,7 +753,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                       onClick={() =>
                         onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
                       }
-                      className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                      className={`px-2 py-0.5 rounded-md border text-caption-2 font-semibold transition-colors cursor-pointer shrink-0 ${
                         transitAlertSettings.enabled
                           ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
                           : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
@@ -804,7 +804,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                       >
                         <div className="min-w-0">
                           <div className="text-[11px] font-medium leading-tight">{row.label}</div>
-                          <div className="text-[10px] text-slate-400 leading-snug">{row.desc}</div>
+                          <div className="text-caption-2 text-slate-400 leading-snug">{row.desc}</div>
                         </div>
                         <span
                           aria-hidden="true"
@@ -840,14 +840,14 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                         <div className="text-[11px] font-medium leading-tight">
                           Show alert pop-ups
                         </div>
-                        <div className="text-[10px] text-slate-400 leading-snug">
+                        <div className="text-caption-2 text-slate-400 leading-snug">
                           {showAlertPopups
                             ? 'On · Pop-ups show for new alerts'
                             : 'Off · Focused body only (quiet)'}
                         </div>
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1.5 shrink-0 text-[10px] font-semibold ${
+                        className={`inline-flex items-center gap-1.5 shrink-0 text-caption-2 font-semibold ${
                           showAlertPopups ? 'text-amber-200' : 'text-slate-400'
                         }`}
                       >
@@ -873,9 +873,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
                 {/* Recent Alerts Feed */}
                 <div className="px-3 py-2 border-t border-slate-800/80 bg-[#080d19] space-y-1.5">
-                  <div className="text-[10px] font-medium text-slate-400">Recent Alerts</div>
+                  <div className="text-caption-2 font-medium text-slate-400">Recent Alerts</div>
                   {combinedRecentCount === 0 ? (
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-caption-2 text-slate-400">
                       Monitoring orbits for transits, eclipses, resonances, and Lagrange crossings.
                     </p>
                   ) : (
@@ -890,13 +890,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                           }}
                           className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
                         >
-                          <span className="text-[10px] text-slate-200 truncate">
+                          <span className="text-caption-2 text-slate-200 truncate">
                             <span style={{ color: alert.accentHex }} className="font-semibold">
                               {alert.badgeLabel}
                             </span>{' '}
                             · {alert.title}
                           </span>
-                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                             {formatTransitAlertTiming(alert)}
                           </span>
                         </button>
@@ -911,13 +911,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                           }}
                           className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
                         >
-                          <span className="text-[10px] text-slate-200 truncate">
+                          <span className="text-caption-2 text-slate-200 truncate">
                             <span style={{ color: res.accentHex }} className="font-semibold">
                               {res.ratioLabel}
                             </span>{' '}
                             · {res.bodies.map((b) => b.shortName).join(' · ')}
                           </span>
-                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                             {res.phase === 'exact' ? 'Exact' : 'Approach'}
                           </span>
                         </button>
@@ -932,13 +932,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                           }}
                           className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
                         >
-                          <span className="text-[10px] text-slate-200 truncate">
+                          <span className="text-caption-2 text-slate-200 truncate">
                             <span style={{ color: lag.accentHex }} className="font-semibold">
                               {lag.pointId}
                             </span>{' '}
                             · {lag.entityName}
                           </span>
-                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                             {lag.phase === 'captured' ? 'Captured' : 'Crossing'}
                           </span>
                         </button>
@@ -1012,7 +1012,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               }`}
             />
             <span
-              className={`font-mono-tabular text-[10px] font-semibold uppercase tracking-wider px-1 py-0.5 rounded border ${
+              className={`font-mono-tabular text-caption-2 font-semibold uppercase tracking-wider px-1 py-0.5 rounded border ${
                 primaryEclipse.kind === 'solar-eclipse'
                   ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
                   : 'bg-rose-500/20 border-rose-400/45 text-rose-200'
@@ -1027,18 +1027,18 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             >
               {primaryEclipse.label}
             </span>
-            <span className="text-slate-500" aria-hidden="true">
+            <span className="text-slate-400" aria-hidden="true">
               ·
             </span>
             <span className="font-medium text-slate-100 truncate">
               {primaryEclipse.shortPlanetName} · {primaryEclipse.moonName}
             </span>
-            <span className="hidden md:inline font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-slate-950/75 border border-slate-800 text-slate-200">
+            <span className="hidden md:inline font-mono-tabular text-caption-2 px-1.5 py-0.5 rounded bg-slate-950/75 border border-slate-800 text-slate-200">
               {formatEclipsePhaseLabel(primaryEclipse.phase)} · b=
               {primaryEclipse.impactParam.toFixed(2)}
             </span>
             {latchedEclipseState.extraCount > 0 && (
-              <span className="font-mono-tabular text-[10px] px-1 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-slate-200">
+              <span className="font-mono-tabular text-caption-2 px-1 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-slate-200">
                 +{latchedEclipseState.extraCount}
               </span>
             )}
@@ -1071,7 +1071,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               <span className="block min-w-0 whitespace-nowrap">{phoneNextEvent.shortText}</span>
             </button>
           ) : (
-            <span className="px-2 text-[11px] text-slate-500 truncate min-w-0 flex-1">
+            <span className="px-2 text-[11px] text-slate-400 truncate min-w-0 flex-1">
               {filter === 'transits-eclipses'
                 ? 'No upcoming eclipses'
                 : 'No upcoming events'}
@@ -1082,7 +1082,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         {/* Tablet & Desktop Continuous Marquee Track (>= 640 px & >= 500 px tall) */}
         <div className="hidden sm:block h-full overflow-hidden phone:hidden!">
           {displayedEvents.length === 0 ? (
-            <div className="flex items-center h-full px-4 text-xs text-slate-500 whitespace-nowrap">
+            <div className="flex items-center h-full px-4 text-xs text-slate-400 whitespace-nowrap">
               {filter === 'transits-eclipses'
                 ? 'No solar transits or eclipses predicted in current lookahead window'
                 : 'No upcoming orbital alignments in lookahead window'}

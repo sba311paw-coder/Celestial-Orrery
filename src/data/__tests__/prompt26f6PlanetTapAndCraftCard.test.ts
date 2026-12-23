@@ -361,7 +361,7 @@ describe('prompt26f6 planet tap priority, craft card, and sideways opening ring 
         fovDeg: BASE_CAMERA_FOV_DEG,
       });
       expect(m.gapDiffPct, `${c.name}: top/bottom gap diff <= 4%`).toBeLessThanOrEqual(4);
-      expect(m.bottomGapPct, `${c.name}: bottom margin >= 8%`).toBeGreaterThanOrEqual(7.95);
+      expect(m.bottomGapPct, `${c.name}: bottom margin >= 12%`).toBeGreaterThanOrEqual(11.95);
       expect(m.fillYPct, `${c.name}: fills >= 75% of band height`).toBeGreaterThanOrEqual(75);
       expect(m.minX, `${c.name}: left inside canvas`).toBeGreaterThanOrEqual(0);
       expect(m.maxX, `${c.name}: right inside canvas`).toBeLessThanOrEqual(c.width);

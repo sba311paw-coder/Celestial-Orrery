@@ -64,7 +64,7 @@ export const MiniTransitLightCurve: React.FC<MiniTransitLightCurveProps> = ({
   return (
     <div className="rounded-lg border border-slate-800/80 bg-[#060a14]/90 px-2.5 py-2 space-y-1.5">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 text-[10px]">
+      <div className="flex items-center justify-between gap-2 text-caption-2">
         <span className="flex items-center gap-1 text-sky-300 font-medium uppercase tracking-wider truncate">
           <Activity className="w-3 h-3 shrink-0" aria-hidden="true" />
           <span>Transit Light Curve</span>
@@ -143,7 +143,7 @@ export const MiniTransitLightCurve: React.FC<MiniTransitLightCurveProps> = ({
           y={geom.baselineY + 3}
           textAnchor="end"
           fill="#94a3b8"
-          fontSize={8}
+          fontSize={11}
           className="font-mono-tabular"
         >
           1.00
@@ -153,7 +153,7 @@ export const MiniTransitLightCurve: React.FC<MiniTransitLightCurveProps> = ({
           y={geom.dipFloorY + 3}
           textAnchor="end"
           fill="#fbbf24"
-          fontSize={7.5}
+          fontSize={11}
           className="font-mono-tabular"
         >
           {formattedMinFlux}
@@ -214,7 +214,7 @@ export const MiniTransitLightCurve: React.FC<MiniTransitLightCurveProps> = ({
             y={CHART_HEIGHT - 5}
             textAnchor="middle"
             fill={tick.offsetHours === 0 ? '#cbd5e1' : '#64748b'}
-            fontSize={8}
+            fontSize={11}
             className="font-mono-tabular"
           >
             {tick.label}
@@ -223,19 +223,19 @@ export const MiniTransitLightCurve: React.FC<MiniTransitLightCurveProps> = ({
       </svg>
 
       {/* Period, Duration & Duty Cycle Strip */}
-      <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-800/75 text-[10px] font-mono-tabular">
+      <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-800/75 text-caption-2 font-mono-tabular">
         <div>
-          <div className="text-[9px] font-sans text-slate-500">Period</div>
+          <div className="text-caption-2 font-sans text-slate-400">Period</div>
           <div className="text-slate-200 font-medium">
             {formatTransitPeriodCompact(geom.orbitalPeriodDays)}
           </div>
         </div>
         <div className="text-center">
-          <div className="text-[9px] font-sans text-slate-500">Duration T₁₄</div>
+          <div className="text-caption-2 font-sans text-slate-400">Duration T₁₄</div>
           <div className="text-sky-300 font-medium">{geom.curve.durationLabel}</div>
         </div>
         <div className="text-right">
-          <div className="text-[9px] font-sans text-slate-500">Transit %</div>
+          <div className="text-caption-2 font-sans text-slate-400">Transit %</div>
           <div className="text-slate-300">
             {geom.dutyCyclePercent < 0.01
               ? `${(geom.dutyCyclePercent * 100).toFixed(2)}‱`

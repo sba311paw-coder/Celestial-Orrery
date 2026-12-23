@@ -167,7 +167,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
           className={`hud-touch-target flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
             backEnabled
               ? 'text-slate-200 hover:text-white hover:bg-slate-800/80 cursor-pointer'
-              : 'text-slate-600 cursor-not-allowed'
+              : 'text-slate-400 cursor-not-allowed'
           }`}
         >
           <ArrowLeft className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -229,7 +229,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
               aria-hidden="true"
             />
           </button>
-          <ChevronRight className="w-3 h-3 shrink-0 text-slate-600" aria-hidden="true" />
+          <ChevronRight className="w-3 h-3 shrink-0 text-slate-400" aria-hidden="true" />
           <button
             type="button"
             aria-current="location"
@@ -272,7 +272,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
                     className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-slate-800/85 cursor-pointer transition-colors"
                   >
                     <span className="truncate">{entry.label}</span>
-                    <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                    <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                       {getKindShortTag(entry.kind)}
                     </span>
                   </button>
@@ -317,7 +317,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
                         ? 'hidden sm:block phone:hidden!'
                         : ''
                     } w-3 h-3 shrink-0 ${
-                      isFuture ? 'text-slate-700' : 'text-slate-600'
+                      isFuture ? 'text-slate-700' : 'text-slate-400'
                     }`}
                     aria-hidden="true"
                   />
@@ -338,7 +338,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
                     isCurrent
                       ? `${getKindAccentClass(entry.kind, true)} cursor-default`
                       : isFuture
-                        ? 'text-slate-500 border-transparent hover:text-slate-200 hover:bg-slate-800/60 cursor-pointer'
+                        ? 'text-slate-400 border-transparent hover:text-slate-200 hover:bg-slate-800/60 cursor-pointer'
                         : `${getKindAccentClass(entry.kind, false)} cursor-pointer`
                   }`}
                 >
@@ -354,7 +354,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
       {hasTrail && !inline && (
         <>
           <div className="h-3.5 w-px bg-slate-800 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline font-mono-tabular text-[10px] text-slate-500 whitespace-nowrap shrink-0 select-none">
+          <span className="hidden sm:inline font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap shrink-0 select-none">
             {history.cursor + 1}/{history.entries.length}
           </span>
           <button

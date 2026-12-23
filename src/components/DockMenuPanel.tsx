@@ -410,14 +410,14 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
         }
         className={
           isLandscapeSideSheet
-            ? `fixed right-0 z-[91] w-[min(50vw,420px)] max-w-[50vw] rounded-l-2xl border-l border-y ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-enter ${popoverClassName}`
+            ? `glass-panel fixed right-0 z-[91] w-[min(50vw,420px)] max-w-[50vw] rounded-l-2xl border-l border-y ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-enter ${popoverClassName}`
             : isMobileSheet
-              ? `fixed inset-x-0 bottom-0 z-[91] ${
+              ? `glass-panel fixed inset-x-0 bottom-0 z-[91] ${
                   enableSheetDrag
                     ? 'transition-[max-height] duration-200 ease-out motion-reduce:transition-none'
                     : 'max-h-[70dvh]'
                 } rounded-t-2xl border-t border-x ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-sheet-enter ${popoverClassName}`
-              : `fixed z-[91] w-[320px] ${popoverMaxHeightClassName} rounded-xl border ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-up-enter ${popoverClassName}`
+              : `glass-panel fixed z-[91] w-[320px] ${popoverMaxHeightClassName} rounded-xl border ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-up-enter ${popoverClassName}`
         }
       >
         {isMobileSheet && !isLandscapeSideSheet && (

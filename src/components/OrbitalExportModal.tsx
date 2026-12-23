@@ -342,7 +342,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
           {/* Summary Metrics Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-3 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Bodies</div>
+              <div className="text-caption-2 uppercase tracking-wider text-slate-400">Bodies</div>
               <div className="font-mono-tabular text-sm font-semibold text-white mt-0.5">
                 {payload.bodies.length}
                 <span className="text-[11px] font-normal text-slate-400">
@@ -352,19 +352,19 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
               </div>
             </div>
             <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-3 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Path Samples</div>
+              <div className="text-caption-2 uppercase tracking-wider text-slate-400">Path Samples</div>
               <div className="font-mono-tabular text-sm font-semibold text-cyan-300 mt-0.5">
                 {totalPathPoints.toLocaleString('en-US')}
               </div>
             </div>
             <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-3 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Resonances</div>
+              <div className="text-caption-2 uppercase tracking-wider text-slate-400">Resonances</div>
               <div className="font-mono-tabular text-sm font-semibold text-amber-300 mt-0.5">
                 {options.includeResonances ? payload.resonances?.length ?? 0 : 'Off'}
               </div>
             </div>
             <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-3 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">File Size</div>
+              <div className="text-caption-2 uppercase tracking-wider text-slate-400">File Size</div>
               <div className="font-mono-tabular text-sm font-semibold text-emerald-300 mt-0.5">
                 {formatExportByteSize(byteSize)}
               </div>
@@ -387,7 +387,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                   }`}
                 >
                   <div className="text-xs font-medium">Entire System</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
+                  <div className="text-caption-2 text-slate-400 mt-0.5">
                     Star + {system.planets.length} planets
                   </div>
                 </button>
@@ -398,7 +398,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                   aria-pressed={options.scope === 'focused'}
                   className={`px-2.5 py-2 rounded-lg border text-left transition-colors ${
                     !focusedPlanet
-                      ? 'border-slate-800/60 bg-slate-950/35 text-slate-500 cursor-not-allowed'
+                      ? 'border-slate-800/60 bg-slate-950/35 text-slate-400 cursor-not-allowed'
                       : options.scope === 'focused'
                         ? 'border-cyan-400/65 bg-cyan-500/18 text-cyan-100 cursor-pointer'
                         : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700 hover:text-white cursor-pointer'
@@ -407,7 +407,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                   <div className="text-xs font-medium truncate">
                     {focusedPlanet ? focusedPlanet.name : 'Focused Planet'}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                  <div className="text-caption-2 text-slate-400 mt-0.5 truncate">
                     {focusedPlanet ? 'Single body focus' : 'Select a planet first'}
                   </div>
                 </button>
@@ -439,7 +439,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                       <div className="font-mono-tabular text-[11px] font-semibold">
                         {opt.value === 0 ? 'None' : opt.value}
                       </div>
-                      <div className="text-[9px] text-slate-400 mt-0.5 truncate">
+                      <div className="text-caption-2 text-slate-400 mt-0.5 truncate">
                         {opt.value === 0 ? '0 pts' : opt.detail}
                       </div>
                     </button>
@@ -464,7 +464,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                 />
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-slate-200">3D Scene Coordinates</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-caption-2 text-slate-400">
                     Include compressed viewport coordinates alongside physical AU vectors
                   </div>
                 </div>
@@ -481,7 +481,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                 />
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-slate-200">Natural Satellites (Moons)</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-caption-2 text-slate-400">
                     Periods, instantaneous phases, Hill spheres & Roche limits
                   </div>
                 </div>
@@ -498,7 +498,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                 />
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-slate-200">Mean-Motion Resonances</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-caption-2 text-slate-400">
                     Detected p:q harmonic period ratios and percentage deviations
                   </div>
                 </div>
@@ -515,7 +515,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                 />
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-slate-200">CR3BP Lagrange & Halo Metrics</div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-caption-2 text-slate-400">
                     L1–L5 equilibrium points, Jacobi constants & halo amplitudes
                   </div>
                 </div>
@@ -560,7 +560,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
                 <Code2 className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
                 <span>JSON Payload Preview</span>
               </span>
-              <span className="font-mono-tabular text-[10px] text-slate-400">
+              <span className="font-mono-tabular text-caption-2 text-slate-400">
                 {showPreview ? 'Hide' : 'Show'} · {filename}
               </span>
             </button>

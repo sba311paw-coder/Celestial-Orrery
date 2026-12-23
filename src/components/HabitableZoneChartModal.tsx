@@ -576,7 +576,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                     <span className="w-2.5 h-2.5 rounded-full border-2 border-emerald-400 bg-emerald-500/20 shrink-0" />
                     In Habitable Zone
                   </span>
-                  <span className="text-slate-500">·</span>
+                  <span className="text-slate-400">·</span>
                   <span>Marker Size ∝ Radius</span>
                 </div>
               </div>
@@ -634,7 +634,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                         x={scatterGeometry.selectedSystemBand.x + 6}
                         y={scatterGeometry.selectedSystemBand.y + 14}
                         fill="#6ee7b7"
-                        fontSize={10}
+                        fontSize={11}
                         fontFamily="var(--font-mono)"
                       >
                         {scatterGeometry.selectedSystemBand.label}
@@ -663,7 +663,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                       y={scatterGeometry.hzCorridor.y + 13}
                       textAnchor={axisMode === 'au' ? 'end' : 'middle'}
                       fill="#34d399"
-                      fontSize={10}
+                      fontSize={11}
                     >
                       {scatterGeometry.hzCorridor.label}
                     </text>
@@ -683,7 +683,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                     y={scatterGeometry.earthMassY - 5}
                     textAnchor="end"
                     fill="#7dd3fc"
-                    fontSize={10}
+                    fontSize={11}
                   >
                     1 M⊕ (Earth Mass)
                   </text>
@@ -852,7 +852,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                             y={cy + 3}
                             textAnchor={labelLeft ? 'end' : 'start'}
                             fill={isHovered ? '#ffffff' : isHz ? '#6ee7b7' : '#94a3b8'}
-                            fontSize={10}
+                            fontSize={11}
                             fontFamily="var(--font-mono)"
                             pointerEvents="none"
                           >
@@ -890,7 +890,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                         </span>
                       </div>
                       <span
-                        className="text-[10px] font-mono-tabular shrink-0"
+                        className="text-caption-2 font-mono-tabular shrink-0"
                         style={{ color: hoveredPlanet.datum.systemColor }}
                       >
                         {hoveredPlanet.datum.systemShortLabel}
@@ -914,32 +914,32 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
 
                     <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
                       <div>
-                        <div className="text-[10px] text-slate-500">Mass</div>
+                        <div className="text-caption-2 text-slate-400">Mass</div>
                         <div className="font-mono-tabular font-semibold text-slate-100">
                           {formatMassValue(hoveredPlanet.datum.massEarth)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-slate-500">Semi-Major Axis</div>
+                        <div className="text-caption-2 text-slate-400">Semi-Major Axis</div>
                         <div className="font-mono-tabular font-semibold text-cyan-300">
                           {formatAuValue(hoveredPlanet.datum.semiMajorAxisAU)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-slate-500">HZ Ratio (a / a_HZ)</div>
+                        <div className="text-caption-2 text-slate-400">HZ Ratio (a / a_HZ)</div>
                         <div className="font-mono-tabular text-emerald-300">
                           {hoveredPlanet.datum.hzNormalizedOrbit.toFixed(2)}×
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-slate-500">Radius / Temp</div>
+                        <div className="text-caption-2 text-slate-400">Radius / Temp</div>
                         <div className="font-mono-tabular text-slate-200">
                           {hoveredPlanet.datum.radiusEarth.toFixed(2)} R⊕ · {hoveredPlanet.datum.meanTempK} K
                         </div>
                       </div>
                     </div>
 
-                    <div className="mt-2 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
+                    <div className="mt-2 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-caption-2 text-slate-400 font-mono-tabular">
                       <span>Period {formatPeriod(hoveredPlanet.datum.orbitalPeriodDays)}</span>
                       <span className="text-cyan-300">Click point to focus 3D</span>
                     </div>
@@ -983,7 +983,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                           y={t.y + 3}
                           textAnchor="end"
                           fill="#94a3b8"
-                          fontSize={10}
+                          fontSize={11}
                           fontFamily="var(--font-mono)"
                         >
                           {t.value}
@@ -1059,7 +1059,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                             y={barGeometry.plotBottom + 15}
                             textAnchor="middle"
                             fill={isHovered || isSelected ? '#f8fafc' : '#94a3b8'}
-                            fontSize={9.5}
+                            fontSize={11}
                           >
                             {bar.row.shortLabel.replace('TRAPPIST-1', 'T-1').replace('Kepler-186', 'K-186').replace('55 Cancri', '55 Cnc').replace('HD 189733', 'HD189')}
                           </text>
@@ -1124,12 +1124,12 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
                             {world.name}
                           </span>
                         </div>
-                        <span className="flex items-center gap-1 text-[10px] font-mono-tabular text-cyan-300 shrink-0">
+                        <span className="flex items-center gap-1 text-caption-2 font-mono-tabular text-cyan-300 shrink-0">
                           <Compass className="w-3 h-3" />
                           3D
                         </span>
                       </div>
-                      <div className="mt-0.5 pl-4 flex items-center justify-between text-[10.5px] font-mono-tabular text-slate-400">
+                      <div className="mt-0.5 pl-4 flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400">
                         <span>
                           {formatAuValue(world.semiMajorAxisAU)} · {formatMassValue(world.massEarth)}
                         </span>

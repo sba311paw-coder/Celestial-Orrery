@@ -284,7 +284,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                   ? 'Resume live moon phase updates'
                   : 'Hold current moon phase values for easier reading'
               }
-              className={`flex items-center gap-1 px-1.5 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+              className={`flex items-center gap-1 px-1.5 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer ${
                 readoutHeld
                   ? 'border-amber-400/55 bg-amber-500/18 text-amber-200'
                   : 'border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-700'
@@ -312,7 +312,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
       {!effectiveCollapsed && (
         <div className={`p-3.5 space-y-3 ${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}`}>
           {(isHighMoonSpeed || readoutHeld || isHovered) && isPlaying && (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-800/85 bg-[#060a14]/90 text-[10.5px] text-slate-300">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-800/85 bg-[#060a14]/90 text-caption-2 text-slate-300">
               <span className="truncate">
                 {readoutHeld
                   ? 'Readout held — click Live to resume'
@@ -339,7 +339,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
           )}
           {/* Top-down Sun-relative Orbital Geometry Compass */}
           <div className="rounded-lg border border-slate-800/80 bg-[#060a14]/90 px-2.5 py-2">
-            <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+            <div className="flex items-center justify-between text-caption-2 uppercase tracking-wider text-slate-400 mb-1">
               <span className="flex items-center gap-1 text-amber-300 font-medium">
                 <Sun className="w-3 h-3" />
                 Sunward Geometry
@@ -385,7 +385,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                 y={9}
                 textAnchor="middle"
                 fill="#fbbf24"
-                fontSize="8.5"
+                fontSize="11"
                 fontFamily="monospace"
                 letterSpacing="0.06em"
               >
@@ -396,7 +396,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                 y={125}
                 textAnchor="middle"
                 fill="#64748b"
-                fontSize="8"
+                fontSize="11"
                 fontFamily="monospace"
               >
                 FULL
@@ -406,7 +406,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                 y={67}
                 textAnchor="end"
                 fill="#64748b"
-                fontSize="8"
+                fontSize="11"
                 fontFamily="monospace"
               >
                 1Q
@@ -416,7 +416,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                 y={67}
                 textAnchor="start"
                 fill="#64748b"
-                fontSize="8"
+                fontSize="11"
                 fontFamily="monospace"
               >
                 3Q
@@ -562,7 +562,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                             {snap.moon.name}
                           </span>
                           {isRetrograde && (
-                            <span className="text-[10px] font-mono-tabular text-amber-300/90 shrink-0">
+                            <span className="text-caption-2 font-mono-tabular text-amber-300/90 shrink-0">
                               RETRO
                             </span>
                           )}
@@ -577,7 +577,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                       <div className="font-mono-tabular text-xs font-semibold text-cyan-300">
                         {illumPct}%
                       </div>
-                      <div className="font-mono-tabular text-[10px] text-slate-400">
+                      <div className="font-mono-tabular text-caption-2 text-slate-400">
                         {Math.round(snap.phaseCycleDeg)}° ·{' '}
                         {formatOrbitalPeriod(snap.synodicPeriodDays)}
                       </div>
@@ -597,7 +597,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                             : ''
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <div className="flex items-center justify-between gap-2 text-caption-2">
                         <span
                           className={`font-medium truncate ${
                             eclipse.kind === 'solar-eclipse'
@@ -634,7 +634,7 @@ export const MoonPhasesPanel: React.FC<MoonPhasesPanelProps> = ({
                           style={{ width: `${barPct.toFixed(1)}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[9.5px] font-mono-tabular text-slate-400">
+                      <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400">
                         <span>Total {formatEclipseDuration(totalEclipseDays)}</span>
                           <span>
                             {isImminent

@@ -255,7 +255,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
                         y={tick.y + 3.5}
                         textAnchor="end"
                         fill="#64748b"
-                        fontSize={10}
+                        fontSize={11}
                         className="font-mono-tabular"
                       >
                         {tick.label}
@@ -332,7 +332,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
                                 ? '#f8fafc'
                                 : '#475569'
                           }
-                          fontSize={10.5}
+                          fontSize={11}
                           fontWeight={
                             isHovered || component.key === bulkProfile.dominantComponent.key
                               ? 600
@@ -348,7 +348,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
                           y={barLayout.baselineY + 16}
                           textAnchor="middle"
                           fill={isHovered ? '#ffffff' : '#cbd5e1'}
-                          fontSize={10.5}
+                          fontSize={11}
                           fontWeight={isHovered ? 600 : 500}
                         >
                           {component.shortLabel}
@@ -359,7 +359,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
                           y={barLayout.baselineY + 30}
                           textAnchor="middle"
                           fill="#64748b"
-                          fontSize={8.5}
+                          fontSize={11}
                           className="font-mono-tabular"
                         >
                           {component.formula}
@@ -473,7 +473,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
                                   y={slice.centroidY + 3}
                                   textAnchor="middle"
                                   fill="#020617"
-                                  fontSize={10}
+                                  fontSize={11}
                                   fontWeight={700}
                                   className="font-mono-tabular pointer-events-none"
                                 >
@@ -517,7 +517,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
                           y={23}
                           textAnchor="middle"
                           fill="#94a3b8"
-                          fontSize={8.5}
+                          fontSize={11}
                           className="font-medium"
                         >
                           {activeGas.label}

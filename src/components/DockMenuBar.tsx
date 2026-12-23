@@ -82,6 +82,7 @@ import { CameraViewMode } from './OrreryViewport';
 import { WebXrStatusSnapshot } from '../three/webXrController';
 import { hasCustomLookSettings } from '../data/lookMenu';
 import { DockMenuPanel } from './DockMenuPanel';
+import { GlassModeControl } from './GlassModeControl';
 
 const LazyLookMenuPanel = lazy(() =>
   import('./LookMenuPanel').then((mod) => ({ default: mod.LookMenuPanel }))
@@ -677,7 +678,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 Surface colours
               </span>
               {item.shortcut && (
-                <kbd className="font-mono-tabular text-[10px] leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
+                <kbd className="font-mono-tabular text-caption-2 leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
                   {item.shortcut}
                 </kbd>
               )}
@@ -788,7 +789,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 {item.label}
               </span>
               {item.shortcut && (
-                <kbd className="font-mono-tabular text-[10px] leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
+                <kbd className="font-mono-tabular text-caption-2 leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
                   {item.shortcut}
                 </kbd>
               )}
@@ -887,7 +888,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               </span>
               {matchTier && (
                 <span
-                  className={`font-mono-tabular text-[10px] font-semibold shrink-0 ${
+                  className={`font-mono-tabular text-caption-2 font-semibold shrink-0 ${
                     matchTier === 'earth-like'
                       ? 'text-emerald-300'
                       : matchTier === 'hz-exomoon'
@@ -1042,12 +1043,15 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             ) : (
               <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
             )}
-            <span className={labelSizeClass}>{isPlaying ? 'Pause' : 'Play'}</span>
+            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
+              {isPlaying ? 'Pause' : 'Play'}
+            </span>
           </button>
 
           <button
             ref={goToBtnRef}
             type="button"
+            aria-label="Go to"
             aria-haspopup="menu"
             aria-expanded={isGoToOpen}
             aria-controls={GO_TO_MENU_ID}
@@ -1067,7 +1071,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               }`}
               aria-hidden="true"
             />
-            <span className={labelSizeClass}>Go to</span>
+            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>Go to</span>
             {!isCompactPhoneBar && (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-sky-300/80 shrink-0 transition-transform duration-150 ${
@@ -1096,7 +1100,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             }`}
           >
             <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className={labelSizeClass}>
+            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
               {isCompactPhoneBar ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}
             </span>
             {!isCompactPhoneBar && (
@@ -1112,6 +1116,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           <button
             ref={setViewBtnRef}
             type="button"
+            aria-label="View"
             aria-haspopup="menu"
             aria-expanded={isViewOpen}
             aria-controls={VIEW_MENU_ID}
@@ -1126,7 +1131,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             }`}
           >
             <Eye className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className={labelSizeClass}>View</span>
+            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>View</span>
             {!isCompactPhoneBar && (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
@@ -1157,7 +1162,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             }`}
           >
             <Layers className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className={labelSizeClass}>
+            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
               {isCompactPhoneBar ? (
                 'Layers'
               ) : (
@@ -1196,7 +1201,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               }`}
             >
               <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
-              <span className={labelSizeClass}>Look</span>
+              <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>Look</span>
               {hasCustomLook && (
                 <span
                   data-testid="look-custom-dot"
@@ -1260,7 +1265,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 onChange={(e) => setFilterQuery(e.target.value)}
                 placeholder="Filter planets, stars, or systems..."
                 aria-label="Filter destinations"
-                className="w-full min-h-[44px] pl-9 pr-11 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70"
+                className="w-full min-h-[44px] pl-9 pr-11 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-400/70"
               />
               {filterQuery && (
                 <button
@@ -1395,12 +1400,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                         {isCameraSpringCustomized ? 'Custom Spring' : activeEasingPreset.label}
                       </span>
                       {effectiveCameraSpring.usePhysicsIntegrator && (
-                        <span className="font-mono-tabular text-[10px] text-emerald-300/90 shrink-0">
+                        <span className="font-mono-tabular text-caption-2 text-emerald-300/90 shrink-0">
                           ζ {activeEasingSpringMetrics.dampingRatio.toFixed(2)}
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-slate-500 whitespace-normal break-words">
+                    <div className="text-caption-2 text-slate-400 whitespace-normal break-words">
                       {isCameraSpringCustomized
                         ? `k ${Math.round(effectiveCameraSpring.stiffness)} · c ${effectiveCameraSpring.damping.toFixed(1)} · ${springRegimeLabel}`
                         : activeEasingPreset.description}
@@ -1885,7 +1890,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[13px] font-medium leading-snug">Lock distance</span>
-                      <span className="font-mono-tabular text-[10px] text-slate-400">Shift+M</span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+M</span>
                     </div>
                     <div className="text-[11px] text-slate-400 leading-tight">
                       Keep distance locked to the orbit size
@@ -1959,6 +1964,18 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 </span>
               )}
             </button>
+          </div>
+
+          {/* Section 2b: Glass (Clear / Tinted / Solid) */}
+          <div
+            role="group"
+            aria-label="Appearance"
+            className="space-y-0.5 pt-2 border-t border-slate-800/70"
+          >
+            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Appearance
+            </div>
+            <GlassModeControl variant="view-menu" />
           </div>
 
           {/* Section 3: VR & AR */}
@@ -2133,7 +2150,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] px-2.5 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 hasOptionalLayerOn
                   ? 'border-slate-700 bg-slate-900/90 text-slate-200 hover:text-white hover:border-cyan-400/60 cursor-pointer'
-                  : 'border-slate-800/80 bg-slate-900/40 text-slate-500 cursor-not-allowed'
+                  : 'border-slate-800/80 bg-slate-900/40 text-slate-400 cursor-not-allowed'
               }`}
             >
               Turn all off
@@ -2162,7 +2179,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               onChange={(e) => setLayersFilterQuery(e.target.value)}
               placeholder="Search layers"
               aria-label="Search layers"
-              className="w-full min-h-[44px] pl-9 pr-11 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/70"
+              className="w-full min-h-[44px] pl-9 pr-11 py-1.5 rounded-lg border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400/70"
             />
             {layersFilterQuery && (
               <button

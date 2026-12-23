@@ -108,11 +108,11 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Camera className="w-3 h-3 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-200 truncate">
+            <span className="text-caption-2 font-semibold uppercase tracking-wider text-slate-200 truncate">
               {heading}
             </span>
           </div>
-          <span className="text-[9.5px] font-mono-tabular text-slate-500 shrink-0">
+          <span className="text-caption-2 font-mono-tabular text-slate-400 shrink-0">
             NASA Image Library · {visibleItems.length}
           </span>
         </div>
@@ -147,14 +147,14 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
                 </button>
                 <div className="p-1.5 flex-1 flex flex-col justify-between gap-1">
                   <div
-                    className="text-[10px] font-medium text-slate-200 leading-snug line-clamp-2"
+                    className="text-caption-2 font-medium text-slate-200 leading-snug line-clamp-2"
                     title={item.title}
                   >
                     {item.title}
                   </div>
                   <div className="space-y-0.5">
                     <div
-                      className="text-[9px] text-slate-400 truncate"
+                      className="text-caption-2 text-slate-400 truncate"
                       title={item.credit}
                     >
                       Credit: {item.credit}
@@ -164,7 +164,7 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
                       href={item.sourcePageUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[9px] text-cyan-300/90 hover:text-cyan-200 transition-colors"
+                      className="inline-flex items-center gap-1 text-caption-2 text-cyan-300/90 hover:text-cyan-200 transition-colors"
                     >
                       <span>Source page</span>
                       <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
@@ -191,7 +191,7 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
           >
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
               <div className="min-w-0">
-                <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-cyan-300">
+                <div className="text-caption-2 font-mono-tabular uppercase tracking-wider text-cyan-300">
                   Real Photograph · NASA Image Library ({activePreview.nasaId})
                 </div>
                 <h3 className="text-sm font-semibold text-white truncate">

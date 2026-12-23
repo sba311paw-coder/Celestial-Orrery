@@ -364,8 +364,8 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           <TelemetryCardIcon color={system.star.swatchColor} isStar />
           <span className="font-display font-semibold">{system.name}</span>
           {retrogradePlanets.length > 0 && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300">
-              <span aria-hidden="true" className="text-slate-500">·</span>
+            <span className="inline-flex items-center gap-1 text-caption-2 font-mono-tabular font-semibold uppercase tracking-wide text-rose-300">
+              <span aria-hidden="true" className="text-slate-400">·</span>
               <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
               <span>{retrogradePlanets.length} retro</span>
             </span>
@@ -433,7 +433,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               {retrogradePlanets.length > 0 && (
                 <span
                   title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-caption-2 font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0 whitespace-nowrap"
                 >
                   <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
                   <span>{retrogradePlanets.length} Retro</span>
@@ -509,7 +509,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-[#070b14]/85 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-medium text-cyan-200">Shareable View Link</span>
-                  <span className="text-[10px] text-slate-400">System · Epoch · Layers</span>
+                  <span className="text-caption-2 text-slate-400">System · Epoch · Layers</span>
                 </div>
                 {shareUrl && (
                   <input
@@ -618,7 +618,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   : 'Positions: orbit model'}
               </span>
               {system.id === 'solar' && (
-                <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                   {horizonsRangeLabel}
                 </span>
               )}
@@ -652,7 +652,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                           <button
                             type="button"
                             onClick={() => onChangeLightDelayScale('visual')}
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                            className={`px-1.5 py-0.5 rounded text-caption-2 font-mono-tabular cursor-pointer transition-colors ${
                               lightDelayScale === 'visual'
                                 ? 'bg-amber-500/25 text-amber-200'
                                 : 'text-slate-400 hover:text-slate-200'
@@ -663,7 +663,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                           <button
                             type="button"
                             onClick={() => onChangeLightDelayScale('exact')}
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                            className={`px-1.5 py-0.5 rounded text-caption-2 font-mono-tabular cursor-pointer transition-colors ${
                               lightDelayScale === 'exact'
                                 ? 'bg-amber-500/25 text-amber-200'
                                 : 'text-slate-400 hover:text-slate-200'
@@ -682,7 +682,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                           : `${formatLightTimeCompact(minLightSec)} – ${formatLightTimeCompact(maxLightSec)}`}
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-300 leading-snug">
+                    <p className="text-caption-2 text-slate-300 leading-snug">
                       Planets render at retarded emission epochs; golden ghost rings mark their
                       true instantaneous orbital positions.
                     </p>
@@ -700,7 +700,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     <Rewind className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
                     <span>Apparent Retrograde Active</span>
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-rose-300/90">
+                  <span className="font-mono-tabular text-caption-2 text-rose-300/90">
                     rel. {overviewStarShortName}
                   </span>
                 </div>
@@ -725,7 +725,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         type="button"
                         onClick={() => onSelectBody(planet.id)}
                         title={`Focus ${planet.name} — apparent westward retrograde drift (${metrics?.formattedRate ?? 'retrograde'})`}
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-rose-500/40 bg-[#060a14] hover:border-rose-400/70 hover:bg-rose-950/40 text-[10px] text-slate-100 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-rose-500/40 bg-[#060a14] hover:border-rose-400/70 hover:bg-rose-950/40 text-caption-2 text-slate-100 transition-colors cursor-pointer"
                       >
                         <span
                           className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -748,7 +748,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span>Orbital Periods ({system.planets.length} worlds)</span>
-                <span className="font-mono-tabular text-[10px] text-slate-500">Period · a</span>
+                <span className="font-mono-tabular text-caption-2 text-slate-400">Period · a</span>
               </div>
               <div className="divide-y divide-slate-800/60">
                 {system.planets.map((planet) => {
@@ -781,7 +781,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         {isApparentRetrograde && (
                           <span
                             title="Currently exhibiting apparent retrograde motion against background stars"
-                            className="px-1 py-0.2 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold text-rose-300 shrink-0"
+                            className="px-1 py-0.2 rounded border border-rose-500/45 bg-rose-500/15 text-caption-2 font-mono-tabular font-semibold text-rose-300 shrink-0"
                           >
                             RETRO
                           </span>
@@ -813,7 +813,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                       </span>
                       <span className="font-mono-tabular text-[11px] text-cyan-300 whitespace-nowrap shrink-0">
                         {formatPeriod(planet.orbitalPeriodDays)}{' '}
-                        <span className="text-slate-500">
+                        <span className="text-slate-400">
                           · {planet.semiMajorAxisAU < 0.1 ? planet.semiMajorAxisAU.toFixed(3) : planet.semiMajorAxisAU.toFixed(2)} AU
                         </span>
                       </span>
@@ -827,7 +827,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-slate-400">
                   <span>Orbital Resonances</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-500">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">
                     {systemResonances.length} detected
                   </span>
                 </div>
@@ -846,7 +846,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                           style={{ backgroundColor: res.innerBody.swatchColor }}
                         />
                         <span className="truncate">{shortResonanceBodyName(res.innerBody.name)}</span>
-                        <span className="text-slate-500 shrink-0">:</span>
+                        <span className="text-slate-400 shrink-0">:</span>
                         <span
                           className="w-1.5 h-1.5 rounded-full shrink-0"
                           style={{ backgroundColor: res.outerBody.swatchColor }}
@@ -855,7 +855,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                       </span>
                       <span className="font-mono-tabular text-[11px] whitespace-nowrap shrink-0">
                         <span className="font-semibold text-amber-300">{res.ratioLabel}</span>
-                        <span className="text-slate-500 ml-1.5">
+                        <span className="text-slate-400 ml-1.5">
                           Δ{res.deviationPct.toFixed(1)}%
                         </span>
                       </span>
@@ -1116,7 +1116,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <span
                   role="status"
                   title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-caption-2 font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0 whitespace-nowrap"
                 >
                   <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
                   <span>Retrograde</span>
@@ -1126,7 +1126,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <span
                   role="status"
                   title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-caption-2 font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0 whitespace-nowrap"
                 >
                   <span>Stationary</span>
                 </span>
@@ -1222,7 +1222,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-[#070b14]/85 space-y-2">
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-medium text-cyan-200">Shareable View Link</span>
-                <span className="text-[10px] text-slate-400">
+                <span className="text-caption-2 text-slate-400">
                   {activeBody.name} · Epoch &amp; Layers
                 </span>
               </div>
@@ -1406,7 +1406,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   : 'Positions: orbit model'}
               </span>
               {system.id === 'solar' && (
-                <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                   {horizonsRangeLabel}
                 </span>
               )}
@@ -1473,7 +1473,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         {ae.label}
                       </span>
                       <span
-                        className={`font-mono-tabular text-[9.5px] font-semibold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                        className={`font-mono-tabular text-caption-2 font-semibold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
                           isSolar
                             ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
                             : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
@@ -1505,7 +1505,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     </div>
                   )}
                   <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-                    <span className="font-mono-tabular text-[10px] text-slate-400">
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">
                       Total {fmtDur(totalD)}
                       {eclipseDilatedSpeed !== null && isPlaying
                         ? ` · Slow-Mo ${Math.abs(eclipseDilatedSpeed).toFixed(2)} d/s`
@@ -1516,7 +1516,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         <button
                           type="button"
                           onClick={() => onSetSlowMoSpeed(0.05)}
-                          className="px-2 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-medium text-amber-200 transition-colors cursor-pointer"
+                          className="px-2 py-0.5 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-caption-2 font-medium text-amber-200 transition-colors cursor-pointer"
                         >
                           0.05 d/s
                         </button>
@@ -1525,7 +1525,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         <button
                           type="button"
                           onClick={onTogglePlay}
-                          className="flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-[10px] font-medium text-slate-200 transition-colors cursor-pointer"
+                          className="flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-caption-2 font-medium text-slate-200 transition-colors cursor-pointer"
                         >
                           {isPlaying ? (
                             <>
@@ -1544,7 +1544,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectMoon(activeBody.id, ae.moonId)}
-                          className="px-2 py-0.5 rounded border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+                          className="px-2 py-0.5 rounded border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer"
                         >
                           Focus {ae.moonName}
                         </button>
@@ -1565,7 +1565,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{ backgroundColor: selectedMoonSpec.color }}
                     />
-                    <span className="text-[10px] uppercase tracking-wider text-sky-300 font-semibold">
+                    <span className="text-caption-2 uppercase tracking-wider text-sky-300 font-semibold">
                       Focused Satellite
                     </span>
                   </div>
@@ -1579,7 +1579,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectBody(activeBody.id)}
-                  className="px-2 py-1 rounded border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 text-[10px] font-medium text-cyan-300 shrink-0 cursor-pointer"
+                  className="px-2 py-1 rounded border border-slate-700/80 bg-slate-900/90 hover:bg-slate-800 text-caption-2 font-medium text-cyan-300 shrink-0 cursor-pointer"
                 >
                   Back to {activeBody.name}
                 </button>
@@ -1587,26 +1587,26 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
 
               <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] pt-1.5 border-t border-sky-500/20">
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Mean Radius</span>
+                  <span className="text-slate-400 block text-caption-2">Mean Radius</span>
                   <span className="font-mono-tabular text-slate-100 font-medium">
                     {selectedMoonDetail.radiusKm.toLocaleString('en-US')} km
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Orbit Distance</span>
+                  <span className="text-slate-400 block text-caption-2">Orbit Distance</span>
                   <span className="font-mono-tabular text-slate-100 font-medium">
                     {selectedMoonDetail.semiMajorAxisKm.toLocaleString('en-US')} km
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Orbital Period</span>
+                  <span className="text-slate-400 block text-caption-2">Orbital Period</span>
                   <span className="font-mono-tabular text-cyan-300 font-medium">
                     {formatPeriod(Math.abs(selectedMoonSpec.orbitalPeriodDays))}
                     {selectedMoonSpec.orbitalPeriodDays < 0 ? ' (Retro)' : ''}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Surface Gravity / Temp</span>
+                  <span className="text-slate-400 block text-caption-2">Surface Gravity / Temp</span>
                   <span className="font-mono-tabular text-slate-100 font-medium">
                     {formatGravityG(selectedMoonDetail.gravityG)}g · {selectedMoonDetail.meanTempK} K
                   </span>
@@ -1635,7 +1635,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 return (
                   <div className="pt-2 border-t border-sky-500/20 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-medium text-emerald-200">
+                      <span className="text-caption-2 font-medium text-emerald-200">
                         Surface Material
                       </span>
                       {onSetBodyMaterialOverride && (
@@ -1654,7 +1654,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                                 type="button"
                                 aria-pressed={active}
                                 onClick={() => onSetBodyMaterialOverride(selectedMoonSpec.id, opt.id)}
-                                className={`px-1.5 py-0.5 rounded text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
+                                className={`px-1.5 py-0.5 rounded text-caption-2 transition-colors cursor-pointer whitespace-nowrap ${
                                   active
                                     ? opt.id === 'albedo-map'
                                       ? 'bg-emerald-500/25 text-emerald-200 font-medium'
@@ -1669,7 +1669,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         </div>
                       )}
                     </div>
-                    <div className="flex items-baseline justify-between gap-2 text-[10px] font-mono-tabular">
+                    <div className="flex items-baseline justify-between gap-2 text-caption-2 font-mono-tabular">
                       <span className="text-slate-300 truncate" title={moonAlbedo.missionSource}>
                         {effSrc === 'albedo-map' ? moonAlbedo.missionSource : 'Procedural Synthesis'}
                       </span>
@@ -1687,7 +1687,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           {!isStar && (
             <div className="space-y-3 pb-3 border-b border-slate-800/80">
               <div>
-                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 tracking-wide">
+                <div className="flex items-center justify-between gap-2 text-caption-2 text-slate-400 tracking-wide">
                   <span>Distance to {starShortName}</span>
                   <span className="font-mono-tabular text-slate-400">
                     {deltaFromMeanPct >= 0 ? '+' : ''}
@@ -1711,7 +1711,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         style={{ width: `${Math.round(radialProgress * 100)}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-500">
+                    <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400">
                       <span>
                         {system.id === 'solar' ? 'Perihelion' : 'Periapsis'}{' '}
                         {formatDistanceAU(periapsisAU)}
@@ -1727,7 +1727,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
 
               <div className="pt-2.5 border-t border-slate-800/60 space-y-2">
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 tracking-wide">
+                  <div className="flex items-center justify-between gap-2 text-caption-2 text-slate-400 tracking-wide">
                     <span>Orbital Velocity</span>
                     <span className="font-mono-tabular text-slate-400">
                       {activeBody.eccentricity > 0.002
@@ -1747,7 +1747,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     </div>
                   </div>
                   {activeBody.eccentricity > 0.002 && (
-                    <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-500 mt-1">
+                    <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400 mt-1">
                       <span>Min {minVelocityKmS.toFixed(2)} km/s</span>
                       <span>Max {maxVelocityKmS.toFixed(2)} km/s</span>
                     </div>
@@ -1864,7 +1864,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                             }`}
                           >
                             {retroMetrics.formattedRate}{' '}
-                            <span className="text-[10px] font-normal text-slate-400">
+                            <span className="text-caption-2 font-normal text-slate-400">
                               vs {am.observerName}
                             </span>
                           </span>
@@ -1882,7 +1882,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                             <text
                               x="12"
                               y="10"
-                              fontSize="8.5"
+                              fontSize="11"
                               fontFamily="JetBrains Mono, ui-monospace, monospace"
                               fontWeight={isRetro ? '700' : '500'}
                               fill={isRetro ? '#fda4af' : '#64748b'}
@@ -1893,7 +1893,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                               x="132"
                               y="10"
                               textAnchor="middle"
-                              fontSize="8"
+                              fontSize="11"
                               fontFamily="JetBrains Mono, ui-monospace, monospace"
                               fill="#fbbf24"
                               opacity="0.9"
@@ -1904,7 +1904,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                               x="252"
                               y="10"
                               textAnchor="end"
-                              fontSize="8.5"
+                              fontSize="11"
                               fontFamily="JetBrains Mono, ui-monospace, monospace"
                               fontWeight={!isRetro && !isStationary ? '600' : '500'}
                               fill={!isRetro && !isStationary ? '#6ee7b7' : '#64748b'}
@@ -2009,7 +2009,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                               x={isRetro ? '148' : '132'}
                               y="44"
                               textAnchor="middle"
-                              fontSize="8"
+                              fontSize="11"
                               fontFamily="JetBrains Mono, ui-monospace, monospace"
                               fill={isRetro ? '#fda4af' : isStationary ? '#fde68a' : '#94a3b8'}
                             >
@@ -2022,7 +2022,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                           </svg>
                         </div>
 
-                        <p className="text-[10px] text-slate-300 leading-snug">
+                        <p className="text-caption-2 text-slate-300 leading-snug">
                           {isRetro
                             ? `Apparent westward reversal relative to ${starShortName} and background stars as ${am.observerName} overtakes ${activeBody.name} in orbit.`
                             : isStationary
@@ -2044,7 +2044,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   </button>
                   <span className="font-mono-tabular text-[11px] font-medium text-amber-200 whitespace-nowrap shrink-0">
                     {formatSolarMass(system.starMassSolar)} M☉
-                    <span className="text-slate-500 ml-1">
+                    <span className="text-slate-400 ml-1">
                       · {system.star.spectralOrClass.split(' ')[0]}
                     </span>
                   </span>
@@ -2072,7 +2072,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onChangeLightDelayScale('visual')}
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                                className={`px-1.5 py-0.5 rounded text-caption-2 font-mono-tabular cursor-pointer transition-colors ${
                                   lightDelayScale === 'visual'
                                     ? 'bg-amber-500/25 text-amber-200'
                                     : 'text-slate-400 hover:text-slate-200'
@@ -2083,7 +2083,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onChangeLightDelayScale('exact')}
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+                                className={`px-1.5 py-0.5 rounded text-caption-2 font-mono-tabular cursor-pointer transition-colors ${
                                   lightDelayScale === 'exact'
                                     ? 'bg-amber-500/25 text-amber-200'
                                     : 'text-slate-400 hover:text-slate-200'
@@ -2098,11 +2098,11 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                           <span className="font-mono-tabular text-base font-semibold text-amber-300">
                             −{formatLightTimeDetailed(lightTimeSec)}
                           </span>
-                          <span className="font-mono-tabular text-[10px] text-slate-300">
+                          <span className="font-mono-tabular text-caption-2 text-slate-300">
                             Δν {apparentLagDeg >= 0.05 ? `${apparentLagDeg.toFixed(2)}°` : `${(apparentLagDeg * 3600).toFixed(1)}″`}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+                        <div className="flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-400">
                           <span>1c motion: {Math.round(physicalLagKm).toLocaleString('en-US')} km</span>
                           <span>{physicalLagArcsec.toFixed(1)}″ true lag</span>
                         </div>
@@ -2116,9 +2116,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           {/* Live Reference Velocity for Focused Host Star */}
           {isStar && (
             <div className="pb-3 border-b border-slate-800/80">
-              <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 tracking-wide">
+              <div className="flex items-center justify-between gap-2 text-caption-2 text-slate-400 tracking-wide">
                 <span>Orbital Velocity</span>
-                <span className="text-slate-500">System Reference Frame</span>
+                <span className="text-slate-400">System Reference Frame</span>
               </div>
               <div className="flex items-baseline justify-between gap-2 mt-1">
                 <div className="font-mono-tabular text-lg font-semibold text-white">
@@ -2161,12 +2161,12 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     </span>
                   </div>
                   {planetAlbedo && (
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+                    <div className="flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-400">
                       <span>Geometric Albedo {formatAlbedoValue(planetAlbedo.geometricAlbedo)}</span>
                       <span>Bond {formatAlbedoValue(planetAlbedo.bondAlbedo)}</span>
                     </div>
                   )}
-                  <p className="text-[10px] text-slate-400 leading-snug">
+                  <p className="text-caption-2 text-slate-400 leading-snug">
                     {planetAlbedo
                       ? `${planetAlbedo.spectralNote}.`
                       : 'No global spacecraft surface map exists for this world; rendered as a procedural scientific artist model.'}
@@ -2206,7 +2206,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                             type="button"
                             aria-pressed={active}
                             onClick={() => onSetBodyMaterialOverride(activeBody.id, opt.id)}
-                            className={`px-1.5 py-0.5 rounded text-[10px] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                            className={`px-1.5 py-0.5 rounded text-caption-2 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
                               active
                                 ? opt.id === 'albedo-map'
                                   ? 'bg-emerald-500/25 text-emerald-200 font-medium'
@@ -2247,7 +2247,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     type="button"
                     aria-pressed={venusShowMagellanSurface}
                     onClick={onToggleVenusMagellanSurface}
-                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded border text-[10px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
+                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded border text-caption-2 font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${
                       venusShowMagellanSurface
                         ? 'border-amber-400/55 bg-amber-500/18 text-amber-200 hover:bg-amber-500/25'
                         : 'border-slate-700/80 bg-[#070d18] text-slate-200 hover:border-amber-400/45 hover:text-amber-200'
@@ -2258,16 +2258,16 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         ? 'Showing surface (Magellan radar)'
                         : 'See surface (Magellan radar)'}
                     </span>
-                    <span className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                    <span className="font-mono-tabular text-caption-2 uppercase tracking-wider text-slate-400">
                       {venusShowMagellanSurface ? 'Cloud Tops' : 'Radar'}
                     </span>
                   </button>
                 )}
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+                <div className="flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-400">
                   <span>Geometric Albedo {formatAlbedoValue(planetAlbedo.geometricAlbedo)}</span>
                   <span>Bond {formatAlbedoValue(planetAlbedo.bondAlbedo)}</span>
                 </div>
-                <p className="text-[10px] text-slate-400 leading-snug">
+                <p className="text-caption-2 text-slate-400 leading-snug">
                   {effSrc === 'albedo-map'
                     ? activeBody.id === 'venus' && !venusShowMagellanSurface
                       ? 'Showing thick sulfuric-acid cloud-top atmosphere (Textures: Solar System Scope, CC BY 4.0). Toggle above to view NASA Magellan radar surface.'
@@ -2292,9 +2292,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   <div className="text-[11px] text-slate-400">Orbital Period</div>
                   <div className="font-mono-tabular font-medium text-slate-100 mt-0.5">
                     {formatSiderealEarthDays(calculatedSiderealDays)}{' '}
-                    <span className="text-[10px] text-slate-400 font-normal">Earth days</span>
+                    <span className="text-caption-2 text-slate-400 font-normal">Earth days</span>
                   </div>
-                  <div className="font-mono-tabular text-[10px] text-slate-400 mt-0.5">
+                  <div className="font-mono-tabular text-caption-2 text-slate-400 mt-0.5">
                     {formatPeriodSecondary(calculatedSiderealDays)}
                   </div>
                 </div>
@@ -2367,9 +2367,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 <div>
                   <div className="text-[11px] text-slate-400">Orbital Period</div>
                   <div className="font-mono-tabular font-medium text-slate-100 mt-0.5">
-                    — <span className="text-[10px] text-slate-400 font-normal">(Host Star)</span>
+                    — <span className="text-caption-2 text-slate-400 font-normal">(Host Star)</span>
                   </div>
-                  <div className="font-mono-tabular text-[10px] text-slate-400 mt-0.5">
+                  <div className="font-mono-tabular text-caption-2 text-slate-400 mt-0.5">
                     Rot. {(activeBody.rotationPeriodHours / 24).toFixed(1)} Earth days
                   </div>
                 </div>
@@ -2536,7 +2536,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     <span className="text-slate-400 font-medium">Transit Light Curve</span>
                     <span className="font-mono-tabular whitespace-nowrap">
                       <span className="text-cyan-300 font-medium">{transitCurve.depthLabel}</span>
-                      <span className="text-slate-500 ml-1.5">
+                      <span className="text-slate-400 ml-1.5">
                         · {transitCurve.durationLabel}
                       </span>
                     </span>
@@ -2601,9 +2601,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                       )}
                     </svg>
 
-                    <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-500 mt-0.5">
+                    <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400 mt-0.5">
                       <span>F₀ 1.000</span>
-                      <span className={showLiveCursor ? 'text-amber-300' : 'text-slate-500'}>
+                      <span className={showLiveCursor ? 'text-amber-300' : 'text-slate-400'}>
                         {showLiveCursor
                           ? `Transiting · ${(liveFlux * 100).toFixed(3)}%`
                           : 'T₁ — Mid — T₄'}
@@ -2703,7 +2703,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                       <span className={curTidalRel >= 100 ? 'text-amber-300 font-medium' : 'text-cyan-300 font-medium'}>
                         {formatTidalMultiplier(curTidalRel)} ⊕
                       </span>
-                      <span className="text-slate-500 ml-1.5">
+                      <span className="text-slate-400 ml-1.5">
                         · {formatTidalAccel(curTidalMs2)}
                       </span>
                     </span>
@@ -2819,7 +2819,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                       />
                     </svg>
 
-                    <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-500 mt-0.5">
+                    <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400 mt-0.5">
                       <span className={deltaTidalPct >= 0 ? 'text-amber-300/90' : 'text-slate-400'}>
                         {deltaTidalPct >= 0 ? '+' : ''}
                         {deltaTidalPct.toFixed(1)}% vs mean
@@ -2837,7 +2837,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span>Resonance Insight</span>
-                <span className="font-mono-tabular text-[10px] text-slate-500">
+                <span className="font-mono-tabular text-caption-2 text-slate-400">
                   {bodyResonances.length > 0
                     ? `${bodyResonances.length} locked · P_out : P_in`
                     : 'Neighbor period ratios'}
@@ -2890,11 +2890,11 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                               style={{ backgroundColor: partner.swatchColor }}
                             />
                             <span className="truncate">{shortResonanceBodyName(partner.name)}</span>
-                            <span className="text-[10px] text-slate-500 shrink-0">{roleLabel}</span>
+                            <span className="text-caption-2 text-slate-400 shrink-0">{roleLabel}</span>
                           </span>
                           <span className="font-mono-tabular text-[11px] whitespace-nowrap shrink-0">
                             <span className="font-semibold text-amber-300">{res.ratioLabel}</span>
-                            <span className="text-slate-500 ml-1.5">
+                            <span className="text-slate-400 ml-1.5">
                               · {res.actualRatio.toFixed(2)}× (Δ{res.deviationPct.toFixed(1)}%)
                             </span>
                           </span>
@@ -2926,13 +2926,13 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                             <span className="truncate">
                               {shortResonanceBodyName(comp.neighbor.name)}
                             </span>
-                            <span className="text-[10px] text-slate-500 shrink-0">
+                            <span className="text-caption-2 text-slate-400 shrink-0">
                               {comp.position === 'inner' ? 'Inner Neighbor' : 'Outer Neighbor'}
                             </span>
                           </span>
                           <span className="font-mono-tabular text-[11px] whitespace-nowrap shrink-0">
                             <span className="text-cyan-300">{comp.actualRatio.toFixed(2)}×</span>
-                            <span className="text-slate-500 ml-1.5">
+                            <span className="text-slate-400 ml-1.5">
                               near {comp.nearestRatioLabel} (Δ{comp.deviationPct.toFixed(1)}%)
                             </span>
                           </span>
@@ -2950,7 +2950,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span className="font-medium">Natural Satellites (Click to Inspect)</span>
-                <span className="font-mono-tabular text-[10px] text-slate-500">
+                <span className="font-mono-tabular text-caption-2 text-slate-400">
                   {activeBody.moons.length} modeled
                 </span>
               </div>
@@ -3049,18 +3049,18 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             </div>
 
             <label className="block space-y-1">
-              <span className="flex items-center justify-between text-[10px] text-slate-400">
+              <span className="flex items-center justify-between text-caption-2 text-slate-400">
                 <span>
                   My Review Note ({selectedMoonDetail ? selectedMoonDetail.name : activeBody.name})
                 </span>
-                <span className="text-slate-500">Saved locally</span>
+                <span className="text-slate-400">Saved locally</span>
               </span>
               <textarea
                 rows={2}
                 value={draftNote}
                 onChange={(e) => handleNoteChange(e.target.value)}
                 placeholder={`Jot down observations for ${selectedMoonDetail ? selectedMoonDetail.name : activeBody.name}...`}
-                className="w-full rounded-lg border border-slate-800 bg-[#060a14] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60 resize-y"
+                className="w-full rounded-lg border border-slate-800 bg-[#060a14] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400/60 resize-y"
               />
             </label>
           </div>

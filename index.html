@@ -97,6 +97,39 @@
         100% { transform: translateX(260%); }
       }
     </style>
+    <script>
+      (function () {
+        var root = document.documentElement;
+        var mode = 'tinted';
+        try {
+          if (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches) {
+            mode = 'solid';
+          } else {
+            var saved = window.localStorage && window.localStorage.getItem('celestial-orrery-glass-mode-v1');
+            if (saved === 'clear' || saved === 'tinted' || saved === 'solid') mode = saved;
+          }
+        } catch (e) {}
+        var isPhone = window.innerWidth <= 639 || window.innerHeight <= 499;
+        var cfg = {
+          clear: { a: '0.72', b: isPhone ? '6px' : '10px', t: '0.86' },
+          tinted: { a: '0.9', b: isPhone ? '8px' : '14px', t: '0.92' },
+          solid: { a: '0.98', b: '0px', t: '0.98' }
+        }[mode];
+        root.dataset.glassMode = mode;
+        root.style.setProperty('--glass-alpha', cfg.a);
+        root.style.setProperty('--glass-blur', cfg.b);
+        root.style.setProperty('--glass-text-alpha', cfg.t);
+        try {
+          if (window.CSS && window.CSS.supports && window.CSS.supports('-webkit-touch-callout', 'none')) {
+            var rawPx = parseFloat(window.getComputedStyle(root).fontSize);
+            if (rawPx > 0) {
+              var clamped = Math.max(16, Math.min(21.6, rawPx));
+              root.style.fontSize = clamped + 'px';
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#05070d] text-slate-100 antialiased overflow-hidden select-none">
     <div id="boot-loader" role="status" aria-live="polite" aria-label="Loading Celestial Orrery">

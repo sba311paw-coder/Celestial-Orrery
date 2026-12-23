@@ -92,7 +92,7 @@ export const ParallaxPanel: React.FC<ParallaxPanelProps> = ({
       <div className={`p-3.5 space-y-2.5 ${inSheet ? '' : 'overflow-y-auto orrery-scroll min-h-0 flex-1'}`}>
         <div className="flex items-center justify-between text-[11px] text-slate-400 pb-1.5 border-b border-slate-800/70">
           <span>d (pc) = baseline (AU) / p (&Prime;)</span>
-          <span className="font-mono-tabular text-[10px] text-cyan-300">Click star to zoom</span>
+          <span className="font-mono-tabular text-caption-2 text-cyan-300">Click star to zoom</span>
         </div>
 
         <div className="divide-y divide-slate-800/60">
@@ -134,7 +134,7 @@ export const ParallaxPanel: React.FC<ParallaxPanelProps> = ({
                     >
                       {star.name}
                     </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500 shrink-0">
+                    <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                       {star.distancePc.toFixed(star.distancePc < 10 ? 2 : 1)} pc
                     </span>
                   </span>
@@ -164,7 +164,7 @@ export const ParallaxPanel: React.FC<ParallaxPanelProps> = ({
           })}
         </div>
 
-        <p className="pt-1.5 border-t border-slate-800/80 text-[10px] text-slate-400 leading-relaxed">
+        <p className="pt-1.5 border-t border-slate-800/80 text-caption-2 text-slate-400 leading-relaxed">
           Grey rings mark true star positions; cyan vectors and ellipses show apparent displacement.
           Click any star above to zoom in on its parallax ellipse; focus any planet to change the
           orbital baseline.
