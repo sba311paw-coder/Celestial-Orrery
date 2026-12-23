@@ -78,6 +78,7 @@ import {
 import { formatRealSizeBannerText } from './data/realSizeHelpers';
 import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
 import { copyShareText } from './utils/shareClipboard';
+import { shouldCloseOverviewChipOnPointerDown } from './utils/overviewChipDismiss';
 import { LazyOverlayFallback } from './components/ui/LazyOverlayFallback';
 import { BeltAsteroidProfile } from './data/asteroidBeltCatalog';
 import {
@@ -887,11 +888,15 @@ export default function App() {
     };
     syncPosition();
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (!target) return;
-      if (overviewPopoverRef.current?.contains(target)) return;
-      if (overviewChipBtnRef.current?.contains(target)) return;
-      handleCloseOverviewChip();
+      if (
+        shouldCloseOverviewChipOnPointerDown({
+          target: e.target as Node | null,
+          cardEl: overviewPopoverRef.current,
+          chipButtonEl: overviewChipBtnRef.current,
+        })
+      ) {
+        handleCloseOverviewChip();
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -1150,13 +1155,43 @@ export default function App() {
   const [surfaceWalkTelemetry, setSurfaceWalkTelemetry] = useState<SurfaceWalkTelemetry | null>(
     null
   );
-  const surfaceWalkCommandRef = useRef<SurfaceWalkCommandBridge | null>(null);
-  const handleStartSurfaceWalk = useCallback((siteId?: SurfaceBodyId) => {
-    setInteriorJourneyStep(null);
-    setHighlightedInteriorLayerId(null);
-    setSurfaceWalkTelemetry(null);
-    setSurfaceWalkBodyId(siteId ?? 'moon');
+  const [surfaceWalkLoadError, setSurfaceWalkLoadError] = useState<string | null>(null);
+  const surfaceWalkErrorTimerRef = useRef<number | null>(null);
+  const clearSurfaceWalkLoadError = useCallback(() => {
+    if (surfaceWalkErrorTimerRef.current !== null) {
+      window.clearTimeout(surfaceWalkErrorTimerRef.current);
+      surfaceWalkErrorTimerRef.current = null;
+    }
+    setSurfaceWalkLoadError(null);
   }, []);
+  const handleSurfaceWalkLoadError = useCallback(() => {
+    if (surfaceWalkErrorTimerRef.current !== null) {
+      window.clearTimeout(surfaceWalkErrorTimerRef.current);
+    }
+    setSurfaceWalkLoadError("Couldn't open the landing. Please try again.");
+    surfaceWalkErrorTimerRef.current = window.setTimeout(() => {
+      surfaceWalkErrorTimerRef.current = null;
+      setSurfaceWalkLoadError(null);
+    }, 5000);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (surfaceWalkErrorTimerRef.current !== null) {
+        window.clearTimeout(surfaceWalkErrorTimerRef.current);
+      }
+    };
+  }, []);
+  const surfaceWalkCommandRef = useRef<SurfaceWalkCommandBridge | null>(null);
+  const handleStartSurfaceWalk = useCallback(
+    (siteId?: SurfaceBodyId) => {
+      clearSurfaceWalkLoadError();
+      setInteriorJourneyStep(null);
+      setHighlightedInteriorLayerId(null);
+      setSurfaceWalkTelemetry(null);
+      setSurfaceWalkBodyId(siteId ?? 'moon');
+    },
+    [clearSurfaceWalkLoadError]
+  );
   const handleExitSurfaceWalk = useCallback(() => {
     setSurfaceWalkBodyId(null);
     setSurfaceWalkTelemetry(null);
@@ -6046,6 +6081,7 @@ export default function App() {
         surfaceWalkCommandRef={surfaceWalkCommandRef}
         onSurfaceWalkTelemetry={setSurfaceWalkTelemetry}
         onExitSurfaceWalk={handleExitSurfaceWalk}
+        onSurfaceWalkLoadError={handleSurfaceWalkLoadError}
         onXrInfoPanelAction={handleXrInfoPanelAction}
         onLagrangeThresholdEntries={handleLagrangeThresholdEntries}
         onOpenLagrangePotentialSurface={(pointId) => {
@@ -7759,6 +7795,19 @@ export default function App() {
         );
       })()}
 
+      {/* Quiet notice if a landing scene fails to load */}
+      {surfaceWalkLoadError && !zenMode && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="surface-walk-load-error"
+          style={{ top: 'var(--hud-top, 128px)' }}
+          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-1.5rem)] flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border border-amber-400/55 bg-[#070d1b]/97 text-xs font-medium text-amber-100 shadow-2xl"
+        >
+          <span>{surfaceWalkLoadError}</span>
+        </div>
+      )}
+
       {/* Real size Spacecraft Showcase Top-Center Banner */}
       {realSizeSpacecraftId &&
         NASA_SPACECRAFT_ASSETS[realSizeSpacecraftId] &&
@@ -8430,7 +8479,7 @@ export default function App() {
               const isOverviewPopover = !focusedBodyId && !focusedMoonId;
               return (
               <div
-                ref={isOverviewPopover ? overviewPopoverRef : undefined}
+                ref={overviewPopoverRef}
                 id={isOverviewPopover ? 'system-overview-popover' : undefined}
                 data-testid={isOverviewPopover ? 'system-overview-popover' : undefined}
                 data-label-keepout="true"

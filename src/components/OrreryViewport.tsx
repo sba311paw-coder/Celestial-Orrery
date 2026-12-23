@@ -720,6 +720,7 @@ export interface OrreryViewportProps {
   surfaceWalkCommandRef?: React.MutableRefObject<SurfaceWalkCommandBridge | null>;
   onSurfaceWalkTelemetry?: (snapshot: SurfaceWalkTelemetry) => void;
   onExitSurfaceWalk?: () => void;
+  onSurfaceWalkLoadError?: () => void;
 }
 
 // Pre-allocated scratch math helpers (Zero GC inside render loop)
@@ -980,6 +981,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   surfaceWalkCommandRef,
   onSurfaceWalkTelemetry,
   onExitSurfaceWalk,
+  onSurfaceWalkLoadError,
   onXrInfoPanelAction,
   onXrMenuAction,
 }) => {
@@ -1375,6 +1377,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     surfaceWalkCommandRef,
     onSurfaceWalkTelemetry,
     onExitSurfaceWalk,
+    onSurfaceWalkLoadError,
   });
   propsRef.current = {
     system,
@@ -1459,6 +1462,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     surfaceWalkCommandRef,
     onSurfaceWalkTelemetry,
     onExitSurfaceWalk,
+    onSurfaceWalkLoadError,
   };
 
   // Trigger flags read by the animation loop
@@ -5577,6 +5581,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             surfaceWalkLoading = false;
             activeSurfaceWalkId = null;
             controls.enabled = savedPreSurfaceEnableControls;
+            propsRef.current.onSurfaceWalkLoadError?.();
             propsRef.current.onExitSurfaceWalk?.();
           });
       } else if (!curSurfaceWalkId && (activeSurfaceWalk || activeSurfaceWalkId)) {
