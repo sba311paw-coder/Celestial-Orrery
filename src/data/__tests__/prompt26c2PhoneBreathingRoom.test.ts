@@ -24,9 +24,9 @@ describe('Prompt 26c2: Phone breathing room (<= 2 top rows, 35% clear 3D view, s
   it('(a) folds Star Systems ribbon into Row 1 on phones (Search button + Systems dropdown) and keeps NavigationBreadcrumbBar on one 44 px line', () => {
     const appSrc = readProjectFile('src/App.tsx');
 
-    // Star Systems ribbon hidden below 640 px so phones see at most 2 top rows
-    expect(appSrc).toContain('aria-label="Star Systems"');
-    expect(appSrc).toContain('hidden sm:flex items-center gap-1.5 p-1 rounded-lg');
+    // Separate Star Systems ribbon is gone everywhere; phones use Search button + Systems dropdown in Row 1
+    expect(appSrc).not.toContain('aria-label="Star Systems"');
+    expect(appSrc).toContain('listboxId="phone-systems-listbox"');
 
     // Phone Row 1 has Search icon button + Systems dropdown reusing MoreSystemsDropdown with all views
     expect(appSrc).toContain('aria-label="Open search"');
@@ -39,7 +39,7 @@ describe('Prompt 26c2: Phone breathing room (<= 2 top rows, 35% clear 3D view, s
     expect(appSrc).toContain('id: \'archive\'');
 
     // Full-width expandable phone search replaces Row 1 while active so top stays <= 2 rows
-    expect(appSrc).toContain("phoneSearchOpen ? 'hidden sm:flex' : 'flex'");
+    expect(appSrc).toContain("phoneSearchOpen ? (isPhone ? 'hidden sm:flex' : 'hidden') : 'flex'");
 
     // Breadcrumb stays one 44 px line and shows the last two steps with a back chevron when > 2 steps
     const crumbHtml = renderToStaticMarkup(

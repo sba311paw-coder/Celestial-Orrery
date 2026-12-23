@@ -49,7 +49,7 @@ describe('Prompt 26c4: Collapsed tab anchor, unclipped brand name, phone ticker 
     expect(appSrc).toContain('phone:hidden!');
     expect(appSrc).toContain('phone:inline-flex!');
     expect(appSrc).toContain('phone:block!');
-    expect(appSrc).toContain("isPhoneLandscape ? 'hidden' : 'flex'");
+    expect(appSrc).toContain('{isPhone && !isPhoneLandscape && (');
     expect(appSrc).toContain('(isPhoneLandscape && !dockCollapsed)');
   });
 
@@ -162,6 +162,6 @@ describe('Prompt 26c4: Collapsed tab anchor, unclipped brand name, phone ticker 
     expect(html).toContain('phone:block!');
     expect(html).toContain('Next: Venus–Earth conjunction in 3 d');
     expect(html).toContain('block min-w-0 flex-1 truncate');
-    expect(html).toContain('aria-label="Pause events ticker scroll"');
+    expect(html).toContain('aria-label="Pause events"');
   });
 });

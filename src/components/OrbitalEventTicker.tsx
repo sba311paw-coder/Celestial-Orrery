@@ -943,15 +943,15 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           type="button"
           onClick={() => setTickerPaused((p) => !p)}
           aria-pressed={tickerPaused}
-          aria-label={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll'}
-          title={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll to read'}
-          className={`hud-touch-target phone:hidden! p-1.5 sm:p-1 rounded-md border transition-colors cursor-pointer shrink-0 ${
+          aria-label={tickerPaused ? 'Play events' : 'Pause events'}
+          title={tickerPaused ? 'Play events ticker' : 'Pause events ticker'}
+          className={`hud-touch-target phone:hidden! inline-flex items-center justify-center min-h-[28px] min-w-[28px] p-1.5 sm:p-1 rounded-md border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
             tickerPaused
-              ? 'border-cyan-400/50 bg-cyan-500/18 text-cyan-200'
-              : 'border-slate-800 bg-[#060a14] text-slate-400 hover:text-slate-200'
+              ? 'border-cyan-300/80 bg-cyan-500/32 text-cyan-50 hover:bg-cyan-500/40'
+              : 'border-cyan-400/55 bg-cyan-500/18 text-cyan-200 hover:bg-cyan-500/26 hover:text-cyan-100'
           }`}
         >
-          {tickerPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+          {tickerPaused ? <Play className="w-3.5 h-3.5" aria-hidden="true" /> : <Pause className="w-3.5 h-3.5" aria-hidden="true" />}
         </button>
       </div>
 

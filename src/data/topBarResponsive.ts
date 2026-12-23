@@ -171,3 +171,96 @@ export function computeRow1Layout({
     movedToToolsIds,
   };
 }
+
+export type TopBarSlotId =
+  | 'brand'
+  | 'search'
+  | 'systems'
+  | 'path'
+  | 'tools'
+  | 'hideHud';
+
+export type TopBarQuickButtonsMode = 'labeled' | 'icons' | 'menu';
+export type TopBarOverviewChipMode = 'full' | 'name-only' | 'menu';
+export type TopBarUtilitiesMode = 'icons' | 'tools';
+
+export const TOP_BAR_QUICK_BUTTON_IDS = ['galaxy', 'voyager', 'voyage'] as const;
+export const TOP_BAR_UTILITY_ICON_IDS = ['screenshot', 'shareQr', 'voice'] as const;
+
+/** Approximate pixel widths reserved for the 19 px semibold wordmark and breathing gap before Search. */
+export const TOP_BAR_BRAND_ESTIMATE_PX = 162;
+export const TOP_BAR_BRAND_GAP_PX = 18;
+
+export interface TopBarLayoutResult {
+  rowCount: 1;
+  slots: TopBarSlotId[];
+  searchMode: 'icon' | 'field';
+  quickButtonsMode: TopBarQuickButtonsMode;
+  overviewChipMode: TopBarOverviewChipMode;
+  topRowUtilitiesMode: TopBarUtilitiesMode;
+  pathMaxSteps: 2 | 'all';
+  showSeparateSystemsRow: false;
+  showSeparatePathRow: false;
+  utilitiesInTools: true;
+}
+
+/**
+ * Computes the single-row top bar configuration for iPad and desktop viewports.
+ * Slots are always ordered left to right: app name (~19 px semibold + 18 px gap),
+ * Search, "Systems" drop-down, quick buttons, system chip, utility icons,
+ * inline path (Back + steps when >= 2 steps), and on the right Tools and Hide HUD.
+ *
+ * Folding order as width narrows:
+ * 1. Utility icons (Screenshot, Share QR, Voice) fold FIRST into Tools below 1440 px
+ *    (leaving ~1344 px total at 1440 px vs ~1228 px without them at 1280 px).
+ * 2. Quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage): labeled >= 1280 px,
+ *    icons-only 1024-1279 px, folded into Systems menu below 1024 px.
+ * 3. System overview chip: full + retro badge >= 1280 px, name-only 900-1279 px,
+ *    folded into the top of the Systems menu below 900 px.
+ */
+export function computeTopBarLayout(widthPx: number): TopBarLayoutResult {
+  const safeWidth = Number.isFinite(widthPx) ? widthPx : 1280;
+  const topRowUtilitiesMode: TopBarUtilitiesMode =
+    safeWidth >= 1440 ? 'icons' : 'tools';
+  const quickButtonsMode: TopBarQuickButtonsMode =
+    safeWidth >= 1280 ? 'labeled' : safeWidth >= 1024 ? 'icons' : 'menu';
+  const overviewChipMode: TopBarOverviewChipMode =
+    safeWidth >= 1280 ? 'full' : safeWidth >= 900 ? 'name-only' : 'menu';
+  return {
+    rowCount: 1,
+    slots: ['brand', 'search', 'systems', 'path', 'tools', 'hideHud'],
+    searchMode: safeWidth < 1024 ? 'icon' : 'field',
+    quickButtonsMode,
+    overviewChipMode,
+    topRowUtilitiesMode,
+    pathMaxSteps: safeWidth < 1100 ? 2 : 'all',
+    showSeparateSystemsRow: false,
+    showSeparatePathRow: false,
+    utilitiesInTools: true,
+  };
+}
+
+/**
+ * Filters overflow navigation actions for the desktop/iPad Systems menu so items
+ * already visible in the top row are never listed twice, while folded items stay
+ * reachable inside the menu (with the folded system chip placed first).
+ */
+export function filterDesktopSystemsMenuActions<T extends { id: string }>(
+  actions: readonly T[],
+  widthPx: number,
+  systemChipAction?: T | null
+): T[] {
+  const layout = computeTopBarLayout(widthPx);
+  const quickInRow = layout.quickButtonsMode !== 'menu';
+  const quickIdSet = new Set<string>(TOP_BAR_QUICK_BUTTON_IDS);
+  const filtered = actions.filter((action) => {
+    if (quickInRow && quickIdSet.has(action.id)) {
+      return false;
+    }
+    return true;
+  });
+  if (layout.overviewChipMode === 'menu' && systemChipAction) {
+    return [systemChipAction, ...filtered];
+  }
+  return filtered;
+}

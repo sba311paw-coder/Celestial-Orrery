@@ -81,6 +81,7 @@ export interface CameraGoalInput {
   focusedParallaxStarPos?: THREE.Vector3 | null;
   focusedParallaxViewDist?: number;
   hillRadiusScene: number;
+  openingCameraPos?: [number, number, number] | null;
 }
 
 // Pre-allocated scratch helpers (zero GC per frame)
@@ -477,7 +478,10 @@ export function computeCameraGoalPose(
       : system.orreryOuterRadius * 0.98;
     outPos.set(isoDist, isoDist * 0.82, isoDist);
   } else {
-    const [dx, dy, dz] = system.defaultCameraPos;
+    const [dx, dy, dz] =
+      system.id === 'solar' && input.openingCameraPos
+        ? input.openingCameraPos
+        : system.defaultCameraPos;
     if (showHeliopause) {
       const baseLen = Math.max(1, Math.hypot(dx, dy, dz));
       const scale = Math.max(1.25, (hpR * 2.85) / baseLen);

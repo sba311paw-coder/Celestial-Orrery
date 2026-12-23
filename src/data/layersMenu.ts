@@ -11,7 +11,7 @@ export type LayerSectionId =
   | 'sky-beyond'
   | 'missions';
 
-export type LayerItemKind = 'toggle' | 'action' | 'slider';
+export type LayerItemKind = 'toggle' | 'action' | 'slider' | 'segmented';
 
 export type LayerActionId = 'orbit-colors' | 'custom-orbits';
 
@@ -153,7 +153,7 @@ export const LAYER_MENU_ITEMS: readonly LayerMenuItem[] = [
     actionId: 'custom-orbits',
   },
 
-  // Planets (5)
+  // Planets (6)
   {
     id: 'show-rings',
     label: 'Show Rings',
@@ -198,6 +198,14 @@ export const LAYER_MENU_ITEMS: readonly LayerMenuItem[] = [
     description: 'Color-coded spectral classification halos around stars',
     kind: 'toggle',
     settingKey: 'showSpectralClasses',
+  },
+  {
+    id: 'surface-color-mode',
+    label: 'Surface colours',
+    section: 'planets',
+    shortcut: 'M',
+    description: 'True colour or false colour albedo mapping on planet surfaces',
+    kind: 'segmented',
   },
 
   // Gravity (5)
@@ -517,6 +525,9 @@ export function isLayerItemActive(
   settings: OrreryDisplaySettings,
   eclipseAutoSlow = false
 ): boolean {
+  if (item.kind === 'segmented' && item.id === 'surface-color-mode') {
+    return settings.surfaceColorMode === 'false-albedo';
+  }
   if (item.kind !== 'toggle') return false;
   if (item.settingKey) return Boolean(settings[item.settingKey]);
   if (item.callbackId === 'eclipseAutoSlow') return eclipseAutoSlow;
@@ -529,6 +540,10 @@ export function countActiveLayers(
 ): number {
   let count = 0;
   for (const item of LAYER_MENU_ITEMS) {
+    if (item.kind === 'segmented' && item.id === 'surface-color-mode') {
+      if (settings.surfaceColorMode === 'false-albedo') count += 1;
+      continue;
+    }
     if (item.kind !== 'toggle') continue;
     if (item.callbackId === 'eclipseAutoSlow' && options?.hasEclipseAutoSlow === false) continue;
     if (isLayerItemActive(item, settings, Boolean(options?.eclipseAutoSlow))) {
@@ -545,6 +560,10 @@ export function countActiveLayers(
 export function getTurnAllOffPatch(): Partial<OrreryDisplaySettings> {
   const patch: Partial<OrreryDisplaySettings> = {};
   for (const item of LAYER_MENU_ITEMS) {
+    if (item.kind === 'segmented' && item.id === 'surface-color-mode') {
+      patch.surfaceColorMode = 'true-color';
+      continue;
+    }
     if (item.kind !== 'toggle' || !item.settingKey) continue;
     if (item.preserveOnTurnAllOff) continue;
     patch[item.settingKey] = false;

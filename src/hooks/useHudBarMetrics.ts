@@ -76,7 +76,7 @@ export function useHudBarMetrics({
       const topBarsHeight = topBarsEl ? Math.ceil(topBarsEl.offsetHeight) : 0;
       const nextTop =
         topBarsHeight > 0
-          ? topBarsHeight + 8
+          ? topBarsHeight
           : vw >= 1420
             ? DEFAULT_HUD_TOP_DESKTOP
             : DEFAULT_HUD_TOP_COMPACT;

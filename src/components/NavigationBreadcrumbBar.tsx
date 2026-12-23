@@ -3,7 +3,6 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, History, RotateCcw } 
 import {
   canStepBack,
   canStepForward,
-  NavigationHistoryEntry,
   NavigationHistoryState,
   NavigationLocationKind,
 } from '../data/navigationHistory';
@@ -14,6 +13,8 @@ interface NavigationBreadcrumbBarProps {
   onStepForward: () => void;
   onJumpToIndex: (index: number) => void;
   onClearHistory: () => void;
+  inline?: boolean;
+  maxVisibleSteps?: number;
 }
 
 function getKindAccentClass(kind: NavigationLocationKind, isActive: boolean): string {
@@ -60,6 +61,8 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
   onStepForward,
   onJumpToIndex,
   onClearHistory,
+  inline = false,
+  maxVisibleSteps,
 }) => {
   const scrollContainerRef = useRef<HTMLOListElement | null>(null);
   const activeCrumbRef = useRef<HTMLButtonElement | null>(null);
@@ -67,6 +70,15 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
   const backEnabled = canStepBack(history);
   const forwardEnabled = canStepForward(history);
   const hasTrail = history.entries.length > 1;
+  const effectiveMaxSteps =
+    typeof maxVisibleSteps === 'number' && maxVisibleSteps > 0 ? maxVisibleSteps : null;
+  const isTrimmedInline =
+    effectiveMaxSteps !== null && history.entries.length > effectiveMaxSteps;
+  const visibleEntries = isTrimmedInline
+    ? history.entries
+        .map((entry, idx) => ({ entry, idx }))
+        .slice(history.entries.length - effectiveMaxSteps)
+    : history.entries.map((entry, idx) => ({ entry, idx }));
 
   useEffect(() => {
     if (activeCrumbRef.current && scrollContainerRef.current) {
@@ -78,11 +90,19 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
     }
   }, [history.cursor, history.entries.length]);
 
+  if (inline && history.entries.length < 2) {
+    return null;
+  }
+
   return (
     <nav
       data-label-keepout="true"
       aria-label="Navigation History"
-      className="pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 sm:py-1 min-h-[44px] max-h-[44px] sm:min-h-0 sm:max-h-none phone:min-h-[44px]! phone:max-h-[44px]! rounded-lg border border-slate-800/90 bg-[#0a0f1c]/97 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden"
+      className={
+        inline
+          ? 'pointer-events-auto flex items-center gap-1 px-1.5 py-0.5 min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-800/80 bg-[#0a0f1c]/90 w-fit max-w-full shrink min-w-0 overflow-hidden'
+          : 'pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 sm:py-1 min-h-[44px] max-h-[44px] sm:min-h-0 sm:max-h-none phone:min-h-[44px]! phone:max-h-[44px]! rounded-lg border border-slate-800/90 bg-[#0a0f1c]/97 max-w-full shadow-lg hud-mount-bar hud-shimmer-panel overflow-hidden'
+      }
     >
       {/* Back / Forward Controls */}
       <div className="flex items-center gap-0.5 shrink-0">
@@ -103,7 +123,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
           }`}
         >
           <ArrowLeft className="w-3 h-3 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline">Back</span>
+          <span className={inline ? 'hidden lg:inline' : 'hidden sm:inline'}>Back</span>
         </button>
 
         {forwardEnabled && (
@@ -122,35 +142,45 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
       <div className="h-3.5 w-px bg-slate-800 shrink-0" aria-hidden="true" />
 
       {/* Quiet Section Label */}
-      <span className="hidden md:flex items-center gap-1 text-[11px] text-slate-400 whitespace-nowrap shrink-0 select-none">
-        <History className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
-        <span>Path</span>
-      </span>
+      {!inline && (
+        <span className="hidden md:flex items-center gap-1 text-[11px] text-slate-400 whitespace-nowrap shrink-0 select-none">
+          <History className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
+          <span>Path</span>
+        </span>
+      )}
 
       {/* Scrollable Breadcrumb Trail */}
       <ol
         ref={scrollContainerRef}
-        className="flex flex-nowrap items-center gap-0.5 overflow-x-auto orrery-scroll min-w-0 flex-1"
+        className={`flex flex-nowrap items-center gap-0.5 overflow-x-auto orrery-scroll min-w-0 ${
+          inline ? '' : 'flex-1'
+        }`}
       >
-        {history.entries.length > 2 && (
+        {!inline && history.entries.length > 2 && (
           <li className="flex sm:hidden phone:flex! items-center shrink-0 text-slate-400" aria-hidden="true">
             <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
           </li>
         )}
-        {history.entries.map((entry: NavigationHistoryEntry, idx: number) => {
+        {isTrimmedInline && (
+          <li className="flex items-center shrink-0 text-slate-400" aria-hidden="true">
+            <ChevronLeft className="w-3 h-3 shrink-0" />
+          </li>
+        )}
+        {visibleEntries.map(({ entry, idx }, visiblePos: number) => {
           const isCurrent = idx === history.cursor;
           const isFuture = idx > history.cursor;
           const hideOnPhone =
-            history.entries.length > 2 && idx < history.entries.length - 2;
+            !inline && history.entries.length > 2 && idx < history.entries.length - 2;
+          const showChevron = inline ? visiblePos > 0 : idx > 0;
           return (
             <li
               key={`${entry.key}-${idx}`}
               className={`${hideOnPhone ? 'hidden sm:flex phone:hidden!' : 'flex'} items-center gap-0.5 shrink-0 hud-crumb-enter`}
             >
-              {idx > 0 && (
+              {showChevron && (
                 <ChevronRight
                   className={`${
-                    history.entries.length > 2 && idx === history.entries.length - 2
+                    !inline && history.entries.length > 2 && idx === history.entries.length - 2
                       ? 'hidden sm:block phone:hidden!'
                       : ''
                   } w-3 h-3 shrink-0 ${
@@ -187,7 +217,7 @@ export const NavigationBreadcrumbBar: React.FC<NavigationBreadcrumbBarProps> = (
       </ol>
 
       {/* Step Counter & Clear */}
-      {hasTrail && (
+      {hasTrail && !inline && (
         <>
           <div className="h-3.5 w-px bg-slate-800 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline font-mono-tabular text-[10px] text-slate-500 whitespace-nowrap shrink-0 select-none">

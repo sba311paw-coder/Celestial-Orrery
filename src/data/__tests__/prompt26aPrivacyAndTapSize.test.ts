@@ -29,7 +29,8 @@ describe('Prompt 26a — Privacy link in Tools menu & 44 × 44 pt touch targets'
     const sectionIdx = appSrc.indexOf('Export & Reference');
     expect(sectionIdx).toBeGreaterThan(0);
 
-    const toolsTail = appSrc.slice(sectionIdx, sectionIdx + 16000);
+    const toolsEndIdx = appSrc.indexOf('</header>', sectionIdx);
+    const toolsTail = appSrc.slice(sectionIdx, toolsEndIdx > sectionIdx ? toolsEndIdx : sectionIdx + 24000);
     const privacyMatch = toolsTail.match(
       /<a\b[^>]*href="\/privacy\.html"[^>]*>[\s\S]*?<span>Privacy<\/span>[\s\S]*?<\/a>/
     );

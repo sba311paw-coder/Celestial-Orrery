@@ -86,7 +86,6 @@ import {
   buildLightingPresetTooltipSpec,
   buildOrbitSwatchTooltipSpec,
   buildStarGlowTooltipSpec,
-  OVERLAY_COLOR_TOOLTIPS,
 } from '../data/colorTooltips';
 import {
   buildSystemOrbitSpeedPresets,
@@ -156,6 +155,7 @@ interface BottomControlDockProps {
   usingHorizonsPositions?: boolean;
   horizonsRangeLabel?: string;
   menuBarOnly?: boolean;
+  isPhone?: boolean;
   dockWrapMeasureRef?: React.RefObject<HTMLDivElement | null>;
   dockTabMeasureRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -292,6 +292,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   usingHorizonsPositions = false,
   horizonsRangeLabel = '2026-01-01 – 2029-01-01',
   menuBarOnly = false,
+  isPhone = false,
   dockWrapMeasureRef,
   dockTabMeasureRef,
 }) => {
@@ -359,6 +360,65 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const dockCollapsedRef = useRef<boolean>(dockCollapsed);
   const dockReducedMotionRef = useRef<boolean>(prefersReducedMotionMedia());
   dockCollapsedRef.current = dockCollapsed;
+
+  // Keep Headset (Smooth / Full) at the end of dock line 1 whenever the open dock fits
+  // in two clean lines (>= 1180 px panel width); fall back to the end of line 2 on narrow widths.
+  const [headsetFitsLine1, setHeadsetFitsLine1] = useState(true);
+  useLayoutEffect(() => {
+    if (isPhone || menuBarOnly) return;
+    const panelEl = dockPanelRef.current;
+    const update = (width: number) => {
+      if (width > 0) {
+        setHeadsetFitsLine1(width >= 1180);
+      }
+    };
+    update(panelEl?.clientWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1440));
+    if (!panelEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? panelEl.clientWidth;
+      update(w);
+    });
+    ro.observe(panelEl);
+    return () => ro.disconnect();
+  }, [isPhone, menuBarOnly, dockCollapsed]);
+
+  const headsetQualityControl = (
+    <div
+      role="group"
+      aria-label="Headset quality setting"
+      className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+    >
+      <span className="px-1 text-[10px] font-medium text-slate-500 whitespace-nowrap select-none">
+        Headset:
+      </span>
+      <button
+        type="button"
+        onClick={() => onUpdateSettings({ headsetQuality: 'smooth' })}
+        aria-pressed={displaySettings.headsetQuality === 'smooth'}
+        title="Smooth headset mode: hides heavy optional overlays and caps planet & sky textures to 2048 px while in VR/AR"
+        className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
+          displaySettings.headsetQuality === 'smooth'
+            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/55'
+            : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+        }`}
+      >
+        Smooth
+      </button>
+      <button
+        type="button"
+        onClick={() => onUpdateSettings({ headsetQuality: 'full' })}
+        aria-pressed={displaySettings.headsetQuality === 'full'}
+        title="Full headset mode: keeps all overlays and full desktop texture resolution in VR/AR"
+        className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
+          displaySettings.headsetQuality === 'full'
+            ? 'bg-violet-500/20 text-violet-200 border border-violet-400/55'
+            : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+        }`}
+      >
+        Full
+      </button>
+    </div>
+  );
 
   const applyDockSpringVisuals = useCallback((state: DockSpringState) => {
     const springEl = dockSpringWrapRef.current;
@@ -746,7 +806,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
         paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
       }}
-      className="pointer-events-none fixed left-0 right-0 z-30 mx-auto w-full max-w-[1260px] hud-mount-bottom"
+      className="pointer-events-none fixed left-0 right-0 z-30 mx-auto w-full max-w-[1440px] hud-mount-bottom"
     >
       {/* Camera Spring Physics Panel (sheet < 640px, popover above View button >= 640px) */}
       <DockMenuPanel
@@ -2221,7 +2281,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll hud-shimmer-panel`}
       >
-        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View + Layers) */}
+        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View + Layers) + desktop/iPad Sun/Star Glow/Bloom & Flares */}
+        <div
+          data-testid="dock-line-1"
+          className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0"
+        >
         <DockMenuBar
           system={system}
           systems={systems}
@@ -2336,11 +2400,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           onMenuOpenChange={setGoToMenuOpen}
         />
 
-        {!menuBarOnly && (
-          <>
-        {/* Row 2: Global Scene Lighting & Surface Albedo Controls (moves to Look menu in 26f) */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap hud-short-dock-strip sm:items-center sm:justify-between gap-1.5 pt-1.5 border-t border-slate-800/80">
-          <DockScrollRow className="flex flex-nowrap sm:flex-wrap hud-short-dock-strip items-center gap-2 overflow-x-auto sm:overflow-visible orrery-scroll w-full sm:w-auto min-w-0 pb-0.5 sm:pb-0">
+        {!menuBarOnly && !isPhone && (
+          <div
+            data-testid="dock-sun-glow-bloom-group"
+            className="flex items-center gap-2 shrink-0"
+          >
+            <div className="w-px h-5 bg-slate-800 shrink-0 mr-0.5" aria-hidden="true" />
             <label
               htmlFor="sun-intensity-slider"
               className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
@@ -2363,7 +2428,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               </span>
             </label>
 
-            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
+            <div className="w-px h-4 bg-slate-800 shrink-0" aria-hidden="true" />
 
             <label
               htmlFor="star-glow-intensity-slider"
@@ -2406,7 +2471,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               >
                 {Math.round(starGlowIntensity * 100)}%
               </button>
-              <span className="hidden md:inline font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap">
+              <span className="font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap">
                 {activeStarGlow.mkCode}
               </span>
             </label>
@@ -2429,7 +2494,362 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               </span>
             </button>
 
-            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
+            {headsetFitsLine1 && (
+              <>
+                <div className="w-px h-4 bg-slate-800 shrink-0" aria-hidden="true" />
+                {headsetQualityControl}
+              </>
+            )}
+          </div>
+        )}
+        </div>
+
+        {!menuBarOnly && !isPhone && (
+        /* Row 2 (iPad landscape & desktop): 7 controls in order (+ Headset fallback when narrow) */
+        <div
+          data-testid="dock-line-2"
+          className="flex flex-wrap hud-short-dock-strip items-center gap-1.5 pt-1.5 border-t border-slate-800/80 min-w-0"
+        >
+          {/* 1. Lighting environment */}
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="min-[1600px]:hidden text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0">
+              Lighting
+            </span>
+            <span className="hidden min-[1600px]:inline text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0">
+              Lighting Environment
+            </span>
+            <div
+              role="group"
+              aria-label="Lighting environment presets"
+              className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+            >
+              {LIGHTING_ENVIRONMENT_PRESETS.map((preset) => {
+                const isActive = lightingEnvironment === preset.id;
+                return (
+                  <ColorTooltip
+                    key={preset.id}
+                    spec={buildLightingPresetTooltipSpec(preset)}
+                    placement="top"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ lightingEnvironment: preset.id })}
+                      aria-pressed={isActive}
+                      className={`flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                        isActive
+                          ? preset.activeButtonClass
+                          : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-2 h-2 rounded-full shrink-0 border border-white/25"
+                        style={{
+                          background: `linear-gradient(135deg, ${preset.swatchColors[0]} 0%, ${preset.swatchColors[0]} 48%, ${preset.swatchColors[1]} 52%, ${preset.swatchColors[1]} 100%)`,
+                        }}
+                      />
+                      <span>{preset.label}</span>
+                    </button>
+                  </ColorTooltip>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Dynamic Lighting */}
+          <button
+            type="button"
+            onClick={() => onToggleSetting('dynamicLighting')}
+            aria-pressed={dynamicLighting}
+            title="Toggle ray-traced planetary, ring & moon eclipse shadows (Y)"
+            className={`flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+              dynamicLighting
+                ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <span>Dynamic Lighting</span>
+            <span
+              className={`font-mono-tabular ${
+                dynamicLighting ? 'text-amber-300' : 'text-slate-500'
+              }`}
+            >
+              {dynamicLighting ? 'On' : 'Off'}
+            </span>
+          </button>
+
+          {/* 3. Ambient Starlight */}
+          <button
+            type="button"
+            onClick={() => onToggleSetting('ambientLightEnabled')}
+            aria-pressed={ambientLightEnabled}
+            title="Toggle ambient starlight fill on planet night sides (A)"
+            className={`flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+              ambientLightEnabled
+                ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200'
+                : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <span>Ambient Starlight</span>
+            <span
+              className={`font-mono-tabular ${
+                ambientLightEnabled ? 'text-cyan-300' : 'text-slate-500'
+              }`}
+            >
+              {ambientLightEnabled ? 'On' : 'Off'}
+            </span>
+          </button>
+
+          {/* 4. Fine-Tune */}
+          <button
+            ref={lightingFineTuneBtnRef}
+            type="button"
+            aria-expanded={lightingFineTuneOpen}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setOrbitColorsOpen(false);
+              setVrEnvOpen(false);
+              setArHubOpen(false);
+              setSpeedPresetsOpen(false);
+              setCameraSpringOpen(false);
+              setLightingFineTuneOpen((o) => !o);
+            }}
+            title="Fine-tune ambient lighting and directional sunlight intensity"
+            className={`flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+              lightingFineTuneOpen || isLightingCustomized
+                ? 'bg-amber-500/18 text-amber-100 border-amber-400/55'
+                : 'bg-[#070b14] text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+            }`}
+          >
+            <SlidersHorizontal className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+            <span>Fine-Tune</span>
+            {isLightingCustomized && (
+              <span className="font-mono-tabular text-[10px] text-amber-300">
+                · {Math.round(ambientLightIntensity * 100)}/{Math.round(directionalSunlightIntensity * 100)}
+              </span>
+            )}
+          </button>
+
+          {/* 5. Procedural / Real Albedo Maps */}
+          <div
+            role="group"
+            aria-label="Planetary surface material source"
+            className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  surfaceMaterialSource: 'procedural',
+                  ...(surfaceColorMode === 'false-albedo' ? { surfaceColorMode: 'true-color' } : {}),
+                })
+              }
+              aria-pressed={surfaceMaterialSource === 'procedural'}
+              title="Use real-time procedural planetary surface textures (Shift+M)"
+              className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                surfaceMaterialSource === 'procedural'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              Procedural
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  surfaceMaterialSource: 'albedo-map',
+                  surfaceColorMode: 'true-color',
+                })
+              }
+              aria-pressed={surfaceMaterialSource === 'albedo-map'}
+              title="Switch major Solar System planets and moons to real-world planetary albedo maps (Shift+M)"
+              className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
+                surfaceMaterialSource === 'albedo-map'
+                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/55'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              Real Albedo Maps
+            </button>
+          </div>
+
+          {/* 6. Sky */}
+          <div
+            role="group"
+            aria-label="Sky background mode"
+            className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+          >
+            <span className="px-1 text-[10px] font-medium text-slate-500 whitespace-nowrap select-none">
+              Sky:
+            </span>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ skyBackgroundMode: 'real-photo' })}
+              aria-pressed={skyBackgroundMode === 'real-photo'}
+              title="Real ESO Milky Way all-sky panorama (Credit: ESO/S. Brunier, CC BY 4.0)"
+              className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
+                skyBackgroundMode === 'real-photo'
+                  ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/55'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              Real photo
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ skyBackgroundMode: 'simple-stars' })}
+              aria-pressed={skyBackgroundMode === 'simple-stars'}
+              title="Lightweight procedural starfield backdrop"
+              className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/60 ${
+                skyBackgroundMode === 'simple-stars'
+                  ? 'bg-slate-700/50 text-slate-100 border border-slate-500/60'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              Simple stars
+            </button>
+          </div>
+
+          {/* 7. Stars */}
+          <div
+            role="group"
+            aria-label="Real stars catalogue density"
+            className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+          >
+            <span className="px-1 text-[10px] font-medium text-slate-500 whitespace-nowrap select-none">
+              Stars:
+            </span>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ starsMode: 'off' })}
+              aria-pressed={starsMode === 'off'}
+              title="Hide background stars"
+              className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/60 ${
+                starsMode === 'off'
+                  ? 'bg-slate-700/50 text-slate-100 border border-slate-500/60'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              Off
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ starsMode: 'bright' })}
+              aria-pressed={starsMode === 'bright'}
+              title="Real naked-eye stars from HYG v4.4 (magnitude ≤ 6.5, ~8,900 stars)"
+              className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${
+                starsMode === 'bright'
+                  ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/55'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              Bright
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ starsMode: 'all' })}
+              aria-pressed={starsMode === 'all'}
+              title="Full HYG v4.4 catalogue (~120,000 real stars; capped at Bright in headset Smooth mode)"
+              className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                starsMode === 'all'
+                  ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              All
+            </button>
+          </div>
+
+          {/* Fallback when line 1 is too narrow to hold Headset */}
+          {!headsetFitsLine1 && headsetQualityControl}
+        </div>
+        )}
+
+        {!menuBarOnly && isPhone && (
+          <>
+        {/* Phone Row 2: Global Scene Lighting & Surface Albedo Controls (kept until 26f Look menu) */}
+        <div className="flex flex-col gap-1.5 pt-1.5 border-t border-slate-800/80">
+          <DockScrollRow className="flex flex-nowrap items-center gap-2 overflow-x-auto orrery-scroll w-full min-w-0 pb-0.5">
+            <label
+              htmlFor="sun-intensity-slider"
+              className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
+            >
+              <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+              <span>Sun</span>
+              <input
+                id="sun-intensity-slider"
+                type="range"
+                min={0}
+                max={2.5}
+                step={0.05}
+                value={sunIntensity}
+                aria-label="Sun light intensity"
+                onChange={(e) => onUpdateSettings({ sunIntensity: Number(e.target.value) })}
+                className="orrery-slider w-14"
+              />
+              <span className="font-mono-tabular text-xs font-medium text-amber-300 w-9 text-right whitespace-nowrap">
+                {Math.round(sunIntensity * 100)}%
+              </span>
+            </label>
+
+            <label
+              htmlFor="star-glow-intensity-slider"
+              className="flex items-center gap-1.5 text-xs text-slate-300 whitespace-nowrap shrink-0"
+            >
+              <ColorTooltip spec={starGlowTooltipSpec} placement="top" delayMs={80}>
+                <span
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/20 cursor-help"
+                  style={{
+                    background: `radial-gradient(circle at 42% 42%, ${activeStarGlow.coreHex} 0%, ${activeStarGlow.innerGlowHex} 52%, ${activeStarGlow.outerGlowHex} 100%)`,
+                    opacity: Math.max(0.32, Math.min(1, 0.35 + starGlowIntensity * 0.45)),
+                    boxShadow:
+                      starGlowIntensity > 0.05
+                        ? `0 0 ${Math.round(3 + starGlowIntensity * 4)}px ${activeStarGlow.innerGlowHex}`
+                        : 'none',
+                  }}
+                />
+              </ColorTooltip>
+              <span>Star Glow</span>
+              <input
+                id="star-glow-intensity-slider"
+                type="range"
+                min={MIN_STAR_GLOW_INTENSITY}
+                max={MAX_STAR_GLOW_INTENSITY}
+                step={0.05}
+                value={starGlowIntensity}
+                aria-label="Star glow intensity"
+                onChange={(e) => onUpdateSettings({ starGlowIntensity: Number(e.target.value) })}
+                className="orrery-slider w-14"
+              />
+              <button
+                type="button"
+                onDoubleClick={() =>
+                  onUpdateSettings({ starGlowIntensity: DEFAULT_STAR_GLOW_INTENSITY })
+                }
+                title="Double-click to reset star glow to 100%"
+                className="font-mono-tabular text-xs font-medium w-9 text-right whitespace-nowrap cursor-pointer hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 rounded"
+                style={{ color: activeStarGlow.innerGlowHex }}
+              >
+                {Math.round(starGlowIntensity * 100)}%
+              </button>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => onToggleSetting('showBloomLensFlares')}
+              aria-pressed={showBloomLensFlares}
+              title={`Toggle HDR post-processing bloom & dynamic camera-angle lens flares · ${activeStarOptics.shortLabel} (Shift+B)`}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                showBloomLensFlares
+                  ? 'bg-amber-500/15 text-amber-200 border border-amber-400/40'
+                  : 'bg-[#070b14] text-slate-400 border border-slate-800 hover:text-slate-200 hover:border-slate-700'
+              }`}
+            >
+              <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Bloom &amp; Flares</span>
+            </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0">
@@ -2493,52 +2913,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               >
                 <SlidersHorizontal className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
                 <span>Fine-Tune</span>
-                {isLightingCustomized && (
-                  <span className="font-mono-tabular text-[10px] text-amber-300">
-                    · {Math.round(ambientLightIntensity * 100)}/{Math.round(directionalSunlightIntensity * 100)}
-                  </span>
-                )}
               </button>
             </div>
-
-            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
-
-            <div
-              role="group"
-              aria-label="Planetary surface color mode"
-              className="flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
-            >
-              <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['surface-true-color']} placement="top">
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ surfaceColorMode: 'true-color' })}
-                  aria-pressed={surfaceColorMode === 'true-color'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
-                    surfaceColorMode === 'true-color'
-                      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-                      : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
-                  }`}
-                >
-                  True Surface Color
-                </button>
-              </ColorTooltip>
-              <ColorTooltip spec={OVERLAY_COLOR_TOOLTIPS['surface-false-albedo']} placement="top">
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ surfaceColorMode: 'false-albedo' })}
-                  aria-pressed={surfaceColorMode === 'false-albedo'}
-                  className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
-                    surfaceColorMode === 'false-albedo'
-                      ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
-                      : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
-                  }`}
-                >
-                  False Color Albedo Mapping
-                </button>
-              </ColorTooltip>
-            </div>
-
-            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
 
             <div
               role="group"
@@ -2583,8 +2959,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               </button>
             </div>
 
-            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
-
             <div
               role="group"
               aria-label="Sky background mode"
@@ -2620,8 +2994,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 Simple stars
               </button>
             </div>
-
-            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
 
             <div
               role="group"
@@ -2671,8 +3043,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 All
               </button>
             </div>
-
-            <div className="hidden sm:block w-px h-3.5 bg-slate-800 shrink-0" />
 
             <div
               role="group"

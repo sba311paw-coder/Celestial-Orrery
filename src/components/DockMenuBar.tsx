@@ -408,7 +408,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     () =>
       availableLayerItems.some(
         (item) =>
-          item.kind === 'toggle' &&
+          (item.kind === 'toggle' || item.kind === 'segmented') &&
           !item.preserveOnTurnAllOff &&
           isLayerItemActive(item, displaySettings, eclipseAutoSlow)
       ),
@@ -625,6 +625,65 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               }
               className="orrery-slider w-full cursor-pointer"
             />
+          </div>
+        </div>
+      );
+    }
+
+    if (item.kind === 'segmented' && item.id === 'surface-color-mode') {
+      const mode = displaySettings.surfaceColorMode;
+      return (
+        <div
+          key={`${keyPrefix}${item.id}`}
+          data-testid="layers-surface-color-row"
+          className="px-3 py-2 rounded-lg bg-slate-900/50 border border-slate-800/70 space-y-2 mx-1 my-1"
+        >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[13px] font-medium text-slate-100 leading-snug">
+                Surface colours
+              </span>
+              {item.shortcut && (
+                <kbd className="font-mono-tabular text-[10px] leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
+                  {item.shortcut}
+                </kbd>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-400 leading-tight mt-0.5">
+              {item.description}
+            </div>
+          </div>
+          <div
+            role="group"
+            aria-label="Surface colours"
+            className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border border-slate-800 bg-[#070b14]"
+          >
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ surfaceColorMode: 'true-color' })}
+              aria-pressed={mode === 'true-color'}
+              title="Natural true surface colour rendering (M)"
+              className={`hud-touch-target min-h-[44px] px-2 py-1.5 rounded-md text-xs font-medium leading-tight text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                mode === 'true-color'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              True colour
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ surfaceColorMode: 'false-albedo' })}
+              aria-pressed={mode === 'false-albedo'}
+              title="False colour albedo reflectivity mapping (M)"
+              className={`hud-touch-target min-h-[44px] px-2 py-1.5 rounded-md text-xs font-medium leading-tight text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
+                mode === 'false-albedo'
+                  ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              False colour albedo
+            </button>
           </div>
         </div>
       );
@@ -909,7 +968,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
   return (
     <>
-      <div className="relative w-full min-w-0 shrink-0">
+      <div className="relative w-full not-phone:w-auto min-w-0 shrink-0">
         {/* Non-pushing slim notice when an eclipse slows playback */}
         {eclipseDilatedSpeed !== null && isPlaying && (
           <div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-10">
@@ -928,7 +987,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           data-testid="dock-menu-bar"
           data-bar-layout={barLayout.mode}
           data-bar-breakpoint={MENU_BAR_BREAKPOINT_PX}
-          className="flex items-center flex-nowrap gap-2 w-full min-w-0 shrink-0"
+          className="flex items-center flex-nowrap gap-2 w-full not-phone:w-auto min-w-0 shrink-0"
         >
           <button
             type="button"

@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -120,6 +121,12 @@ interface TelemetryCardProps {
   forceExpandSignal?: number;
   /** When true, displays the live eclipse banner if the focused body has an active/imminent eclipse. */
   showEclipseBanner?: boolean;
+  /** When true (iPad/desktop first screen), renders the overview card as a compact one-line chip until expanded. */
+  overviewChipMode?: boolean;
+  /** Controlled expanded state for overviewChipMode. */
+  overviewExpanded?: boolean;
+  /** Callback to toggle expanded/folded state when overviewChipMode is active. */
+  onToggleOverviewExpanded?: () => void;
 }
 
 const TelemetryCardIcon: React.FC<{ color: string; isStar?: boolean }> = ({
@@ -189,6 +196,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   onUserExpand,
   forceExpandSignal = 0,
   showEclipseBanner = false,
+  overviewChipMode = false,
+  overviewExpanded,
+  onToggleOverviewExpanded,
 }) => {
   const { inSheet } = useHudContainer();
   const [collapsed, setCollapsed] = useState<boolean>(() =>
@@ -200,8 +210,21 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       saveTelemetryCardCollapsedPreference(false);
     }
   }, [forceExpandSignal]);
-  const effectiveCollapsed = inSheet ? false : collapsed;
+  const isControlledChip = overviewChipMode && !inSheet && typeof overviewExpanded === 'boolean';
+  const effectiveCollapsed = inSheet
+    ? false
+    : isControlledChip
+      ? !overviewExpanded
+      : collapsed;
   const handleToggleCollapsed = () => {
+    if (isControlledChip && onToggleOverviewExpanded) {
+      const nextExpanded = !overviewExpanded;
+      if (nextExpanded) {
+        onUserExpand?.();
+      }
+      onToggleOverviewExpanded();
+      return;
+    }
     setCollapsed((prev) => {
       const next = !prev;
       saveTelemetryCardCollapsedPreference(next);
@@ -326,6 +349,32 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       (p) => liveTelemetry[p.id]?.apparentMotion?.state === 'retrograde'
     );
 
+    if (overviewChipMode && !inSheet && effectiveCollapsed) {
+      return (
+        <button
+          key={`overview-chip-${system.id}`}
+          type="button"
+          data-testid="system-overview-chip"
+          data-collapsed="true"
+          aria-expanded={false}
+          aria-label={`Expand ${system.name} telemetry`}
+          onClick={handleToggleCollapsed}
+          className="hud-touch-target pointer-events-auto inline-flex items-center gap-2 min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded-full border border-slate-800/90 bg-[#0a0f1c]/95 hover:border-cyan-400/55 text-xs font-medium text-white shadow-lg cursor-pointer transition-colors whitespace-nowrap"
+        >
+          <TelemetryCardIcon color={system.star.swatchColor} isStar />
+          <span className="font-display font-semibold">{system.name}</span>
+          {retrogradePlanets.length > 0 && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300">
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
+              <span>{retrogradePlanets.length} retro</span>
+            </span>
+          )}
+          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+        </button>
+      );
+    }
+
     return (
       <aside
         key={`overview-${system.id}`}
@@ -339,28 +388,19 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
         }
       >
         <div
-          className={`flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-200 ${
+          className={`flex flex-col gap-2 px-4 py-3 border-b shrink-0 transition-colors duration-200 ${
             effectiveCollapsed && !shareDrawerOpen ? 'border-b-transparent' : 'border-slate-800/80'
           }`}
         >
           {inSheet ? (
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+            <div className="min-w-0 w-full">
+              <div className="flex items-center gap-2 min-w-0">
                 <TelemetryCardIcon color={system.star.swatchColor} isStar />
-                <h2 className="font-display text-sm font-semibold text-white truncate">
+                <h2 className="font-display text-sm font-semibold text-white whitespace-normal break-words leading-snug">
                   {system.name}
                 </h2>
-                {retrogradePlanets.length > 0 && (
-                  <span
-                    title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0"
-                  >
-                    <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
-                    <span>{retrogradePlanets.length} Retro</span>
-                  </span>
-                )}
               </div>
-              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                 {system.constellation} ·{' '}
                 {system.distanceLightYears < 0.01
                   ? 'Solar Reference'
@@ -372,24 +412,15 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               type="button"
               onClick={handleToggleCollapsed}
               aria-expanded={!effectiveCollapsed}
-              className="min-w-0 flex-1 text-left cursor-pointer rounded-md -ml-1 px-1 py-0.5 hover:bg-slate-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+              className="min-w-0 w-full text-left cursor-pointer rounded-md -ml-1 px-1 py-0.5 hover:bg-slate-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <TelemetryCardIcon color={system.star.swatchColor} isStar />
-                <h2 className="font-display text-sm font-semibold text-white truncate">
+                <h2 className="font-display text-sm font-semibold text-white whitespace-normal break-words leading-snug">
                   {system.name}
                 </h2>
-                {retrogradePlanets.length > 0 && (
-                  <span
-                    title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0"
-                  >
-                    <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
-                    <span>{retrogradePlanets.length} Retro</span>
-                  </span>
-                )}
               </div>
-              <p className="text-[11px] text-slate-400 truncate mt-0.5">
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                 {system.constellation} ·{' '}
                 {system.distanceLightYears < 0.01
                   ? 'Solar Reference'
@@ -397,57 +428,72 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               </p>
             </button>
           )}
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleStep(1)}
-              title="Inspect first planet"
-              className="px-2 py-1 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Inspect
-            </button>
-            {onOpenExport && (
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              {retrogradePlanets.length > 0 && (
+                <span
+                  title={`${retrogradePlanets.length} planet${retrogradePlanets.length === 1 ? '' : 's'} currently in apparent retrograde motion relative to ${overviewStarShortName}`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/45 bg-rose-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-300 shrink-0 whitespace-nowrap"
+                >
+                  <Rewind className="w-2.5 h-2.5 text-rose-400" aria-hidden="true" />
+                  <span>{retrogradePlanets.length} Retro</span>
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                onClick={onOpenExport}
-                title="Export telemetry & orbital data (JSON / PDF)"
-                aria-label="Export telemetry and orbital data"
-                className="p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+                onClick={() => handleStep(1)}
+                title="Inspect first planet"
+                aria-label="Inspect first planet"
+                className="hud-touch-target inline-flex items-center justify-center px-2 py-1 text-[11px] font-medium text-cyan-300 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
+                Inspect
               </button>
-            )}
-            {(shareUrl || onOpenShareQr) && (
-              <button
-                type="button"
-                onClick={() => setShareDrawerOpen((open) => !open)}
-                aria-expanded={shareDrawerOpen}
-                title="Share link or QR code for this view"
-                aria-label="Share link or QR code for this view"
-                className={`p-1.5 rounded transition-colors cursor-pointer ${
-                  shareDrawerOpen
-                    ? 'text-cyan-200 bg-cyan-500/20'
-                    : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/70'
-                }`}
-              >
-                <Share2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-            {!inSheet && (
-              <button
-                type="button"
-                onClick={handleToggleCollapsed}
-                aria-expanded={!effectiveCollapsed}
-                aria-label={effectiveCollapsed ? 'Expand system telemetry' : 'Collapse system telemetry'}
-                className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-              >
-                <ChevronUp
-                  className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                    effectiveCollapsed ? 'rotate-180' : 'rotate-0'
+              {onOpenExport && (
+                <button
+                  type="button"
+                  onClick={onOpenExport}
+                  title="Export telemetry & orbital data (JSON / PDF)"
+                  aria-label="Export telemetry and orbital data"
+                  className="hud-touch-target inline-flex items-center justify-center p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              {(shareUrl || onOpenShareQr) && (
+                <button
+                  type="button"
+                  onClick={() => setShareDrawerOpen((open) => !open)}
+                  aria-expanded={shareDrawerOpen}
+                  title="Share link or QR code for this view"
+                  aria-label="Share link or QR code for this view"
+                  className={`hud-touch-target inline-flex items-center justify-center p-1.5 rounded transition-colors cursor-pointer ${
+                    shareDrawerOpen
+                      ? 'text-cyan-200 bg-cyan-500/20'
+                      : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/70'
                   }`}
-                />
-              </button>
-            )}
+                >
+                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              {!inSheet && (
+                <button
+                  type="button"
+                  onClick={handleToggleCollapsed}
+                  aria-expanded={!effectiveCollapsed}
+                  aria-label={effectiveCollapsed ? 'Expand system telemetry' : 'Collapse system telemetry'}
+                  className="hud-touch-target inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+                >
+                  <ChevronUp
+                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      effectiveCollapsed ? 'rotate-180' : 'rotate-0'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1006,168 +1052,161 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 : 'border-slate-800/80'
         }`}
       >
-        {inSheet ? (
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <TelemetryCardIcon
-                color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
-                isStar={selectedMoonSpec ? false : isStarBody}
-              />
-              <h2 className="font-display text-base font-semibold text-white truncate min-w-[4.5rem]">
-                {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
-              </h2>
-              {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
-                <span
-                  role="status"
-                  title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0"
-                >
-                  <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
-                  <span>Retrograde</span>
+        <div className="flex flex-col gap-2 min-w-0 w-full">
+          {inSheet ? (
+            <div className="min-w-0 w-full">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                <TelemetryCardIcon
+                  color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
+                  isStar={selectedMoonSpec ? false : isStarBody}
+                />
+                <h2 className="font-display text-base font-semibold text-white whitespace-normal break-words leading-snug min-w-[4.5rem]">
+                  {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
+                </h2>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                <span>
+                  {selectedMoonSpec
+                    ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
+                    : activeBody.spectralOrClass}
                 </span>
-              )}
-              {!selectedMoonSpec && isApparentStationary && apparentMotion && (
-                <span
-                  role="status"
-                  title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0"
-                >
-                  <span>Stationary</span>
-                </span>
-              )}
+                {!selectedMoonSpec && activeBody.inHabitableZone && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="text-emerald-400 font-medium">Habitable Zone</span>
+                  </>
+                )}
+              </div>
             </div>
-            <div className="text-[11px] text-slate-400 truncate mt-0.5">
-              <span>
-                {selectedMoonSpec
-                  ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
-                  : activeBody.spectralOrClass}
-              </span>
-              {!selectedMoonSpec && activeBody.inHabitableZone && (
-                <>
-                  <span aria-hidden="true"> · </span>
-                  <span className="text-emerald-400 font-medium">Habitable Zone</span>
-                </>
-              )}
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={handleToggleCollapsed}
-            aria-expanded={!effectiveCollapsed}
-            className="min-w-0 flex-1 text-left cursor-pointer rounded-md -ml-1 px-1 py-0.5 hover:bg-slate-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
-          >
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <TelemetryCardIcon
-                color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
-                isStar={selectedMoonSpec ? false : isStarBody}
-              />
-              <h2 className="font-display text-base font-semibold text-white truncate min-w-[4.5rem]">
-                {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
-              </h2>
-              {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
-                <span
-                  role="status"
-                  title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0"
-                >
-                  <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
-                  <span>Retrograde</span>
-                </span>
-              )}
-              {!selectedMoonSpec && isApparentStationary && apparentMotion && (
-                <span
-                  role="status"
-                  title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0"
-                >
-                  <span>Stationary</span>
-                </span>
-              )}
-            </div>
-            <div className="text-[11px] text-slate-400 truncate mt-0.5">
-              <span>
-                {selectedMoonSpec
-                  ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
-                  : activeBody.spectralOrClass}
-              </span>
-              {!selectedMoonSpec && activeBody.inHabitableZone && (
-                <>
-                  <span aria-hidden="true"> · </span>
-                  <span className="text-emerald-400 font-medium">Habitable Zone</span>
-                </>
-              )}
-            </div>
-          </button>
-        )}
-
-        <div className="flex items-center gap-0.5 shrink-0">
-          {onOpenExport && (
-            <button
-              type="button"
-              onClick={onOpenExport}
-              title="Export orbital paths & Keplerian telemetry (JSON / PDF) (Shift+S)"
-              aria-label="Export orbital paths and Keplerian telemetry"
-              className="p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {(shareUrl || onOpenShareQr) && (
-            <button
-              type="button"
-              onClick={() => setShareDrawerOpen((open) => !open)}
-              aria-expanded={shareDrawerOpen}
-              title="Share link or QR code for this view"
-              aria-label="Share link or QR code for this view"
-              className={`p-1.5 rounded transition-colors cursor-pointer ${
-                shareDrawerOpen
-                  ? 'text-cyan-200 bg-cyan-500/20'
-                  : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/70'
-              }`}
-            >
-              <Share2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleStep(-1)}
-            title="Previous body"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleStep(1)}
-            title="Next body"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          {!inSheet && (
+          ) : (
             <button
               type="button"
               onClick={handleToggleCollapsed}
               aria-expanded={!effectiveCollapsed}
-              title={effectiveCollapsed ? 'Expand telemetry' : 'Collapse telemetry'}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+              className="min-w-0 w-full text-left cursor-pointer rounded-md -ml-1 px-1 py-0.5 hover:bg-slate-800/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
             >
-              <ChevronUp
-                className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                  effectiveCollapsed ? 'rotate-180' : 'rotate-0'
-                }`}
-              />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                <TelemetryCardIcon
+                  color={selectedMoonSpec ? selectedMoonSpec.color : activeBody.swatchColor}
+                  isStar={selectedMoonSpec ? false : isStarBody}
+                />
+                <h2 className="font-display text-base font-semibold text-white whitespace-normal break-words leading-snug min-w-[4.5rem]">
+                  {selectedMoonDetail?.name ?? selectedMoonSpec?.name ?? activeBody.name}
+                </h2>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                <span>
+                  {selectedMoonSpec
+                    ? `${selectedMoonDetail?.classification ?? 'Natural Satellite'} · ${activeBody.name}`
+                    : activeBody.spectralOrClass}
+                </span>
+                {!selectedMoonSpec && activeBody.inHabitableZone && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="text-emerald-400 font-medium">Habitable Zone</span>
+                  </>
+                )}
+              </div>
             </button>
           )}
-          <button
-            type="button"
-            onClick={onResetOverview}
-            title="Exit planet focus"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
+                <span
+                  role="status"
+                  title={`Currently in apparent retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/55 bg-rose-500/20 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-rose-200 shrink-0 whitespace-nowrap"
+                >
+                  <Rewind className="w-2.5 h-2.5 text-rose-300" aria-hidden="true" />
+                  <span>Retrograde</span>
+                </span>
+              )}
+              {!selectedMoonSpec && isApparentStationary && apparentMotion && (
+                <span
+                  role="status"
+                  title={`Stationary turnaround between prograde and retrograde motion relative to ${starShortName} (viewed from ${apparentMotion.observerName})`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/15 text-[9px] font-mono-tabular font-semibold uppercase tracking-wide text-amber-200 shrink-0 whitespace-nowrap"
+                >
+                  <span>Stationary</span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              {onOpenExport && (
+                <button
+                  type="button"
+                  onClick={onOpenExport}
+                  title="Export orbital paths & Keplerian telemetry (JSON / PDF) (Shift+S)"
+                  aria-label="Export orbital paths and Keplerian telemetry"
+                  className="hud-touch-target inline-flex items-center justify-center p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              {(shareUrl || onOpenShareQr) && (
+                <button
+                  type="button"
+                  onClick={() => setShareDrawerOpen((open) => !open)}
+                  aria-expanded={shareDrawerOpen}
+                  title="Share link or QR code for this view"
+                  aria-label="Share link or QR code for this view"
+                  className={`hud-touch-target inline-flex items-center justify-center p-1.5 rounded transition-colors cursor-pointer ${
+                    shareDrawerOpen
+                      ? 'text-cyan-200 bg-cyan-500/20'
+                      : 'text-slate-400 hover:text-cyan-200 hover:bg-slate-800/70'
+                  }`}
+                >
+                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleStep(-1)}
+                title="Previous body"
+                aria-label="Previous body"
+                className="hud-touch-target inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStep(1)}
+                title="Next body"
+                aria-label="Next body"
+                className="hud-touch-target inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+              {!inSheet && (
+                <button
+                  type="button"
+                  onClick={handleToggleCollapsed}
+                  aria-expanded={!effectiveCollapsed}
+                  title={effectiveCollapsed ? 'Expand telemetry' : 'Collapse telemetry'}
+                  aria-label={effectiveCollapsed ? 'Expand telemetry' : 'Collapse telemetry'}
+                  className="hud-touch-target inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+                >
+                  <ChevronUp
+                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      effectiveCollapsed ? 'rotate-180' : 'rotate-0'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onResetOverview}
+                title="Exit planet focus"
+                aria-label="Exit planet focus"
+                className="hud-touch-target inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

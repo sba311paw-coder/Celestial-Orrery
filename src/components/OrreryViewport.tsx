@@ -217,6 +217,10 @@ import {
   stepFlightDynamicFov,
 } from '../three/cameraController';
 import {
+  computeOpeningCameraPos,
+  estimateOpeningInsetsPx,
+} from '../three/openingFrame';
+import {
   BASE_CAMERA_FOV_DEG,
   beginInterstellarTransition,
   buildInterstellarWarpField,
@@ -1519,6 +1523,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   };
 
   const prevSystemIdRef = useRef<string>(system.id);
+  const solarUserInteractedRef = useRef<boolean>(false);
   const prevFocusedIdRef = useRef<string | null>(focusedBodyId);
   const prevFocusedMoonIdRef = useRef<string | null>(focusedMoonId);
   const prevFocusedParallaxStarIdRef = useRef<string | null>(focusedParallaxStarId);
@@ -1641,6 +1646,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.isFastTravel = isFastTravelTrigger;
       cameraFlightRef.current.pendingInit = true;
+      if (focusedBodyId !== null || focusedMoonId !== null) {
+        solarUserInteractedRef.current = true;
+      }
     }
   }, [focusedBodyId, focusedMoonId, focusSignal, fastTravelSignal]);
 
@@ -1662,11 +1670,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   useEffect(() => {
     if (prevOverviewSignalRef.current !== overviewSignal) {
       prevOverviewSignalRef.current = overviewSignal;
+      if (system.id === 'solar') {
+        solarUserInteractedRef.current = false;
+      }
       cameraFlightRef.current.flightKind = 'interplanetary';
       cameraFlightRef.current.useCustomGoal = false;
       cameraFlightRef.current.pendingInit = true;
     }
-  }, [overviewSignal]);
+  }, [overviewSignal, system.id]);
 
   useEffect(() => {
     if (
@@ -2165,7 +2176,35 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       0.2,
       4200
     );
-    camera.position.set(...propsRef.current.system.defaultCameraPos);
+    const getSolarOpeningPos = (w: number, h: number): [number, number, number] => {
+      const sys = propsRef.current.system;
+      const { topInsetPx, bottomInsetPx } = estimateOpeningInsetsPx(w, h);
+      const neptune = sys.planets.find((p) => p.id === 'neptune');
+      const outerOrbitRadius = neptune ? neptune.orbitRadiusScene : sys.orreryOuterRadius;
+      return computeOpeningCameraPos(
+        w,
+        h,
+        topInsetPx,
+        bottomInsetPx,
+        BASE_CAMERA_FOV_DEG,
+        outerOrbitRadius,
+        sys.defaultCameraPos
+      );
+    };
+
+    let activeSolarOpeningMaxDist = 270;
+    if (propsRef.current.system.id === 'solar') {
+      const initW = container.clientWidth || window.innerWidth;
+      const initH = container.clientHeight || window.innerHeight;
+      const openingPos = getSolarOpeningPos(initW, initH);
+      camera.position.set(...openingPos);
+      activeSolarOpeningMaxDist = Math.max(
+        270,
+        Math.ceil(Math.hypot(openingPos[0], openingPos[1], openingPos[2]) * 1.15)
+      );
+    } else {
+      camera.position.set(...propsRef.current.system.defaultCameraPos);
+    }
     xrRig.add(camera);
 
     // WebXR tracked controllers + laser pointer rays across slots 0..3
@@ -2437,7 +2476,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       TWO: THREE.TOUCH.DOLLY_ROTATE,
     };
     controls.minDistance = 1.5;
-    controls.maxDistance = 270;
+    controls.maxDistance = Math.max(270, activeSolarOpeningMaxDist);
     controls.maxPolarAngle = Math.PI * 0.92;
     controls.minPolarAngle = 0.01;
     controls.target.set(0, 0, 0);
@@ -2447,6 +2486,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastSafariGestureScale = 1;
 
     const cancelTransitionOnUserDrag = () => {
+      solarUserInteractedRef.current = true;
       if (activeRealSizeShowcase) {
         realSizeUserOrbited = true;
       }
@@ -2512,6 +2552,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       e.preventDefault();
       e.stopPropagation();
 
+      solarUserInteractedRef.current = true;
       if (activeRealSizeShowcase) {
         realSizeUserOrbited = true;
       }
@@ -4772,6 +4813,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (activeRealSizeShowcase && !realSizeUserOrbited) {
         applyRealSizeDesktopFraming(activeRealSizeShowcase);
+      } else if (
+        !solarUserInteractedRef.current &&
+        propsRef.current.system.id === 'solar' &&
+        !propsRef.current.focusedBodyId &&
+        !propsRef.current.focusedMoonId &&
+        !propsRef.current.displaySettings.galaxyView &&
+        !propsRef.current.displaySettings.starClusterView &&
+        !propsRef.current.displaySettings.showVoyagerTrajectories &&
+        !cameraFlightRef.current.active &&
+        !cameraFlightRef.current.useCustomGoal &&
+        !renderer.xr.isPresenting
+      ) {
+        const openingPos = getSolarOpeningPos(w, h);
+        activeSolarOpeningMaxDist = Math.max(
+          270,
+          Math.ceil(Math.hypot(openingPos[0], openingPos[1], openingPos[2]) * 1.15)
+        );
+        controls.maxDistance = Math.max(controls.maxDistance, activeSolarOpeningMaxDist);
+        camera.position.set(...openingPos);
+        controls.target.set(0, 0, 0);
+        controls.update();
       }
     };
     const scheduleResize = () => {
@@ -4779,6 +4841,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       pendingResizeRaf = requestAnimationFrame(onResize);
     };
     window.addEventListener('resize', scheduleResize);
+    window.addEventListener('orientationchange', scheduleResize);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(container);
@@ -4984,7 +5047,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         camera.fov = BASE_CAMERA_FOV_DEG;
         camera.updateProjectionMatrix();
       }
-      controls.maxDistance = 270;
+      controls.maxDistance = Math.max(270, activeSolarOpeningMaxDist);
       warpField.hide();
       const veilEl = interstellarVeilRef.current;
       if (veilEl && veilEl.style.opacity !== '0') {
@@ -7317,6 +7380,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 orbitSnap: curOrbitSnap,
                 focusedParallaxStarPos: null,
                 hillRadiusScene: focusedHillRadiusScene,
+                openingCameraPos:
+                  curSys.id === 'solar'
+                    ? getSolarOpeningPos(
+                        container?.clientWidth || window.innerWidth,
+                        container?.clientHeight || window.innerHeight
+                      )
+                    : null,
               },
               _goalTarget,
               _goalPos
@@ -7416,7 +7486,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               : GALAXY_ZOOM_BOUNDS[curGalaxyScaleMode].maxDist
             : curStarClusterView
               ? 420
-              : 320;
+              : Math.max(320, activeSolarOpeningMaxDist);
           controls.zoomSpeed = curGalaxyView
             ? curEnteredGalaxyId
               ? 1.25
@@ -8423,6 +8493,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 focusedParallaxStarPos,
                 focusedParallaxViewDist,
                 hillRadiusScene: focusedHillRadiusScene,
+                openingCameraPos:
+                  curSys.id === 'solar'
+                    ? getSolarOpeningPos(
+                        container?.clientWidth || window.innerWidth,
+                        container?.clientHeight || window.innerHeight
+                      )
+                    : null,
               },
               camera,
               controls,
@@ -14910,6 +14987,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         pendingResizeRaf = 0;
       }
       window.removeEventListener('resize', scheduleResize);
+      window.removeEventListener('orientationchange', scheduleResize);
       window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);
