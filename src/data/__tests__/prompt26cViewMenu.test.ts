@@ -34,7 +34,8 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
     expect(barButtons[2]).toContain('aria-haspopup="menu"');
     expect(barButtons[2]).toContain('aria-expanded={isTimeOpen}');
-    expect(barButtons[2]).toContain('>Time<');
+    expect(barButtons[2]).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
+    expect(barButtons[2]).toContain('`Time · ${speedReadoutLabel}`');
 
     expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
     expect(barButtons[3]).toContain('aria-haspopup="menu"');

@@ -135,10 +135,10 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
       expect(layout.systemsReservedWidthPx).toBeGreaterThanOrEqual(minNeededForLongest);
     }
 
-    // At 1280 px utility icons fold into Tools before cutting Systems label
+    // At 1280 px quick buttons shrink to icons before cutting Systems label or folding utility icons
     const at1280 = computeTopBarLayout(1280, { longestSystemLabel: longestLabel });
-    expect(at1280.topRowUtilitiesMode).toBe('tools');
-    expect(at1280.quickButtonsMode).not.toBe('labeled');
+    expect(at1280.topRowUtilitiesMode).toBe('icons');
+    expect(at1280.quickButtonsMode).toBe('icons');
 
     // At 1440, 1575, and 1920 px without path, full Systems + labeled quick + icons fit
     for (const width of [1440, 1575, 1920]) {
@@ -165,8 +165,8 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
       pathSteps: 2,
       longestSystemLabel: longestLabel,
     });
-    expect(at1280.topRowUtilitiesMode).toBe('tools');
-    expect(at1280.quickButtonsMode).toBe('menu');
+    expect(at1280.topRowUtilitiesMode).toBe('icons');
+    expect(at1280.quickButtonsMode).toBe('icons');
     expect(at1280.usedWidthPx).toBeLessThanOrEqual(at1280.rowInnerWidthPx);
 
     const at1440 = computeTopBarLayout(1440, {
@@ -174,29 +174,29 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
       pathSteps: 2,
       longestSystemLabel: longestLabel,
     });
-    expect(at1440.topRowUtilitiesMode).toBe('tools');
-    expect(at1440.quickButtonsMode).toBe('labeled');
+    expect(at1440.topRowUtilitiesMode).toBe('icons');
+    expect(at1440.quickButtonsMode).toBe('icons');
     expect(at1440.pathMode).toBe('full');
     expect(at1440.usedWidthPx).toBeLessThanOrEqual(at1440.rowInnerWidthPx);
 
-    // Longer trail folds icons then quick buttons into Systems before collapsing path
+    // Longer trail shrinks quick buttons to icons while keeping utility icons visible
     const at1440Long = computeTopBarLayout(1440, {
       hasPath: true,
       pathSteps: 4,
       longestSystemLabel: longestLabel,
     });
-    expect(at1440Long.topRowUtilitiesMode).toBe('tools');
-    expect(at1440Long.quickButtonsMode).toBe('menu');
+    expect(at1440Long.topRowUtilitiesMode).toBe('icons');
+    expect(at1440Long.quickButtonsMode).toBe('icons');
     expect(at1440Long.usedWidthPx).toBeLessThanOrEqual(at1440Long.rowInnerWidthPx);
 
-    // Very long trail collapses earlier levels into parent drop-down too
+    // Very long trail collapses earlier levels into parent drop-down while keeping utility icons visible
     const at1440VeryLong = computeTopBarLayout(1440, {
       hasPath: true,
       pathSteps: 7,
       longestSystemLabel: longestLabel,
     });
-    expect(at1440VeryLong.topRowUtilitiesMode).toBe('tools');
-    expect(at1440VeryLong.quickButtonsMode).toBe('menu');
+    expect(at1440VeryLong.topRowUtilitiesMode).toBe('icons');
+    expect(at1440VeryLong.quickButtonsMode).toBe('icons');
     expect(at1440VeryLong.pathMode).toBe('collapsed-parent');
     expect(at1440VeryLong.usedWidthPx).toBeLessThanOrEqual(at1440VeryLong.rowInnerWidthPx);
 
@@ -215,8 +215,8 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
       pathSteps: 4,
       longestSystemLabel: longestLabel,
     });
-    expect(at1575Long.topRowUtilitiesMode).toBe('tools');
-    expect(at1575Long.quickButtonsMode).toBe('menu');
+    expect(at1575Long.topRowUtilitiesMode).toBe('icons');
+    expect(at1575Long.quickButtonsMode).toBe('icons');
     expect(at1575Long.usedWidthPx).toBeLessThanOrEqual(at1575Long.rowInnerWidthPx);
 
     const at1920 = computeTopBarLayout(1920, {
@@ -334,7 +334,7 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
       expect(fixedAndRight).toBeLessThanOrEqual(rowWidthPx);
     }
 
-    // Specifically confirm the 1460 px regression case folds icons -> quick buttons instead of overflowing
+    // Specifically confirm the 1460 px regression case shrinks quick buttons and chip before folding utility icons
     const at1460WithChip = computeTopBarLayout(1460, {
       hasPath: true,
       pathSteps: 2,
@@ -345,11 +345,12 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
         overviewChipVisible: true,
       },
     });
-    expect(at1460WithChip.topRowUtilitiesMode).toBe('tools');
-    expect(at1460WithChip.quickButtonsMode).toBe('menu');
+    expect(at1460WithChip.topRowUtilitiesMode).toBe('icons');
+    expect(at1460WithChip.quickButtonsMode).toBe('icons');
+    expect(at1460WithChip.overviewChipMode).toBe('name-only');
     expect(at1460WithChip.usedWidthPx).toBeLessThanOrEqual(1428);
 
-    // Tight trail + chip triggers full order: icons -> quick -> chip name-only -> collapsed parent
+    // Tight trail + chip triggers new order: quick icons -> chip name-only -> collapsed parent (utility icons stay)
     const at1366LongWithChip = computeTopBarLayout(1366, {
       hasPath: true,
       pathSteps: 5,
@@ -361,8 +362,8 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
         overviewChipVisible: true,
       },
     });
-    expect(at1366LongWithChip.topRowUtilitiesMode).toBe('tools');
-    expect(at1366LongWithChip.quickButtonsMode).toBe('menu');
+    expect(at1366LongWithChip.topRowUtilitiesMode).toBe('icons');
+    expect(at1366LongWithChip.quickButtonsMode).toBe('icons');
     expect(at1366LongWithChip.overviewChipMode).toBe('name-only');
     expect(at1366LongWithChip.pathMode).toBe('collapsed-parent');
     expect(at1366LongWithChip.usedWidthPx).toBeLessThanOrEqual(1334);

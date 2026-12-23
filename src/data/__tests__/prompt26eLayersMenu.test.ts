@@ -31,7 +31,8 @@ describe('Prompt 26e — Layers pull-down menu & layer rows migration', () => {
     expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
     expect(barButtons[1]).toContain('>Go to<');
     expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
-    expect(barButtons[2]).toContain('>Time<');
+    expect(barButtons[2]).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
+    expect(barButtons[2]).toContain('`Time · ${speedReadoutLabel}`');
     expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
     expect(barButtons[3]).toContain('>View<');
 

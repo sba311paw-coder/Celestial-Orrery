@@ -31,8 +31,8 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
     expect(barButtons[2]).toContain('aria-haspopup="menu"');
     expect(barButtons[2]).toContain('aria-expanded={isTimeOpen}');
-    expect(barButtons[2]).toContain('>Time<');
-    expect(barButtons[2]).not.toContain('speedReadoutLabel'); // constant button word
+    expect(barButtons[2]).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
+    expect(barButtons[2]).toContain('`Time · ${speedReadoutLabel}`');
 
     expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
     expect(barButtons[3]).toContain('>View<');
@@ -97,8 +97,9 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
 
     // Quick speed presets as 44 px menuitemradio pills (close menu on select)
     expect(timeSrc).toContain('role="menuitemradio"');
+    expect(timeSrc).toContain('Real time (1×)');
     expect(timeSrc).toContain('aria-checked={isSelected}');
-    expect(timeSrc).toContain('INLINE_ORBIT_SPEED_PRESETS.map');
+    expect(timeSrc).toContain("INLINE_ORBIT_SPEED_PRESETS.filter((preset) => preset.id !== 'realtime').map");
     expect(timeSrc).toContain('min-h-[44px]');
 
     // More speed presets..., Reverse time (menuitemcheckbox, R), Date input, Reset to today (0), Positions source
@@ -124,7 +125,7 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     expect(timeSrc).toMatch(/aria-label="Simulation speed"[\s\S]*?onChangeTimeScale\(nextMag \* direction\);/);
     const sliderSection = timeSrc.slice(
       timeSrc.indexOf('aria-label="Simulation speed"'),
-      timeSrc.indexOf('INLINE_ORBIT_SPEED_PRESETS.map')
+      timeSrc.indexOf("INLINE_ORBIT_SPEED_PRESETS.filter((preset) => preset.id !== 'realtime').map")
     );
     expect(sliderSection).not.toContain('closeActiveMenu');
     const reverseIdx = timeSrc.indexOf('Reverse time');

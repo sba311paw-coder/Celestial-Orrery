@@ -293,11 +293,12 @@ const positiveOr = (value: number | undefined, fallback: number): number =>
  * back to conservative estimates before mount or in pure unit tests.
  *
  * Folding order when space is short (never cutting off Systems, path, Tools, or Hide):
- * 1. Utility icons (Screenshot, Share QR, Voice) fold into Tools.
- * 2. Quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage) fold into the Systems menu.
- * 3. System overview chip compacts to name-only.
- * 4. Earlier path trail levels collapse into the parent drop-down ([Back] [Sol System v] > [Saturn]).
- * 5. Last resort (if still overflowing while the chip is visible): fold the chip into Systems.
+ * 1. Quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage) shrink to icons only.
+ * 2. System overview chip compacts to name-only.
+ * 3. Earlier path trail levels collapse into the parent drop-down ([Back] [Sol System v] > [Saturn]).
+ * 4. Quick buttons fold into the Systems menu.
+ * 5. Utility icons (Screenshot, Share QR, Voice) fold into Tools.
+ * 6. Last resort (if still overflowing while the chip is visible): fold the chip into Systems.
  */
 export function computeTopBarLayout(
   widthPx: number,
@@ -400,9 +401,9 @@ export function computeTopBarLayout(
         chip: TopBarOverviewChipMode;
       }> = [
         { utilities: 'icons', quick: 'labeled', chip: 'full' },
-        { utilities: 'tools', quick: 'labeled', chip: 'full' },
-        { utilities: 'tools', quick: 'icons', chip: 'full' },
-        { utilities: 'tools', quick: 'icons', chip: 'name-only' },
+        { utilities: 'icons', quick: 'icons', chip: 'full' },
+        { utilities: 'icons', quick: 'icons', chip: 'name-only' },
+        { utilities: 'icons', quick: 'menu', chip: 'name-only' },
         { utilities: 'tools', quick: 'menu', chip: 'name-only' },
         { utilities: 'tools', quick: 'menu', chip: 'menu' },
       ];
@@ -434,11 +435,12 @@ export function computeTopBarLayout(
   } else {
     // Strict folding order:
     // 1. All fit
-    // 2. Fold icons (Screenshot, Share QR, Voice) into Tools
-    // 3. Fold quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage) into Systems menu
-    // 4. Compact system overview chip to name-only
-    // 5. Collapse earlier trail levels into parent drop-down
-    // 6. Final fallback: fold chip into Systems menu if still overflowing
+    // 2. Shrink quick buttons (Galaxy, Voyager 1 & 2, A Celestial Voyage) to icons only
+    // 3. Compact system overview chip to name-only
+    // 4. Collapse earlier trail levels into parent drop-down
+    // 5. Fold quick buttons into Systems menu
+    // 6. Fold icons (Screenshot, Share QR, Voice) into Tools (last)
+    // 7. Final fallback: fold chip into Systems menu if still overflowing
     const candidates: Array<{
       utilities: TopBarUtilitiesMode;
       quick: TopBarQuickButtonsMode;
@@ -446,25 +448,36 @@ export function computeTopBarLayout(
       path: TopBarPathMode;
     }> = [
       { utilities: 'icons', quick: 'labeled', chip: 'full', path: 'full' },
-      { utilities: 'tools', quick: 'labeled', chip: 'full', path: 'full' },
-      { utilities: 'tools', quick: 'menu', chip: 'full', path: 'full' },
+      { utilities: 'icons', quick: 'icons', chip: 'full', path: 'full' },
     ];
     if (chipVisible) {
       candidates.push({
-        utilities: 'tools',
-        quick: 'menu',
+        utilities: 'icons',
+        quick: 'icons',
         chip: 'name-only',
         path: 'full',
       });
     }
     if (hasPath) {
       candidates.push({
-        utilities: 'tools',
-        quick: 'menu',
+        utilities: 'icons',
+        quick: 'icons',
         chip: chipVisible ? 'name-only' : 'full',
         path: 'collapsed-parent',
       });
     }
+    candidates.push({
+      utilities: 'icons',
+      quick: 'menu',
+      chip: chipVisible ? 'name-only' : 'full',
+      path: hasPath ? 'collapsed-parent' : 'full',
+    });
+    candidates.push({
+      utilities: 'tools',
+      quick: 'menu',
+      chip: chipVisible ? 'name-only' : 'full',
+      path: hasPath ? 'collapsed-parent' : 'full',
+    });
     if (chipVisible) {
       candidates.push({
         utilities: 'tools',

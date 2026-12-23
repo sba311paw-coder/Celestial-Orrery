@@ -106,9 +106,9 @@ describe('Prompt 26e3d: Dock Headset on line 1, top-row utility icons, typograph
     expect(computeTopBarLayout(1920).topRowUtilitiesMode).toBe('icons');
     expect(computeTopBarLayout(1440).topRowUtilitiesMode).toBe('icons');
 
-    // At 1280 px utility icons fold FIRST, quick buttons shrink to icons so full Systems fits, overview chip stays full
+    // At 1280 px quick buttons shrink to icons first so utility icons and full Systems stay visible
     const at1280 = computeTopBarLayout(1280);
-    expect(at1280.topRowUtilitiesMode).toBe('tools');
+    expect(at1280.topRowUtilitiesMode).toBe('icons');
     expect(at1280.quickButtonsMode).toBe('icons');
     expect(at1280.overviewChipMode).toBe('full');
 

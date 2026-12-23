@@ -381,6 +381,7 @@ export interface BuiltMoon {
   mesh: THREE.Mesh;
   focusRing: THREE.Mesh;
   rayProxy: THREE.Mesh;
+  smoothBandMesh: THREE.Mesh;
   trail: OrbitalTrail;
   shadowUniforms: MoonShadowUniforms;
   rotationOverlay: BuiltMoonRotationOverlay;
@@ -1564,6 +1565,25 @@ export function buildPlanetGroup(
       );
       mPivot.add(mLine);
 
+      // Soft glowing band shown when a moon moves faster than 30 deg/frame
+      const smoothBandGeo = new THREE.TorusGeometry(
+        mSpec.orbitRadiusScene,
+        Math.max(mSpec.radiusScene * 0.55, 0.045),
+        8,
+        72
+      );
+      smoothBandGeo.rotateX(Math.PI / 2);
+      const smoothBandMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(mSpec.color),
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const smoothBandMesh = new THREE.Mesh(smoothBandGeo, smoothBandMat);
+      smoothBandMesh.visible = false;
+      mPivot.add(smoothBandMesh);
+
       const mRotOverlay = buildMoonRotationOverlay(mSpec);
       mRotOverlay.terminatorGroup.position.x = mSpec.orbitRadiusScene;
       mPivot.add(mRotOverlay.terminatorGroup);
@@ -1577,6 +1597,7 @@ export function buildPlanetGroup(
         mesh: mMesh,
         focusRing: mFocusRing,
         rayProxy: mRayProxy,
+        smoothBandMesh,
         trail: moonTrail,
         shadowUniforms: mShadowUniforms,
         rotationOverlay: mRotOverlay,

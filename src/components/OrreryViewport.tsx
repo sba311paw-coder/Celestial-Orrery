@@ -79,6 +79,7 @@ import {
   evaluatePlanetEclipsesAtEpoch,
   evaluatePlanetMoonEclipse,
 } from '../data/orbitalEvents';
+import { computeMoonBandOpacity, moonDisplayMode } from '../data/moonMotion';
 import { HabitabilityTier } from '../data/habitability';
 import {
   computeMoonHillMetrics,
@@ -6395,6 +6396,32 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               bm.pivot.rotation.set(0, moonAngle, THREE.MathUtils.degToRad(bm.spec.inclinationDeg));
             }
             bm.mesh.rotation.y = computeMoonLocalRotationRad(effectiveSimDays, bm.spec);
+            const isSmoothMoon =
+              moonDisplayMode(bm.spec.orbitalPeriodDays, playing ? stepSpeed : 0, dt) ===
+              'smooth';
+            bm.smoothBandMesh.visible = isSmoothMoon;
+            const bandMat = bm.smoothBandMesh.material as THREE.MeshBasicMaterial;
+            if (isSmoothMoon) {
+              const baseOpacity = computeMoonBandOpacity(
+                bm.spec.radiusScene,
+                Boolean(prefersReducedMotion)
+              );
+              bandMat.opacity = prefersReducedMotion
+                ? baseOpacity
+                : baseOpacity * (0.9 + 0.1 * Math.sin(orbitAnimElapsedSec * 3 + m));
+            }
+            const moonMat = bm.mesh.material as THREE.MeshStandardMaterial;
+            if (isSmoothMoon) {
+              if (!moonMat.transparent) {
+                moonMat.transparent = true;
+                moonMat.depthWrite = false;
+              }
+              moonMat.opacity = 0.18;
+            } else if (moonMat.transparent || moonMat.opacity < 1) {
+              moonMat.opacity = 1;
+              moonMat.transparent = false;
+              moonMat.depthWrite = true;
+            }
             bm.trail.line.visible = trailsVis;
             syncOrbitalTrailAppearance(
               bm.trail,

@@ -63,6 +63,7 @@ import {
 import {
   INLINE_ORBIT_SPEED_PRESETS,
   OrbitSpeedPreset,
+  REAL_TIME_DAYS_PER_SEC,
 } from '../data/orbitSpeedPresets';
 import { formatLightYears } from '../data/starClusterCatalog';
 import { StarSystemData } from '../data/systems';
@@ -353,6 +354,16 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const liveSpeedPlaying = isPlaying || (isTimeScaleTransitioning && liveAbs > 0.01);
   const speedReadoutLabel = formatSpeedForReadout(liveSpeed, liveSpeedPlaying);
   const speedAriaValueText = formatSpeedAriaValueText(timeScaleDaysPerSec, isPlaying);
+  const isRealtimeSelected =
+    activeSpeedPreset?.id === 'realtime' || (absSpeed > 0 && absSpeed <= 0.0002);
+  const shortSpeedReadout = speedReadoutLabel
+    .replace('Real time', '1×')
+    .replace(' days/s', 'd/s')
+    .replace(' day/s', 'd/s')
+    .replace(' years/s', 'y/s')
+    .replace(' year/s', 'y/s')
+    .replace(' mins/s', 'm/s')
+    .replace(' min/s', 'm/s');
 
   const fullMenuData = useMemo(
     () =>
@@ -1042,11 +1053,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           <button
             ref={setTimeBtnRef}
             type="button"
+            aria-label={`Time, ${speedReadoutLabel}`}
             aria-haspopup="menu"
             aria-expanded={isTimeOpen}
             aria-controls={TIME_MENU_ID}
             onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
-            title="Simulation speed, direction, date, and positions source"
+            title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
             className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
               isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
             } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
@@ -1056,7 +1068,9 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             }`}
           >
             <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className={labelSizeClass}>Time</span>
+            <span className={labelSizeClass}>
+              {isStacked ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}
+            </span>
             {!isStacked && (
               <ChevronDown
                 className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
@@ -1430,6 +1444,32 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll px-2 py-2 space-y-3">
           {/* Section 1: Speed */}
           <div role="group" aria-label="Speed" className="space-y-2 px-1">
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={isRealtimeSelected}
+              title="Set simulation to real physical time (1 second per second)"
+              onClick={() => {
+                onChangeTimeScale(REAL_TIME_DAYS_PER_SEC * direction);
+                closeActiveMenu('time', true);
+              }}
+              className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                isRealtimeSelected
+                  ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-100'
+                  : 'border-slate-800 bg-[#070b14] text-slate-100 hover:border-slate-600 hover:bg-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2 text-[13px] font-semibold leading-tight">
+                {isRealtimeSelected && (
+                  <Check className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                )}
+                Real time (1×)
+              </span>
+              <span className="font-mono-tabular text-[11px] text-slate-400 whitespace-nowrap">
+                1 sec/s
+              </span>
+            </button>
+
             <div className="flex items-center justify-between gap-2 px-2">
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -1497,7 +1537,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 px-1">
-              {INLINE_ORBIT_SPEED_PRESETS.map((preset) => {
+              {INLINE_ORBIT_SPEED_PRESETS.filter((preset) => preset.id !== 'realtime').map((preset) => {
                 const isSelected = activeSpeedPreset?.id === preset.id;
                 const pillLabel = getQuickTimePresetLabel(preset.id, preset.shortLabel);
                 return (
