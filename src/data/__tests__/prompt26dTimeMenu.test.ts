@@ -22,7 +22,7 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(5);
+    expect(barButtons.length).toBe(6);
 
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
     expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
@@ -52,7 +52,7 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
 
   it('(b) playback-and-speed group is removed from the dock row while Layer Visibility Toggles remain and presets panel anchors to Time button', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
-    const row2Idx = dockSrc.indexOf('Row 2: Global Scene Lighting');
+    const row2Idx = dockSrc.indexOf('data-testid="dock-line-2"');
     expect(row2Idx).toBeGreaterThan(0);
 
     const row2ToEnd = dockSrc.slice(row2Idx, row2Idx + 1200);

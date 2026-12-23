@@ -230,17 +230,15 @@ describe('Prompt 26c2: Phone breathing room (<= 2 top rows, 35% clear 3D view, s
     expect(html).toContain('hidden sm:block h-full overflow-hidden');
   });
 
-  it('(e) DockScrollRow shows an always-visible horizontal scrollbar and 44x44 Scroll left/right chevrons when overflowing', () => {
+  it('(e) phone Look menu sheet uses an always-visible scrollbar (orrery-scroll-visible) instead of sideways DockScrollRow chevrons', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
+    const lookPanelSrc = readProjectFile('src/components/LookMenuPanel.tsx');
     const cssSrc = readProjectFile('src/index.css');
 
     expect(cssSrc).toContain('.orrery-scroll-visible');
     expect(cssSrc).toContain('.orrery-scroll-visible::-webkit-scrollbar');
-    expect(dockSrc).toContain('orrery-scroll-visible');
-    expect(dockSrc).toContain('aria-label="Scroll left"');
-    expect(dockSrc).toContain('aria-label="Scroll right"');
-    expect(dockSrc).toContain('min-w-[44px] min-h-[44px]');
-    expect(dockSrc).toContain('el.scrollBy(');
-    expect(dockSrc).toContain('el.clientWidth');
+    expect(dockSrc).not.toContain('const DockScrollRow');
+    expect(lookPanelSrc).toContain('orrery-scroll-visible');
+    expect(lookPanelSrc).toContain('min-h-[44px]');
   });
 });

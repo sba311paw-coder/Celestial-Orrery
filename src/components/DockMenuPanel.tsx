@@ -19,6 +19,8 @@ export interface DockMenuPanelProps {
   popoverWidthPx?: number;
   popoverMaxHeightClassName?: string;
   popoverClassName?: string;
+  ignoreOutsideSelector?: string;
+  enableSheetDrag?: boolean;
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   children: React.ReactNode;
 }
@@ -54,6 +56,8 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   popoverWidthPx = 320,
   popoverMaxHeightClassName = 'max-h-[60dvh]',
   popoverClassName = '',
+  ignoreOutsideSelector,
+  enableSheetDrag = false,
   onKeyDown,
   children,
 }) => {
@@ -62,9 +66,13 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
     readIsLandscapeSideSheet
   );
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
 
   const internalPanelRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRestoreRef = useRef(false);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragPointerIdRef = useRef<number | null>(null);
+  const dragMovedRef = useRef(false);
   const shouldAutoFocusFirst = autoFocusFirstItem ?? role === 'menu';
 
   const tapStateRef = useRef<{
@@ -109,6 +117,9 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
 
   // Restore focus to anchor button after Escape / outside tap dismissal
   useEffect(() => {
+    if (!open) {
+      setSheetExpanded(false);
+    }
     if (!open && pendingFocusRestoreRef.current) {
       pendingFocusRestoreRef.current = false;
       anchorRef.current?.focus();
@@ -202,9 +213,17 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
     const isInsidePanelOrTrigger = (target: EventTarget | null): boolean => {
       const node = target as Node | null;
       if (!node) return false;
-      return Boolean(
-        internalPanelRef.current?.contains(node) || anchorRef.current?.contains(node)
-      );
+      if (internalPanelRef.current?.contains(node) || anchorRef.current?.contains(node)) {
+        return true;
+      }
+      if (
+        ignoreOutsideSelector &&
+        node instanceof Element &&
+        node.closest(ignoreOutsideSelector)
+      ) {
+        return true;
+      }
+      return false;
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -293,7 +312,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerCancel, true);
     };
-  }, [open, anchorRef, closeWithIntent]);
+  }, [open, anchorRef, closeWithIntent, ignoreOutsideSelector]);
 
   // Global Escape handler while panel is open
   useEffect(() => {
@@ -381,22 +400,79 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
                 paddingRight: 'env(safe-area-inset-right, 0px)',
               }
             : isMobileSheet
-              ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }
+              ? {
+                  paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
+                  ...(enableSheetDrag
+                    ? { maxHeight: sheetExpanded ? '78dvh' : '52dvh' }
+                    : {}),
+                }
               : popoverStyle
         }
         className={
           isLandscapeSideSheet
             ? `fixed right-0 z-[91] w-[min(50vw,420px)] max-w-[50vw] rounded-l-2xl border-l border-y ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-enter ${popoverClassName}`
             : isMobileSheet
-              ? `fixed inset-x-0 bottom-0 z-[91] max-h-[70dvh] rounded-t-2xl border-t border-x ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-sheet-enter ${popoverClassName}`
+              ? `fixed inset-x-0 bottom-0 z-[91] ${
+                  enableSheetDrag
+                    ? 'transition-[max-height] duration-200 ease-out motion-reduce:transition-none'
+                    : 'max-h-[70dvh]'
+                } rounded-t-2xl border-t border-x ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-sheet-enter ${popoverClassName}`
               : `fixed z-[91] w-[320px] ${popoverMaxHeightClassName} rounded-xl border ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-up-enter ${popoverClassName}`
         }
       >
         {isMobileSheet && !isLandscapeSideSheet && (
-          <div
-            aria-hidden="true"
-            className="w-10 h-1 rounded-full bg-slate-600/80 mx-auto mt-2 mb-1 shrink-0"
-          />
+          enableSheetDrag ? (
+            <button
+              type="button"
+              aria-label={sheetExpanded ? 'Shrink panel to peek height' : 'Expand panel for more controls'}
+              aria-expanded={sheetExpanded}
+              onPointerDown={(e) => {
+                dragPointerIdRef.current = e.pointerId;
+                dragStartYRef.current = e.clientY;
+                dragMovedRef.current = false;
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                if (dragPointerIdRef.current !== e.pointerId || dragStartYRef.current === null) {
+                  return;
+                }
+                if (Math.abs(e.clientY - dragStartYRef.current) > 8) {
+                  dragMovedRef.current = true;
+                }
+              }}
+              onPointerUp={(e) => {
+                if (dragPointerIdRef.current !== e.pointerId || dragStartYRef.current === null) {
+                  return;
+                }
+                const deltaY = e.clientY - dragStartYRef.current;
+                dragPointerIdRef.current = null;
+                dragStartYRef.current = null;
+                if (deltaY < -36) {
+                  setSheetExpanded(true);
+                } else if (deltaY > 90 && !sheetExpanded) {
+                  closeWithIntent(true);
+                } else if (deltaY > 36 && sheetExpanded) {
+                  setSheetExpanded(false);
+                } else if (!dragMovedRef.current) {
+                  setSheetExpanded((prev) => !prev);
+                }
+                dragMovedRef.current = false;
+              }}
+              onPointerCancel={() => {
+                dragPointerIdRef.current = null;
+                dragStartYRef.current = null;
+                dragMovedRef.current = false;
+              }}
+              className="w-full flex items-center justify-center py-2 shrink-0 touch-none cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400/60"
+            >
+              <span aria-hidden="true" className="w-10 h-1 rounded-full bg-slate-500/90" />
+            </button>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="w-10 h-1 rounded-full bg-slate-600/80 mx-auto mt-2 mb-1 shrink-0"
+            />
+          )
         )}
         {children}
       </div>

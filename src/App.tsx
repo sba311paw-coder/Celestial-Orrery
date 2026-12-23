@@ -8482,6 +8482,7 @@ export default function App() {
                 ref={overviewPopoverRef}
                 id={isOverviewPopover ? 'system-overview-popover' : undefined}
                 data-testid={isOverviewPopover ? 'system-overview-popover' : undefined}
+                data-hud-card="telemetry"
                 data-label-keepout="true"
                 aria-hidden={zenMode}
                 style={

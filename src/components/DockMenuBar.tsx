@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Box,
@@ -80,12 +80,18 @@ import {
 } from '../types/displaySettings';
 import { CameraViewMode } from './OrreryViewport';
 import { WebXrStatusSnapshot } from '../three/webXrController';
+import { hasCustomLookSettings } from '../data/lookMenu';
 import { DockMenuPanel } from './DockMenuPanel';
+
+const LazyLookMenuPanel = lazy(() =>
+  import('./LookMenuPanel').then((mod) => ({ default: mod.LookMenuPanel }))
+);
 
 export const GO_TO_MENU_ID = 'dock-goto-menu';
 export const TIME_MENU_ID = 'dock-time-menu';
 export const VIEW_MENU_ID = 'dock-view-menu';
 export const LAYERS_MENU_ID = 'dock-layers-menu';
+export const LOOK_MENU_ID = 'dock-look-menu';
 
 const VIEW_CAMERA_MODES: Array<{
   id: CameraViewMode;
@@ -109,7 +115,7 @@ const VIEW_CAMERA_MODES: Array<{
   },
 ];
 
-export type ActiveDockMenuId = 'goto' | 'time' | 'view' | 'layers' | null;
+export type ActiveDockMenuId = 'goto' | 'time' | 'view' | 'layers' | 'look' | null;
 
 export interface DockMenuBarProps {
   system: StarSystemData;
@@ -180,6 +186,8 @@ export interface DockMenuBarProps {
   onToggleTrajectoryParticles: () => void;
   onSelectEasingPreset: (presetId: CameraEasingId) => void;
   onOpenCameraSpring: () => void;
+  onOpenLightingFineTune?: () => void;
+  isPhone?: boolean;
   onBeforeOpenMenu?: () => void;
   onMenuOpenChange?: (open: boolean) => void;
 }
@@ -254,6 +262,8 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   onToggleTrajectoryParticles,
   onSelectEasingPreset,
   onOpenCameraSpring,
+  onOpenLightingFineTune,
+  isPhone = false,
   onBeforeOpenMenu,
   onMenuOpenChange,
 }) => {
@@ -270,11 +280,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const internalTimeBtnRef = useRef<HTMLButtonElement | null>(null);
   const internalViewBtnRef = useRef<HTMLButtonElement | null>(null);
   const internalLayersBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lookBtnRef = useRef<HTMLButtonElement | null>(null);
   const speedSliderRef = useRef<HTMLInputElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const layersSearchInputRef = useRef<HTMLInputElement | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
-  const pendingFocusRestoreRef = useRef<'goto' | 'time' | 'view' | 'layers' | null>(null);
+  const pendingFocusRestoreRef = useRef<'goto' | 'time' | 'view' | 'layers' | 'look' | null>(null);
 
   const setTimeBtnRef = useCallback(
     (node: HTMLButtonElement | null) => {
@@ -325,15 +336,20 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   }, []);
 
   const barLayout = useMemo(
-    () => computeMenuBarLayout(barWidthPx, 5),
-    [barWidthPx]
+    () => computeMenuBarLayout(barWidthPx, isPhone ? 6 : 5),
+    [barWidthPx, isPhone]
   );
-  const isStacked = barLayout.mode === 'stacked';
+  const isStacked = isPhone || barLayout.mode === 'stacked';
 
   const isGoToOpen = openMenu === 'goto';
   const isTimeOpen = openMenu === 'time';
   const isViewOpen = openMenu === 'view';
   const isLayersOpen = openMenu === 'layers';
+  const isLookOpen = openMenu === 'look';
+  const hasCustomLook = useMemo(
+    () => hasCustomLookSettings(displaySettings),
+    [displaySettings]
+  );
   const isVrActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'vr';
   const isArActive = webXrStatus.isPresenting && webXrStatus.activeMode === 'ar';
   const isVrUnsupported = webXrStatus.support !== 'supported' && !isVrActive;
@@ -358,12 +374,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     activeSpeedPreset?.id === 'realtime' || (absSpeed > 0 && absSpeed <= 0.0002);
   const shortSpeedReadout = speedReadoutLabel
     .replace('Real time', '1×')
-    .replace(' days/s', 'd/s')
-    .replace(' day/s', 'd/s')
-    .replace(' years/s', 'y/s')
-    .replace(' year/s', 'y/s')
-    .replace(' mins/s', 'm/s')
-    .replace(' min/s', 'm/s');
+    .replace(' days/s', ' d/s')
+    .replace(' day/s', ' d/s')
+    .replace(' years/s', ' y/s')
+    .replace(' year/s', ' y/s')
+    .replace(' mins/s', ' m/s')
+    .replace(' min/s', ' m/s');
 
   const fullMenuData = useMemo(
     () =>
@@ -437,7 +453,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const setActiveMenu = useCallback(
     (
       next: ActiveDockMenuId,
-      restoreTarget: 'goto' | 'time' | 'view' | 'layers' | null = null
+      restoreTarget: 'goto' | 'time' | 'view' | 'layers' | 'look' | null = null
     ) => {
       pendingFocusRestoreRef.current = restoreTarget;
       setOpenMenu(next);
@@ -457,7 +473,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   );
 
   const openSpecificMenu = useCallback(
-    (target: 'goto' | 'time' | 'view' | 'layers') => {
+    (target: 'goto' | 'time' | 'view' | 'layers' | 'look') => {
       onBeforeOpenMenu?.();
       setActiveMenu(target, null);
     },
@@ -465,7 +481,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   );
 
   const closeActiveMenu = useCallback(
-    (target: 'goto' | 'time' | 'view' | 'layers', restoreFocus = true) => {
+    (target: 'goto' | 'time' | 'view' | 'layers' | 'look', restoreFocus = true) => {
       setActiveMenu(null, restoreFocus ? target : null);
     },
     [setActiveMenu]
@@ -482,6 +498,8 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         internalTimeBtnRef.current?.focus();
       } else if (target === 'view') {
         internalViewBtnRef.current?.focus();
+      } else if (target === 'look') {
+        lookBtnRef.current?.focus();
       } else {
         internalLayersBtnRef.current?.focus();
       }
@@ -972,7 +990,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const hasVisibleGoToItems = visibleMenuData.allItems.length > 0;
 
   const buttonDirectionClass = isStacked
-    ? 'flex-1 flex-col gap-0.5 px-1.5 py-1'
+    ? 'flex-1 flex-col gap-0.5 px-1 py-1'
     : 'flex-row gap-1.5 px-3';
 
   const labelSizeClass = isStacked ? 'text-[11px] leading-tight' : 'text-xs';
@@ -1147,6 +1165,37 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               />
             )}
           </button>
+
+          {isPhone && (
+            <button
+              ref={lookBtnRef}
+              type="button"
+              data-testid="dock-look-button"
+              aria-haspopup="dialog"
+              aria-expanded={isLookOpen}
+              aria-controls={LOOK_MENU_ID}
+              aria-label="Look settings"
+              onClick={() =>
+                isLookOpen ? closeActiveMenu('look', false) : openSpecificMenu('look')
+              }
+              title="Lighting, surface maps, sky, stars, and headset settings"
+              className={`relative hud-touch-target hidden phone:inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${buttonDirectionClass} rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                isLookOpen
+                  ? 'bg-amber-500/22 text-amber-100 border-amber-400/60'
+                  : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className={labelSizeClass}>Look</span>
+              {hasCustomLook && (
+                <span
+                  data-testid="look-custom-dot"
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400"
+                />
+              )}
+            </button>
+          )}
         </div>
 
         {/* Visually hidden live announcement for active fast-travel transit */}
@@ -2160,6 +2209,23 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           )}
         </div>
       </DockMenuPanel>
+
+      {/* Lazy-loaded phone Look menu */}
+      {isLookOpen && !dockCollapsed && (
+        <Suspense fallback={null}>
+          <LazyLookMenuPanel
+            open={true}
+            id={LOOK_MENU_ID}
+            system={system}
+            displaySettings={displaySettings}
+            anchorRef={lookBtnRef}
+            onClose={(restore) => setActiveMenu(null, restore ? 'look' : null)}
+            onToggleSetting={onToggleSetting}
+            onUpdateSettings={onUpdateSettings}
+            onOpenLightingFineTune={onOpenLightingFineTune}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

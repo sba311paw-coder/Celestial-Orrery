@@ -21,7 +21,7 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(5);
+    expect(barButtons.length).toBe(6);
 
     // Order: Play/Pause, Go to, Time, View, Layers
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
@@ -61,7 +61,7 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
   it('(b) separate camera/VR/AR row below DockMenuBar is removed from BottomControlDock', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     const panelIdx = dockSrc.indexOf('id="bottom-control-dock-panel"');
-    const row2Idx = dockSrc.indexOf('Row 2: Global Scene Lighting');
+    const row2Idx = dockSrc.indexOf('data-testid="dock-line-2"');
     expect(panelIdx).toBeGreaterThan(0);
     expect(row2Idx).toBeGreaterThan(panelIdx);
 

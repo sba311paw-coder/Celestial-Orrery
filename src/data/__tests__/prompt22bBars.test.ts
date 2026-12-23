@@ -176,8 +176,9 @@ describe('Prompt 22b: Responsive top bars, bottom dock, event ticker, touch hint
 
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     expect(dockSrc).toContain('var(--hud-ticker-height, calc(36px + env(safe-area-inset-bottom, 0px)))');
-    expect(dockSrc).toContain('const DockScrollRow');
-    expect(dockSrc).toContain('maskImage');
+    expect(dockSrc).not.toContain('const DockScrollRow');
+    const lookPanelSrc = readProjectFile('src/components/LookMenuPanel.tsx');
+    expect(lookPanelSrc).toContain('orrery-scroll-visible');
 
     const sampleNotification = {
       toastId: 't1',

@@ -131,15 +131,13 @@ describe('Prompt 26e3c: System chip in top row, deduped Systems menu, surface co
     expect(menuBarSrc).toContain('not-phone:w-auto');
   });
 
-  it('(d) dock line 2 holds the 7 controls in exact order on one line at >= 1440 px while phones keep scrollable rows', () => {
+  it('(d) dock line 2 holds the 7 controls in exact order on one line at >= 1440 px while phones use the Look menu', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     expect(dockSrc).toContain('max-w-[1440px]');
 
     const line2Start = dockSrc.indexOf('data-testid="dock-line-2"');
-    const phoneStart = dockSrc.indexOf('{!menuBarOnly && isPhone && (', line2Start);
     expect(line2Start).toBeGreaterThan(-1);
-    expect(phoneStart).toBeGreaterThan(line2Start);
-    const line2Slice = dockSrc.slice(line2Start, phoneStart);
+    const line2Slice = dockSrc.slice(line2Start);
 
     const positions = [
       line2Slice.indexOf('aria-label="Lighting environment presets"'),
@@ -158,11 +156,9 @@ describe('Prompt 26e3c: System chip in top row, deduped Systems menu, surface co
       }
     }
 
-    // Phones keep DockScrollRow with scroll chevrons
-    const phoneSlice = dockSrc.slice(phoneStart);
-    expect(phoneSlice).toContain('<DockScrollRow');
-    expect(dockSrc).toContain('aria-label="Scroll left"');
-    expect(dockSrc).toContain('aria-label="Scroll right"');
+    // Prompt 26f replaced the sideways phone rows with the phone-only Look menu
+    expect(dockSrc).not.toContain('<DockScrollRow');
+    expect(dockSrc).not.toContain('{!menuBarOnly && isPhone && (');
   });
 
   it('(e) surface colour choice lives in Layers menu Planets section and is gone from the dock', () => {

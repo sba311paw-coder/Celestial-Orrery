@@ -73,13 +73,11 @@ describe('Prompt 26e3d: Dock Headset on line 1, top-row utility icons, typograph
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     const line1Start = dockSrc.indexOf('data-testid="dock-line-1"');
     const line2Start = dockSrc.indexOf('data-testid="dock-line-2"', line1Start);
-    const phoneStart = dockSrc.indexOf('{!menuBarOnly && isPhone && (', line2Start);
     expect(line1Start).toBeGreaterThan(-1);
     expect(line2Start).toBeGreaterThan(line1Start);
-    expect(phoneStart).toBeGreaterThan(line2Start);
 
     const line1Slice = dockSrc.slice(line1Start, line2Start);
-    const line2Slice = dockSrc.slice(line2Start, phoneStart);
+    const line2Slice = dockSrc.slice(line2Start);
 
     const orderedLine1 = [
       line1Slice.indexOf('<DockMenuBar'),

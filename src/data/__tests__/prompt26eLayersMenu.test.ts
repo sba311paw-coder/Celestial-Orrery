@@ -25,7 +25,7 @@ describe('Prompt 26e — Layers pull-down menu & layer rows migration', () => {
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(5);
+    expect(barButtons.length).toBe(6);
 
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
     expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
