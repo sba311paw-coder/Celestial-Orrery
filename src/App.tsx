@@ -115,7 +115,9 @@ import {
   type SpacecraftFocusSource,
   type SpacecraftSpeedOverride,
 } from './three/spacecraftPicking';
+import { formatTimeScale } from './data/timeScaleEasing';
 import { OfflineBanner } from './components/OfflineBanner';
+import { NasaSpacecraftInspectorCard } from './components/NasaSpacecraftInspectorCard';
 
 const SurfaceWalkHud = lazy(() =>
   import('./components/SurfaceWalkHud').then((m) => ({ default: m.SurfaceWalkHud }))
@@ -239,9 +241,6 @@ const FastForwardEventPanel = lazy(() =>
 );
 const FastForwardWarpHud = lazy(() =>
   import('./components/FastForwardEventPanel').then((m) => ({ default: m.FastForwardWarpHud }))
-);
-const NasaSpacecraftInspectorCard = lazy(() =>
-  import('./components/NasaSpacecraftInspectorCard').then((m) => ({ default: m.NasaSpacecraftInspectorCard }))
 );
 const ResonanceNotificationPanel = lazy(() =>
   import('./components/ResonanceNotificationPanel').then((m) => ({ default: m.ResonanceNotificationPanel }))
@@ -5974,7 +5973,10 @@ export default function App() {
     }
 
     if (hudMetrics.layoutMode === 'phone-sheet') {
-      if (explicitNewlyOpened.length > 0) {
+      if (explicitNewlyOpened.includes('nasaCraft')) {
+        // Open spacecraft cards wide enough to show summary, facts, and buttons immediately
+        setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
+      } else if (explicitNewlyOpened.length > 0) {
         setHudSheetSnap((prev) => (prev === 'collapsed' ? 'peek' : prev));
       } else if (focusChanged && (focusedBodyId !== null || focusedMoonId !== null)) {
         // Open newly picked body cards at peek height (header + first summary row)
@@ -5989,6 +5991,7 @@ export default function App() {
     interiorJourneyStep,
     displaySettings.showPlanetInterior,
     hudMetrics.layoutMode,
+    hudMetrics.viewportHeight,
   ]);
 
   const handleSelectHudChip = useCallback(
@@ -7863,46 +7866,8 @@ export default function App() {
           );
         })()}
 
-      {/* Always-visible Spacecraft Time-Slowdown / Parent-Planet Follow Chip (stays visible even when Controls dock is collapsed) */}
+      {/* Parent-Planet Follow Chip ("Time slowed to follow" now lives inside the craft card, never floating over top rows) */}
       {(() => {
-        const showSlowChip =
-          shouldShowSpacecraftSlowChip({
-            override: spacecraftSpeedOverride,
-            selectedSpacecraftId: selectedNasaSpacecraftId,
-            inRealSize: Boolean(realSizeSpacecraftId),
-            zenMode,
-            dockCollapsed,
-          }) && Boolean(spacecraftSpeedOverride);
-        if (showSlowChip && spacecraftSpeedOverride) {
-          return (
-            <div
-              role="status"
-              data-testid="spacecraft-time-slow-chip"
-              aria-label={formatSpacecraftSlowChipText(spacecraftSpeedOverride)}
-              style={{ top: 'var(--hud-top, 128px)' }}
-              className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-xl border border-amber-400/55 bg-[#070d1b]/97 text-amber-100 shadow-2xl"
-            >
-              <span className="text-[11px] sm:text-xs font-medium text-amber-100/95 leading-snug text-center">
-                {formatSpacecraftSlowChipText(spacecraftSpeedOverride)}
-              </span>
-              <span className="text-amber-300/60 hidden sm:inline" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedNasaSpacecraftId(null);
-                  restoreSpacecraftSpeedIfNeeded();
-                }}
-                className="min-h-[36px] sm:min-h-[32px] px-2.5 py-1 rounded-md border border-amber-300/65 bg-amber-500/20 hover:bg-amber-500/35 text-[11px] sm:text-xs font-semibold text-amber-50 transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
-                title={`Stop following and restore simulation speed to ${spacecraftSpeedOverride.previousTimeScaleDaysPerSec.toFixed(1)} d/s`}
-              >
-                Restore speed
-              </button>
-            </div>
-          );
-        }
-
         const followEval = evaluateSpacecraftFollowState({
           craftId: selectedNasaSpacecraftId,
           timeScaleDaysPerSec,
@@ -8285,12 +8250,34 @@ export default function App() {
                   onClose={() => setLiveEclipsePanelOpen(false)}
                 />
               );
-            case 'nasaCraft':
-              return activeNasaCraftAsset ? (
+            case 'nasaCraft': {
+              if (!activeNasaCraftAsset) return null;
+              const showCardSlowNotice =
+                shouldShowSpacecraftSlowChip({
+                  override: spacecraftSpeedOverride,
+                  selectedSpacecraftId: selectedNasaSpacecraftId,
+                  inRealSize: Boolean(realSizeSpacecraftId),
+                  zenMode,
+                  dockCollapsed,
+                }) &&
+                Boolean(spacecraftSpeedOverride) &&
+                spacecraftSpeedOverride?.craftId === activeNasaCraftAsset.id;
+              return (
                 <NasaSpacecraftInspectorCard
                   asset={activeNasaCraftAsset}
                   inRealSize={realSizeSpacecraftId === activeNasaCraftAsset.id}
                   chaseViewEnabled={craftChaseViewEnabled}
+                  timeSlowedNotice={
+                    showCardSlowNotice && spacecraftSpeedOverride
+                      ? formatSpacecraftSlowChipText(spacecraftSpeedOverride)
+                      : null
+                  }
+                  onRestoreSpeed={
+                    showCardSlowNotice ? restoreSpacecraftSpeedIfNeeded : undefined
+                  }
+                  isPlaying={isPlaying}
+                  speedLabel={formatTimeScale(timeScaleDaysPerSec)}
+                  onTogglePlay={() => setIsPlaying((p) => !p)}
                   onToggleChaseView={() => setCraftChaseViewEnabled((prev) => !prev)}
                   onToggleRealSize={() =>
                     setRealSizeSpacecraftId((prev) =>
@@ -8313,7 +8300,8 @@ export default function App() {
                     handleSelectNasaSpacecraft(null);
                   }}
                 />
-              ) : null;
+              );
+            }
             case 'beltAsteroid':
               return selectedBeltAsteroid ? (
                 <BeltAsteroidInspectorCard
@@ -8475,7 +8463,20 @@ export default function App() {
                 closeLabel={resolvedCloseLabel}
                 zenMode={zenMode}
               >
-                <Suspense fallback={<LazyOverlayFallback label="Loading panel…" />}>
+                <Suspense
+                  fallback={
+                    <div
+                      role="status"
+                      className="flex items-center justify-center gap-2 px-4 py-6 text-xs text-slate-300"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-cyan-400/30 border-t-cyan-300"
+                      />
+                      <span>Loading panel…</span>
+                    </div>
+                  }
+                >
                   {activePanel.id === 'telemetry'
                     ? telemetryEl
                     : renderRightPanelById(activePanel.id)}

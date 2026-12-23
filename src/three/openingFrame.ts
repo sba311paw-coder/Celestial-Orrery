@@ -322,3 +322,174 @@ export function computeOpeningCameraPos(
 
   return [dirX * hi, dirY * hi, dirZ * hi];
 }
+
+/**
+ * Pure helper that fits AND vertically centres the *projected orbit ring itself*
+ * (not the Sun origin) inside the measured free band `[topInsetPx, height - bottomInsetPx]`.
+ *
+ * Because perspective foreshortening extends the near side of a tilted orbit ring
+ * farther below the Sun than the far side extends above it, aiming the Sun at the
+ * band centre leaves extra sky above and pushes the ring down. This solver places
+ * `offsetY = (rawMinY + rawMaxY) * 0.5 - (topInsetPx + freeH * 0.5)` so the top
+ * and bottom gaps above/below the projected ring are equal (`~0%` difference) while
+ * keeping at least `bottomMarginFraction` (default 8%) margin at both top and bottom.
+ */
+export function computeOrbitRingCenteredFraming(params: {
+  width: number;
+  height: number;
+  topInsetPx: number;
+  bottomInsetPx: number;
+  fovDeg: number;
+  outerOrbitRadius: number;
+  viewDirection: Vec3Tuple;
+  marginFraction?: number;
+  bottomMarginFraction?: number;
+}): { pos: Vec3Tuple; viewOffsetY: number } {
+  const safeW = Number.isFinite(params.width) && params.width > 0 ? params.width : 812;
+  const safeH = Number.isFinite(params.height) && params.height > 0 ? params.height : 375;
+  const [vx, vy, vz] = params.viewDirection;
+  const baseLen = Math.hypot(vx, vy, vz);
+  const safeTop = Math.max(
+    0,
+    Math.min(safeH * 0.45, Number.isFinite(params.topInsetPx) ? params.topInsetPx : 0)
+  );
+  const safeBot = Math.max(
+    0,
+    Math.min(safeH * 0.45, Number.isFinite(params.bottomInsetPx) ? params.bottomInsetPx : 0)
+  );
+  if (
+    baseLen <= 1e-6 ||
+    !Number.isFinite(params.outerOrbitRadius) ||
+    params.outerOrbitRadius <= 0
+  ) {
+    return {
+      pos: [vx, vy, vz],
+      viewOffsetY: computeOpeningViewOffsetY(safeH, safeTop, safeBot),
+    };
+  }
+
+  const dirX = vx / baseLen;
+  const dirY = vy / baseLen;
+  const dirZ = vz / baseLen;
+
+  const fX = -dirX;
+  const fY = -dirY;
+  const fZ = -dirZ;
+
+  let rX = -fZ;
+  let rY = 0;
+  let rZ = fX;
+  const rLen = Math.hypot(rX, rY, rZ);
+  if (rLen > 1e-6) {
+    rX /= rLen;
+    rZ /= rLen;
+  } else {
+    rX = 1;
+    rY = 0;
+    rZ = 0;
+  }
+
+  const uX = rY * fZ - rZ * fY;
+  const uY = rZ * fX - rX * fZ;
+  const uZ = rX * fY - rY * fX;
+
+  const safeFovDeg = Math.max(
+    10,
+    Math.min(120, Number.isFinite(params.fovDeg) ? params.fovDeg : 46)
+  );
+  const tanHalfV = Math.tan((safeFovDeg * Math.PI) / 360);
+  const tanHalfH = tanHalfV * (safeW / safeH);
+
+  const safeMarginX = Math.max(
+    0,
+    Math.min(0.25, params.marginFraction ?? DEFAULT_OPENING_MARGIN_FRACTION)
+  );
+  const safeMarginY = Math.max(
+    0,
+    Math.min(
+      0.25,
+      typeof params.bottomMarginFraction === 'number' &&
+        Number.isFinite(params.bottomMarginFraction)
+        ? params.bottomMarginFraction
+        : DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION
+    )
+  );
+
+  const freeH = Math.max(1, safeH - safeTop - safeBot);
+  const bandCenterY = safeTop + freeH * 0.5;
+  const maxSpanY = freeH * (1 - 2 * safeMarginY);
+  const xNdcLimit = 1 - 2 * safeMarginX;
+
+  const SAMPLE_COUNT = 360;
+  const orbitPts: Array<{ x: number; z: number }> = new Array(SAMPLE_COUNT);
+  for (let i = 0; i < SAMPLE_COUNT; i++) {
+    const theta = (i * 2 * Math.PI) / SAMPLE_COUNT;
+    orbitPts[i] = {
+      x: params.outerOrbitRadius * Math.cos(theta),
+      z: params.outerOrbitRadius * Math.sin(theta),
+    };
+  }
+
+  const measureAtDistance = (
+    d: number
+  ): { fits: boolean; minY: number; maxY: number; centerY: number } => {
+    const camX = dirX * d;
+    const camY = dirY * d;
+    const camZ = dirZ * d;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let fitsX = true;
+
+    for (let i = 0; i < SAMPLE_COUNT; i++) {
+      const px = orbitPts[i].x - camX;
+      const py = -camY;
+      const pz = orbitPts[i].z - camZ;
+
+      const depth = px * fX + py * fY + pz * fZ;
+      if (depth <= 0.1) return { fits: false, minY: 0, maxY: safeH, centerY: bandCenterY };
+
+      const xc = px * rX + py * rY + pz * rZ;
+      const yc = px * uX + py * uY + pz * uZ;
+
+      const ndcX = xc / (depth * tanHalfH);
+      const ndcY = yc / (depth * tanHalfV);
+      if (Math.abs(ndcX) > xNdcLimit) fitsX = false;
+
+      const rawY = (1 - ndcY) * 0.5 * safeH;
+      if (rawY < minY) minY = rawY;
+      if (rawY > maxY) maxY = rawY;
+    }
+
+    const spanY = maxY - minY;
+    return {
+      fits: fitsX && spanY <= maxSpanY,
+      minY,
+      maxY,
+      centerY: (minY + maxY) * 0.5,
+    };
+  };
+
+  // Search down to the closest legal distance (beyond the orbit ring itself) so the
+  // ring fills the measured band instead of staying small when baseLen is farther.
+  let lo = Math.max(params.outerOrbitRadius * 1.1, 1);
+  let hi = Math.max(baseLen * 2, params.outerOrbitRadius * 4);
+  while (!measureAtDistance(hi).fits && hi < 2000) {
+    hi *= 1.5;
+  }
+
+  for (let iter = 0; iter < 48; iter++) {
+    const mid = (lo + hi) * 0.5;
+    if (measureAtDistance(mid).fits) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+
+  const finalMetrics = measureAtDistance(hi);
+  const viewOffsetY = finalMetrics.centerY - bandCenterY;
+  return {
+    pos: [dirX * hi, dirY * hi, dirZ * hi],
+    viewOffsetY,
+  };
+}

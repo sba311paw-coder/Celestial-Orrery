@@ -222,6 +222,7 @@ import {
   computeOpeningBandFromRects,
   computeOpeningCameraPos,
   computeOpeningViewOffsetY,
+  computeOrbitRingCenteredFraming,
   DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
   DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
   getVisibleViewportSize,
@@ -453,6 +454,8 @@ import {
   pickSpacecraftOrbitLineAtScreenPoint,
   pickSpacecraftOrbitLineFromWorldRay,
   PlanetDiskOccluder,
+  resolvePlanetVsSpacecraftTap,
+  type PlanetTapTarget,
   SpacecraftFocusSource,
   SpacecraftFollowMode,
   SpacecraftOrbitLineCandidate,
@@ -2252,22 +2255,39 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         visibleTop,
         visibleBottom,
       });
-      const viewOffsetY = computeOpeningViewOffsetY(fitH, topInsetPx, bottomInsetPx);
       const neptune = sys.planets.find((p) => p.id === 'neptune');
       const outerOrbitRadius = neptune ? neptune.orbitRadiusScene : sys.orreryOuterRadius;
       const bottomMargin = isPhone ? DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION : undefined;
-      const pos = computeOpeningCameraPos(
-        fitW,
-        fitH,
-        topInsetPx,
-        bottomInsetPx,
-        BASE_CAMERA_FOV_DEG,
-        outerOrbitRadius,
-        sys.defaultCameraPos,
-        undefined,
-        viewOffsetY,
-        bottomMargin
-      );
+      let pos: [number, number, number];
+      let viewOffsetY: number;
+      if (isPhone && vis.width > vis.height) {
+        const centered = computeOrbitRingCenteredFraming({
+          width: fitW,
+          height: fitH,
+          topInsetPx,
+          bottomInsetPx,
+          fovDeg: BASE_CAMERA_FOV_DEG,
+          outerOrbitRadius,
+          viewDirection: sys.defaultCameraPos,
+          bottomMarginFraction: bottomMargin,
+        });
+        pos = centered.pos;
+        viewOffsetY = centered.viewOffsetY;
+      } else {
+        viewOffsetY = computeOpeningViewOffsetY(fitH, topInsetPx, bottomInsetPx);
+        pos = computeOpeningCameraPos(
+          fitW,
+          fitH,
+          topInsetPx,
+          bottomInsetPx,
+          BASE_CAMERA_FOV_DEG,
+          outerOrbitRadius,
+          sys.defaultCameraPos,
+          undefined,
+          viewOffsetY,
+          bottomMargin
+        );
+      }
       if (fitDebugEnabledRef.current) {
         const dist = Math.hypot(pos[0], pos[1], pos[2]);
         const f = (n: number) => Math.round(n * 10) / 10;
@@ -4414,44 +4434,119 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             _planetDiskOccluders.push(entry);
             occIdx += 1;
           }
+          const ptrX = e.clientX - upRect.left;
+          const ptrY = e.clientY - upRect.top;
+          const isTouchTap = e.pointerType === 'touch';
+
+          // Build projected planet targets (on touch, planets get >=22 px radius + label box priority)
+          const planetTargets: PlanetTapTarget[] = [];
+          const tanHalfV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+          const pushPlanetTapTarget = (id: string, worldPos: THREE.Vector3, radiusScene: number) => {
+            _projVec.copy(worldPos).project(camera);
+            if (_projVec.z < -1 || _projVec.z > 1) return;
+            const sx = (_projVec.x * 0.5 + 0.5) * upRect.width;
+            const sy = (-_projVec.y * 0.5 + 0.5) * upRect.height;
+            const distToCam = Math.max(0.05, camera.position.distanceTo(worldPos));
+            const radiusPx = (radiusScene / (distToCam * tanHalfV)) * (upRect.height * 0.5);
+            let labelRect: PlanetTapTarget['labelRect'] = null;
+            if (isTouchTap) {
+              const labelEl = labelRefs.current[id];
+              if (labelEl && labelEl.style.opacity !== '0' && labelEl.style.pointerEvents !== 'none') {
+                const lr = labelEl.getBoundingClientRect();
+                if (lr.width > 0 && lr.height > 0) {
+                  labelRect = {
+                    left: lr.left - upRect.left,
+                    top: lr.top - upRect.top,
+                    right: lr.right - upRect.left,
+                    bottom: lr.bottom - upRect.top,
+                  };
+                }
+              }
+            }
+            planetTargets.push({ id, screenX: sx, screenY: sy, radiusPx, labelRect });
+          };
+          if (builtStar && _occluderPool[0]) {
+            pushPlanetTapTarget(builtStar.data.id, _occluderPool[0].worldPos, builtStar.data.visualRadius);
+          }
+          for (let i = 0; i < builtPlanets.length; i += 1) {
+            const bp = builtPlanets[i];
+            pushPlanetTapTarget(bp.data.id, bp.root.position, bp.data.visualRadius);
+          }
+
           const craftHit = pickSpacecraftAtScreenPoint({
-            pointerX: e.clientX - upRect.left,
-            pointerY: e.clientY - upRect.top,
+            pointerX: ptrX,
+            pointerY: ptrY,
             viewportWidth: upRect.width,
             viewportHeight: upRect.height,
             camera,
             candidates: _spacecraftPickCandidates,
             planetOccluders: _planetDiskOccluders,
-            isTouch: e.pointerType === 'touch',
+            isTouch: isTouchTap,
           });
-          if (craftHit) {
-            propsRef.current.onSelectNasaSpacecraft?.(craftHit.id, {
+          // Orbit-line picking fallback so fast-orbiting craft (e.g. Hubble) can be clicked easily
+          let orbitHit: ReturnType<typeof pickSpacecraftOrbitLineAtScreenPoint> = null;
+          if (!craftHit) {
+            _spacecraftOrbitPickCandidates.length = 0;
+            nasaMissionsOverlay?.getSpacecraftOrbitLineCandidates(_spacecraftOrbitPickCandidates);
+            if (_spacecraftOrbitPickCandidates.length > 0) {
+              orbitHit = pickSpacecraftOrbitLineAtScreenPoint({
+                pointerX: ptrX,
+                pointerY: ptrY,
+                viewportWidth: upRect.width,
+                viewportHeight: upRect.height,
+                camera,
+                candidates: _spacecraftOrbitPickCandidates,
+                planetOccluders: _planetDiskOccluders,
+                isTouch: isTouchTap,
+              });
+            }
+          }
+
+          const resolved = resolvePlanetVsSpacecraftTap({
+            pointerX: ptrX,
+            pointerY: ptrY,
+            isTouch: isTouchTap,
+            planets: planetTargets,
+            crafts: craftHit
+              ? [
+                  {
+                    id: craftHit.id,
+                    screenX: ptrX,
+                    screenY: ptrY,
+                    hitRadiusPx: craftHit.distancePx + 1,
+                    distancePx: craftHit.distancePx,
+                    isOnMesh: craftHit.viaMeshRay,
+                  },
+                ]
+              : [],
+            orbitLineHits: orbitHit
+              ? [
+                  {
+                    id: orbitHit.id,
+                    distancePx: orbitHit.distancePx,
+                    cameraDistance: orbitHit.cameraDistance,
+                  },
+                ]
+              : [],
+          });
+
+          if (resolved?.kind === 'planet') {
+            const directHit = pickCelestialObjectAtPointer(e);
+            if (directHit?.moonId && directHit.bodyId && propsRef.current.onSelectMoon) {
+              propsRef.current.onSelectMoon(directHit.bodyId, directHit.moonId);
+            } else if (directHit?.bodyId) {
+              propsRef.current.onSelectBody(directHit.bodyId);
+            } else {
+              propsRef.current.onSelectBody(resolved.id);
+            }
+            return;
+          }
+          if (resolved?.kind === 'craft' || resolved?.kind === 'orbit') {
+            propsRef.current.onSelectNasaSpacecraft?.(resolved.id, {
               focusCamera: true,
               source: 'click',
             });
             return;
-          }
-          // Orbit-line picking fallback so fast-orbiting craft (e.g. Hubble) can be clicked easily
-          _spacecraftOrbitPickCandidates.length = 0;
-          nasaMissionsOverlay?.getSpacecraftOrbitLineCandidates(_spacecraftOrbitPickCandidates);
-          if (_spacecraftOrbitPickCandidates.length > 0) {
-            const orbitHit = pickSpacecraftOrbitLineAtScreenPoint({
-              pointerX: e.clientX - upRect.left,
-              pointerY: e.clientY - upRect.top,
-              viewportWidth: upRect.width,
-              viewportHeight: upRect.height,
-              camera,
-              candidates: _spacecraftOrbitPickCandidates,
-              planetOccluders: _planetDiskOccluders,
-              isTouch: e.pointerType === 'touch',
-            });
-            if (orbitHit) {
-              propsRef.current.onSelectNasaSpacecraft?.(orbitHit.id, {
-                focusCamera: true,
-                source: 'click',
-              });
-              return;
-            }
           }
         }
       }
