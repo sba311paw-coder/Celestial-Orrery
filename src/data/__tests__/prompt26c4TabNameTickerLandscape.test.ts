@@ -160,8 +160,8 @@ describe('Prompt 26c4: Collapsed tab anchor, unclipped brand name, phone ticker 
     expect(html).toContain('phone:flex!');
     expect(html).toContain('phone:hidden!');
     expect(html).toContain('phone:block!');
-    expect(html).toContain('Next: Venus–Earth conjunction in 3 d');
-    expect(html).toContain('block min-w-0 flex-1 truncate');
+    expect(html).toContain('Next: Venus–Earth in 3 d');
+    expect(html).toContain('block min-w-0 whitespace-nowrap');
     expect(html).toContain('aria-label="Pause events"');
   });
 });

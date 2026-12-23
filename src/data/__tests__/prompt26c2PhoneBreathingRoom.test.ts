@@ -222,8 +222,8 @@ describe('Prompt 26c2: Phone breathing room (<= 2 top rows, 35% clear 3D view, s
       })
     );
 
-    expect(html).toContain('Next: Venus–Earth conjunction in 3 d');
-    expect(html).toContain('truncate');
+    expect(html).toContain('Next: Venus–Earth in 3 d');
+    expect(html).toContain('whitespace-nowrap');
     expect(html).toContain('aria-label="Next: Venus–Earth conjunction in 3 d (sep 0.4°) on 2026-12-24 — Tap to open all alerts"');
     // Phone summary hides marquee below 640 px while preserving desktop marquee from 640 px up
     expect(html).toContain('flex sm:hidden items-center h-full min-w-0 w-full overflow-hidden');

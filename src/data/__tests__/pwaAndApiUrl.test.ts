@@ -183,7 +183,12 @@ describe('registerServiceWorker', () => {
 
       expect(register).toHaveBeenCalledTimes(1);
       expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
-      expect(addEventListener).not.toHaveBeenCalled();
+      expect(addEventListener).not.toHaveBeenCalledWith(
+        'DOMContentLoaded',
+        expect.any(Function),
+        expect.anything()
+      );
+      expect(addEventListener).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
     }
   );
 

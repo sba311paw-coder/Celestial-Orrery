@@ -2,10 +2,19 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
 import {failBootLoader, getFriendlyBootErrorMessage, initBootLoader} from './utils/bootLoader.ts';
+import {
+  BOOT_WATCHDOG_MS,
+  installBootWatchdog,
+  showBootRecoveryErrorScreen,
+} from './utils/bootRecovery.ts';
 import {registerServiceWorker} from './utils/registerServiceWorker.ts';
 import './index.css';
 
 initBootLoader();
+installBootWatchdog({
+  timeoutMs: BOOT_WATCHDOG_MS,
+  onExhausted: () => showBootRecoveryErrorScreen(),
+});
 
 try {
   createRoot(document.getElementById('root')!).render(

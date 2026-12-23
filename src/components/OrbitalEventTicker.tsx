@@ -24,6 +24,9 @@ import {
 } from '../data/transitOrbitAlerts';
 import type { ActiveResonanceNotification } from '../data/resonanceNotifications';
 import type { ActiveLagrangeNotification } from '../data/lagrangeNotifications';
+import { fitPhoneNextEvent } from '../utils/fitPhoneNextEvent';
+
+export { fitPhoneNextEvent };
 
 interface OrbitalEventTickerProps {
   systemLabel: string;
@@ -169,6 +172,29 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   const [filterMenuOpen, setFilterMenuOpen] = useState<boolean>(false);
   const alertsContainerRef = useRef<HTMLDivElement | null>(null);
   const filterContainerRef = useRef<HTMLDivElement | null>(null);
+  const phoneTrackRef = useRef<HTMLDivElement | null>(null);
+  const [phoneMaxChars, setPhoneMaxChars] = useState<number>(28);
+
+  useEffect(() => {
+    const el = phoneTrackRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const measure = () => {
+      const widthPx = el.clientWidth;
+      if (widthPx > 0) {
+        // Reserve ~16px horizontal padding; ~6.2px average glyph width at 11px font-medium
+        const nextChars = Math.max(12, Math.floor((widthPx - 16) / 6.2));
+        setPhoneMaxChars((prev) => (prev === nextChars ? prev : nextChars));
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     onAlertsPopoverOpenChange?.(alertsPopoverOpen);
@@ -422,10 +448,14 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     const kindText = next.label && !labelText.toLowerCase().includes(next.label.toLowerCase())
       ? ` ${next.label.toLowerCase()}`
       : '';
-    const shortText = `Next: ${labelText}${kindText} ${timing}`.replace(/\s+/g, ' ').trim();
+    const fullLine = `Next: ${labelText}${kindText} ${timing}`.replace(/\s+/g, ' ').trim();
+    const shortText = fitPhoneNextEvent(
+      { title: next.title, label: next.label, countdown: timing },
+      phoneMaxChars
+    );
     const dateLabel = formatEpochDate(next.simDays);
     const fullText = [
-      shortText,
+      fullLine,
       next.detail ? `(${next.detail})` : '',
       dateLabel ? `on ${dateLabel}` : '',
       '— Tap to open all alerts',
@@ -433,7 +463,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       .filter(Boolean)
       .join(' ');
     return { event: next, shortText, fullText, isLive: Math.abs(deltaDays) < 0.02 };
-  }, [displayedEvents, displaySimDays, formatEpochDate]);
+  }, [displayedEvents, displaySimDays, formatEpochDate, phoneMaxChars]);
 
   // Dynamic relaxed scroll duration (~38-45 px/s) regardless of how many events are queued
   const tickerDurationSec = Math.max(85, Math.round(displayedEvents.length * 8.5));
@@ -1020,8 +1050,11 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
       {/* Continuous Timeline Ticker Track (relaxed speed; pauses on hover/focus/toggle) */}
       <div className="orrery-ticker-wrap flex-1 min-w-0 h-full overflow-hidden motion-reduce:overflow-x-auto orrery-scroll">
-        {/* Phone single-line next event summary (portrait & landscape phones) — ellipsis inside text, full text in aria-label & Alerts on tap */}
-        <div className="flex sm:hidden items-center h-full min-w-0 w-full overflow-hidden phone:flex!">
+        {/* Phone single-line next event summary (portrait & landscape phones) — whole words + countdown, full text in aria-label & Alerts on tap */}
+        <div
+          ref={phoneTrackRef}
+          className="flex sm:hidden items-center h-full min-w-0 w-full overflow-hidden phone:flex!"
+        >
           {phoneNextEvent ? (
             <button
               type="button"
@@ -1037,7 +1070,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               title={phoneNextEvent.fullText}
               className="w-full h-full min-w-0 px-2 flex items-center text-left text-[11px] font-medium text-slate-100 hover:bg-slate-800/55 transition-colors cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cyan-400"
             >
-              <span className="block min-w-0 flex-1 truncate">{phoneNextEvent.shortText}</span>
+              <span className="block min-w-0 whitespace-nowrap">{phoneNextEvent.shortText}</span>
             </button>
           ) : (
             <span className="px-2 text-[11px] text-slate-500 truncate min-w-0 flex-1">

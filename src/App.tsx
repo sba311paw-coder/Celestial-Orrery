@@ -168,6 +168,7 @@ import {
   type TopBarPathMode,
   type TopBarQuickButtonsMode,
 } from './data/topBarResponsive';
+import { markAppBooted } from './utils/bootRecovery';
 import {
   dedupeAlertsByKeyAndSignature,
   loadAlertPopupsEnabled,
@@ -5489,6 +5490,10 @@ export default function App() {
     () => navigationHistory.entries.map((entry) => entry.label).join('>'),
     [navigationHistory.entries]
   );
+
+  useEffect(() => {
+    markAppBooted();
+  }, []);
 
   useLayoutEffect(() => {
     recomputeTopNavOverflow();
