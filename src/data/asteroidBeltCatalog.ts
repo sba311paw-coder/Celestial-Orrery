@@ -1,4 +1,4 @@
-import { InteriorAnatomyLayer } from './galaxyInteriors';
+import type { InteriorAnatomyLayer } from './galaxyInteriors';
 import { matchNasaAsteroidShape, NasaAsteroidShapeAsset } from './nasa3dResources';
 
 export type AsteroidSpectralType = 'C-type' | 'S-type' | 'M-type' | 'V-type' | 'B-type';

@@ -266,9 +266,8 @@ import {
   computeLuminosityClassOpticalProfile,
   LuminosityClassOpticalProfile,
 } from '../data/stellarBloomOptics';
-import { buildGravityWellOverlay, BuiltGravityWellOverlay } from '../three/gravityWell';
-import {
-  buildLagrangeContoursOverlay,
+import type { BuiltGravityWellOverlay } from '../three/gravityWell';
+import type {
   BuiltLagrangeContoursOverlay,
   LagrangeContourPlanetSnapshot,
 } from '../three/lagrangeContours';
@@ -277,34 +276,24 @@ import {
   BuiltHighSpeedStreakPass,
   computeHighSpeedStreakTargets,
 } from '../three/highSpeedStreakPass';
-import {
+import type {
   ActiveResonanceSnapshot,
-  buildOrbitalResonanceOverlay,
   BuiltOrbitalResonanceOverlay,
   ResonancePlanetCoord,
 } from '../three/orbitalResonanceOverlay';
-import {
-  buildResonanceMapOverlay,
-  BuiltResonanceMapOverlay,
-} from '../three/resonanceMapOverlay';
-import {
-  buildResonanceChainOverlay,
-  BuiltResonanceChainOverlay,
-} from '../three/resonanceChainOverlay';
+import type { BuiltResonanceMapOverlay } from '../three/resonanceMapOverlay';
+import type { BuiltResonanceChainOverlay } from '../three/resonanceChainOverlay';
 import {
   buildSystemResonanceChains,
   ResonanceChainFilterMode,
 } from '../data/resonanceChains';
-import {
+import type {
   ActiveProximitySnapshot,
-  buildCollisionProximityOverlay,
   BuiltCollisionProximityOverlay,
   ProximityBodyCoord,
 } from '../three/collisionProximityOverlay';
-import {
-  buildTidalForcesOverlayGroup,
+import type {
   BuiltTidalForcesOverlay,
-  MAX_TIDAL_MOONS,
   TidalForcesLiveSnapshot,
   TidalMoonCoordInput,
 } from '../three/tidalForcesOverlay';
@@ -312,26 +301,14 @@ import {
   pickDefaultTidalFocusPlanet,
   TIDAL_FORCE_LEGEND_ITEMS,
 } from '../data/tidalForces';
-import {
-  buildSunEarthLagrangeOverlay,
-  BuiltSunEarthLagrangeOverlay,
-} from '../three/sunEarthLagrangeOverlay';
+import type { BuiltSunEarthLagrangeOverlay } from '../three/sunEarthLagrangeOverlay';
 import {
   SUN_EARTH_LAGRANGE_POINTS,
   SunEarthLagrangeId,
 } from '../data/sunEarthLagrange';
-import {
-  buildLagrangePathOverlay,
-  BuiltLagrangePathOverlay,
-} from '../three/lagrangePathOverlay';
-import {
-  buildLagrangeThresholdCrossingOverlay,
-  BuiltLagrangeThresholdCrossingOverlay,
-} from '../three/lagrangeThresholdCrossingOverlay';
-import {
-  buildHaloOrbitsOverlay,
-  BuiltHaloOrbitsOverlay,
-} from '../three/haloOrbitsOverlay';
+import type { BuiltLagrangePathOverlay } from '../three/lagrangePathOverlay';
+import type { BuiltLagrangeThresholdCrossingOverlay } from '../three/lagrangeThresholdCrossingOverlay';
+import type { BuiltHaloOrbitsOverlay } from '../three/haloOrbitsOverlay';
 import {
   computeHaloOrbitTelemetry,
   formatHaloPeriodDays,
@@ -395,22 +372,20 @@ import {
   SPECTRAL_CLASS_ORDER,
   SPECTRAL_CLASS_SPECS,
 } from '../three/spectralClassHalo';
-import {
-  buildZodiacConstellationsOverlay,
+import type {
   BuiltZodiacConstellationsOverlay,
-  CONSTELLATION_NAMED_STARS,
-  CONSTELLATION_SKY_RADIUS,
-  ZODIAC_CONSTELLATION_LABELS,
+  ConstellationStarLabelMeta,
+  ZodiacConstellationMeta,
 } from '../three/zodiacConstellations';
+const loadZodiacConstellationsModule = lazyFeature(() => import('../three/zodiacConstellations'));
+const CONSTELLATION_SKY_RADIUS = 330;
 import {
   buildCelestialSphereGridOverlay,
   CELESTIAL_SPHERE_RADIUS,
   CelestialSphereGridOverlay,
 } from '../three/celestialSphereGrid';
-import {
+import type {
   AllVelocityVectorsOverlay,
-  buildAllVelocityVectorsOverlay,
-  MAX_VELOCITY_FIELD_INSTANCES,
   VelocityVectorEntry,
 } from '../three/allVelocityVectorsOverlay';
 import {
@@ -444,10 +419,7 @@ import {
   StarClusterLayerOptions,
   StarClusterNode,
 } from '../data/starClusterCatalog';
-import {
-  buildStarClusterLayer,
-  BuiltStarClusterLayer,
-} from '../three/starClusterLayer';
+import type { BuiltStarClusterLayer } from '../three/starClusterLayer';
 import {
   evaluateLightTravelDelay,
   formatLightTimeCompact,
@@ -459,17 +431,9 @@ import {
   BuiltLightDelayOverlay,
   PlanetLightDelayUpdateInput,
 } from '../three/lightDelayOverlay';
-import {
-  buildPlanetInteriorCutaway,
-  BuiltPlanetInteriorCutaway,
-} from '../three/planetInteriorCutaway';
-import {
-  buildPlanetInteriorCutawayJourney,
-  BuiltPlanetInteriorCutawayJourney,
-  computeInteriorDiveLookTarget,
-  computeJourneyCutawayCameraClipPlanes,
-  computeJourneyCutawayCameraPosition,
-} from '../three/planetInteriorDive';
+import type { BuiltPlanetInteriorCutaway } from '../three/planetInteriorCutaway';
+import type { BuiltPlanetInteriorCutawayJourney } from '../three/planetInteriorDive';
+const loadPlanetInteriorDiveModule = lazyFeature(() => import('../three/planetInteriorDive'));
 import { resolveInteriorTarget } from '../data/planetaryInteriors';
 import {
   CHASE_ATMOSPHERE_CLEARANCE_FACTOR,
@@ -499,12 +463,12 @@ import {
   BuiltXrCraftDirectionArrow,
 } from '../three/xrCraftDirectionArrow';
 import { buildXrComfortFade, BuiltXrComfortFade } from '../three/xrComfortFade';
+import type { BuiltRealSizeShowcase } from '../three/realSizeShowcase';
 import {
-  buildRealSizeShowcase,
-  BuiltRealSizeShowcase,
   computeOrreryIsolationState,
   computeRealSizeCameraFraming,
-} from '../three/realSizeShowcase';
+} from '../data/realSizeHelpers';
+const loadRealSizeShowcaseModule = lazyFeature(() => import('../three/realSizeShowcase'));
 import type { FormattedInfoCard } from '../data/infoCardFormatter';
 import {
   COSMIC_WEB_NODES,
@@ -519,27 +483,40 @@ import {
   MILKY_WAY_SPIRAL_ARMS,
   MILKY_WAY_STRUCTURES,
 } from '../data/galacticCatalog';
-import { getGalaxyInteriorObjects } from '../data/galaxyInteriors';
+import type { GalaxyInteriorObject } from '../data/galaxyInteriors';
+const loadGalaxyInteriorsModule = lazyFeature(() => import('../data/galaxyInteriors'));
 import {
   BeltAsteroidProfile,
   getBeltAsteroidProfile,
 } from '../data/asteroidBeltCatalog';
 import { MILKY_WAY_BLACK_HOLES } from '../data/blackHoles';
 import { VOYAGER_MISSIONS, VoyagerId } from '../data/voyagerMissions';
-import {
-  buildGalacticLayer,
-  BuiltGalacticLayer,
-} from '../three/galacticLayer';
-import {
-  buildVoyagerOverlay,
-  BuiltVoyagerOverlay,
-} from '../three/voyagerOverlay';
-import {
-  buildSolarEjectaOverlay,
-  BuiltSolarEjectaOverlay,
-} from '../three/solarEjectaOverlay';
-import {
-  buildGravityAssistOverlay,
+import type { BuiltGalacticLayer } from '../three/galacticLayer';
+
+const loadGalacticLayerModule = lazyFeature(() => import('../three/galacticLayer'));
+const loadLagrangePathOverlayModule = lazyFeature(() => import('../three/lagrangePathOverlay'));
+const loadGravityWellModule = lazyFeature(() => import('../three/gravityWell'));
+const loadLagrangeContoursModule = lazyFeature(() => import('../three/lagrangeContours'));
+const loadOrbitalResonanceModule = lazyFeature(() => import('../three/orbitalResonanceOverlay'));
+const loadResonanceMapModule = lazyFeature(() => import('../three/resonanceMapOverlay'));
+const loadResonanceChainModule = lazyFeature(() => import('../three/resonanceChainOverlay'));
+const loadCollisionProximityModule = lazyFeature(() => import('../three/collisionProximityOverlay'));
+const loadStarClusterLayerModule = lazyFeature(() => import('../three/starClusterLayer'));
+const loadPlanetInteriorCutawayModule = lazyFeature(() => import('../three/planetInteriorCutaway'));
+const loadVoyagerOverlayModule = lazyFeature(() => import('../three/voyagerOverlay'));
+const loadSolarEjectaOverlayModule = lazyFeature(() => import('../three/solarEjectaOverlay'));
+const loadGravityAssistOverlayModule = lazyFeature(() => import('../three/gravityAssistOverlay'));
+const loadTidalForcesOverlayModule = lazyFeature(() => import('../three/tidalForcesOverlay'));
+const loadAllVelocityVectorsOverlayModule = lazyFeature(() => import('../three/allVelocityVectorsOverlay'));
+const loadSunEarthLagrangeOverlayModule = lazyFeature(() => import('../three/sunEarthLagrangeOverlay'));
+const loadLagrangeThresholdCrossingOverlayModule = lazyFeature(() => import('../three/lagrangeThresholdCrossingOverlay'));
+const loadHaloOrbitsOverlayModule = lazyFeature(() => import('../three/haloOrbitsOverlay'));
+const loadCustomSmallBodiesOverlayModule = lazyFeature(() => import('../three/customSmallBodiesOverlay'));
+const MAX_TIDAL_MOONS = 4;
+const MAX_VELOCITY_FIELD_INSTANCES = 48;
+import type { BuiltVoyagerOverlay } from '../three/voyagerOverlay';
+import type { BuiltSolarEjectaOverlay } from '../three/solarEjectaOverlay';
+import type {
   BuiltGravityAssistOverlay,
   GravityAssistWorldAnchor,
 } from '../three/gravityAssistOverlay';
@@ -559,11 +536,10 @@ import {
   CustomSmallBodyDraft,
   formatCustomDistanceAU,
 } from '../data/customSmallBodies';
-import {
+import { resolveAsteroidAlbedoColor } from '../data/asteroidAlbedo';
+import type {
   BodyObstacleSphere,
-  buildCustomSmallBodiesOverlay,
   BuiltCustomSmallBodiesOverlay,
-  resolveAsteroidAlbedoColor,
 } from '../three/customSmallBodiesOverlay';
 import { applyTriplanarRegolithToMaterial } from '../three/asteroidBeltSystem';
 import {
@@ -2910,39 +2886,78 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const parallaxOverlay: BuiltParallaxOverlay = buildParallaxOverlayGroup(textures);
     scene.add(parallaxOverlay.root);
     let zodiacOverlay: BuiltZodiacConstellationsOverlay | null = null;
+    let zodiacOverlayLoading = false;
     let lastSkyOrientationText = '';
     let celestialSphereOverlay: CelestialSphereGridOverlay | null = null;
     let starClusterLayer: BuiltStarClusterLayer | null = null;
+    let starClusterLayerLoading = false;
+    let gravityWellLoading = false;
+    let lagrangeContoursLoading = false;
+    let orbitalResonanceLoading = false;
+    let resonanceMapLoading = false;
+    let resonanceChainLoading = false;
+    let collisionProximityLoading = false;
+    let voyagerOverlayLoading = false;
+    let solarEjectaOverlayLoading = false;
+    let gravityAssistOverlayLoading = false;
+    const planetInteriorLoadingIds = new Set<string>();
+    let interiorDiveLoading = false;
     let smoothedClusterOpacity = 0;
     let galacticLayer: BuiltGalacticLayer | null = null;
+    let galacticLayerLoading = false;
     let smoothedGalaxyOpacity = 0;
     let lastReportedGalaxyDist = -1;
     let lastGalaxyDistReportTime = 0;
+    const ensureGalacticLayer = () => {
+      if (galacticLayer || galacticLayerLoading || isViewportDisposed) return;
+      galacticLayerLoading = true;
+      void loadGalacticLayerModule.load().then(
+        (mod) => {
+          galacticLayerLoading = false;
+          if (isViewportDisposed || galacticLayer) return;
+          galacticLayer = mod.buildGalacticLayer();
+          scene.add(galacticLayer.root);
+        },
+        () => {
+          galacticLayerLoading = false;
+        }
+      );
+    };
     const lagrangeOverlay: BuiltLagrangeOverlay = buildLagrangeOverlayGroup(textures);
     scene.add(lagrangeOverlay.root);
-    const sunEarthLagrangeOverlay: BuiltSunEarthLagrangeOverlay = buildSunEarthLagrangeOverlay();
-    scene.add(sunEarthLagrangeOverlay.root);
-    const lagrangePathOverlay: BuiltLagrangePathOverlay = buildLagrangePathOverlay(
-      textures.getGlowTexture()
-    );
-    scene.add(lagrangePathOverlay.root);
-    const lagrangeThresholdCrossingOverlay: BuiltLagrangeThresholdCrossingOverlay =
-      buildLagrangeThresholdCrossingOverlay();
-    scene.add(lagrangeThresholdCrossingOverlay.root);
+    let sunEarthLagrangeOverlay: BuiltSunEarthLagrangeOverlay | null = null;
+    let sunEarthLagrangeLoading = false;
+    let lagrangePathOverlay: BuiltLagrangePathOverlay | null = null;
+    let lagrangePathOverlayLoading = false;
+    const ensureLagrangePathOverlay = () => {
+      if (lagrangePathOverlay || lagrangePathOverlayLoading || isViewportDisposed) return;
+      lagrangePathOverlayLoading = true;
+      void loadLagrangePathOverlayModule.load().then(
+        (mod) => {
+          lagrangePathOverlayLoading = false;
+          if (isViewportDisposed || lagrangePathOverlay) return;
+          lagrangePathOverlay = mod.buildLagrangePathOverlay(textures.getGlowTexture());
+          scene.add(lagrangePathOverlay.root);
+        },
+        () => {
+          lagrangePathOverlayLoading = false;
+        }
+      );
+    };
+    let lagrangeThresholdCrossingOverlay: BuiltLagrangeThresholdCrossingOverlay | null = null;
+    let lagrangeThresholdCrossingLoading = false;
     const lagrangeActivePenetrationsScratch: Partial<Record<LagrangeTargetId, number>> = {};
     let latestLagrangeThresholdEntries: LagrangeThresholdEntryEvent[] = [];
-    const haloOrbitsOverlay: BuiltHaloOrbitsOverlay = buildHaloOrbitsOverlay(
-      textures.getGlowTexture()
-    );
-    scene.add(haloOrbitsOverlay.root);
+    let haloOrbitsOverlay: BuiltHaloOrbitsOverlay | null = null;
+    let haloOrbitsLoading = false;
     const hillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup('focused');
     scene.add(hillSphereOverlay.root);
     const hoverHillSphereOverlay: BuiltHillSphereOverlay = buildHillSphereOverlayGroup('hover');
     scene.add(hoverHillSphereOverlay.root);
     const velocityVectorOverlay: BuiltVelocityVectorOverlay = buildVelocityVectorOverlayGroup();
     scene.add(velocityVectorOverlay.root);
-    const allVelocityVectorsOverlay: AllVelocityVectorsOverlay = buildAllVelocityVectorsOverlay();
-    scene.add(allVelocityVectorsOverlay.root);
+    let allVelocityVectorsOverlay: AllVelocityVectorsOverlay | null = null;
+    let allVelocityVectorsLoading = false;
     const allVelEntriesScratch: VelocityVectorEntry[] = Array.from(
       { length: MAX_VELOCITY_FIELD_INSTANCES },
       () => ({
@@ -2969,8 +2984,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       colorHex: string;
     }> = [];
     const _moonTangentLocal = new THREE.Vector3();
-    const tidalForcesOverlay: BuiltTidalForcesOverlay = buildTidalForcesOverlayGroup();
-    scene.add(tidalForcesOverlay.root);
+    let tidalForcesOverlay: BuiltTidalForcesOverlay | null = null;
+    let tidalForcesLoading = false;
     const tidalMoonCoordsScratch: TidalMoonCoordInput[] = [];
     for (let m = 0; m < MAX_TIDAL_MOONS; m++) {
       tidalMoonCoordsScratch.push({
@@ -3042,6 +3057,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let gravityAssistOverlay: BuiltGravityAssistOverlay | null = null;
     let dopplerShiftOverlay: BuiltDopplerShiftOverlay | null = null;
     let customSmallBodiesOverlay: BuiltCustomSmallBodiesOverlay | null = null;
+    let customSmallBodiesLoading = false;
     const dopplerInputsScratch: DopplerBodyFrameInput[] = [];
     let lastDopplerEmitMs = 0;
     let lastDopplerActive = false;
@@ -3223,7 +3239,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       beltNasaShapePivot.visible = false;
       beltNasaShapeLoadedKey = null;
       beltNasaShapeRequestToken++;
-      lagrangeThresholdCrossingOverlay.clear();
+      lagrangeThresholdCrossingOverlay?.clear();
       latestLagrangeThresholdEntries = [];
       lagrangeActivePenetrationsScratch.L1 = 0;
       lagrangeActivePenetrationsScratch.L2 = 0;
@@ -3536,7 +3552,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       };
 
-      if (lagrangePathOverlay.root.visible) {
+      if (lagrangePathOverlay?.root.visible) {
         for (let i = 0; i < lagrangePathOverlay.markerSnapshots.length; i++) {
           const snap = lagrangePathOverlay.markerSnapshots[i];
           if (snap.visible) {
@@ -3544,7 +3560,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
       }
-      if (sunEarthLagrangeOverlay.root.visible) {
+      if (sunEarthLagrangeOverlay?.root.visible) {
         for (let i = 0; i < sunEarthLagrangeOverlay.markers.length; i++) {
           const m = sunEarthLagrangeOverlay.markers[i];
           testCandidate(m.meta.id, m.position, 'sun-earth');
@@ -3907,7 +3923,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ch: number
     ): boolean => {
       if (cw <= 0 || ch <= 0) return false;
-      if (!lagrangePathOverlay.root.visible || !lagrangePathOverlay.ghostSnapshot.active) {
+      if (!lagrangePathOverlay?.root.visible || !lagrangePathOverlay.ghostSnapshot.active) {
         return false;
       }
       const n = lagrangePathOverlay.ghostSnapshot.sampleCount;
@@ -4227,7 +4243,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ) {
         _spacecraftPickCandidates.length = 0;
         nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
-        sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        sunEarthLagrangeOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
         if (_spacecraftPickCandidates.length > 0) {
           _planetDiskOccluders.length = 0;
           let occIdx = 0;
@@ -5750,39 +5766,93 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      if (gravityWellVis && !gravityWellOverlay) {
-        gravityWellOverlay = buildGravityWellOverlay(curSys);
-        systemRoot.add(gravityWellOverlay.root);
+      if (gravityWellVis && !gravityWellOverlay && !gravityWellLoading) {
+        const targetSys = curSys;
+        gravityWellLoading = true;
+        void loadGravityWellModule.load().then(
+          (mod) => {
+            gravityWellLoading = false;
+            if (isViewportDisposed || gravityWellOverlay || propsRef.current.system !== targetSys) return;
+            gravityWellOverlay = mod.buildGravityWellOverlay(targetSys);
+            systemRoot.add(gravityWellOverlay.root);
+          },
+          () => { gravityWellLoading = false; }
+        );
       }
       if (gravityWellOverlay) gravityWellOverlay.root.visible = gravityWellVis;
 
-      if (lagrangeContoursVis && !lagrangeContoursOverlay) {
-        lagrangeContoursOverlay = buildLagrangeContoursOverlay(curSys);
-        systemRoot.add(lagrangeContoursOverlay.root);
+      if (lagrangeContoursVis && !lagrangeContoursOverlay && !lagrangeContoursLoading) {
+        const targetSys = curSys;
+        lagrangeContoursLoading = true;
+        void loadLagrangeContoursModule.load().then(
+          (mod) => {
+            lagrangeContoursLoading = false;
+            if (isViewportDisposed || lagrangeContoursOverlay || propsRef.current.system !== targetSys) return;
+            lagrangeContoursOverlay = mod.buildLagrangeContoursOverlay(targetSys);
+            systemRoot.add(lagrangeContoursOverlay.root);
+          },
+          () => { lagrangeContoursLoading = false; }
+        );
       }
       if (lagrangeContoursOverlay) lagrangeContoursOverlay.root.visible = lagrangeContoursVis;
 
-      if (resonancesVis && !orbitalResonanceOverlay) {
-        orbitalResonanceOverlay = buildOrbitalResonanceOverlay(curSys);
-        systemRoot.add(orbitalResonanceOverlay.root);
+      if (resonancesVis && !orbitalResonanceOverlay && !orbitalResonanceLoading) {
+        const targetSys = curSys;
+        orbitalResonanceLoading = true;
+        void loadOrbitalResonanceModule.load().then(
+          (mod) => {
+            orbitalResonanceLoading = false;
+            if (isViewportDisposed || orbitalResonanceOverlay || propsRef.current.system !== targetSys) return;
+            orbitalResonanceOverlay = mod.buildOrbitalResonanceOverlay(targetSys);
+            systemRoot.add(orbitalResonanceOverlay.root);
+          },
+          () => { orbitalResonanceLoading = false; }
+        );
       }
       if (orbitalResonanceOverlay) orbitalResonanceOverlay.root.visible = resonancesVis;
 
-      if (resonanceMapVis && !resonanceMapOverlay) {
-        resonanceMapOverlay = buildResonanceMapOverlay(curSys);
-        systemRoot.add(resonanceMapOverlay.root);
+      if (resonanceMapVis && !resonanceMapOverlay && !resonanceMapLoading) {
+        const targetSys = curSys;
+        resonanceMapLoading = true;
+        void loadResonanceMapModule.load().then(
+          (mod) => {
+            resonanceMapLoading = false;
+            if (isViewportDisposed || resonanceMapOverlay || propsRef.current.system !== targetSys) return;
+            resonanceMapOverlay = mod.buildResonanceMapOverlay(targetSys);
+            systemRoot.add(resonanceMapOverlay.root);
+          },
+          () => { resonanceMapLoading = false; }
+        );
       }
       if (resonanceMapOverlay) resonanceMapOverlay.root.visible = resonanceMapVis;
 
-      if (resonanceChainsVis && !resonanceChainOverlay) {
-        resonanceChainOverlay = buildResonanceChainOverlay(curSys);
-        systemRoot.add(resonanceChainOverlay.root);
+      if (resonanceChainsVis && !resonanceChainOverlay && !resonanceChainLoading) {
+        const targetSys = curSys;
+        resonanceChainLoading = true;
+        void loadResonanceChainModule.load().then(
+          (mod) => {
+            resonanceChainLoading = false;
+            if (isViewportDisposed || resonanceChainOverlay || propsRef.current.system !== targetSys) return;
+            resonanceChainOverlay = mod.buildResonanceChainOverlay(targetSys);
+            systemRoot.add(resonanceChainOverlay.root);
+          },
+          () => { resonanceChainLoading = false; }
+        );
       }
       if (resonanceChainOverlay) resonanceChainOverlay.root.visible = resonanceChainsVis;
 
-      if (collisionProximityVis && !collisionProximityOverlay) {
-        collisionProximityOverlay = buildCollisionProximityOverlay(curSys);
-        systemRoot.add(collisionProximityOverlay.root);
+      if (collisionProximityVis && !collisionProximityOverlay && !collisionProximityLoading) {
+        const targetSys = curSys;
+        collisionProximityLoading = true;
+        void loadCollisionProximityModule.load().then(
+          (mod) => {
+            collisionProximityLoading = false;
+            if (isViewportDisposed || collisionProximityOverlay || propsRef.current.system !== targetSys) return;
+            collisionProximityOverlay = mod.buildCollisionProximityOverlay(targetSys);
+            systemRoot.add(collisionProximityOverlay.root);
+          },
+          () => { collisionProximityLoading = false; }
+        );
       }
       if (collisionProximityOverlay) {
         collisionProximityOverlay.root.visible = collisionProximityVis;
@@ -5801,22 +5871,34 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         curShowVoyager && curSys.id === 'solar' && !curGalaxyView && !curStarClusterView;
       if (voyagerActive) {
         voyagerEpochDate.setTime(J2000_EPOCH_UTC_MS + simDaysRef.current * 86_400_000);
-        if (!voyagerOverlay) {
-          voyagerOverlay = buildVoyagerOverlay(
-            voyagerEpochDate,
-            curSys.heliosphere.terminationShockScene,
-            curSys.heliosphere.heliopauseScene
+        if (!voyagerOverlay && !voyagerOverlayLoading) {
+          const targetSys = curSys;
+          const initDate = new Date(voyagerEpochDate.getTime());
+          voyagerOverlayLoading = true;
+          void loadVoyagerOverlayModule.load().then(
+            (mod) => {
+              voyagerOverlayLoading = false;
+              if (isViewportDisposed || voyagerOverlay || propsRef.current.system !== targetSys) return;
+              voyagerOverlay = mod.buildVoyagerOverlay(
+                initDate,
+                targetSys.heliosphere.terminationShockScene,
+                targetSys.heliosphere.heliopauseScene
+              );
+              systemRoot.add(voyagerOverlay.root);
+            },
+            () => { voyagerOverlayLoading = false; }
           );
-          systemRoot.add(voyagerOverlay.root);
         }
-        voyagerOverlay.root.visible = true;
-        voyagerOverlay.update({
-          epochDate: voyagerEpochDate,
-          camera,
-          selectedVoyagerId: curSelectedVoyagerId,
-          terminationShockScene: curSys.heliosphere.terminationShockScene,
-          heliopauseScene: curSys.heliosphere.heliopauseScene,
-        });
+        if (voyagerOverlay) {
+          voyagerOverlay.root.visible = true;
+          voyagerOverlay.update({
+            epochDate: voyagerEpochDate,
+            camera,
+            selectedVoyagerId: curSelectedVoyagerId,
+            terminationShockScene: curSys.heliosphere.terminationShockScene,
+            heliopauseScene: curSys.heliosphere.heliopauseScene,
+          });
+        }
       } else if (voyagerOverlay) {
         voyagerOverlay.root.visible = false;
       }
@@ -5825,12 +5907,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const solarEjectaActive =
         curShowSolarEjecta && !curGalaxyView && !curStarClusterView;
       if (solarEjectaActive) {
-        if (!solarEjectaOverlay) {
-          solarEjectaOverlay = buildSolarEjectaOverlay(curSys);
-          systemRoot.add(solarEjectaOverlay.root);
+        if (!solarEjectaOverlay && !solarEjectaOverlayLoading) {
+          const targetSys = curSys;
+          solarEjectaOverlayLoading = true;
+          void loadSolarEjectaOverlayModule.load().then(
+            (mod) => {
+              solarEjectaOverlayLoading = false;
+              if (isViewportDisposed || solarEjectaOverlay || propsRef.current.system !== targetSys) return;
+              solarEjectaOverlay = mod.buildSolarEjectaOverlay(targetSys);
+              systemRoot.add(solarEjectaOverlay.root);
+            },
+            () => { solarEjectaOverlayLoading = false; }
+          );
         }
-        solarEjectaOverlay.root.visible = true;
-        solarEjectaOverlay.update(elapsed, dt, curSunIntensity);
+        if (solarEjectaOverlay) {
+          solarEjectaOverlay.root.visible = true;
+          solarEjectaOverlay.update(elapsed, dt, curSunIntensity);
+        }
       } else if (solarEjectaOverlay) {
         solarEjectaOverlay.root.visible = false;
       }
@@ -6611,45 +6704,58 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       // Update Custom Keplerian Asteroids & Comets Overlay with live planet/moon obstacle spheres
       if (customBodiesActive) {
-        if (!customSmallBodiesOverlay) {
-          customSmallBodiesOverlay = buildCustomSmallBodiesOverlay();
-          systemRoot.add(customSmallBodiesOverlay.root);
+        if (!customSmallBodiesOverlay && !customSmallBodiesLoading) {
+          const targetSys = curSys;
+          customSmallBodiesLoading = true;
+          void loadCustomSmallBodiesOverlayModule.load().then(
+            (mod) => {
+              customSmallBodiesLoading = false;
+              if (isViewportDisposed || customSmallBodiesOverlay || propsRef.current.system !== targetSys) return;
+              customSmallBodiesOverlay = mod.buildCustomSmallBodiesOverlay();
+              systemRoot.add(customSmallBodiesOverlay.root);
+            },
+            () => {
+              customSmallBodiesLoading = false;
+            }
+          );
         }
-        customSmallBodiesOverlay.root.visible = true;
-        if (shouldResetTrails) {
-          customSmallBodiesOverlay.resetTrails();
+        if (customSmallBodiesOverlay) {
+          customSmallBodiesOverlay.root.visible = true;
+          if (shouldResetTrails) {
+            customSmallBodiesOverlay.resetTrails();
+          }
+          const isSelectedCustomFollowed = Boolean(
+            curSelectedCustomBodyId &&
+              !curFocus &&
+              !isXrPresenting &&
+              !curGalaxyView &&
+              !curStarClusterView &&
+              !cameraFlightRef.current.active &&
+              !cameraFlightRef.current.pendingInit
+          );
+          customSmallBodiesOverlay.update({
+            system: curSys,
+            bodies: activeCustomBodies,
+            draftPreview: curCustomBodyDraftPreview ?? null,
+            simDays: simDaysRef.current,
+            dt,
+            elapsedSec: elapsed,
+            selectedBodyId: curSelectedCustomBodyId ?? null,
+            hoveredBodyId: hoveredCustomBodyId,
+            camera: isXrPresenting ? renderer.xr.getCamera() : camera,
+            isXrActive: isXrPresenting,
+            showOrbits: orbitsVis,
+            fadeOrbit: curFadeOrbit,
+            trailFadeStrength: curTrailFadeStrength,
+            trailLengthFraction: curTrailLengthFraction,
+            orbitDepthDecay: curDepthFadeTrails,
+            depthNear: _trailDepthRange.near,
+            depthFar: _trailDepthRange.far,
+            lowDetailMode: isXrPhoneOrSmooth,
+            isSelectedFollowed: isSelectedCustomFollowed,
+            obstacles: smallBodyObstaclesScratch,
+          });
         }
-        const isSelectedCustomFollowed = Boolean(
-          curSelectedCustomBodyId &&
-            !curFocus &&
-            !isXrPresenting &&
-            !curGalaxyView &&
-            !curStarClusterView &&
-            !cameraFlightRef.current.active &&
-            !cameraFlightRef.current.pendingInit
-        );
-        customSmallBodiesOverlay.update({
-          system: curSys,
-          bodies: activeCustomBodies,
-          draftPreview: curCustomBodyDraftPreview ?? null,
-          simDays: simDaysRef.current,
-          dt,
-          elapsedSec: elapsed,
-          selectedBodyId: curSelectedCustomBodyId ?? null,
-          hoveredBodyId: hoveredCustomBodyId,
-          camera: isXrPresenting ? renderer.xr.getCamera() : camera,
-          isXrActive: isXrPresenting,
-          showOrbits: orbitsVis,
-          fadeOrbit: curFadeOrbit,
-          trailFadeStrength: curTrailFadeStrength,
-          trailLengthFraction: curTrailLengthFraction,
-          orbitDepthDecay: curDepthFadeTrails,
-          depthNear: _trailDepthRange.near,
-          depthFar: _trailDepthRange.far,
-          lowDetailMode: isXrPhoneOrSmooth,
-          isSelectedFollowed: isSelectedCustomFollowed,
-          obstacles: smallBodyObstaclesScratch,
-        });
       } else if (customSmallBodiesOverlay) {
         customSmallBodiesOverlay.root.visible = false;
       }
@@ -6708,6 +6814,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       let sunEarthSepAU = 1.0;
       let sunEarthVelocityKmS: number | undefined = undefined;
       if (curShowSunEarthLagrange && curSys.id === 'solar') {
+        if (!sunEarthLagrangeOverlay && !sunEarthLagrangeLoading) {
+          sunEarthLagrangeLoading = true;
+          void loadSunEarthLagrangeOverlayModule.load().then(
+            (mod) => {
+              sunEarthLagrangeLoading = false;
+              if (isViewportDisposed || sunEarthLagrangeOverlay) return;
+              sunEarthLagrangeOverlay = mod.buildSunEarthLagrangeOverlay();
+              scene.add(sunEarthLagrangeOverlay.root);
+            },
+            () => {
+              sunEarthLagrangeLoading = false;
+            }
+          );
+        }
         let earthBuilt: BuiltPlanet | null = null;
         for (let i = 0; i < builtPlanets.length; i++) {
           if (builtPlanets[i].data.id === 'earth') {
@@ -6715,7 +6835,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             break;
           }
         }
-        if (earthBuilt) {
+        if (earthBuilt && sunEarthLagrangeOverlay) {
           sunEarthPlanetData = earthBuilt.data;
           const earthPhaseDays = phaseOffsetDegToDays(
             earthBuilt.data.orbitalPeriodDays,
@@ -6754,10 +6874,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             earthEffectiveDays
           );
           sunEarthLagrangeOverlay.root.visible = sunEarthLagrangeActive;
-        } else {
+        } else if (sunEarthLagrangeOverlay) {
           sunEarthLagrangeOverlay.root.visible = false;
         }
-      } else {
+      } else if (sunEarthLagrangeOverlay) {
         sunEarthLagrangeOverlay.root.visible = false;
       }
 
@@ -6984,8 +7104,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             hasXrTargetPos = true;
           } else {
             hasXrTargetPos = isXrLagrangeCraft
-              ? sunEarthLagrangeOverlay.root.visible &&
-                sunEarthLagrangeOverlay.getSpacecraftPosition(
+              ? Boolean(sunEarthLagrangeOverlay?.root.visible) &&
+                sunEarthLagrangeOverlay!.getSpacecraftPosition(
                   curSelectedNasaSpacecraftId,
                   _xrCraftPosWorld
                 )
@@ -7533,8 +7653,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
           // Lazily construct Galactic & Local Group layer before camera flight so targets resolve immediately
           if (curGalaxyView && !galacticLayer) {
-            galacticLayer = buildGalacticLayer();
-            scene.add(galacticLayer.root);
+            ensureGalacticLayer();
           }
 
           // Resolve pending Galactic / Local Group / Cosmic Web / Galaxy Interior camera flight target
@@ -7887,8 +8006,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             const hasPosition = isLagrangeCraft
               ? curSys.id === 'solar' &&
                 curShowSunEarthLagrange &&
-                sunEarthLagrangeOverlay.root.visible &&
-                sunEarthLagrangeOverlay.getSpacecraftFrameState(
+                Boolean(sunEarthLagrangeOverlay?.root.visible) &&
+                sunEarthLagrangeOverlay!.getSpacecraftFrameState(
                   craftReqId,
                   _nasaCraftHostPos,
                   _nasaCraftRelPos,
@@ -8029,8 +8148,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             const trackedOk = isTrackedLagrangeCraft
               ? curSys.id === 'solar' &&
                 curShowSunEarthLagrange &&
-                sunEarthLagrangeOverlay.root.visible &&
-                sunEarthLagrangeOverlay.getSpacecraftFrameState(
+                Boolean(sunEarthLagrangeOverlay?.root.visible) &&
+                sunEarthLagrangeOverlay!.getSpacecraftFrameState(
                   curSelectedNasaSpacecraftId,
                   _nasaCraftHostPos,
                   _nasaCraftRelPos,
@@ -8609,14 +8728,30 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           diveBuiltPlanet?.data.id === bp.data.id;
         let interior = planetInteriors.get(bp.data.id);
 
-        if (wantsCutaway && !interior) {
-          interior = buildPlanetInteriorCutaway(
-            bp.data,
-            bp.surfaceMesh.material as THREE.MeshStandardMaterial,
-            isSoftwareGl
+        if (wantsCutaway && !interior && !planetInteriorLoadingIds.has(bp.data.id)) {
+          const targetSys = curSys;
+          const targetBp = bp;
+          planetInteriorLoadingIds.add(targetBp.data.id);
+          void loadPlanetInteriorCutawayModule.load().then(
+            (mod) => {
+              planetInteriorLoadingIds.delete(targetBp.data.id);
+              if (
+                isViewportDisposed ||
+                propsRef.current.system !== targetSys ||
+                planetInteriors.has(targetBp.data.id)
+              ) {
+                return;
+              }
+              const built = mod.buildPlanetInteriorCutaway(
+                targetBp.data,
+                targetBp.surfaceMesh.material as THREE.MeshStandardMaterial,
+                isSoftwareGl
+              );
+              targetBp.root.add(built.root);
+              planetInteriors.set(targetBp.data.id, built);
+            },
+            () => { planetInteriorLoadingIds.delete(targetBp.data.id); }
           );
-          bp.root.add(interior.root);
-          planetInteriors.set(bp.data.id, interior);
         }
 
         if (interior) {
@@ -8717,22 +8852,34 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
             activeInteriorDive.dispose();
           }
-          const srcSurfaceMat =
-            resolvedInterior.isMoon && diveBuiltMoon
-              ? (diveBuiltMoon.mesh.material as THREE.MeshStandardMaterial)
-              : (diveBuiltPlanet.surfaceMesh.material as THREE.MeshStandardMaterial);
-          activeInteriorDive = buildPlanetInteriorCutawayJourney(
-            resolvedInterior.profile,
-            diveRadius,
-            isXrSmoothMode,
-            srcSurfaceMat
-          );
-          activeInteriorDiveSmooth = isXrSmoothMode;
-          hasPrevDiveCenter = false;
-          cancelCameraFlight(cameraFlightRef.current);
+          const diveMod = loadPlanetInteriorDiveModule.peek();
+          if (!diveMod) {
+            if (!interiorDiveLoading) {
+              interiorDiveLoading = true;
+              void loadPlanetInteriorDiveModule.load().then(
+                () => { interiorDiveLoading = false; },
+                () => { interiorDiveLoading = false; }
+              );
+            }
+          } else {
+            const srcSurfaceMat =
+              resolvedInterior.isMoon && diveBuiltMoon
+                ? (diveBuiltMoon.mesh.material as THREE.MeshStandardMaterial)
+                : (diveBuiltPlanet.surfaceMesh.material as THREE.MeshStandardMaterial);
+            activeInteriorDive = diveMod.buildPlanetInteriorCutawayJourney(
+              resolvedInterior.profile,
+              diveRadius,
+              isXrSmoothMode,
+              srcSurfaceMat
+            );
+            activeInteriorDiveSmooth = isXrSmoothMode;
+            hasPrevDiveCenter = false;
+            cancelCameraFlight(cameraFlightRef.current);
+          }
         }
 
-        if (activeInteriorDive) {
+        const diveModActive = loadPlanetInteriorDiveModule.peek();
+        if (activeInteriorDive && diveModActive) {
           if (isXrPresenting && xrRig.parent !== activeInteriorDive.scene) {
             activeInteriorDive.scene.add(xrRig);
           } else if (!isXrPresenting && xrRig.parent === activeInteriorDive.scene) {
@@ -8772,7 +8919,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           lastInteriorDiveBodyId = diveBodyId;
 
           if (activeLayer) {
-            computeJourneyCutawayCameraPosition({
+            diveModActive.computeJourneyCutawayCameraPosition({
               planetCenter: _diveCenter,
               planetRadiusScene: diveRadius,
               activeLayerIndex: clampedStep,
@@ -8780,7 +8927,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               viewDir: _diveViewDir,
               out: _diveCamGoal,
             });
-            computeInteriorDiveLookTarget(_diveCenter, _diveLookGoal);
+            diveModActive.computeInteriorDiveLookTarget(_diveCenter, _diveLookGoal);
 
             if (isXrPresenting) {
               if (hasPrevDiveCenter) {
@@ -8805,7 +8952,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }, 0.30);
               }
             } else {
-              const clipPlanes = computeJourneyCutawayCameraClipPlanes(diveRadius);
+              const clipPlanes = diveModActive.computeJourneyCutawayCameraClipPlanes(diveRadius);
               if (
                 Math.abs(camera.near - clipPlanes.near) > 1e-5 ||
                 Math.abs(camera.far - clipPlanes.far) > 0.5
@@ -8984,87 +9131,98 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const enterRealSize = (craftId: NasaSpacecraftId) => {
           const asset = NASA_SPACECRAFT_ASSETS[craftId];
           if (!asset) return;
-          if (!isXrPresenting && !hasSavedPreRealSizeCam) {
-            savedPreRealSizeCamPos.copy(camera.position);
-            savedPreRealSizeCamQuat.copy(camera.quaternion);
-            savedPreRealSizeTarget.copy(controls.target);
-            savedPreRealSizeNear = camera.near;
-            savedPreRealSizeFar = camera.far;
-            savedPreRealSizeFov = camera.fov;
-            savedPreRealSizeMinDist = controls.minDistance;
-            savedPreRealSizeMaxDist = controls.maxDistance;
-            savedPreRealSizeMaxPolar = controls.maxPolarAngle;
-            savedPreRealSizeEnablePan = controls.enablePan;
-            hasSavedPreRealSizeCam = true;
-          }
-          if (isXrPresenting && !hasSavedPreRealSizeXr) {
-            savedPreRealSizeXrPos.copy(xrRig.position);
-            savedPreRealSizeXrRot.copy(xrRig.rotation);
-            savedPreRealSizeXrScale.copy(xrRig.scale);
-            hasSavedPreRealSizeXr = true;
-          }
-          teardownRealSize();
-          realSizeUserOrbited = false;
-
-          const showcase = buildRealSizeShowcase(asset, {
-            smoothMode: isXrSmoothMode,
-            environment: scene.environment,
-            onBoundsUpdated: () => {
+          void loadRealSizeShowcaseModule.load().then(
+            (mod) => {
               if (
-                activeRealSizeShowcase === showcase &&
-                !renderer.xr.isPresenting &&
-                !realSizeUserOrbited
+                isViewportDisposed ||
+                propsRef.current.realSizeSpacecraftId !== craftId
               ) {
+                return;
+              }
+              if (!isXrPresenting && !hasSavedPreRealSizeCam) {
+                savedPreRealSizeCamPos.copy(camera.position);
+                savedPreRealSizeCamQuat.copy(camera.quaternion);
+                savedPreRealSizeTarget.copy(controls.target);
+                savedPreRealSizeNear = camera.near;
+                savedPreRealSizeFar = camera.far;
+                savedPreRealSizeFov = camera.fov;
+                savedPreRealSizeMinDist = controls.minDistance;
+                savedPreRealSizeMaxDist = controls.maxDistance;
+                savedPreRealSizeMaxPolar = controls.maxPolarAngle;
+                savedPreRealSizeEnablePan = controls.enablePan;
+                hasSavedPreRealSizeCam = true;
+              }
+              if (isXrPresenting && !hasSavedPreRealSizeXr) {
+                savedPreRealSizeXrPos.copy(xrRig.position);
+                savedPreRealSizeXrRot.copy(xrRig.rotation);
+                savedPreRealSizeXrScale.copy(xrRig.scale);
+                hasSavedPreRealSizeXr = true;
+              }
+              teardownRealSize();
+              realSizeUserOrbited = false;
+
+              const showcase = mod.buildRealSizeShowcase(asset, {
+                smoothMode: isXrSmoothMode,
+                environment: scene.environment,
+                onBoundsUpdated: () => {
+                  if (
+                    activeRealSizeShowcase === showcase &&
+                    !renderer.xr.isPresenting &&
+                    !realSizeUserOrbited
+                  ) {
+                    applyRealSizeDesktopFraming(showcase);
+                  }
+                },
+              });
+              activeRealSizeShowcase = showcase;
+              activeRealSizeCraftId = craftId;
+              activeRealSizeInXr = isXrPresenting;
+
+              if (isXrPresenting) {
+                // Move xrRig into the isolated showcase scene at true 1:1 physical meters
+                showcase.scene.add(xrRig);
+                xrRig.scale.set(1, 1, 1);
+                xrRig.position.set(0, 0, 0);
+                xrRig.rotation.set(0, 0, 0);
+                showcase.setArPassthrough(activeXrMode === 'ar');
+                showcase.setBannerVisible(true);
+
+                _rsForward.set(_xrHeadFwdRig.x, 0, _xrHeadFwdRig.z);
+                if (_rsForward.lengthSq() < 1e-4) _rsForward.set(0, 0, -1);
+                else _rsForward.normalize();
+
+                const craftBox = showcase.getCraftBoundingBox(_rsBoxScratch);
+                craftBox.getSize(_rsSizeScratch);
+                const halfDepth = Math.max(0.5, _rsSizeScratch.z * 0.5);
+
+                if (activeXrMode === 'ar' && arReticle.root.visible) {
+                  // Place directly on the real-world AR hit-test floor surface
+                  _rsHitPos.setFromMatrixPosition(arReticle.root.matrix);
+                  showcase.root.position.set(_rsHitPos.x, _rsHitPos.y, _rsHitPos.z);
+                } else {
+                  // AR fallback: clear of craft depth at floor level; VR: comfortable standing distance outside craft
+                  const standDist =
+                    activeXrMode === 'ar'
+                      ? THREE.MathUtils.clamp(halfDepth + 1.4, 2.0, 12.0)
+                      : THREE.MathUtils.clamp(halfDepth + 1.8, 2.4, 14.0);
+                  showcase.root.position.set(
+                    _xrHeadPosRig.x + _rsForward.x * standDist,
+                    0,
+                    _xrHeadPosRig.z + _rsForward.z * standDist
+                  );
+                }
+                showcase.root.lookAt(_xrHeadPosRig.x, showcase.root.position.y, _xrHeadPosRig.z);
+              } else {
+                showcase.setArPassthrough(false);
+                // Desktop/phone uses the crisp HTML top-center banner; keep 3D banner hidden so it doesn't clutter framing
+                showcase.setBannerVisible(false);
+                showcase.root.position.set(0, 0, 0);
+                cancelCameraFlight(cameraFlightRef.current);
                 applyRealSizeDesktopFraming(showcase);
               }
             },
-          });
-          activeRealSizeShowcase = showcase;
-          activeRealSizeCraftId = craftId;
-          activeRealSizeInXr = isXrPresenting;
-
-          if (isXrPresenting) {
-            // Move xrRig into the isolated showcase scene at true 1:1 physical meters
-            showcase.scene.add(xrRig);
-            xrRig.scale.set(1, 1, 1);
-            xrRig.position.set(0, 0, 0);
-            xrRig.rotation.set(0, 0, 0);
-            showcase.setArPassthrough(activeXrMode === 'ar');
-            showcase.setBannerVisible(true);
-
-            _rsForward.set(_xrHeadFwdRig.x, 0, _xrHeadFwdRig.z);
-            if (_rsForward.lengthSq() < 1e-4) _rsForward.set(0, 0, -1);
-            else _rsForward.normalize();
-
-            const craftBox = showcase.getCraftBoundingBox(_rsBoxScratch);
-            craftBox.getSize(_rsSizeScratch);
-            const halfDepth = Math.max(0.5, _rsSizeScratch.z * 0.5);
-
-            if (activeXrMode === 'ar' && arReticle.root.visible) {
-              // Place directly on the real-world AR hit-test floor surface
-              _rsHitPos.setFromMatrixPosition(arReticle.root.matrix);
-              showcase.root.position.set(_rsHitPos.x, _rsHitPos.y, _rsHitPos.z);
-            } else {
-              // AR fallback: clear of craft depth at floor level; VR: comfortable standing distance outside craft
-              const standDist =
-                activeXrMode === 'ar'
-                  ? THREE.MathUtils.clamp(halfDepth + 1.4, 2.0, 12.0)
-                  : THREE.MathUtils.clamp(halfDepth + 1.8, 2.4, 14.0);
-              showcase.root.position.set(
-                _xrHeadPosRig.x + _rsForward.x * standDist,
-                0,
-                _xrHeadPosRig.z + _rsForward.z * standDist
-              );
-            }
-            showcase.root.lookAt(_xrHeadPosRig.x, showcase.root.position.y, _xrHeadPosRig.z);
-          } else {
-            showcase.setArPassthrough(false);
-            // Desktop/phone uses the crisp HTML top-center banner; keep 3D banner hidden so it doesn't clutter framing
-            showcase.setBannerVisible(false);
-            showcase.root.position.set(0, 0, 0);
-            cancelCameraFlight(cameraFlightRef.current);
-            applyRealSizeDesktopFraming(showcase);
-          }
+            () => {}
+          );
         };
 
         if (curRealSizeCraftId) {
@@ -9104,44 +9262,55 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         !curStarClusterView &&
         !curParallaxView;
       if (gravityAssistActive) {
-        if (!gravityAssistOverlay) {
-          gravityAssistOverlay = buildGravityAssistOverlay(curSys);
-          systemRoot.add(gravityAssistOverlay.root);
+        if (!gravityAssistOverlay && !gravityAssistOverlayLoading) {
+          const targetSys = curSys;
+          gravityAssistOverlayLoading = true;
+          void loadGravityAssistOverlayModule.load().then(
+            (mod) => {
+              gravityAssistOverlayLoading = false;
+              if (isViewportDisposed || gravityAssistOverlay || propsRef.current.system !== targetSys) return;
+              gravityAssistOverlay = mod.buildGravityAssistOverlay(targetSys);
+              systemRoot.add(gravityAssistOverlay.root);
+            },
+            () => { gravityAssistOverlayLoading = false; }
+          );
         }
-        gravityAssistOverlay.root.visible = true;
-        for (let i = 0; i < builtPlanets.length; i++) {
-          const bp = builtPlanets[i];
-          const pid = bp.data.id;
-          let posVec = gravityAssistPosMap.get(pid);
-          if (!posVec) {
-            posVec = new THREE.Vector3();
-            gravityAssistPosMap.set(pid, posVec);
-          }
-          posVec.copy(bp.root.position);
+        if (gravityAssistOverlay) {
+          gravityAssistOverlay.root.visible = true;
+          for (let i = 0; i < builtPlanets.length; i++) {
+            const bp = builtPlanets[i];
+            const pid = bp.data.id;
+            let posVec = gravityAssistPosMap.get(pid);
+            if (!posVec) {
+              posVec = new THREE.Vector3();
+              gravityAssistPosMap.set(pid, posVec);
+            }
+            posVec.copy(bp.root.position);
 
-          let velVec = gravityAssistVelMap.get(pid);
-          if (!velVec) {
-            velVec = new THREE.Vector3();
-            gravityAssistVelMap.set(pid, velVec);
+            let velVec = gravityAssistVelMap.get(pid);
+            if (!velVec) {
+              velVec = new THREE.Vector3();
+              gravityAssistVelMap.set(pid, velVec);
+            }
+            const prev = prevPlanetPos.get(pid);
+            if (prev) {
+              velVec.subVectors(bp.root.position, prev);
+            }
+            if (velVec.lengthSq() < 1e-10) {
+              // Prograde fallback tangent perpendicular to radial position in XZ plane
+              velVec.set(-bp.root.position.z, 0, bp.root.position.x);
+            }
           }
-          const prev = prevPlanetPos.get(pid);
-          if (prev) {
-            velVec.subVectors(bp.root.position, prev);
-          }
-          if (velVec.lengthSq() < 1e-10) {
-            // Prograde fallback tangent perpendicular to radial position in XZ plane
-            velVec.set(-bp.root.position.z, 0, bp.root.position.x);
-          }
+          latestGravityAssistAnchors = gravityAssistOverlay.update({
+            system: curSys,
+            focusedBodyId: curFocus,
+            selectedPathId: selectedGravityAssistPathIdRef.current,
+            planetPositions: gravityAssistPosMap,
+            planetVelocities: gravityAssistVelMap,
+            elapsedSec: elapsed,
+            closeUpFade: flatGuideCloseUpFade,
+          });
         }
-        latestGravityAssistAnchors = gravityAssistOverlay.update({
-          system: curSys,
-          focusedBodyId: curFocus,
-          selectedPathId: selectedGravityAssistPathIdRef.current,
-          planetPositions: gravityAssistPosMap,
-          planetVelocities: gravityAssistVelMap,
-          elapsedSec: elapsed,
-          closeUpFade: flatGuideCloseUpFade,
-        });
       } else {
         if (gravityAssistOverlay) gravityAssistOverlay.root.visible = false;
         latestGravityAssistAnchors = [];
@@ -9525,8 +9694,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       let lagrangePathMuPhys = 3e-6;
       let lagrangePathRScene = 0;
       let lagrangePathDepNorm = 0.032;
-      lagrangePathOverlay.root.visible = curShowLagrangePath && lagrangePathPlanet !== null;
-      if (curShowLagrangePath && lagrangePathPlanet) {
+      if (curShowLagrangePath && lagrangePathPlanet !== null) {
+        ensureLagrangePathOverlay();
+      }
+      if (lagrangePathOverlay) {
+        lagrangePathOverlay.root.visible = curShowLagrangePath && lagrangePathPlanet !== null;
+      }
+      if (curShowLagrangePath && lagrangePathPlanet && lagrangePathOverlay) {
         const lpPhaseDays = phaseOffsetDegToDays(
           lagrangePathPlanet.orbitalPeriodDays,
           orbitPhaseOffsetsRef.current[lagrangePathPlanet.id] ?? 0
@@ -9808,7 +9982,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
           const curLagrangeGlowIntensity =
             propsRef.current.displaySettings.lagrangeCrossingGlowIntensity;
-          lagrangeThresholdCrossingOverlay.update({
+          if (!lagrangeThresholdCrossingOverlay && !lagrangeThresholdCrossingLoading && latestLagrangeThresholdEntries.length > 0) {
+            lagrangeThresholdCrossingLoading = true;
+            void loadLagrangeThresholdCrossingOverlayModule.load().then(
+              (mod) => {
+                lagrangeThresholdCrossingLoading = false;
+                if (isViewportDisposed || lagrangeThresholdCrossingOverlay) return;
+                lagrangeThresholdCrossingOverlay = mod.buildLagrangeThresholdCrossingOverlay();
+                scene.add(lagrangeThresholdCrossingOverlay.root);
+              },
+              () => {
+                lagrangeThresholdCrossingLoading = false;
+              }
+            );
+          }
+          lagrangeThresholdCrossingOverlay?.update({
             entries: latestLagrangeThresholdEntries,
             rScene: lagrangePathRScene,
             separationAU: lagrangePathSepAU,
@@ -9818,14 +10006,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             glowIntensity: curLagrangeGlowIntensity,
           });
         } else {
-          lagrangePathOverlay.root.visible = false;
+          if (lagrangePathOverlay) {
+            lagrangePathOverlay.root.visible = false;
+          }
           latestLagrangeThresholdEntries = [];
           lagrangeActivePenetrationsScratch.L1 = 0;
           lagrangeActivePenetrationsScratch.L2 = 0;
           lagrangeActivePenetrationsScratch.L3 = 0;
           lagrangeActivePenetrationsScratch.L4 = 0;
           lagrangeActivePenetrationsScratch.L5 = 0;
-          lagrangeThresholdCrossingOverlay.update({
+          lagrangeThresholdCrossingOverlay?.update({
             entries: latestLagrangeThresholdEntries,
             rScene: 1,
             separationAU: 1,
@@ -9842,7 +10032,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         lagrangeActivePenetrationsScratch.L3 = 0;
         lagrangeActivePenetrationsScratch.L4 = 0;
         lagrangeActivePenetrationsScratch.L5 = 0;
-        lagrangeThresholdCrossingOverlay.update({
+        lagrangeThresholdCrossingOverlay?.update({
           entries: latestLagrangeThresholdEntries,
           rScene: 1,
           separationAU: 1,
@@ -9861,49 +10051,65 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const haloTargetPlanet = curShowHaloOrbits
         ? haloOverridePlanet ?? pickLagrangePathTargetPlanet(curSys, curFocus)
         : null;
-      haloOrbitsOverlay.root.visible = curShowHaloOrbits && haloTargetPlanet !== null;
-      if (curShowHaloOrbits && haloTargetPlanet) {
-        const hpPhaseDays = phaseOffsetDegToDays(
-          haloTargetPlanet.orbitalPeriodDays,
-          orbitPhaseOffsetsRef.current[haloTargetPlanet.id] ?? 0
+      if (curShowHaloOrbits && haloTargetPlanet && !haloOrbitsOverlay && !haloOrbitsLoading) {
+        haloOrbitsLoading = true;
+        void loadHaloOrbitsOverlayModule.load().then(
+          (mod) => {
+            haloOrbitsLoading = false;
+            if (isViewportDisposed || haloOrbitsOverlay) return;
+            haloOrbitsOverlay = mod.buildHaloOrbitsOverlay(textures.getGlowTexture());
+            scene.add(haloOrbitsOverlay.root);
+          },
+          () => {
+            haloOrbitsLoading = false;
+          }
         );
-        const hpEffectiveDays =
-          curLightTravelDelay && liveTelemetry[haloTargetPlanet.id]?.lightDelay
-            ? liveTelemetry[haloTargetPlanet.id].lightDelay!.retardedSimDays
-            : simDays + hpPhaseDays;
-        const hpState = computeKeplerianState(
-          haloTargetPlanet,
-          hpEffectiveDays,
-          curSys.starMassSolar
-        );
-        const hpAhead = computeKeplerianState(
-          haloTargetPlanet,
-          hpEffectiveDays + Math.max(0.01, haloTargetPlanet.orbitalPeriodDays) * 0.001,
-          curSys.starMassSolar
-        );
-        const rSceneHP = Math.hypot(hpState.x, hpState.y, hpState.z);
-        if (rSceneHP > 0.25) {
-          const starMassEarthHP = Math.max(1, curSys.starMassSolar * 332946.0487);
-          const muPhysHP = haloTargetPlanet.massEarth / (starMassEarthHP + haloTargetPlanet.massEarth);
-          const hillOffsetHP = computeVisualHillRadius(
-            haloTargetPlanet,
-            curSys.starMassSolar,
-            rSceneHP,
-            starVisR
+      }
+      if (haloOrbitsOverlay) {
+        haloOrbitsOverlay.root.visible = curShowHaloOrbits && haloTargetPlanet !== null;
+        if (curShowHaloOrbits && haloTargetPlanet) {
+          const hpPhaseDays = phaseOffsetDegToDays(
+            haloTargetPlanet.orbitalPeriodDays,
+            orbitPhaseOffsetsRef.current[haloTargetPlanet.id] ?? 0
           );
-          haloOrbitsOverlay.update({
-            configKey: `${curSys.id}:${haloTargetPlanet.id}`,
-            muPhys: muPhysHP,
-            visualHillRatio: hillOffsetHP / rSceneHP,
-            planetPos: hpState,
-            planetAheadPos: hpAhead,
-            pointFilter: haloPointFilterRef.current,
-            familyBranch: haloFamilyBranchRef.current,
-            elapsedSec: elapsed,
-            reducedMotion: Boolean(prefersReducedMotion),
-          });
-        } else {
-          haloOrbitsOverlay.root.visible = false;
+          const hpEffectiveDays =
+            curLightTravelDelay && liveTelemetry[haloTargetPlanet.id]?.lightDelay
+              ? liveTelemetry[haloTargetPlanet.id].lightDelay!.retardedSimDays
+              : simDays + hpPhaseDays;
+          const hpState = computeKeplerianState(
+            haloTargetPlanet,
+            hpEffectiveDays,
+            curSys.starMassSolar
+          );
+          const hpAhead = computeKeplerianState(
+            haloTargetPlanet,
+            hpEffectiveDays + Math.max(0.01, haloTargetPlanet.orbitalPeriodDays) * 0.001,
+            curSys.starMassSolar
+          );
+          const rSceneHP = Math.hypot(hpState.x, hpState.y, hpState.z);
+          if (rSceneHP > 0.25) {
+            const starMassEarthHP = Math.max(1, curSys.starMassSolar * 332946.0487);
+            const muPhysHP = haloTargetPlanet.massEarth / (starMassEarthHP + haloTargetPlanet.massEarth);
+            const hillOffsetHP = computeVisualHillRadius(
+              haloTargetPlanet,
+              curSys.starMassSolar,
+              rSceneHP,
+              starVisR
+            );
+            haloOrbitsOverlay.update({
+              configKey: `${curSys.id}:${haloTargetPlanet.id}`,
+              muPhys: muPhysHP,
+              visualHillRatio: hillOffsetHP / rSceneHP,
+              planetPos: hpState,
+              planetAheadPos: hpAhead,
+              pointFilter: haloPointFilterRef.current,
+              familyBranch: haloFamilyBranchRef.current,
+              elapsedSec: elapsed,
+              reducedMotion: Boolean(prefersReducedMotion),
+            });
+          } else {
+            haloOrbitsOverlay.root.visible = false;
+          }
         }
       }
 
@@ -10224,9 +10430,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      if (constellationsVis && !zodiacOverlay) {
-        zodiacOverlay = buildZodiacConstellationsOverlay();
-        scene.add(zodiacOverlay.root);
+      if (constellationsVis && !zodiacOverlay && !zodiacOverlayLoading) {
+        zodiacOverlayLoading = true;
+        void loadZodiacConstellationsModule.load().then(
+          (mod) => {
+            zodiacOverlayLoading = false;
+            if (isViewportDisposed || zodiacOverlay) return;
+            zodiacOverlay = mod.buildZodiacConstellationsOverlay();
+            scene.add(zodiacOverlay.root);
+          },
+          () => {
+            zodiacOverlayLoading = false;
+          }
+        );
       }
       if (zodiacOverlay) {
         zodiacOverlay.root.visible = constellationsVis;
@@ -10247,9 +10463,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Lazily construct & smoothly fade Star Cluster View navigational background layer
-      if (curStarClusterView && !starClusterLayer) {
-        starClusterLayer = buildStarClusterLayer(curSys.id);
-        scene.add(starClusterLayer.root);
+      if (curStarClusterView && !starClusterLayer && !starClusterLayerLoading) {
+        const targetSysId = curSys.id;
+        starClusterLayerLoading = true;
+        void loadStarClusterLayerModule.load().then(
+          (mod) => {
+            starClusterLayerLoading = false;
+            if (isViewportDisposed || starClusterLayer) return;
+            starClusterLayer = mod.buildStarClusterLayer(targetSysId);
+            scene.add(starClusterLayer.root);
+          },
+          () => { starClusterLayerLoading = false; }
+        );
       }
       smoothedClusterOpacity = THREE.MathUtils.damp(
         smoothedClusterOpacity,
@@ -10258,8 +10483,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         Math.max(0.001, dt)
       );
       if (curGalaxyView && !galacticLayer) {
-        galacticLayer = buildGalacticLayer();
-        scene.add(galacticLayer.root);
+        ensureGalacticLayer();
       }
       smoothedGalaxyOpacity = THREE.MathUtils.damp(
         smoothedGalaxyOpacity,
@@ -10968,7 +11192,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
 
-        allVelocityVectorsOverlay.update(
+        if (!allVelocityVectorsOverlay && !allVelocityVectorsLoading) {
+          allVelocityVectorsLoading = true;
+          void loadAllVelocityVectorsOverlayModule.load().then(
+            (mod) => {
+              allVelocityVectorsLoading = false;
+              if (isViewportDisposed || allVelocityVectorsOverlay) return;
+              allVelocityVectorsOverlay = mod.buildAllVelocityVectorsOverlay();
+              scene.add(allVelocityVectorsOverlay.root);
+            },
+            () => {
+              allVelocityVectorsLoading = false;
+            }
+          );
+        }
+        allVelocityVectorsOverlay?.update(
           true,
           allVelEntriesScratch,
           entryCount,
@@ -10977,7 +11215,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           vectorReducedMotion
         );
       } else {
-        allVelocityVectorsOverlay.update(
+        allVelocityVectorsOverlay?.update(
           false,
           allVelEntriesScratch,
           0,
@@ -10989,6 +11227,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       // Update Real-Time 3D Tidal Force Vector Overlay (Primary Star + Nearby Moons)
       if (curShowTidalForces && focusedPlanet) {
+        if (!tidalForcesOverlay && !tidalForcesLoading) {
+          tidalForcesLoading = true;
+          void loadTidalForcesOverlayModule.load().then(
+            (mod) => {
+              tidalForcesLoading = false;
+              if (isViewportDisposed || tidalForcesOverlay) return;
+              tidalForcesOverlay = mod.buildTidalForcesOverlayGroup();
+              scene.add(tidalForcesOverlay.root);
+            },
+            () => {
+              tidalForcesLoading = false;
+            }
+          );
+        }
         const fpPos = focusedPlanet.root.position;
         const fpTele = liveTelemetry[focusedPlanet.data.id];
         const fpDistAU = fpTele ? fpTele.distanceAU : focusedPlanet.data.semiMajorAxisAU;
@@ -11007,7 +11259,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             moonCoordCount++;
           }
         }
-        tidalForcesOverlay.update({
+        tidalForcesOverlay?.update({
           visible: true,
           planet: focusedPlanet.data,
           starName: curSys.star.name,
@@ -11023,7 +11275,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           reducedMotion: vectorReducedMotion,
         });
       } else {
-        tidalForcesOverlay.update({
+        tidalForcesOverlay?.update({
           visible: false,
           planet: null,
           starName: curSys.star.name,
@@ -11069,7 +11321,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ) {
         _spacecraftPickCandidates.length = 0;
         nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
-        sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        sunEarthLagrangeOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
         const targetCandidate = _spacecraftPickCandidates.find(
           (c) => c.id === curSelectedNasaSpacecraftId
         );
@@ -11580,8 +11832,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           [24, -24]
         );
       }
-      for (let k = 0; k < sunEarthLagrangeOverlay.markers.length; k++) {
-        const m = sunEarthLagrangeOverlay.markers[k];
+      for (let k = 0; k < (sunEarthLagrangeOverlay?.markers.length ?? 0); k++) {
+        const m = sunEarthLagrangeOverlay!.markers[k];
         const sEl = sunEarthLagrangeLabelRefs.current[m.meta.id];
         if (!sEl) continue;
         if (!sunEarthLagrangeActive || !hudLabelsAllowed || !solarSystemLabelsActive) {
@@ -11704,7 +11956,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // Kepler, Juno, Cassini, DSCOVR, JWST, Roman) whenever their model is >= ~6 px on screen.
       _spacecraftPickCandidates.length = 0;
       nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
-      sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+      sunEarthLagrangeOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
       const projectedNasaCraftIds: NasaSpacecraftId[] = [
         ...NASA_ORBITING_FLEET_IDS,
         ...NASA_LAGRANGE_SPACECRAFT_IDS,
@@ -11722,6 +11974,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (isLagrangeCraft) {
           if (
             !sunEarthLagrangeActive ||
+            !sunEarthLagrangeOverlay ||
             !sunEarthLagrangeOverlay.getSpacecraftPosition(craftId, _nasaCraftPickVec)
           ) {
             el.style.opacity = '0';
@@ -12105,8 +12358,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (lpTooltipEl) {
         const hoveredLp = hoveredLagrangeRef.current;
         const anyLagrangeVisible =
-          lagrangePathOverlay.root.visible ||
-          sunEarthLagrangeOverlay.root.visible ||
+          Boolean(lagrangePathOverlay?.root.visible) ||
+          Boolean(sunEarthLagrangeOverlay?.root.visible) ||
           lagrangeOverlay.root.visible;
 
         let tooltipPlanet: CelestialBodyData | null = null;
@@ -12256,7 +12509,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (
           hoveredGp &&
           curShowLagrangePath &&
-          lagrangePathOverlay.root.visible &&
+          lagrangePathOverlay?.root.visible &&
           lagrangePathPlanet &&
           activeGhostTarget
         ) {
@@ -12436,7 +12689,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               txtEl.textContent = formatVelocityKmS(meta.velocityKmS);
               txtEl.style.color = meta.colorHex;
             }
-            const tip = allVelocityVectorsOverlay.tipPositions[meta.entryIdx];
+            const tip = allVelocityVectorsOverlay?.tipPositions[meta.entryIdx];
+            if (!tip) continue;
             _projVec.set(tip.x, tip.y + 0.25, tip.z).project(camera);
             if (_projVec.z <= 1 && _projVec.z >= -1) {
               const sx = ((_projVec.x + 1) / 2) * cw;
@@ -12465,7 +12719,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      const tidalSnap = tidalForcesOverlay.snapshot;
+      const tidalSnap = tidalForcesOverlay?.snapshot ?? {
+        active: false,
+        formattedStarAccel: '',
+        starTipX: 0,
+        starTipY: 0,
+        starTipZ: 0,
+        moons: [],
+      };
       const tidalStarEl = tidalStarLabelRef.current;
       if (tidalStarEl) {
         if (tidalSnap.active && orreryLabelsVis) {
@@ -12538,13 +12799,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      const ghostThrustSnap = lagrangePathOverlay.thrustVectorSnapshot;
+      const ghostThrustSnap = lagrangePathOverlay?.thrustVectorSnapshot;
       const ghostThrustEl = ghostThrustLabelRef.current;
       if (ghostThrustEl) {
         if (
           curShowLagrangePath &&
-          lagrangePathOverlay.root.visible &&
-          ghostThrustSnap.active &&
+          lagrangePathOverlay?.root.visible &&
+          ghostThrustSnap?.active &&
           orreryLabelsVis
         ) {
           if (ghostThrustTextRef.current) {
@@ -12586,13 +12847,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         }
       }
 
-      const ghostAssistSnap = lagrangePathOverlay.gravityAssistSnapshot;
+      const ghostAssistSnap = lagrangePathOverlay?.gravityAssistSnapshot;
       const ghostFlybyEl = ghostFlybyLabelRef.current;
       if (ghostFlybyEl) {
         if (
           curShowLagrangePath &&
-          lagrangePathOverlay.root.visible &&
-          ghostAssistSnap.active &&
+          lagrangePathOverlay?.root.visible &&
+          ghostAssistSnap?.active &&
           orreryLabelsVis
         ) {
           if (ghostFlybyTextRef.current) {
@@ -12632,18 +12893,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Projected floating 3D callouts over bodies currently inside the ghost path's buffer zone
-      const ghostProxSnap = lagrangePathOverlay.proximitySnapshot;
+      const ghostProxSnap = lagrangePathOverlay?.proximitySnapshot;
       const ghostProxSlots = ghostProxLabelRefs.current;
       const ghostProxTexts = ghostProxTextRefs.current;
-      const showGhostProxLabels =
+      const showGhostProxLabels = Boolean(
         curShowLagrangePath &&
-        lagrangePathOverlay.root.visible &&
-        ghostProxSnap.active &&
-        orreryLabelsVis;
+        lagrangePathOverlay?.root.visible &&
+        ghostProxSnap?.active &&
+        orreryLabelsVis
+      );
       for (let i = 0; i < ghostProxSlots.length; i++) {
         const el = ghostProxSlots[i];
         if (!el) continue;
-        if (!showGhostProxLabels || i >= ghostProxSnap.alerts.length) {
+        if (!showGhostProxLabels || !ghostProxSnap || i >= ghostProxSnap.alerts.length) {
           el.style.opacity = '0';
           continue;
         }
@@ -12688,9 +12950,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Projected 3D labels over active L1 / L2 / L3 Halo Orbit centers
-      const showHaloLabelsNow = curShowHaloOrbits && haloOrbitsOverlay.root.visible && orreryLabelsVis;
-      for (let hi = 0; hi < haloOrbitsOverlay.anchorSnapshots.length; hi++) {
-        const snap = haloOrbitsOverlay.anchorSnapshots[hi];
+      const showHaloLabelsNow =
+        curShowHaloOrbits && Boolean(haloOrbitsOverlay?.root.visible) && orreryLabelsVis;
+      for (let hi = 0; hi < (haloOrbitsOverlay?.anchorSnapshots.length ?? 0); hi++) {
+        const snap = haloOrbitsOverlay!.anchorSnapshots[hi];
         const hEl = haloLabelRefs.current[snap.pointId];
         if (!hEl) continue;
         if (!showHaloLabelsNow || !snap.visible) {
@@ -13988,14 +14251,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           } else {
             setActiveProximities((prev) => (prev.length === 0 ? prev : []));
           }
-          if (curShowTidalForces && tidalForcesOverlay.snapshot.active) {
+          if (curShowTidalForces && tidalForcesOverlay?.snapshot.active) {
             setTidalTelemetry({ ...tidalForcesOverlay.snapshot });
           } else {
             setTidalTelemetry((prev) => (prev === null ? prev : null));
           }
           if (
             curShowLagrangePath &&
-            lagrangePathOverlay.root.visible &&
+            lagrangePathOverlay?.root.visible &&
             lagrangePathOverlay.proximitySnapshot.active
           ) {
             const nextAlerts = lagrangePathOverlay.proximitySnapshot.alerts.slice(0, 4);
@@ -14009,7 +14272,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (propsRef.current.onLagrangeThresholdEntries) {
             if (
               curShowLagrangePath &&
-              lagrangePathOverlay.root.visible &&
+              lagrangePathOverlay?.root.visible &&
               lagrangePathPlanet &&
               lagrangePathRScene > 0.25
             ) {
@@ -14177,7 +14440,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ) {
         _spacecraftPickCandidates.length = 0;
         nasaMissionsOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
-        sunEarthLagrangeOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        sunEarthLagrangeOverlay?.getSpacecraftPickCandidates(_spacecraftPickCandidates);
         if (_spacecraftPickCandidates.length > 0) {
           _planetDiskOccluders.length = 0;
           let occIdx = 0;
@@ -15052,15 +15315,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       zodiacOverlay?.dispose();
       celestialSphereOverlay?.dispose();
       velocityVectorOverlay.dispose();
-      allVelocityVectorsOverlay.dispose();
-      tidalForcesOverlay.dispose();
-      sunEarthLagrangeOverlay.dispose?.();
-      for (const m of sunEarthLagrangeOverlay.markers) {
-        (m.sprite.material as THREE.SpriteMaterial).map?.dispose();
+      allVelocityVectorsOverlay?.dispose();
+      tidalForcesOverlay?.dispose();
+      if (sunEarthLagrangeOverlay) {
+        sunEarthLagrangeOverlay.dispose?.();
+        for (const m of sunEarthLagrangeOverlay.markers) {
+          (m.sprite.material as THREE.SpriteMaterial).map?.dispose();
+        }
       }
-      lagrangePathOverlay.dispose();
-      lagrangeThresholdCrossingOverlay.dispose();
-      haloOrbitsOverlay.dispose();
+      lagrangePathOverlay?.dispose();
+      lagrangeThresholdCrossingOverlay?.dispose();
+      haloOrbitsOverlay?.dispose();
       planetInteriors.forEach((interior) => interior.dispose());
       planetInteriors.clear();
       disposeObjectTree(scene);
@@ -15090,11 +15355,60 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       parentBodyId: focusedBodyId!,
       moon: m,
     })) ?? [];
-  const enteredGalaxyObjects = useMemo(() => {
-    if (!enteredGalaxyId) return [];
+  const [enteredGalaxyObjects, setEnteredGalaxyObjects] = useState<GalaxyInteriorObject[]>([]);
+  useEffect(() => {
+    if (!enteredGalaxyId) {
+      setEnteredGalaxyObjects([]);
+      return;
+    }
     const node = galaxyNodes.find((n) => n.galaxy.id === enteredGalaxyId);
-    return node ? getGalaxyInteriorObjects(node.galaxy) : [];
+    if (!node) {
+      setEnteredGalaxyObjects([]);
+      return;
+    }
+    const cachedMod = loadGalaxyInteriorsModule.peek();
+    if (cachedMod) {
+      setEnteredGalaxyObjects(cachedMod.getGalaxyInteriorObjects(node.galaxy));
+      return;
+    }
+    let active = true;
+    void loadGalaxyInteriorsModule.load().then(
+      (mod) => {
+        if (active) setEnteredGalaxyObjects(mod.getGalaxyInteriorObjects(node.galaxy));
+      },
+      () => {}
+    );
+    return () => { active = false; };
   }, [enteredGalaxyId, galaxyNodes]);
+
+  const [constellationLabelData, setConstellationLabelData] = useState<{
+    labels: readonly ZodiacConstellationMeta[];
+    namedStars: readonly ConstellationStarLabelMeta[];
+  }>({ labels: [], namedStars: [] });
+  useEffect(() => {
+    if (!showConstellations) return;
+    const cached = loadZodiacConstellationsModule.peek();
+    if (cached) {
+      setConstellationLabelData({
+        labels: cached.ZODIAC_CONSTELLATION_LABELS,
+        namedStars: cached.CONSTELLATION_NAMED_STARS,
+      });
+      return;
+    }
+    let active = true;
+    void loadZodiacConstellationsModule.load().then(
+      (mod) => {
+        if (active) {
+          setConstellationLabelData({
+            labels: mod.ZODIAC_CONSTELLATION_LABELS,
+            namedStars: mod.CONSTELLATION_NAMED_STARS,
+          });
+        }
+      },
+      () => {}
+    );
+    return () => { active = false; };
+  }, [showConstellations]);
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#05070d]">
@@ -15789,7 +16103,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           </div>
         ))}
 
-        {ZODIAC_CONSTELLATION_LABELS.map((c) => {
+        {constellationLabelData.labels.map((c) => {
           const isEcliptic = c.region === 'ecliptic';
           return (
             <div
@@ -15819,7 +16133,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           );
         })}
 
-        {CONSTELLATION_NAMED_STARS.map((star) => {
+        {constellationLabelData.namedStars.map((star) => {
           const hueClass =
             star.hue === 'warm'
               ? 'text-amber-200/90'

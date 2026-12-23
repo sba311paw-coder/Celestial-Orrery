@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
 import {
   CosmicScaleMode,
   evaluateSpiralArmPoint,
@@ -970,6 +969,7 @@ export async function exportSystemToUsdzBlob(
 
   exportRoot.updateMatrixWorld(true);
   try {
+    const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js');
     const exporter = new USDZExporter();
     const arraybuffer = await exporter.parseAsync(exportRoot);
     return new Blob([arraybuffer], { type: 'model/vnd.usdz+zip' });
@@ -1135,6 +1135,7 @@ export async function exportGalaxyMapToUsdzBlob(
 
   exportRoot.updateMatrixWorld(true);
   try {
+    const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js');
     const exporter = new USDZExporter();
     const arraybuffer = await exporter.parseAsync(exportRoot);
     return new Blob([arraybuffer], { type: 'model/vnd.usdz+zip' });

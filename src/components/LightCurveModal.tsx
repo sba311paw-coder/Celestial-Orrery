@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import {
   Activity,
@@ -11,8 +11,12 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { computeSpectralStarGlowPalette } from '../data/starGlow';
-import { TransitSnrOverlay } from './TransitSnrOverlay';
+import { LazyOverlayFallback } from './ui/LazyOverlayFallback';
 import { ModalFrame } from './ui/ModalFrame';
+
+const TransitSnrOverlay = lazy(() =>
+  import('./TransitSnrOverlay').then((m) => ({ default: m.TransitSnrOverlay }))
+);
 import { CelestialBodyData, StarSystemData } from '../data/systems';
 import {
   buildD3TransitLightCurveGeometry,
@@ -1430,19 +1434,21 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
       </ModalFrame>
 
       {/* Signal-to-Noise Ratio (SNR) & Detectability Calculator Overlay */}
-      {selectedPlanet && (
-        <TransitSnrOverlay
-          isOpen={snrOverlayOpen}
-          system={system}
-          selectedPlanet={selectedPlanet}
-          instrument={instrument}
-          onChangeInstrument={setInstrument}
-          onSelectPlanet={(planetId) => {
-            setSelectedPlanetId(planetId);
-            setHoverFoldedHours(null);
-          }}
-          onClose={() => setSnrOverlayOpen(false)}
-        />
+      {snrOverlayOpen && selectedPlanet && (
+        <Suspense fallback={<LazyOverlayFallback label="Loading SNR calculator…" />}>
+          <TransitSnrOverlay
+            isOpen={snrOverlayOpen}
+            system={system}
+            selectedPlanet={selectedPlanet}
+            instrument={instrument}
+            onChangeInstrument={setInstrument}
+            onSelectPlanet={(planetId) => {
+              setSelectedPlanetId(planetId);
+              setHoverFoldedHours(null);
+            }}
+            onClose={() => setSnrOverlayOpen(false)}
+          />
+        </Suspense>
       )}
     </>
   );

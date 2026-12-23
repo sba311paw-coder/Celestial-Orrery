@@ -804,6 +804,21 @@ export function buildOrbitalExportFilename(
   return `celestial-orrery-${safeSys}-keplerian-${safeEpoch}.json`;
 }
 
+export function buildOrbitalPdfFilename(
+  systemId: string,
+  epochLabel: string,
+  focusedBodyId?: string | null,
+  scope: ExportBodyScope = 'system'
+): string {
+  const safeSys = systemId.replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase();
+  const safeEpoch = (epochLabel || 'snapshot').replace(/[^0-9A-Za-z_-]/g, '-');
+  if (scope === 'focused' && focusedBodyId) {
+    const safeBody = focusedBodyId.replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase();
+    return `celestial-orrery-${safeSys}-${safeBody}-report-${safeEpoch}.pdf`;
+  }
+  return `celestial-orrery-${safeSys}-report-${safeEpoch}.pdf`;
+}
+
 export function formatExportByteSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
