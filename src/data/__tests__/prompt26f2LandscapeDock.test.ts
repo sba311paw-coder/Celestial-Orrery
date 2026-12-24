@@ -199,7 +199,7 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
     expect(toggleSlice).toContain('aria-label="Hide Controls"');
     expect(toggleSlice).toContain('h-[44px] w-[44px] min-h-[44px] min-w-[44px]');
     expect(toggleSlice).toContain('aria-controls="bottom-control-dock-panel"');
-    expect(dockSrc).toContain("aria-label={dockCollapsed ? 'Show Controls' : 'Hide Controls'}");
+    expect(dockSrc).toContain("aria-label={effectiveDockCollapsed ? 'Show Controls' : 'Hide Controls'}");
     expect(dockSrc).toContain("const tabHeight = tabEl ? tabEl.offsetHeight : 0;");
   });
 

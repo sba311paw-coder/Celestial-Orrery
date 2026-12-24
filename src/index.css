@@ -1174,13 +1174,13 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
 
 /* Phone Bottom Sheet & Single-Panel Chip Swap Transitions (200 ms, compositor-only) */
 .hud-sheet-surface {
-  will-change: transform, opacity;
   transition:
     transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .hud-sheet-surface-dragging {
+  will-change: transform, opacity;
   transition: none !important;
 }
 

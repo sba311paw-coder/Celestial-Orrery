@@ -184,6 +184,7 @@ import {
   setXrMaxTextureWidthCap,
 } from '../three/realSkySphere';
 import { formatFitDebugMemoryLine } from '../three/phoneTextureBudget';
+import { formatFitDebugSheetLine } from '../data/hudLayout';
 import { buildHygStarSky, BuiltHygStarSky } from '../three/hygStarSky';
 import {
   buildStarAngularGrid,
@@ -2209,7 +2210,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         geometries: memInfo?.geometries ?? 0,
         estimatedTextureBytes: estBytes,
       });
-      return baseTxt ? `${baseTxt}\n${memLine}` : memLine;
+      let sheetLine = '';
+      if (typeof document !== 'undefined') {
+        const regionEl = document.querySelector('[data-testid="hud-bottom-sheet-region"]') as HTMLElement | null;
+        const sheetEl = document.querySelector('[data-testid="hud-bottom-sheet"]') as HTMLElement | null;
+        const bodyEl = document.querySelector('[data-hud-sheet-body="true"]') as HTMLElement | null;
+        const contentEl = document.querySelector('[data-hud-sheet-content="true"]') as HTMLElement | null;
+        const rootStyle = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+        sheetLine = formatFitDebugSheetLine({
+          layout: regionEl?.getAttribute('data-hud-sheet-layout') ?? null,
+          snap: regionEl?.getAttribute('data-hud-sheet-snap') ?? null,
+          sheetHeightPx: sheetEl ? sheetEl.offsetHeight : null,
+          bodyHeightPx: bodyEl ? bodyEl.clientHeight : null,
+          contentHeightPx: contentEl ? contentEl.scrollHeight : null,
+          hudTop: rootStyle?.getPropertyValue('--hud-top').trim() ?? '',
+          hudBottom: rootStyle?.getPropertyValue('--hud-bottom').trim() ?? '',
+        });
+      }
+      return [baseTxt, memLine, sheetLine].filter(Boolean).join('\n');
     };
     let lastOpeningVisW = 0;
     let lastOpeningVisH = 0;

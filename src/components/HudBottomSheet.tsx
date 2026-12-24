@@ -364,7 +364,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               ? { height: `${HUD_SHEET_COLLAPSED_HEIGHT_PX}px` }
               : { height: '100%', maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%' }
           }
-          className="glass-panel hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[-12px_0_32px_-8px_rgba(2,6,23,0.88)] overflow-hidden"
+          className="hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[-12px_0_32px_-8px_rgba(2,6,23,0.88)] overflow-hidden"
         >
           {/* Fixed 1-line Header */}
           <div
@@ -438,9 +438,10 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           {!isCollapsed && (
             <div
               ref={scrollBodyRef}
+              data-hud-sheet-body="true"
               className="w-full flex-1 min-h-0 overflow-y-auto overflow-x-hidden orrery-scroll"
             >
-              <div ref={contentMeasureRef} className="w-full">
+              <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
                 {children}
               </div>
             </div>
@@ -509,7 +510,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             height: `${heights.full}px`,
             maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%',
           }}
-          className="glass-panel hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
+          className="hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
         >
           {/* Drag Handle & 1-line Title Bar */}
           <div
@@ -584,6 +585,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           {/* Scrollable Body */}
           <div
             ref={scrollBodyRef}
+            data-hud-sheet-body="true"
             aria-hidden={snap === 'collapsed'}
             inert={snap === 'collapsed' ? true : undefined}
             style={{
@@ -591,7 +593,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             }}
             className="w-full overflow-y-auto overflow-x-hidden orrery-scroll"
           >
-            <div ref={contentMeasureRef} className="w-full">
+            <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
               {children}
             </div>
           </div>

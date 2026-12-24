@@ -564,11 +564,15 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
         <div
           aria-hidden={effectiveCollapsed}
           inert={effectiveCollapsed}
-          className={`min-h-0 telemetry-body-collapse ${
-            effectiveCollapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
-          }`}
+          className={
+            inSheet
+              ? 'min-h-0'
+              : `min-h-0 telemetry-body-collapse ${
+                  effectiveCollapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
+                }`
+          }
         >
-          <div className="telemetry-body-collapse-inner">
+          <div className={inSheet ? 'flex flex-col' : 'telemetry-body-collapse-inner'}>
             <div className={`p-4 space-y-3 min-h-0 flex-1 ${inSheet ? '' : 'overflow-y-auto orrery-scroll'}`}>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
               <div>
@@ -1282,11 +1286,15 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       <div
         aria-hidden={effectiveCollapsed}
         inert={effectiveCollapsed}
-        className={`min-h-0 telemetry-body-collapse ${
-          effectiveCollapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
-        }`}
+        className={
+          inSheet
+            ? 'min-h-0'
+            : `min-h-0 telemetry-body-collapse ${
+                effectiveCollapsed ? 'telemetry-body-collapse-closed' : 'telemetry-body-collapse-open'
+              }`
+        }
       >
-        <div className="telemetry-body-collapse-inner">
+        <div className={inSheet ? 'flex flex-col' : 'telemetry-body-collapse-inner'}>
           <div className={`p-4 space-y-3.5 min-h-0 flex-1 ${inSheet ? '' : 'overflow-y-auto orrery-scroll'}`}>
           {(() => {
             const interiorTarget = resolveInteriorTarget(system, focusedBodyId, focusedMoonId);

@@ -88,7 +88,7 @@ describe('Prompt 26c4: Collapsed tab anchor, unclipped brand name, phone ticker 
     expect(dockSrc).toContain("panelEl.style.display = ''");
     expect(dockSrc).toContain('observer.observe(panelEl)');
     expect(dockSrc).toContain("window.addEventListener('orientationchange', onOrientationChange)");
-    expect(dockSrc).toContain("dockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'");
+    expect(dockSrc).toContain("effectiveDockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'");
   });
 
   it('(c) app name never truncates with ellipsis on phones (full on 390 px, "Orrery" with aria-label on 360 px)', () => {

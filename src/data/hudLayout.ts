@@ -194,3 +194,23 @@ export function resolveNextActivePanelId(params: {
   if (openIds.includes('telemetry')) return 'telemetry';
   return openIds[0];
 }
+
+export interface FitDebugSheetSnapshot {
+  layout: string | null;
+  snap: string | null;
+  sheetHeightPx: number | null;
+  bodyHeightPx: number | null;
+  contentHeightPx: number | null;
+  hudTop: string;
+  hudBottom: string;
+}
+
+export function formatFitDebugSheetLine(s: FitDebugSheetSnapshot): string {
+  const px = (n: number | null) =>
+    n === null || !Number.isFinite(n) ? 'n/a' : `${Math.round(n)}px`;
+  const card = s.layout
+    ? `sheet: ${s.layout} snap=${s.snap ?? 'n/a'} h=${px(s.sheetHeightPx)} body=${px(s.bodyHeightPx)} content=${px(s.contentHeightPx)}`
+    : 'sheet: none';
+  return `${card} hudTop=${s.hudTop || 'n/a'} hudBot=${s.hudBottom || 'n/a'}`;
+}
+

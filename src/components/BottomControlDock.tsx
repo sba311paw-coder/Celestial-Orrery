@@ -239,6 +239,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   dockTabMeasureRef,
 }) => {
   const dockCollapsed = isPhone ? false : dockCollapsedProp;
+  const sidewaysCardActive = isPhone && isPhoneLandscape && phoneCardOpen;
+  const effectiveDockCollapsed = sidewaysCardActive ? dockCollapsedProp : dockCollapsed;
   const [goToMenuOpen, setGoToMenuOpen] = useState(false);
   const [dockBarMenuOpen, setDockBarMenuOpen] = useState(false);
   const timeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -300,10 +302,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const dockTabRowRef = useRef<HTMLDivElement | null>(null);
   const dockPanelRef = useRef<HTMLDivElement | null>(null);
   const dockChevronRef = useRef<SVGSVGElement | null>(null);
-  const dockSpringStateRef = useRef<DockSpringState>(createDockSpringState(dockCollapsed));
-  const dockCollapsedRef = useRef<boolean>(dockCollapsed);
+  const dockSpringStateRef = useRef<DockSpringState>(createDockSpringState(effectiveDockCollapsed));
+  const dockCollapsedRef = useRef<boolean>(effectiveDockCollapsed);
   const dockReducedMotionRef = useRef<boolean>(prefersReducedMotionMedia());
-  dockCollapsedRef.current = dockCollapsed;
+  dockCollapsedRef.current = effectiveDockCollapsed;
 
   // Keep Headset (Smooth / Full) at the end of dock line 1 whenever the open dock fits
   // in two clean lines (>= 1180 px panel width); fall back to the end of line 2 on narrow widths.
@@ -375,7 +377,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
     // Once fully collapsed and settled, remove the panel from layout so the tab sits
     // flush above the events bar even if Reduce Motion disables transforms.
-    if (!isPhone && state.settled && state.position <= 0.005) {
+    if ((!isPhone || dockCollapsedRef.current) && state.settled && state.position <= 0.005) {
       panelEl.style.display = 'none';
       panelEl.style.visibility = 'hidden';
       panelEl.style.opacity = '0';
@@ -478,7 +480,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     if (dockReducedMotionRef.current) {
       dockSpringStateRef.current = stepDockSpring(
         dockSpringStateRef.current,
-        dockCollapsed,
+        effectiveDockCollapsed,
         0,
         true
       );
@@ -486,7 +488,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       return;
     }
 
-    const target: 0 | 1 = dockCollapsed ? 0 : 1;
+    const target: 0 | 1 = effectiveDockCollapsed ? 0 : 1;
     if (dockSpringStateRef.current.settled && dockSpringStateRef.current.target === target) {
       applyDockSpringVisuals(dockSpringStateRef.current);
       return;
@@ -522,10 +524,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [dockCollapsed, applyDockSpringVisuals]);
+  }, [effectiveDockCollapsed, applyDockSpringVisuals]);
 
   useEffect(() => {
-    if (dockCollapsed) {
+    if (effectiveDockCollapsed) {
       setOrbitColorsOpen(false);
       setVrEnvOpen(false);
       setArHubOpen(false);
@@ -533,7 +535,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       setLightingFineTuneOpen(false);
       setCameraSpringOpen(false);
     }
-  }, [dockCollapsed]);
+  }, [effectiveDockCollapsed]);
 
   useEffect(() => {
     if (!lightingFineTuneOpen) return;
@@ -2272,18 +2274,19 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
       <div
         ref={dockClipRef}
-        style={dockCollapsed ? { clipPath: 'inset(-28px -32px 0px -32px)' } : undefined}
+        style={effectiveDockCollapsed ? { clipPath: 'inset(-28px -32px 0px -32px)' } : undefined}
       >
       <div
         ref={(node) => {
           dockSpringWrapRef.current = node;
           if (dockWrapMeasureRef) dockWrapMeasureRef.current = node;
         }}
-        data-dock-state={isPhone ? 'expanded' : dockCollapsed ? 'collapsed' : 'expanded'}
-        className={`${isPhone || dockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'} hud-dock-spring`}
+        data-dock-state={effectiveDockCollapsed ? 'collapsed' : 'expanded'}
+        className={`${isPhone || effectiveDockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'} hud-dock-spring`}
       >
-      {/* Collapse / Expand Tab (iPad & desktop; hidden on phones where the slim row is permanent) */}
-      {!isPhone && (!isPhoneLandscape || dockCollapsed) && (
+      {/* Collapse / Expand Tab (iPad, desktop, or sideways phone while a card is open) */}
+      {((!isPhone && (!isPhoneLandscape || effectiveDockCollapsed)) ||
+        (sidewaysCardActive && effectiveDockCollapsed)) && (
       <div
         ref={(node) => {
           dockTabRowRef.current = node;
@@ -2295,9 +2298,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           type="button"
           data-testid={isPhoneLandscape ? 'dock-landscape-toggle-tab' : undefined}
           onClick={onToggleDockCollapsed}
-          aria-expanded={!dockCollapsed}
+          aria-expanded={!effectiveDockCollapsed}
           aria-controls="bottom-control-dock-panel"
-          aria-label={dockCollapsed ? 'Show Controls' : 'Hide Controls'}
+          aria-label={effectiveDockCollapsed ? 'Show Controls' : 'Hide Controls'}
           className={`hud-touch-target pointer-events-auto flex items-center justify-center gap-1.5 ${
             isPhoneLandscape
               ? 'glass-chip min-h-[44px] min-w-[44px] p-0 rounded-t-lg border border-b-0 border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200'
@@ -2307,12 +2310,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           <ChevronUp
             ref={dockChevronRef}
             aria-hidden="true"
-            style={{ transform: dockCollapsed ? 'rotate(0deg)' : 'rotate(180deg)' }}
+            style={{ transform: effectiveDockCollapsed ? 'rotate(0deg)' : 'rotate(180deg)' }}
             className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-3.5 h-3.5'} transition-colors duration-200 ${
-              dockCollapsed ? 'text-cyan-400' : 'text-slate-300'
+              effectiveDockCollapsed ? 'text-cyan-400' : 'text-slate-300'
             }`}
           />
-          {!isPhoneLandscape && <span>{dockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>}
+          {!isPhoneLandscape && <span>{effectiveDockCollapsed ? 'Show Controls' : 'Hide Controls'}</span>}
         </button>
       </div>
       )}
@@ -2321,10 +2324,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       <div
         ref={dockPanelRef}
         id="bottom-control-dock-panel"
-        aria-hidden={dockCollapsed || undefined}
-        inert={dockCollapsed ? true : undefined}
+        aria-hidden={effectiveDockCollapsed || undefined}
+        inert={effectiveDockCollapsed ? true : undefined}
         className={`${
-          !isPhone && dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
+          effectiveDockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } glass-panel origin-bottom will-change-[transform,opacity] ${
           isPhone
             ? `rounded-none border-t border-x-0 border-b-0 border-slate-800/90 bg-[#070b14]/96 px-1.5 py-0 space-y-0 ${
@@ -2571,7 +2574,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             )}
           </div>
         )}
-        {!isPhone && isPhoneLandscape && !dockCollapsed && (
+        {((!isPhone && isPhoneLandscape && !dockCollapsed) ||
+          (sidewaysCardActive && !effectiveDockCollapsed)) && (
           <button
             type="button"
             data-testid="dock-landscape-toggle-tab"

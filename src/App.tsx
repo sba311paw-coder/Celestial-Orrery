@@ -850,7 +850,9 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() =>
     loadDockCollapsedPreference()
   );
+  const prevDockCollapsedBeforeSidewaysRef = useRef<boolean | null>(null);
   useEffect(() => {
+    if (prevDockCollapsedBeforeSidewaysRef.current !== null) return;
     saveDockCollapsedPreference(dockCollapsed);
   }, [dockCollapsed]);
   const [overviewChipExpanded, setOverviewChipExpanded] = useState<boolean>(() => {
@@ -5964,6 +5966,23 @@ export default function App() {
     (focusedBodyId !== null ||
       focusedMoonId !== null ||
       openHudPanelsMeta.some((p) => p.id !== 'telemetry'));
+  const isSidewaysCardOpen = isPhone && isPhoneLandscape && hasPhoneSheetShown;
+  const prevSidewaysCardOpenRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (isSidewaysCardOpen && !prevSidewaysCardOpenRef.current) {
+      prevDockCollapsedBeforeSidewaysRef.current = dockCollapsed;
+      if (!dockCollapsed) {
+        setDockCollapsed(true);
+      }
+    } else if (!isSidewaysCardOpen && prevSidewaysCardOpenRef.current) {
+      const saved = prevDockCollapsedBeforeSidewaysRef.current;
+      prevDockCollapsedBeforeSidewaysRef.current = null;
+      if (saved !== null) {
+        setDockCollapsed(saved);
+      }
+    }
+    prevSidewaysCardOpenRef.current = isSidewaysCardOpen;
+  }, [isSidewaysCardOpen, dockCollapsed]);
   const sidePanelWidthPx =
     hasPhoneSheetShown && isPhoneLandscape && hudSheetSnap !== 'collapsed'
       ? computeSidePanelWidthPx(hudMetrics.viewportWidth)
@@ -5993,6 +6012,7 @@ export default function App() {
   const prevFocusKeyRef = useRef<string>(
     `${activeSystem.id}:${focusedBodyId ?? ''}:${focusedMoonId ?? ''}`
   );
+  const prevIsPhoneLandscapeRef = useRef<boolean>(isPhoneLandscape);
 
   useEffect(() => {
     const prevIds = prevOpenPanelIdsRef.current;
@@ -6027,13 +6047,20 @@ export default function App() {
       setActiveBelowLgPanelId(nextActive);
     }
 
+    const rotatedToSideways = isPhoneLandscape && !prevIsPhoneLandscapeRef.current;
+    prevIsPhoneLandscapeRef.current = isPhoneLandscape;
+
     if (hudMetrics.layoutMode === 'phone-sheet') {
-      if (explicitNewlyOpened.includes('nasaCraft')) {
+      if (rotatedToSideways && hasPhoneSheetShown) {
+        setHudSheetSnap('full');
+      } else if (explicitNewlyOpened.includes('nasaCraft')) {
         // Open spacecraft cards wide enough to show summary, facts, and buttons immediately
         setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
       } else if (explicitNewlyOpened.length > 0) {
         setHudSheetSnap((prev) =>
-          prev === 'collapsed' ? (hudMetrics.viewportHeight < 500 ? 'full' : 'half') : prev
+          isPhoneLandscape || prev === 'collapsed'
+            ? (hudMetrics.viewportHeight < 500 ? 'full' : 'half')
+            : prev
         );
       } else if (focusChanged && (focusedBodyId !== null || focusedMoonId !== null)) {
         // Open newly picked body cards at half height upright (or full side panel sideways)
@@ -6049,6 +6076,8 @@ export default function App() {
     displaySettings.showPlanetInterior,
     hudMetrics.layoutMode,
     hudMetrics.viewportHeight,
+    isPhoneLandscape,
+    hasPhoneSheetShown,
   ]);
 
   const handleSelectHudChip = useCallback(
