@@ -353,9 +353,10 @@ export function computeOrbitRingCenteredFraming(params: {
     0,
     Math.min(safeH * 0.45, Number.isFinite(params.topInsetPx) ? params.topInsetPx : 0)
   );
+  const maxBot = Math.max(0, Math.min(safeH * 0.55, safeH - safeTop - 48));
   const safeBot = Math.max(
     0,
-    Math.min(safeH * 0.45, Number.isFinite(params.bottomInsetPx) ? params.bottomInsetPx : 0)
+    Math.min(maxBot, Number.isFinite(params.bottomInsetPx) ? params.bottomInsetPx : 0)
   );
   if (
     baseLen <= 1e-6 ||

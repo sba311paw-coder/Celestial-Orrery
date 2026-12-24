@@ -47,7 +47,7 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
       "const isStacked = isPortraitPhone || (!isPhoneLandscape && barLayout.mode === 'stacked');"
     );
     expect(menuBarSrc).toContain('const isCompactPhoneBar = isStacked || isPhoneLandscape;');
-    expect(menuBarSrc).toContain("const labelSizeClass = isStacked ? 'text-[11px] leading-tight' : 'text-xs';");
+    expect(menuBarSrc).toContain("const labelSizeClass = isStacked ? 'text-[11px] leading-snug' : 'text-xs';");
     expect(menuBarSrc).toContain(".replace(' days/s', ' d/s')");
     expect(menuBarSrc).toContain(".replace(' day/s', ' d/s')");
     expect(menuBarSrc).toContain(".replace('Real time', '1×')");

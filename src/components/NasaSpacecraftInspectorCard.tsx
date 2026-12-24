@@ -145,7 +145,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
       aria-label={`${card.title} Information Card`}
       className={
         inSheet
-          ? '@container pointer-events-auto w-full flex flex-col bg-[#090e1c]/98 text-slate-100'
+          ? '@container hud-sheet-backing pointer-events-auto w-full flex flex-col bg-[#090e1c]/98 text-slate-100'
           : '@container pointer-events-auto w-[min(324px,100%)] sm:w-[348px] max-w-full max-h-[min(calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px)),560px)] flex flex-col rounded-xl border border-sky-400/45 bg-[#090e1c]/98 text-slate-100 shadow-2xl overflow-hidden'
       }
     >
@@ -158,7 +158,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
               style={{ color: asset.colorHex }}
               aria-hidden="true"
             />
-            <p className="text-[11px] text-sky-300/95 truncate">{card.subtitle}</p>
+            <p className="text-[11px] leading-snug text-sky-300/95 break-words">{card.subtitle}</p>
           </div>
           {showPlaybackControls && onTogglePlay && typeof isPlaying === 'boolean' && (
             <CompactPlaybackToggle
@@ -202,7 +202,11 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
           data-testid="craft-card-time-slow-notice"
           className="flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-amber-400/35 bg-amber-500/12 text-amber-100 shrink-0"
         >
-          <span className="text-caption-2 font-medium leading-tight truncate min-w-0">
+          <span
+            className={`text-caption-2 font-medium leading-snug min-w-0 ${
+              inSheet ? 'break-words' : 'truncate'
+            }`}
+          >
             {timeSlowedNotice}
           </span>
           {onRestoreSpeed && (

@@ -15,7 +15,7 @@
 @theme {
   /* Apple HIG text scale in rem so labels grow with iOS/iPadOS Dynamic Type */
   --text-caption-2: 0.6875rem; /* 11px */
-  --text-caption-2--line-height: 1.25;
+  --text-caption-2--line-height: 1.35;
   --text-caption: 0.75rem; /* 12px */
   --text-caption--line-height: 1.33;
   --text-footnote: 0.8125rem; /* 13px */
@@ -1490,6 +1490,11 @@ button.hud-touch-target:active {
   background-color: rgba(10, 15, 28, var(--glass-alpha, 0.9));
   -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
   backdrop-filter: blur(var(--glass-blur, 14px));
+}
+
+/* Open phone cards always keep a readable dark backing behind text across Clear, Tinted & Solid Glass modes */
+.hud-sheet-backing {
+  background-color: rgba(10, 15, 28, 0.96);
 }
 
 .glass-chip {

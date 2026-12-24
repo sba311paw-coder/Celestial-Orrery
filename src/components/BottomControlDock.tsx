@@ -155,6 +155,7 @@ interface BottomControlDockProps {
   menuBarOnly?: boolean;
   isPhone?: boolean;
   isPhoneLandscape?: boolean;
+  phoneCardOpen?: boolean;
   dockWrapMeasureRef?: React.RefObject<HTMLDivElement | null>;
   dockTabMeasureRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -213,6 +214,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   menuBarOnly = false,
   isPhone = false,
   isPhoneLandscape = false,
+  phoneCardOpen = false,
   dockWrapMeasureRef,
   dockTabMeasureRef,
 }) => {
@@ -2263,6 +2265,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           vrEnvironment={vrEnvironment}
           activeVrEnvPreset={activeVrEnvPreset}
           eclipseDilatedSpeed={eclipseDilatedSpeed}
+          phoneCardOpen={phoneCardOpen}
           onOpenArHub={() => {
             setOrbitColorsOpen(false);
             setVrEnvOpen(false);

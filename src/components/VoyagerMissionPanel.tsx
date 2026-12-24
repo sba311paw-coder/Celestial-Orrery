@@ -58,7 +58,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
       aria-label="NASA Voyager 1 and 2 Interstellar Tracker"
       className={
         inSheet
-          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          ? '@container hud-sheet-backing pointer-events-auto w-full flex flex-col text-slate-100'
           : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[372px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-amber-400/45 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-amber'
       }
     >
@@ -72,7 +72,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
                 Voyager 1 &amp; 2 Live Travel
               </h2>
             </div>
-            <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
+            <div className="text-[11px] leading-snug text-slate-300 mt-0.5 font-mono-tabular break-words">
               <span>NASA / JPL Horizons</span>
               <span aria-hidden="true"> · </span>
               <span className="text-amber-300 font-medium">{activeSnapshot.epochIso} UTC</span>
@@ -110,15 +110,17 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
               {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
             </button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Voyager Tracker"
-            title="Hide Voyager 1 & 2 Trajectories"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Voyager Tracker"
+              title="Hide Voyager 1 & 2 Trajectories"
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 

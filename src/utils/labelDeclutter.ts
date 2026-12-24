@@ -66,6 +66,8 @@ export interface DeclutterOptions {
   paddingPx?: number;
   /** Optional extra clearance between two planet (`body:*`) labels so a far planet hides near a closer one */
   planetLabelClearancePx?: number;
+  /** Optional extra clearance between spacecraft (`nasa:*`) and star/planet (`body:*`) labels so craft labels yield cleanly */
+  craftBodyClearancePx?: number;
   /** Maximum number of visible non-pinned, non-bypassCap labels (undefined = no cap) */
   maxVisible?: number;
   /** Optional screen-space keep-out circles (e.g. black hole shadow disc) that no label may overlap */
@@ -237,6 +239,7 @@ export function declutterScreenLabels(
   const placedBoxes: ScreenBox[] = [];
   const placedIds: string[] = [];
   const planetClearance = Math.max(paddingPx, options.planetLabelClearancePx ?? 0);
+  const craftBodyClearance = Math.max(paddingPx, options.craftBodyClearancePx ?? 0);
   let nonBypassCount = 0;
 
   for (let i = 0; i < sorted.length; i++) {
@@ -321,11 +324,16 @@ export function declutterScreenLabels(
       }
       if (!collides) {
         const cIsPlanet = c.id.startsWith('body:');
+        const cIsCraft = c.id.startsWith('nasa:');
         for (let j = 0; j < placedBoxes.length; j++) {
+          const otherId = placedIds[j];
+          const otherIsPlanet = otherId.startsWith('body:');
           const pad =
-            cIsPlanet && options.planetLabelClearancePx && placedIds[j].startsWith('body:')
+            cIsPlanet && options.planetLabelClearancePx && otherIsPlanet
               ? planetClearance
-              : paddingPx;
+              : (cIsCraft && otherIsPlanet) || (cIsPlanet && otherId.startsWith('nasa:'))
+                ? craftBodyClearance
+                : paddingPx;
           if (boxesOverlapWithPadding(box, placedBoxes[j], pad)) {
             collides = true;
             break;

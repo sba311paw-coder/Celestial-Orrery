@@ -1028,7 +1028,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
       data-collapsed={effectiveCollapsed ? 'true' : 'false'}
       className={
         inSheet
-          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          ? '@container hud-sheet-backing pointer-events-auto w-full flex flex-col text-slate-100'
           : `@container telemetry-card-shell telemetry-card-enter ${
               effectiveCollapsed ? 'telemetry-card-collapsed' : 'telemetry-card-expanded'
             } pointer-events-auto w-[min(344px,calc(100vw-3rem))] sm:w-[344px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] lg:max-h-[min(calc(100dvh-var(--hud-top,94px)-var(--hud-bottom,160px)),calc(100vh-296px))] flex flex-col rounded-xl border text-slate-100 overflow-hidden ${
@@ -1196,15 +1196,17 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onResetOverview}
-                title="Exit planet focus"
-                aria-label="Exit planet focus"
-                className="hud-touch-target inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+              {!inSheet && (
+                <button
+                  type="button"
+                  onClick={onResetOverview}
+                  title="Exit planet focus"
+                  aria-label="Exit planet focus"
+                  className="hud-touch-target inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1572,7 +1574,11 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   <h3 className="font-display text-sm font-semibold text-white truncate mt-0.5">
                     {selectedMoonDetail.name}
                   </h3>
-                  <div className="text-[11px] text-slate-400 truncate">
+                  <div
+                    className={`text-[11px] leading-snug text-slate-300 ${
+                      inSheet ? 'break-words' : 'truncate'
+                    }`}
+                  >
                     {selectedMoonDetail.classification}
                   </div>
                 </div>

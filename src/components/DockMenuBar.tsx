@@ -190,6 +190,7 @@ export interface DockMenuBarProps {
   onOpenLightingFineTune?: () => void;
   isPhone?: boolean;
   isPhoneLandscape?: boolean;
+  phoneCardOpen?: boolean;
   onBeforeOpenMenu?: () => void;
   onMenuOpenChange?: (open: boolean) => void;
 }
@@ -267,6 +268,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   onOpenLightingFineTune,
   isPhone = false,
   isPhoneLandscape = false,
+  phoneCardOpen = false,
   onBeforeOpenMenu,
   onMenuOpenChange,
 }) => {
@@ -1000,7 +1002,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
       ? 'flex-1 flex-row gap-1.5 px-2.5 h-[44px]'
       : 'flex-row gap-1.5 px-3';
 
-  const labelSizeClass = isStacked ? 'text-[11px] leading-tight' : 'text-xs';
+  const labelSizeClass = isStacked ? 'text-[11px] leading-snug' : 'text-xs';
 
   return (
     <>
@@ -1009,13 +1011,13 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           isPhoneLandscape ? 'flex-1' : 'w-full not-phone:w-auto shrink-0'
         }`}
       >
-        {/* Non-pushing slim notice when an eclipse slows playback */}
-        {eclipseDilatedSpeed !== null && isPlaying && (
+        {/* Non-pushing slim notice when an eclipse slows playback (hidden on phones while a card is open) */}
+        {eclipseDilatedSpeed !== null && isPlaying && !phoneCardOpen && (
           <div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-10">
             <span
               data-testid="eclipse-slowdown-notice"
               title="Playback automatically slowed for live eclipse viewing"
-              className="inline-flex items-center px-2 py-0.5 rounded-full border border-amber-400/50 bg-[#0a0f1c]/95 text-[11px] leading-tight font-mono-tabular text-amber-200 whitespace-nowrap shadow"
+              className="inline-flex items-center px-2 py-0.5 rounded-full border border-amber-400/50 bg-[#0a0f1c]/95 text-[11px] leading-snug font-mono-tabular text-amber-200 whitespace-nowrap shadow"
             >
               Eclipse {Math.abs(eclipseDilatedSpeed).toFixed(2)} d/s
             </span>

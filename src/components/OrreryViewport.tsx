@@ -625,6 +625,7 @@ export interface OrreryViewportProps {
   simDaysRef: React.MutableRefObject<number>;
   displaySettings: OrreryDisplaySettings;
   zenMode?: boolean;
+  phoneCardOpen?: boolean;
   discoveryMode?: boolean;
   discoveryMatchIds?: Record<string, HabitabilityTier>;
   discoveryEsiMap?: Record<string, number>;
@@ -899,6 +900,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   simDaysRef,
   displaySettings,
   zenMode = false,
+  phoneCardOpen = false,
   discoveryMode = false,
   discoveryMatchIds,
   discoveryEsiMap,
@@ -2116,7 +2118,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       lastKeepOutMeasureMs = now;
       const cRect = container.getBoundingClientRect();
       const nodes = document.querySelectorAll<HTMLElement>(
-        '[data-label-keepout], [data-hud-right-stack] aside, [data-hud-right-stack] section'
+        '[data-label-keepout], [data-testid="hud-bottom-sheet"], [data-hud-right-stack] aside, [data-hud-right-stack] section'
       );
       const next: ScreenBox[] = [];
       for (let i = 0; i < nodes.length; i++) {
@@ -2252,7 +2254,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         };
       } else if (dockTabRect) {
         bottomHudRect = dockTabRect;
-      } else if (dockLine1Rect && dockLine1Rect.height! <= 72 && tickerRect) {
+      } else if (dockLine1Rect && dockLine1Rect.height! <= 88 && tickerRect) {
         bottomHudRect = {
           top: Math.min(dockLine1Rect.top, tickerRect.top),
           bottom: Math.max(dockLine1Rect.bottom, tickerRect.bottom),
@@ -11894,7 +11896,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         translateAnchor = 'translate(-50%, -100%)',
         fallbackOffsetY?: readonly number[],
         bypassCap = false,
-        zIndex?: string
+        zIndex?: string,
+        fallbackPositions?: ReadonlyArray<{ x: number; y: number }>
       ) => {
         const dims = getCachedLabelDimensions(el, labelDimsCache, fallbackW, fallbackH);
         solarDeclutterCandidates.push({
@@ -11909,6 +11912,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           distance,
           bypassCap,
           fallbackOffsetY,
+          fallbackPositions,
         });
         solarDeclutterTargets.set(id, {
           el,
@@ -11944,7 +11948,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 sx,
                 sy,
                 camera.position.length(),
-                curFocus === builtStar.data.id ? 1000 : 760,
+                curFocus === builtStar.data.id ? 1000 : 975,
                 String(starOp),
                 true,
                 84,
@@ -12498,7 +12502,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           sx,
           sy,
           camDistToCraft,
-          isCraftSelected ? 960 : 540,
+          isCraftSelected ? 740 : 520,
           '1',
           true,
           104,
@@ -12507,7 +12511,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           1.0,
           'translate(-50%, -100%)',
           [28, -28],
-          isCraftSelected
+          isCraftSelected,
+          undefined,
+          [
+            { x: sx + 74, y: sy },
+            { x: sx - 74, y: sy },
+            { x: sx + 74, y: sy + 28 },
+            { x: sx - 74, y: sy + 28 },
+          ]
         );
       }
 
@@ -14595,6 +14606,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const placements = declutterScreenLabels(solarDeclutterCandidates, {
           paddingPx: 4,
           planetLabelClearancePx: 24,
+          craftBodyClearancePx: 10,
           viewportWidth: cw,
           viewportHeight: ch,
           hudTopPx: cachedHudTopPx,
@@ -17764,6 +17776,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       {interiorJourneyStep === null &&
         !realSizeSpacecraftId &&
         !surfaceWalkBodyId &&
+        !phoneCardOpen &&
         (orbitPhaseHud.draggingBodyId !== null ||
           orbitPhaseHud.shiftedBodies.length > 0 ||
           showCircularOrbits ||

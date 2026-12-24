@@ -133,11 +133,18 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   const contentMeasureRef = useRef<HTMLDivElement | null>(null);
   const [measuredContentPx, setMeasuredContentPx] = useState<number>(0);
 
+  const prevTitleRef = useRef<string>(title);
+  const titleChanged = prevTitleRef.current !== title;
+
   useLayoutEffect(() => {
     const el = contentMeasureRef.current;
     if (!el) return;
+    if (prevTitleRef.current !== title) {
+      prevTitleRef.current = title;
+      setMeasuredContentPx(0);
+    }
     const syncContentHeight = () => {
-      const next = Math.ceil(el.scrollHeight || el.getBoundingClientRect().height || 0);
+      const next = Math.ceil(Math.max(el.getBoundingClientRect().height || 0, el.scrollHeight || 0));
       setMeasuredContentPx((prev) => (Math.abs(prev - next) <= 1 ? prev : next));
     };
     syncContentHeight();
@@ -147,6 +154,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     return () => observer.disconnect();
   }, [title, children]);
 
+  const unmeasuredFallbackFull = Math.min(rawHeights.full, HUD_SHEET_COLLAPSED_HEIGHT_PX + 120);
   const fittedFullHeight =
     measuredContentPx > 0
       ? computeSheetHeightPx({
@@ -155,7 +163,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           minPx: rawHeights.collapsed,
           maxPx: rawHeights.full,
         })
-      : rawHeights.full;
+      : Math.max(rawHeights.collapsed, unmeasuredFallbackFull);
 
   const fittedHalfHeight =
     measuredContentPx > 0
@@ -165,7 +173,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           minPx: rawHeights.collapsed,
           maxPx: Math.min(rawHeights.half, fittedFullHeight),
         })
-      : rawHeights.half;
+      : Math.min(rawHeights.half, fittedFullHeight);
 
   const heights = {
     freeHeight: fittedFullHeight,
@@ -186,7 +194,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   const targetBodyHeight = Math.max(0, targetSheetHeight - HUD_SHEET_COLLAPSED_HEIGHT_PX);
 
   useEffect(() => {
-    if (transitionMs === 0 || targetBodyHeight >= settledBodyHeight) {
+    if (transitionMs === 0 || titleChanged || targetBodyHeight >= settledBodyHeight || measuredContentPx > 0) {
       setSettledBodyHeight(targetBodyHeight);
       return;
     }
@@ -194,7 +202,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
       setSettledBodyHeight(targetBodyHeight);
     }, transitionMs);
     return () => window.clearTimeout(timer);
-  }, [targetBodyHeight, settledBodyHeight, transitionMs]);
+  }, [targetBodyHeight, settledBodyHeight, transitionMs, titleChanged, measuredContentPx]);
 
   // Reset scroll to top when switching active panel title
   useEffect(() => {
@@ -299,7 +307,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
         paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
       }}
-      className={`pointer-events-none fixed left-0 right-0 z-20 overflow-hidden flex flex-col justify-end zen-hud-layer ${
+      className={`pointer-events-none fixed left-0 right-0 z-[35] overflow-hidden flex flex-col justify-end zen-hud-layer ${
         zenMode ? 'zen-hud-hidden zen-hud-offset-bottom' : 'zen-hud-visible'
       }`}
     >
@@ -340,11 +348,12 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         <section
           aria-label={`${title} mobile sheet`}
           data-testid="hud-bottom-sheet"
+          data-label-keepout="true"
           style={{
             height: `${heights.full}px`,
             maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%',
           }}
-          className="glass-panel @container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
+          className="glass-panel hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
         >
           {/* Drag Handle & 1-line Title Bar */}
           <div
@@ -378,7 +387,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
                   className="w-2 h-2 rounded-full shrink-0"
                   style={{ backgroundColor: accentColor }}
                 />
-                <span className="font-display text-xs font-semibold text-white truncate">
+                <span className="font-display text-xs font-semibold text-white leading-snug truncate">
                   {title}
                 </span>
               </div>

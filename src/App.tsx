@@ -5933,6 +5933,11 @@ export default function App() {
   }
 
   const openPanelIds = openHudPanelsMeta.map((p) => p.id);
+  const hasPhoneSheetShown =
+    hudMetrics.layoutMode === 'phone-sheet' &&
+    (focusedBodyId !== null ||
+      focusedMoonId !== null ||
+      openHudPanelsMeta.some((p) => p.id !== 'telemetry'));
   const openPanelIdsKey = openPanelIds.join('|');
   const prevOpenPanelIdsRef = useRef<string[]>(openPanelIds);
   const prevFocusKeyRef = useRef<string>(
@@ -6026,6 +6031,7 @@ export default function App() {
         simDaysRef={simDaysRef}
         displaySettings={displaySettings}
         zenMode={zenMode}
+        phoneCardOpen={hasPhoneSheetShown}
         discoveryMode={discoveryMode}
         discoveryMatchIds={activeDiscoveryMatchIds}
         discoveryEsiMap={activeDiscoveryEsiMap}
@@ -7870,6 +7876,7 @@ export default function App() {
 
       {/* Auto-Animate Orbital Transitions Floating Control Pill */}
       {!surfaceWalkBodyId &&
+        !hasPhoneSheetShown &&
         autoAnimateTransitions &&
         !activeFastForward &&
         !celestialVoyageActive &&
@@ -8640,11 +8647,6 @@ export default function App() {
 
       {/* Unified Collapsible Bottom Control Dock */}
       {!surfaceWalkBodyId && (() => {
-        const hasPhoneSheetShown =
-          hudMetrics.layoutMode === 'phone-sheet' &&
-          (focusedBodyId !== null ||
-            focusedMoonId !== null ||
-            openHudPanelsMeta.some((p) => p.id !== 'telemetry'));
         const measuredDockH = dockWrapMeasureRef.current?.offsetHeight ?? 0;
         const measuredTickerH = tickerMeasureRef.current?.offsetHeight ?? 40;
         const rawPhoneLayout = computePhoneLayout({
@@ -8724,6 +8726,7 @@ export default function App() {
           menuBarOnly={collapseDockToMenuBarOnly}
           isPhone={isPhone}
           isPhoneLandscape={isPhone && isPhoneLandscape}
+          phoneCardOpen={hasPhoneSheetShown}
           dockWrapMeasureRef={dockWrapMeasureRef}
           dockTabMeasureRef={dockTabMeasureRef}
         />
