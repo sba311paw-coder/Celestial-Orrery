@@ -1046,7 +1046,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           data-testid="dock-menu-bar"
           data-bar-layout={barLayout.mode}
           data-bar-breakpoint={MENU_BAR_BREAKPOINT_PX}
-          className={`flex items-center flex-nowrap ${isPhone ? (isPhoneLandscape ? 'gap-1 h-[44px]' : 'gap-1 h-[54px]') : 'gap-2'} w-full not-phone:w-auto min-w-0 shrink-0`}
+          className={`flex items-center flex-nowrap ${isPhone ? 'gap-0.5 h-[44px]' : 'gap-2'} w-full not-phone:w-auto min-w-0 shrink-0`}
         >
           <button
             type="button"
@@ -1056,19 +1056,19 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
               isPhone
                 ? isPhoneLandscape
-                  ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0'
-                  : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
+                  ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg bg-transparent hover:bg-slate-800/60 text-cyan-300 font-semibold'
+                  : 'flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 bg-transparent hover:bg-slate-800/45 text-cyan-300 font-medium'
                 : isStacked
-                  ? buttonDirectionClass
-                  : `${buttonDirectionClass} min-w-[88px]`
-            } rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300`}
+                  ? `${buttonDirectionClass} rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold`
+                  : `${buttonDirectionClass} min-w-[88px] rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold`
+            } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300`}
           >
             {isPlaying ? (
-              <Pause className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <Pause className={`${isPhone && !isPhoneLandscape ? 'w-[18px] h-[18px]' : 'w-4 h-4'} shrink-0`} aria-hidden="true" />
             ) : (
-              <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <Play className={`${isPhone && !isPhoneLandscape ? 'w-[18px] h-[18px]' : 'w-4 h-4'} shrink-0`} aria-hidden="true" />
             )}
-            <span className={`${isPhone ? 'text-[11px] leading-snug' : `${labelSizeClass} dock-bar-label-narrow-hide`}`}>
+            <span className={`${isPhone ? (isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none') : `${labelSizeClass} dock-bar-label-narrow-hide`}`}>
               {isPlaying ? 'Pause' : 'Play'}
             </span>
           </button>
@@ -1085,15 +1085,21 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
                 title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
-                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
-                  isTimeOpen
-                    ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
-                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
-                }`}
+                  isPhoneLandscape
+                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                        isTimeOpen
+                          ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                          : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                      }`
+                    : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
+                        isTimeOpen
+                          ? 'bg-cyan-500/12 text-cyan-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
+                      }`
+                } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70`}
               >
-                <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-                <span className="text-[11px] leading-snug font-mono-tabular">{shortSpeedReadout}</span>
+                <Clock className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} text-cyan-300 shrink-0`} aria-hidden="true" />
+                <span className={`${isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'} font-mono-tabular`}>{shortSpeedReadout}</span>
               </button>
 
               <button
@@ -1106,52 +1112,26 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
                 title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
-                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                  isGoToOpen || fastTravelTransit
-                    ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
-                    : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20'
-                }`}
+                  isPhoneLandscape
+                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                        isGoToOpen || fastTravelTransit
+                          ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
+                          : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20'
+                      }`
+                    : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
+                        isGoToOpen || fastTravelTransit
+                          ? 'bg-sky-500/12 text-sky-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
+                      }`
+                } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70`}
               >
                 <Navigation
-                  className={`w-4 h-4 text-sky-300 shrink-0 ${
+                  className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} text-sky-300 shrink-0 ${
                     fastTravelTransit ? 'animate-pulse motion-reduce:animate-none' : ''
                   }`}
                   aria-hidden="true"
                 />
-                <span className="text-[11px] leading-snug">Go to</span>
-              </button>
-
-              <button
-                ref={moreBtnRef}
-                type="button"
-                data-testid="phone-more-button"
-                aria-label="More: View, Layers, and Look"
-                aria-haspopup="menu"
-                aria-expanded={isMoreOpen || isViewOpen || isLayersOpen || isLookOpen}
-                onClick={() =>
-                  isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
-                    ? setActiveMenu(null, null)
-                    : openSpecificMenu('more')
-                }
-                title="View, Layers, and Look settings"
-                className={`relative hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
-                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
-                  isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
-                    ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
-                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <MoreHorizontal className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-                <span className="text-[11px] leading-snug">More</span>
-                {hasCustomLook && (
-                  <span
-                    data-testid="look-custom-dot"
-                    aria-hidden="true"
-                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400"
-                  />
-                )}
+                <span className={isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'}>Go to</span>
               </button>
 
               <button
@@ -1170,20 +1150,69 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 }}
                 title="Alerts, Log, filter, Fast Forward, and next event"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
-                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                  phoneEventsOpen || phoneEventsCount > 0
-                    ? 'bg-amber-950/90 text-amber-100 border-amber-400/75'
-                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
-                }`}
+                  isPhoneLandscape
+                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                        phoneEventsOpen || phoneEventsCount > 0
+                          ? 'bg-amber-950/90 text-amber-100 border-amber-400/75'
+                          : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                      }`
+                    : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
+                        phoneEventsOpen || phoneEventsCount > 0
+                          ? 'bg-amber-500/10 text-amber-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
+                      }`
+                } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70`}
               >
-                <Bell className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
-                <span className="text-[11px] leading-snug">
+                <Bell
+                  className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} ${
+                    phoneEventsOpen || phoneEventsCount > 0 ? 'text-amber-300' : 'text-slate-300'
+                  } shrink-0`}
+                  aria-hidden="true"
+                />
+                <span className={isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'}>
                   Events
                   {phoneEventsCount > 0 && (
                     <span className="font-mono-tabular text-amber-300"> · {phoneEventsCount}</span>
                   )}
                 </span>
+              </button>
+
+              <button
+                ref={moreBtnRef}
+                type="button"
+                data-testid="phone-more-button"
+                aria-label="More: View, Layers, and Look"
+                aria-haspopup="menu"
+                aria-expanded={isMoreOpen || isViewOpen || isLayersOpen || isLookOpen}
+                onClick={() =>
+                  isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
+                    ? setActiveMenu(null, null)
+                    : openSpecificMenu('more')
+                }
+                title="View, Layers, and Look settings"
+                className={`relative hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isPhoneLandscape
+                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                        isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
+                          ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                          : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                      }`
+                    : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
+                        isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
+                          ? 'bg-cyan-500/12 text-cyan-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
+                      }`
+                } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70`}
+              >
+                <MoreHorizontal className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} text-cyan-300 shrink-0`} aria-hidden="true" />
+                <span className={isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'}>More</span>
+                {hasCustomLook && (
+                  <span
+                    data-testid="look-custom-dot"
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400"
+                  />
+                )}
               </button>
 
               {isPhoneLandscape && showInlineNextEvent && phoneNextEventText && (

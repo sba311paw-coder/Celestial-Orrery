@@ -231,7 +231,7 @@ describe('prompt 26f11: phone card body paint, sideways panel height, and fitdeb
       hudTop: '44px',
       hudBottom: '44px',
     });
-    expect(lineOpen).toBe('sheet: side-panel snap=full h=287px body=241px content=620px hudTop=44px hudBot=44px');
+    expect(lineOpen).toBe('sheet: side-panel snap=full h=287px body=241px content=620px xform=no hudTop=44px hudBot=44px');
 
     const lineNone = formatFitDebugSheetLine({
       layout: null,

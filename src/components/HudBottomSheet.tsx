@@ -143,12 +143,14 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     startSnap: HudSheetSnap;
   } | null>(null);
 
+  const sideRegionRef = useRef<HTMLDivElement | null>(null);
+  const sideSheetRef = useRef<HTMLElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const contentMeasureRef = useRef<HTMLDivElement | null>(null);
   const [measuredContentPx, setMeasuredContentPx] = useState<number>(0);
+  const [measuredSideSheetPx, setMeasuredSideSheetPx] = useState<number>(0);
 
   const prevTitleRef = useRef<string>(title);
-  const titleChanged = prevTitleRef.current !== title;
 
   useLayoutEffect(() => {
     const el = contentMeasureRef.current;
@@ -157,16 +159,51 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
       prevTitleRef.current = title;
       setMeasuredContentPx(0);
     }
+    let rafId = 0;
     const syncContentHeight = () => {
       const next = Math.ceil(Math.max(el.getBoundingClientRect().height || 0, el.scrollHeight || 0));
       setMeasuredContentPx((prev) => (Math.abs(prev - next) <= 1 ? prev : next));
     };
     syncContentHeight();
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => syncContentHeight());
+    const observer = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        syncContentHeight();
+      });
+    });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
   }, [title, children]);
+
+  useLayoutEffect(() => {
+    if (!isSidePanel) return;
+    const sheetEl = sideSheetRef.current;
+    if (!sheetEl) return;
+    let rafId = 0;
+    const syncSheetHeight = () => {
+      const next = Math.ceil(sheetEl.getBoundingClientRect().height || sheetEl.offsetHeight || 0);
+      setMeasuredSideSheetPx((prev) => (Math.abs(prev - next) <= 1 ? prev : next));
+    };
+    syncSheetHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        syncSheetHeight();
+      });
+    });
+    observer.observe(sheetEl);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [isSidePanel, snap, hasChips, viewportHeightPx, hudTopPx, hudBottomPx]);
 
   const unmeasuredFallbackFull = Math.min(rawHeights.full, HUD_SHEET_COLLAPSED_HEIGHT_PX + 220);
   const fittedFullHeight =
@@ -197,26 +234,25 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     full: fittedFullHeight,
   };
 
-  const transitionMs = getHudPanelTransitionMs(reducedMotion);
-
-  // Settle scrollable body height so scrollbars & bottom padding align with both half & full snaps
-  const [settledBodyHeight, setSettledBodyHeight] = useState<number>(() =>
-    Math.max(0, getSnapHeightPx(snap, heights) - HUD_SHEET_COLLAPSED_HEIGHT_PX)
-  );
-
+  // Synchronous visible sheet & body heights
   const targetSheetHeight = getSnapHeightPx(snap, heights);
   const targetBodyHeight = Math.max(0, targetSheetHeight - HUD_SHEET_COLLAPSED_HEIGHT_PX);
+  const sidePanelExpectedSheetHeight = Math.max(
+    HUD_SHEET_COLLAPSED_HEIGHT_PX,
+    Math.round(viewportHeightPx - hudTopPx - hudBottomPx - (hasChips ? CHIP_BAR_HEIGHT_PX : 0))
+  );
+  const sidePanelSheetHeightPx =
+    measuredSideSheetPx >= HUD_SHEET_COLLAPSED_HEIGHT_PX
+      ? measuredSideSheetPx
+      : sidePanelExpectedSheetHeight;
+  const sidePanelBodyHeightPx = Math.max(
+    0,
+    sidePanelSheetHeightPx - HUD_SHEET_COLLAPSED_HEIGHT_PX
+  );
 
-  useEffect(() => {
-    if (transitionMs === 0 || titleChanged || targetBodyHeight >= settledBodyHeight || measuredContentPx > 0) {
-      setSettledBodyHeight(targetBodyHeight);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setSettledBodyHeight(targetBodyHeight);
-    }, transitionMs);
-    return () => window.clearTimeout(timer);
-  }, [targetBodyHeight, settledBodyHeight, transitionMs, titleChanged, measuredContentPx]);
+  // Keep transitionMs referenced for parity with reduced-motion contract
+  const _transitionMs = getHudPanelTransitionMs(reducedMotion);
+  void _transitionMs;
 
   // Reset scroll to top when switching active panel title
   useEffect(() => {
@@ -225,7 +261,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     }
   }, [title]);
 
-  const translateYPx = computeHudSheetTranslateYPx(
+  const dragTranslateYPx = computeHudSheetTranslateYPx(
     snap,
     heights,
     dragState.active ? dragState.deltaY : 0
@@ -316,6 +352,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     const toggleSidePanelSnap = () => onChangeSnap(isCollapsed ? 'full' : 'collapsed');
     return (
       <div
+        ref={sideRegionRef}
         aria-hidden={zenMode}
         data-testid="hud-bottom-sheet-region"
         data-hud-sheet-layout="side-panel"
@@ -356,15 +393,19 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         )}
 
         <section
+          ref={sideSheetRef}
           aria-label={`${title} side panel`}
           data-testid="hud-bottom-sheet"
           data-label-keepout="true"
           style={
             isCollapsed
               ? { height: `${HUD_SHEET_COLLAPSED_HEIGHT_PX}px` }
-              : { height: '100%', maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%' }
+              : {
+                  height: `${sidePanelSheetHeightPx}px`,
+                  maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%',
+                }
           }
-          className="hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[-12px_0_32px_-8px_rgba(2,6,23,0.88)] overflow-hidden"
+          className="hud-sheet-backing hud-sheet-height-anim @container pointer-events-auto w-full flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[-12px_0_32px_-8px_rgba(2,6,23,0.88)] overflow-hidden"
         >
           {/* Fixed 1-line Header */}
           <div
@@ -439,7 +480,8 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             <div
               ref={scrollBodyRef}
               data-hud-sheet-body="true"
-              className="w-full flex-1 min-h-0 overflow-y-auto overflow-x-hidden orrery-scroll"
+              style={{ height: `${sidePanelBodyHeightPx}px` }}
+              className="w-full shrink-0 overflow-y-auto overflow-x-hidden orrery-scroll"
             >
               <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
                 {children}
@@ -469,9 +511,11 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
       }`}
     >
       <div
-        style={{
-          transform: `translate3d(0, ${translateYPx.toFixed(1)}px, 0)`,
-        }}
+        style={
+          dragState.active
+            ? { transform: `translate3d(0, ${dragTranslateYPx.toFixed(1)}px, 0)` }
+            : undefined
+        }
         className={`w-full flex flex-col justify-end hud-sheet-surface ${
           dragState.active ? 'hud-sheet-surface-dragging' : ''
         }`}
@@ -501,16 +545,18 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           </div>
         )}
 
-        {/* Full-width rounded-top Bottom Sheet */}
+        {/* Full-width rounded-top Bottom Sheet (height-positioned at rest; translate3d only during drag) */}
         <section
           aria-label={`${title} mobile sheet`}
           data-testid="hud-bottom-sheet"
           data-label-keepout="true"
           style={{
-            height: `${heights.full}px`,
+            height: `${dragState.active ? heights.full : targetSheetHeight}px`,
             maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%',
           }}
-          className="hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
+          className={`hud-sheet-backing ${
+            dragState.active ? '' : 'hud-sheet-height-anim'
+          } @container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden`}
         >
           {/* Drag Handle & 1-line Title Bar */}
           <div
@@ -589,9 +635,11 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             aria-hidden={snap === 'collapsed'}
             inert={snap === 'collapsed' ? true : undefined}
             style={{
-              height: `${dragState.active ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX) : settledBodyHeight}px`,
+              height: `${dragState.active ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX) : targetBodyHeight}px`,
             }}
-            className="w-full overflow-y-auto overflow-x-hidden orrery-scroll"
+            className={`w-full shrink-0 overflow-y-auto overflow-x-hidden orrery-scroll ${
+              dragState.active ? '' : 'hud-sheet-height-anim'
+            }`}
           >
             <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
               {children}

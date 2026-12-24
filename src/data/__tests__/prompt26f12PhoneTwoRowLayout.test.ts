@@ -83,15 +83,15 @@ describe('prompt 26f12: two-row phone layout redesign', () => {
       const budget = computePhoneTwoRowBudget(w, h);
       expect(budget.topRowPx).toBe(PHONE_TWO_ROW_TOP_HEIGHT_PX);
       expect(budget.bottomRowPx).toBe(PHONE_TWO_ROW_PORTRAIT_BOTTOM_HEIGHT_PX);
-      expect(budget.totalRowsPx).toBe(98);
+      expect(budget.totalRowsPx).toBe(88);
       expect(budget.rowsFraction).toBeLessThanOrEqual(PHONE_TWO_ROW_MAX_HEIGHT_FRACTION);
       expect(budget.free3dFraction).toBeGreaterThanOrEqual(PHONE_TWO_ROW_MIN_FREE_3D_FRACTION);
     }
 
     const dockBar = readSrc('src/components/DockMenuBar.tsx');
-    // Every phone dock button enforces min-h-[44px] min-w-[44px] and stacked flex-col in portrait
+    // Every phone dock button enforces min-h-[44px] min-w-[44px] and stacked flex-col in portrait (44 px tab bar)
     const phonePortraitClassCount = (
-      dockBar.match(/flex-1 flex-col gap-0\.5 px-1 h-\[50px\]/g) ?? []
+      dockBar.match(/flex-1 flex-col gap-0\.5 px-0\.5 h-\[44px\]/g) ?? []
     ).length;
     expect(phonePortraitClassCount).toBe(5);
     const minTouchCount = (
@@ -203,7 +203,7 @@ describe('prompt 26f12: two-row phone layout redesign', () => {
     });
     expect(estimateOpeningInsetsPx(390, 844)).toEqual({
       topInsetPx: 44,
-      bottomInsetPx: 54,
+      bottomInsetPx: 44,
     });
   });
 

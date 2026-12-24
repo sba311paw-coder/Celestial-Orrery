@@ -201,6 +201,7 @@ export interface FitDebugSheetSnapshot {
   sheetHeightPx: number | null;
   bodyHeightPx: number | null;
   contentHeightPx: number | null;
+  hasTransform?: boolean;
   hudTop: string;
   hudBottom: string;
 }
@@ -208,8 +209,9 @@ export interface FitDebugSheetSnapshot {
 export function formatFitDebugSheetLine(s: FitDebugSheetSnapshot): string {
   const px = (n: number | null) =>
     n === null || !Number.isFinite(n) ? 'n/a' : `${Math.round(n)}px`;
+  const xform = s.hasTransform ? 'yes' : 'no';
   const card = s.layout
-    ? `sheet: ${s.layout} snap=${s.snap ?? 'n/a'} h=${px(s.sheetHeightPx)} body=${px(s.bodyHeightPx)} content=${px(s.contentHeightPx)}`
+    ? `sheet: ${s.layout} snap=${s.snap ?? 'n/a'} h=${px(s.sheetHeightPx)} body=${px(s.bodyHeightPx)} content=${px(s.contentHeightPx)} xform=${xform}`
     : 'sheet: none';
   return `${card} hudTop=${s.hudTop || 'n/a'} hudBot=${s.hudBottom || 'n/a'}`;
 }

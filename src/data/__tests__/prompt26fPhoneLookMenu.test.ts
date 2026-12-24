@@ -68,8 +68,8 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
     expect(barButtons[1]).toContain('aria-controls={TIME_MENU_ID}');
     expect(barButtons[1]).toContain('shortSpeedReadout');
     expect(barButtons[2]).toContain('aria-controls={GO_TO_MENU_ID}');
-    expect(barButtons[3]).toContain('data-testid="phone-more-button"');
-    expect(barButtons[4]).toContain('data-testid="phone-events-button"');
+    expect(barButtons[3]).toContain('data-testid="phone-events-button"');
+    expect(barButtons[4]).toContain('data-testid="phone-more-button"');
     expect(menuBarSrc).toContain('data-testid="dock-look-button"');
     expect(barButtons[8]).toContain('aria-controls={VIEW_MENU_ID}');
     expect(barButtons[9]).toContain('aria-controls={LAYERS_MENU_ID}');

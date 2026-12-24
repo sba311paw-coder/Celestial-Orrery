@@ -68,6 +68,10 @@ export interface DeclutterOptions {
   planetLabelClearancePx?: number;
   /** Optional extra clearance between spacecraft (`nasa:*`) and star/planet (`body:*`) labels so craft labels yield cleanly */
   craftBodyClearancePx?: number;
+  /** Optional extra clearance between spacecraft (`nasa:*`) and moon (`moon:*`) labels */
+  craftMoonClearancePx?: number;
+  /** Maximum number of visible non-pinned spacecraft (`nasa:*`) labels (undefined = no cap) */
+  maxCraftLabels?: number;
   /** Maximum number of visible non-pinned, non-bypassCap labels (undefined = no cap) */
   maxVisible?: number;
   /** Optional screen-space keep-out circles (e.g. black hole shadow disc) that no label may overlap */
@@ -240,13 +244,36 @@ export function declutterScreenLabels(
   const placedIds: string[] = [];
   const planetClearance = Math.max(paddingPx, options.planetLabelClearancePx ?? 0);
   const craftBodyClearance = Math.max(paddingPx, options.craftBodyClearancePx ?? 0);
+  const craftMoonClearance = Math.max(
+    paddingPx,
+    options.craftMoonClearancePx ?? options.craftBodyClearancePx ?? 0
+  );
   let nonBypassCount = 0;
+  let placedCraftCount = 0;
 
   for (let i = 0; i < sorted.length; i++) {
     const c = sorted[i];
     const ax = c.anchorX ?? 0.5;
     const ay = c.anchorY ?? 1.0;
     const skipsCap = Boolean(c.pinned || c.bypassCap);
+    const cIsCraftCap = c.id.startsWith('nasa:');
+
+    if (
+      cIsCraftCap &&
+      !c.pinned &&
+      typeof options.maxCraftLabels === 'number' &&
+      placedCraftCount >= options.maxCraftLabels
+    ) {
+      result.set(c.id, {
+        id: c.id,
+        visible: false,
+        x: c.x,
+        y: c.y,
+        offsetY: 0,
+        box: null,
+      });
+      continue;
+    }
 
     if (
       !skipsCap &&
@@ -324,16 +351,21 @@ export function declutterScreenLabels(
       }
       if (!collides) {
         const cIsPlanet = c.id.startsWith('body:');
+        const cIsMoon = c.id.startsWith('moon:');
         const cIsCraft = c.id.startsWith('nasa:');
         for (let j = 0; j < placedBoxes.length; j++) {
           const otherId = placedIds[j];
           const otherIsPlanet = otherId.startsWith('body:');
+          const otherIsMoon = otherId.startsWith('moon:');
+          const otherIsCraft = otherId.startsWith('nasa:');
           const pad =
             cIsPlanet && options.planetLabelClearancePx && otherIsPlanet
               ? planetClearance
-              : (cIsCraft && otherIsPlanet) || (cIsPlanet && otherId.startsWith('nasa:'))
+              : (cIsCraft && otherIsPlanet) || (cIsPlanet && otherIsCraft)
                 ? craftBodyClearance
-                : paddingPx;
+                : (cIsCraft && otherIsMoon) || (cIsMoon && otherIsCraft)
+                  ? craftMoonClearance
+                  : paddingPx;
           if (boxesOverlapWithPadding(box, placedBoxes[j], pad)) {
             collides = true;
             break;
@@ -346,6 +378,9 @@ export function declutterScreenLabels(
         placedIds.push(c.id);
         if (!skipsCap) {
           nonBypassCount++;
+        }
+        if (cIsCraftCap) {
+          placedCraftCount++;
         }
         result.set(c.id, {
           id: c.id,

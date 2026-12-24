@@ -87,10 +87,12 @@ export const PHONE_CONTROLS_MAP: readonly PhoneControlEntry[] = [
   { id: 'tools-shortcuts', label: 'Keyboard Shortcuts', previousSurface: 'top-row', newSurface: 'menu', section: 'Export & Reference', tapsFromScreen: 1 },
   { id: 'tools-privacy', label: 'Privacy', previousSurface: 'top-row', newSurface: 'menu', section: 'Export & Reference', tapsFromScreen: 1 },
 
-  // Bottom row (direct)
+  // Bottom row (direct: Pause, Speed, Go to, Events, More)
   { id: 'play-pause', label: 'Pause / Play', previousSurface: 'dock', newSurface: 'bottom-row', tapsFromScreen: 0 },
   { id: 'speed-time', label: 'Speed (Time menu)', previousSurface: 'dock', newSurface: 'bottom-row', tapsFromScreen: 0 },
   { id: 'go-to', label: 'Go to', previousSurface: 'dock', newSurface: 'bottom-row', tapsFromScreen: 0 },
+  { id: 'events', label: 'Events', previousSurface: 'events-bar', newSurface: 'bottom-row', tapsFromScreen: 0, note: 'Opens unified Events panel.' },
+  { id: 'more', label: 'More', previousSurface: 'dock', newSurface: 'bottom-row', tapsFromScreen: 0, note: 'Last button; opens View, Layers, and Look.' },
 
   // More panel (View, Layers, Look)
   { id: 'view', label: 'View', previousSurface: 'dock', newSurface: 'more', section: 'View', tapsFromScreen: 1 },

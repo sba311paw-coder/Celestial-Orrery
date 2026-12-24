@@ -99,7 +99,7 @@ export function useHudBarMetrics({
           ? Math.ceil(dockWrapEl.offsetHeight)
           : isPhoneLandscapeNow
             ? 44
-            : 54
+            : 44
         : dockCollapsed
           ? collapsedTabH + 8
           : dockWrapEl

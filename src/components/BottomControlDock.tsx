@@ -2330,9 +2330,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           effectiveDockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } glass-panel origin-bottom will-change-[transform,opacity] ${
           isPhone
-            ? `rounded-none border-t border-x-0 border-b-0 border-slate-800/90 bg-[#070b14]/96 px-1.5 py-0 space-y-0 ${
-                isPhoneLandscape ? 'h-[44px]' : 'h-[54px]'
-              }`
+            ? 'rounded-none border-t border-x-0 border-b-0 border-slate-800/90 bg-[#070b14]/96 px-1.5 py-0 space-y-0 h-[44px]'
             : 'rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll shadow-2xl hud-shimmer-panel'
         }`}
       >

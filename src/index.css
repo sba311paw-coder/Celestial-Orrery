@@ -1174,9 +1174,13 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
 
 /* Phone Bottom Sheet & Single-Panel Chip Swap Transitions (200 ms, compositor-only) */
 .hud-sheet-surface {
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hud-sheet-height-anim {
   transition:
-    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    height 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    top 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .hud-sheet-surface-dragging {
@@ -1455,6 +1459,7 @@ button.hud-touch-target:active {
   .hud-presence-panel,
   .hud-presence-grid,
   .hud-sheet-surface,
+  .hud-sheet-height-anim,
   .hud-panel-chip,
   .hud-sheet-chip-row,
   .telemetry-card-shell,

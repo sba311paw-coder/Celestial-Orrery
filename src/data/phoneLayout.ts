@@ -159,7 +159,7 @@ export function computeSidePanelWidthPx(viewportW: number): number {
 
 export const PHONE_TWO_ROW_TOP_HEIGHT_PX = 44;
 export const PHONE_TWO_ROW_LANDSCAPE_BOTTOM_HEIGHT_PX = 44;
-export const PHONE_TWO_ROW_PORTRAIT_BOTTOM_HEIGHT_PX = 54;
+export const PHONE_TWO_ROW_PORTRAIT_BOTTOM_HEIGHT_PX = 44;
 export const PHONE_TWO_ROW_MAX_HEIGHT_FRACTION = 0.28;
 export const PHONE_TWO_ROW_MIN_FREE_3D_FRACTION = 0.72;
 

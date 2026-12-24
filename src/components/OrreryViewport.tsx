@@ -2214,15 +2214,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (typeof document !== 'undefined') {
         const regionEl = document.querySelector('[data-testid="hud-bottom-sheet-region"]') as HTMLElement | null;
         const sheetEl = document.querySelector('[data-testid="hud-bottom-sheet"]') as HTMLElement | null;
+        const surfaceEl = sheetEl?.closest('.hud-sheet-surface') as HTMLElement | null;
         const bodyEl = document.querySelector('[data-hud-sheet-body="true"]') as HTMLElement | null;
         const contentEl = document.querySelector('[data-hud-sheet-content="true"]') as HTMLElement | null;
         const rootStyle = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+        const hasXform = (el: HTMLElement | null) => {
+          if (!el || typeof getComputedStyle !== 'function') return false;
+          const t = getComputedStyle(el).transform;
+          return Boolean(t && t !== 'none');
+        };
         sheetLine = formatFitDebugSheetLine({
           layout: regionEl?.getAttribute('data-hud-sheet-layout') ?? null,
           snap: regionEl?.getAttribute('data-hud-sheet-snap') ?? null,
           sheetHeightPx: sheetEl ? sheetEl.offsetHeight : null,
           bodyHeightPx: bodyEl ? bodyEl.clientHeight : null,
           contentHeightPx: contentEl ? contentEl.scrollHeight : null,
+          hasTransform: hasXform(sheetEl) || hasXform(surfaceEl) || hasXform(bodyEl),
           hudTop: rootStyle?.getPropertyValue('--hud-top').trim() ?? '',
           hudBottom: rootStyle?.getPropertyValue('--hud-bottom').trim() ?? '',
         });
@@ -14712,6 +14719,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           paddingPx: 4,
           planetLabelClearancePx: 24,
           craftBodyClearancePx: 10,
+          craftMoonClearancePx: 8,
+          maxCraftLabels: curFocus && curFocus !== curSys.star.id ? 1 : undefined,
           viewportWidth: cw,
           viewportHeight: ch,
           hudTopPx: cachedHudTopPx,
