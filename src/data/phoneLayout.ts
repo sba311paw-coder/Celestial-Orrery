@@ -146,6 +146,17 @@ export function isLandscapePhone(widthPx: number, heightPx: number): boolean {
   return isPhoneViewport(widthPx, heightPx) && widthPx > heightPx;
 }
 
+export const SIDE_PANEL_MAX_WIDTH_PX = 360;
+export const SIDE_PANEL_WIDTH_FRACTION = 0.46;
+
+/**
+ * Width of the right-docked card panel on landscape phones: min(360 px, 46% of viewport width).
+ */
+export function computeSidePanelWidthPx(viewportW: number): number {
+  if (!Number.isFinite(viewportW) || viewportW <= 0) return SIDE_PANEL_MAX_WIDTH_PX;
+  return Math.round(Math.min(SIDE_PANEL_MAX_WIDTH_PX, viewportW * SIDE_PANEL_WIDTH_FRACTION));
+}
+
 export const LANDSCAPE_MIN_CLEAR_3D_FRACTION = 0.55;
 export const LANDSCAPE_MAX_DOCK_FRACTION = 0.30;
 

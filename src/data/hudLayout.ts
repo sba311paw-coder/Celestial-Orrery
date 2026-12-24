@@ -8,7 +8,7 @@ export const HUD_TABLET_MAX_WIDTH = 1023;
 export const HUD_DESKTOP_MIN_WIDTH = 1024;
 
 export const HUD_SHEET_COLLAPSED_HEIGHT_PX = 46;
-export const HUD_SHEET_PEEK_EXTRA_HEIGHT_PX = 42;
+export const HUD_SHEET_PEEK_EXTRA_HEIGHT_PX = 84;
 export const HUD_PANEL_TRANSITION_MS = 200;
 
 export interface HudLayoutRule {
@@ -87,7 +87,7 @@ export function computeHudSheetHeights(
   );
   const half = Math.min(
     freeHeight,
-    Math.max(collapsed + (safeViewport < 500 ? 44 : 72), Math.round(freeHeight * 0.5))
+    Math.max(peek, collapsed + (safeViewport < 500 ? 44 : 72), Math.round(freeHeight * 0.5))
   );
   return {
     freeHeight,

@@ -20,20 +20,16 @@ function readProjectFile(relPath: string): string {
 }
 
 describe('Prompt 26c3: Phone card peek snap, content-fit sizing, and Show Controls tab gap', () => {
-  it('(a) opens cards, picked bodies, and tapped chips at peek instead of jumping straight to half', () => {
+  it('(a) opens cards, picked bodies, and tapped chips at half upright / full sideways (26f10), while keeping peek snap & drag progression', () => {
     const appSrc = readProjectFile('src/App.tsx');
 
-    // No remaining collapsed -> half jump in App.tsx
-    expect(appSrc).not.toContain("setHudSheetSnap((prev) => (prev === 'collapsed' ? 'half' : prev))");
-
-    // Both panel-open and chip-tap handlers transition collapsed -> peek
-    const peekTransitions = appSrc.match(
-      /setHudSheetSnap\(\(prev\) => \(prev === 'collapsed' \? 'peek' : prev\)\)/g
+    // Newly opened cards, picked bodies, and tapped chips open at half upright / full sideways (never stuck at 88 px peek)
+    const openSnaps = appSrc.match(
+      /setHudSheetSnap\(hudMetrics\.viewportHeight < 500 \? 'full' : 'half'\)/g
     );
-    expect(peekTransitions).toHaveLength(2);
-
-    // Newly picked body focuses directly to peek
-    expect(appSrc).toContain("setHudSheetSnap('peek');");
+    expect(openSnaps).not.toBeNull();
+    expect(openSnaps!.length).toBeGreaterThanOrEqual(2);
+    expect(appSrc).not.toContain("setHudSheetSnap('peek');");
 
     // Peek snap exists in HudBottomSheet & hudLayout, and tap/drag progress to half and full
     const heights = computeHudSheetHeights(844, 102, 130);

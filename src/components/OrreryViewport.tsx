@@ -225,6 +225,7 @@ import {
   computeOpeningCameraPos,
   computeOpeningViewOffsetY,
   computeOrbitRingCenteredFraming,
+  computeSidePanelViewOffsetX,
   DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
   DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
   getVisibleViewportSize,
@@ -626,6 +627,7 @@ export interface OrreryViewportProps {
   displaySettings: OrreryDisplaySettings;
   zenMode?: boolean;
   phoneCardOpen?: boolean;
+  sidePanelWidthPx?: number;
   discoveryMode?: boolean;
   discoveryMatchIds?: Record<string, HabitabilityTier>;
   discoveryEsiMap?: Record<string, number>;
@@ -901,6 +903,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   displaySettings,
   zenMode = false,
   phoneCardOpen = false,
+  sidePanelWidthPx = 0,
   discoveryMode = false,
   discoveryMatchIds,
   discoveryEsiMap,
@@ -1338,6 +1341,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     timeScaleDaysPerSec,
     displaySettings,
     zenMode,
+    sidePanelWidthPx,
     discoveryMode,
     discoveryMatchIds,
     discoveryEsiMap,
@@ -1423,6 +1427,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     timeScaleDaysPerSec,
     displaySettings,
     zenMode,
+    sidePanelWidthPx,
     discoveryMode,
     discoveryMatchIds,
     discoveryEsiMap,
@@ -2187,6 +2192,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       4200
     );
     let hasOpeningViewOffset = false;
+    let lastOpeningViewOffsetY = 0;
     let openingRefitTimer: ReturnType<typeof setTimeout> | null = null;
     let lastFitDebugBaseTxt = '';
     let lastFitDebugMemUpdateMs = 0;
@@ -2208,6 +2214,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const clearOpeningViewOffset = () => {
       if (!hasOpeningViewOffset) return;
       hasOpeningViewOffset = false;
+      lastOpeningViewOffsetY = 0;
       camera.clearViewOffset();
     };
     const getOpeningVisibleSize = () =>
@@ -2345,6 +2352,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const { pos: openingPos, viewOffsetY } = getSolarOpeningFraming(initW, initH);
       camera.position.set(...openingPos);
       if (Math.abs(viewOffsetY) > 0.5) {
+        lastOpeningViewOffsetY = viewOffsetY;
         camera.setViewOffset(initW, initH, 0, viewOffsetY, initW, initH);
         hasOpeningViewOffset = true;
       }
@@ -4205,6 +4213,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let smoothedGalScreenX = 0;
     let smoothedGalScreenY = 0;
     let hasGalaxyViewOffset = false;
+    let smoothedSidePanelOffsetX = 0;
+    let hasSidePanelViewOffset = false;
 
     const finishGalaxyScreenDrag = (e?: PointerEvent) => {
       if (!galaxyScreenDrag.active) return;
@@ -5110,10 +5120,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       );
       controls.maxDistance = Math.max(controls.maxDistance, activeSolarOpeningMaxDist);
       camera.position.set(...openingPos);
-      if (Math.abs(viewOffsetY) > 0.5) {
-        camera.setViewOffset(w, h, 0, viewOffsetY, w, h);
-        hasOpeningViewOffset = true;
+      const sideOffsetX =
+        propsRef.current.sidePanelWidthPx > 0
+          ? computeSidePanelViewOffsetX(w, propsRef.current.sidePanelWidthPx, 12)
+          : 0;
+      if (Math.abs(viewOffsetY) > 0.5 || Math.abs(sideOffsetX) > 0.5) {
+        lastOpeningViewOffsetY = Math.abs(viewOffsetY) > 0.5 ? viewOffsetY : 0;
+        hasOpeningViewOffset = Math.abs(viewOffsetY) > 0.5;
+        hasSidePanelViewOffset = Math.abs(sideOffsetX) > 0.5;
+        camera.setViewOffset(w, h, sideOffsetX, lastOpeningViewOffsetY, w, h);
       } else {
+        hasSidePanelViewOffset = false;
         clearOpeningViewOffset();
       }
       controls.target.set(0, 0, 0);
@@ -10992,8 +11009,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           propsRef.current.onGalaxyCameraDistanceChange?.(liveDist);
         }
       }
+      if (
+        hasOpeningViewOffset &&
+        (curSys.id !== 'solar' ||
+          Boolean(curFocus) ||
+          Boolean(propsRef.current.focusedMoonId) ||
+          Boolean(curGalaxyView) ||
+          Boolean(propsRef.current.displaySettings.starClusterView) ||
+          Boolean(propsRef.current.displaySettings.showVoyagerTrajectories) ||
+          renderer.xr.isPresenting)
+      ) {
+        if (hasGalaxyViewOffset) {
+          hasOpeningViewOffset = false;
+          lastOpeningViewOffsetY = 0;
+        } else {
+          clearOpeningViewOffset();
+        }
+      }
       // Smooth free screen positioning in Galaxy View via camera view offset (auto-cleared outside Galaxy View or in XR)
+      // Also shifts the 3D framing left when a sideways phone side panel is open on the right.
       if (!renderer.xr.isPresenting) {
+        const vw = Math.max(1, container?.clientWidth ?? 1);
+        const vh = Math.max(1, container?.clientHeight ?? 1);
         const targetScreenX = curGalaxyView ? propsRef.current.galaxyScreenPos.x : 0;
         const targetScreenY = curGalaxyView ? propsRef.current.galaxyScreenPos.y : 0;
         if (!galaxyScreenDrag.active) {
@@ -11010,9 +11047,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             Math.max(0.001, dt)
           );
         }
+        const curSidePanelW = !curGalaxyView ? (propsRef.current.sidePanelWidthPx ?? 0) : 0;
+        const targetSideOffsetX =
+          curSidePanelW > 0 ? computeSidePanelViewOffsetX(vw, curSidePanelW, 12) : 0;
+        smoothedSidePanelOffsetX = THREE.MathUtils.damp(
+          smoothedSidePanelOffsetX,
+          targetSideOffsetX,
+          12,
+          Math.max(0.001, dt)
+        );
         if (Math.abs(smoothedGalScreenX) > 1e-4 || Math.abs(smoothedGalScreenY) > 1e-4) {
-          const vw = Math.max(1, container?.clientWidth ?? 1);
-          const vh = Math.max(1, container?.clientHeight ?? 1);
           camera.setViewOffset(
             vw,
             vh,
@@ -11022,29 +11066,32 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             vh
           );
           hasGalaxyViewOffset = true;
-        } else if (hasGalaxyViewOffset) {
+          hasSidePanelViewOffset = false;
+        } else {
+          const clearedGalaxy = hasGalaxyViewOffset;
+          if (hasGalaxyViewOffset) {
+            hasGalaxyViewOffset = false;
+          }
+          if (Math.abs(smoothedSidePanelOffsetX) > 0.5) {
+            const activeOffsetY = hasOpeningViewOffset ? lastOpeningViewOffsetY : 0;
+            camera.setViewOffset(vw, vh, smoothedSidePanelOffsetX, activeOffsetY, vw, vh);
+            hasSidePanelViewOffset = true;
+          } else if (hasSidePanelViewOffset || clearedGalaxy) {
+            hasSidePanelViewOffset = false;
+            if (hasOpeningViewOffset && Math.abs(lastOpeningViewOffsetY) > 0.5) {
+              camera.setViewOffset(vw, vh, 0, lastOpeningViewOffsetY, vw, vh);
+            } else {
+              camera.clearViewOffset();
+            }
+          }
+        }
+      } else {
+        if (hasGalaxyViewOffset || hasSidePanelViewOffset) {
           camera.clearViewOffset();
           hasGalaxyViewOffset = false;
+          hasSidePanelViewOffset = false;
         }
-      } else if (hasGalaxyViewOffset) {
-        camera.clearViewOffset();
-        hasGalaxyViewOffset = false;
-      }
-      if (
-        hasOpeningViewOffset &&
-        (curSys.id !== 'solar' ||
-          Boolean(curFocus) ||
-          Boolean(propsRef.current.focusedMoonId) ||
-          Boolean(curGalaxyView) ||
-          Boolean(propsRef.current.displaySettings.starClusterView) ||
-          Boolean(propsRef.current.displaySettings.showVoyagerTrajectories) ||
-          renderer.xr.isPresenting)
-      ) {
-        if (hasGalaxyViewOffset) {
-          hasOpeningViewOffset = false;
-        } else {
-          clearOpeningViewOffset();
-        }
+        smoothedSidePanelOffsetX = 0;
       }
       if (starClusterLayer) {
         starClusterLayer.setOriginSystem(curSys.id);

@@ -10,7 +10,11 @@ import {
   resolveNextSnapOnDrag,
   resolveNextSnapOnTitleTap,
 } from '../data/hudLayout';
-import { computeSheetHeightPx } from '../data/phoneLayout';
+import {
+  computeSheetHeightPx,
+  computeSidePanelWidthPx,
+  isLandscapePhone,
+} from '../data/phoneLayout';
 
 export interface HudPanelChipItem {
   id: string;
@@ -24,6 +28,7 @@ interface HudBottomSheetProps {
   accentColor?: string;
   snap: HudSheetSnap;
   onChangeSnap: (next: HudSheetSnap) => void;
+  viewportWidthPx?: number;
   viewportHeightPx: number;
   hudTopPx: number;
   hudBottomPx: number;
@@ -88,6 +93,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   accentColor = '#22d3ee',
   snap,
   onChangeSnap,
+  viewportWidthPx,
   viewportHeightPx,
   hudTopPx,
   hudBottomPx,
@@ -101,6 +107,14 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   onTogglePlay,
   children,
 }) => {
+  const effectiveViewportW =
+    typeof viewportWidthPx === 'number' && Number.isFinite(viewportWidthPx) && viewportWidthPx > 0
+      ? viewportWidthPx
+      : typeof window !== 'undefined' && window.innerWidth > 0
+        ? window.innerWidth
+        : 390;
+  const isSidePanel = isLandscapePhone(effectiveViewportW, viewportHeightPx);
+  const sidePanelWidthPx = isSidePanel ? computeSidePanelWidthPx(effectiveViewportW) : 0;
   const showPlaybackControls = Boolean(onTogglePlay && typeof isPlaying === 'boolean');
   const hasChips = chips.length > 0;
   const minFree = viewportHeightPx < 500 ? 96 : 140;
@@ -154,7 +168,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     return () => observer.disconnect();
   }, [title, children]);
 
-  const unmeasuredFallbackFull = Math.min(rawHeights.full, HUD_SHEET_COLLAPSED_HEIGHT_PX + 120);
+  const unmeasuredFallbackFull = Math.min(rawHeights.full, HUD_SHEET_COLLAPSED_HEIGHT_PX + 220);
   const fittedFullHeight =
     measuredContentPx > 0
       ? computeSheetHeightPx({
@@ -288,17 +302,159 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
 
   const snapLabel =
     snap === 'collapsed'
-      ? 'Peek panel'
-      : snap === 'peek'
-        ? 'Expand panel'
-        : snap === 'half'
-          ? 'Expand full height'
-          : 'Collapse panel';
+      ? 'Expand panel'
+      : isSidePanel
+        ? 'Collapse panel'
+        : snap === 'peek'
+          ? 'Expand panel'
+          : snap === 'half'
+            ? 'Expand full height'
+            : 'Collapse panel';
+
+  if (isSidePanel) {
+    const isCollapsed = snap === 'collapsed';
+    const toggleSidePanelSnap = () => onChangeSnap(isCollapsed ? 'full' : 'collapsed');
+    return (
+      <div
+        aria-hidden={zenMode}
+        data-testid="hud-bottom-sheet-region"
+        data-hud-sheet-layout="side-panel"
+        data-hud-sheet-snap={snap}
+        style={{
+          top: 'var(--hud-top, 52px)',
+          bottom: 'var(--hud-bottom, 68px)',
+          right: 'max(12px, env(safe-area-inset-right, 0px))',
+          width: `${sidePanelWidthPx}px`,
+          maxHeight: 'calc(100dvh - var(--hud-top, 52px) - var(--hud-bottom, 68px))',
+        }}
+        className={`pointer-events-none fixed z-[35] flex flex-col justify-end overflow-hidden zen-hud-layer ${
+          zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'
+        }`}
+      >
+        {hasChips && !isCollapsed && (
+          <div
+            role="region"
+            aria-label="Collapsed panels"
+            className="pointer-events-auto flex items-center gap-1.5 pb-1.5 overflow-x-auto orrery-nav-scroll-hidden hud-sheet-chip-row shrink-0"
+          >
+            {chips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={chip.onSelect}
+                className="glass-chip hud-panel-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700/90 bg-[#0a0f1c]/98 hover:border-cyan-400/65 text-[11px] font-medium text-slate-100 shadow-lg whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: chip.accentColor ?? '#22d3ee' }}
+                />
+                <span className="truncate max-w-[140px]">{chip.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <section
+          aria-label={`${title} side panel`}
+          data-testid="hud-bottom-sheet"
+          data-label-keepout="true"
+          style={
+            isCollapsed
+              ? { height: `${HUD_SHEET_COLLAPSED_HEIGHT_PX}px` }
+              : { height: '100%', maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%' }
+          }
+          className="glass-panel hud-sheet-backing @container pointer-events-auto w-full flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[-12px_0_32px_-8px_rgba(2,6,23,0.88)] overflow-hidden"
+        >
+          {/* Fixed 1-line Header */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={`${title} — ${snapLabel} (tap)`}
+            aria-expanded={!isCollapsed}
+            onClick={toggleSidePanelSnap}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleSidePanelSnap();
+              }
+            }}
+            style={{ height: `${HUD_SHEET_COLLAPSED_HEIGHT_PX}px` }}
+            className="select-none shrink-0 flex items-center justify-between gap-2 px-3 border-b border-slate-800/90 bg-[#070b14]/98 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/60"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: accentColor }}
+              />
+              <span className="font-display text-xs font-semibold text-white leading-snug truncate">
+                {title}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {showPlaybackControls && onTogglePlay && typeof isPlaying === 'boolean' && (
+                <CompactPlaybackToggle
+                  isPlaying={isPlaying}
+                  speedLabel={speedLabel}
+                  onTogglePlay={onTogglePlay}
+                  testId="hud-sheet-play-toggle"
+                />
+              )}
+              <button
+                type="button"
+                data-sheet-action="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleSidePanelSnap();
+                }}
+                aria-label={isCollapsed ? `Expand ${title}` : `Collapse ${title}`}
+                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 cursor-pointer"
+              >
+                {isCollapsed ? (
+                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+              </button>
+              {onCloseActive && (
+                <button
+                  type="button"
+                  data-sheet-close="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCloseActive();
+                  }}
+                  aria-label={closeLabel}
+                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Scrollable Body */}
+          {!isCollapsed && (
+            <div
+              ref={scrollBodyRef}
+              className="w-full flex-1 min-h-0 overflow-y-auto overflow-x-hidden orrery-scroll"
+            >
+              <div ref={contentMeasureRef} className="w-full">
+                {children}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div
       aria-hidden={zenMode}
       data-testid="hud-bottom-sheet-region"
+      data-hud-sheet-layout="bottom-sheet"
       data-hud-sheet-snap={snap}
       style={{
         top: 'var(--hud-top, 128px)',

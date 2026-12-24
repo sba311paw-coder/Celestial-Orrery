@@ -181,6 +181,25 @@ export function computeOpeningViewOffsetY(
 }
 
 /**
+ * Horizontal Three.js `camera.setViewOffset` pixel offset that centres the rendered
+ * 3D subject inside the free left area `[0, width - panelWidthPx - rightInsetPx]`
+ * when a side panel is open on a landscape phone.
+ * Positive `offsetX` shifts the rendered scene left on screen.
+ */
+export function computeSidePanelViewOffsetX(
+  width: number,
+  panelWidthPx: number,
+  rightInsetPx = 12
+): number {
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(panelWidthPx) || panelWidthPx <= 0) {
+    return 0;
+  }
+  const safeRight = Math.max(0, Number.isFinite(rightInsetPx) ? rightInsetPx : 0);
+  const reserved = Math.min(width * 0.65, panelWidthPx + safeRight);
+  return reserved * 0.5;
+}
+
+/**
  * Pure helper that computes the opening camera position for the Solar System while
  * preserving the supplied viewing angle (`viewDirection`) and target `(0, 0, 0)`.
  *

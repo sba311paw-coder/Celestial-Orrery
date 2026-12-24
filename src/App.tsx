@@ -310,6 +310,7 @@ import {
 } from './data/hudLayout';
 import {
   computePhoneLayout,
+  computeSidePanelWidthPx,
   PHONE_CARD_PEEK_HEIGHT_PX,
   resolvePhoneBrandLabel,
 } from './data/phoneLayout';
@@ -5938,6 +5939,10 @@ export default function App() {
     (focusedBodyId !== null ||
       focusedMoonId !== null ||
       openHudPanelsMeta.some((p) => p.id !== 'telemetry'));
+  const sidePanelWidthPx =
+    hasPhoneSheetShown && isPhoneLandscape && hudSheetSnap !== 'collapsed'
+      ? computeSidePanelWidthPx(hudMetrics.viewportWidth)
+      : 0;
   const openPanelIdsKey = openPanelIds.join('|');
   const prevOpenPanelIdsRef = useRef<string[]>(openPanelIds);
   const prevFocusKeyRef = useRef<string>(
@@ -5982,10 +5987,12 @@ export default function App() {
         // Open spacecraft cards wide enough to show summary, facts, and buttons immediately
         setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
       } else if (explicitNewlyOpened.length > 0) {
-        setHudSheetSnap((prev) => (prev === 'collapsed' ? 'peek' : prev));
+        setHudSheetSnap((prev) =>
+          prev === 'collapsed' ? (hudMetrics.viewportHeight < 500 ? 'full' : 'half') : prev
+        );
       } else if (focusChanged && (focusedBodyId !== null || focusedMoonId !== null)) {
-        // Open newly picked body cards at peek height (header + first summary row)
-        setHudSheetSnap('peek');
+        // Open newly picked body cards at half height upright (or full side panel sideways)
+        setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
       }
     }
   }, [
@@ -6006,10 +6013,12 @@ export default function App() {
         setTelemetryForceExpandSignal((n) => n + 1);
       }
       if (hudMetrics.layoutMode === 'phone-sheet') {
-        setHudSheetSnap((prev) => (prev === 'collapsed' ? 'peek' : prev));
+        setHudSheetSnap((prev) =>
+          prev === 'collapsed' ? (hudMetrics.viewportHeight < 500 ? 'full' : 'half') : prev
+        );
       }
     },
-    [hudMetrics.layoutMode]
+    [hudMetrics.layoutMode, hudMetrics.viewportHeight]
   );
 
   return (
@@ -6032,6 +6041,7 @@ export default function App() {
         displaySettings={displaySettings}
         zenMode={zenMode}
         phoneCardOpen={hasPhoneSheetShown}
+        sidePanelWidthPx={sidePanelWidthPx}
         discoveryMode={discoveryMode}
         discoveryMatchIds={activeDiscoveryMatchIds}
         discoveryEsiMap={activeDiscoveryEsiMap}
@@ -8445,6 +8455,7 @@ export default function App() {
                 accentColor={activePanel.accentColor}
                 snap={hudSheetSnap}
                 onChangeSnap={setHudSheetSnap}
+                viewportWidthPx={hudMetrics.viewportWidth}
                 viewportHeightPx={hudMetrics.viewportHeight}
                 hudTopPx={hudMetrics.hudTopPx}
                 hudBottomPx={hudMetrics.hudBottomPx}
