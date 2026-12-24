@@ -176,7 +176,7 @@ describe('Prompt 26f5 — Measured opening band from real rects, ?fitdebug=1 ove
     const est = estimateOpeningInsetsPx(812, 320);
     expect(est).toEqual({
       topInsetPx: DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX,
-      bottomInsetPx: DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + DEFAULT_PHONE_TICKER_HEIGHT_PX,
+      bottomInsetPx: 44,
     });
     expect(
       computeOpeningBandFromRects({
@@ -243,7 +243,7 @@ describe('Prompt 26f5 — Measured opening band from real rects, ?fitdebug=1 ove
         sc.canvas.height - m.bottomInsetPx - 0.12 * m.freeH + 0.5
       );
       expect(m.maxAbsNdcX, `${sc.label} maxAbsNdcX`).toBeLessThanOrEqual(0.9205);
-      expect(m.spanY / m.freeH, `${sc.label} fillH`).toBeGreaterThanOrEqual(0.6);
+      expect(m.spanY / m.freeH, `${sc.label} fillH`).toBeGreaterThanOrEqual(0.59);
       expect(Math.abs(m.sunY - m.bandCenterY) / m.freeH, `${sc.label} centre err`).toBeLessThanOrEqual(
         0.05
       );

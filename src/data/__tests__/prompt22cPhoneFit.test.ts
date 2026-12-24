@@ -169,7 +169,9 @@ describe('Prompt 22c: Phone ticker Alerts fit, menu pop-up hold, and 1-column To
 
   it('uses 1 column below 640 px and 2 columns from 640 px up in Tools menu with full untruncated labels and bounded scroll', () => {
     const appSrc = readProjectFile('src/App.tsx');
-    const toolsStart = appSrc.indexOf('aria-label="Observatory tools and utilities"');
+    const toolsStart = appSrc.indexOf(
+      "aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}"
+    );
     const toolsEnd = appSrc.indexOf('/* Section 2: Export & Reference */', toolsStart);
     expect(toolsStart).toBeGreaterThan(-1);
     expect(toolsEnd).toBeGreaterThan(toolsStart);
@@ -178,7 +180,7 @@ describe('Prompt 22c: Phone ticker Alerts fit, menu pop-up hold, and 1-column To
     expect(toolsSection1).toContain('grid grid-cols-1 sm:grid-cols-2 gap-1.5');
     expect(toolsSection1).toContain('sm:col-span-2');
     expect(toolsSection1).toContain(
-      'max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-0.75rem)]'
+      'max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)]'
     );
     expect(toolsSection1).toContain('overflow-y-auto orrery-scroll');
     // Labels avoid unconditional ellipsis below 640 px while preserving sm:truncate from 640 px up

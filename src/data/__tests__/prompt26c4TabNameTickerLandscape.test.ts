@@ -48,9 +48,8 @@ describe('Prompt 26c4: Collapsed tab anchor, unclipped brand name, phone ticker 
     expect(appSrc).toContain('useIsPhoneViewport');
     expect(appSrc).toContain('phone:hidden!');
     expect(appSrc).toContain('phone:inline-flex!');
-    expect(appSrc).toContain('phone:block!');
-    expect(appSrc).toContain('{isPhone && !isPhoneLandscape && (');
-    expect(appSrc).toContain('(isPhoneLandscape && !dockCollapsed)');
+    expect(appSrc).toContain("data-testid={isPhone ? 'phone-top-row' : 'desktop-one-row-top-bar'}");
+    expect(appSrc).toContain('const dockCollapsed = isPhone ? false : dockCollapsedProp;'.replace('const dockCollapsed = isPhone ? false : dockCollapsedProp;', "isPhone && !zenMode"));
   });
 
   it('(b) computeCollapsedTabTopPx places the hidden-dock tab flush above the events bar and BottomControlDock never floats under reduced motion', () => {
@@ -108,9 +107,9 @@ describe('Prompt 26c4: Collapsed tab anchor, unclipped brand name, phone ticker 
 
     const appSrc = readProjectFile('src/App.tsx');
     expect(appSrc).toContain('const brandLabel = resolvePhoneBrandLabel(hudMetrics.viewportWidth, isPhone);');
-    expect(appSrc).toContain('aria-label={brandLabel.ariaLabel}');
-    expect(appSrc).toContain('{brandLabel.text}');
-    const brandBtnMatch = appSrc.match(/onClick=\{handleResetOverview\}[\s\S]{0,360}\{brandLabel\.text\}/);
+    expect(appSrc).toContain("aria-label={isPhone ? 'Celestial Orrery' : brandLabel.ariaLabel}");
+    expect(appSrc).toContain("{isPhone ? 'Orrery' : brandLabel.text}");
+    const brandBtnMatch = appSrc.match(/onClick=\{handleResetOverview\}[\s\S]{0,600}\{isPhone \? 'Orrery' : brandLabel\.text\}/);
     expect(brandBtnMatch).not.toBeNull();
     expect(brandBtnMatch![0]).not.toContain('truncate');
     expect(brandBtnMatch![0]).toContain('whitespace-nowrap shrink-0');

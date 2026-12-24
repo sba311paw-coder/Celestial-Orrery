@@ -1553,4 +1553,55 @@ button.hud-touch-target:active {
   }
 }
 
+/* Prompt 26f13: Phone two-row fold/unfold transitions (<= 250 ms; fade only with Reduce Motion) */
+.controls-fold-row-top,
+.controls-fold-row-bottom,
+.controls-fold-capsule-top,
+.controls-fold-capsule-bottom {
+  transition-property: transform, opacity;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
 
+.controls-fold-row-top[data-controls-folded='true'] {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.94);
+  pointer-events: none;
+}
+
+.controls-fold-row-bottom[data-controls-folded='true'] {
+  opacity: 0;
+  transform: translateY(10px) scale(0.94);
+  pointer-events: none;
+}
+
+.controls-fold-capsule-top[data-controls-folded='false'] {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.92);
+  pointer-events: none;
+}
+
+.controls-fold-capsule-bottom[data-controls-folded='false'] {
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  pointer-events: none;
+}
+
+.controls-fold-capsule-top[data-controls-folded='true'],
+.controls-fold-capsule-bottom[data-controls-folded='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls-fold-row-top,
+  .controls-fold-row-bottom,
+  .controls-fold-capsule-top,
+  .controls-fold-capsule-bottom {
+    transition-property: opacity;
+    transition-duration: 180ms;
+    transition-timing-function: ease;
+    transform: none !important;
+  }
+}

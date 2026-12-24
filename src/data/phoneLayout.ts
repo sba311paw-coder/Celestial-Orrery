@@ -157,6 +157,38 @@ export function computeSidePanelWidthPx(viewportW: number): number {
   return Math.round(Math.min(SIDE_PANEL_MAX_WIDTH_PX, viewportW * SIDE_PANEL_WIDTH_FRACTION));
 }
 
+export const PHONE_TWO_ROW_TOP_HEIGHT_PX = 44;
+export const PHONE_TWO_ROW_LANDSCAPE_BOTTOM_HEIGHT_PX = 44;
+export const PHONE_TWO_ROW_PORTRAIT_BOTTOM_HEIGHT_PX = 54;
+export const PHONE_TWO_ROW_MAX_HEIGHT_FRACTION = 0.28;
+export const PHONE_TWO_ROW_MIN_FREE_3D_FRACTION = 0.72;
+
+export function computePhoneTwoRowBudget(viewportW: number, viewportH: number): {
+  topRowPx: number;
+  bottomRowPx: number;
+  totalRowsPx: number;
+  rowsFraction: number;
+  free3dPx: number;
+  free3dFraction: number;
+} {
+  const safeH = Number.isFinite(viewportH) && viewportH > 0 ? viewportH : 375;
+  const isLandscape = isLandscapePhone(viewportW, safeH);
+  const topRowPx = PHONE_TWO_ROW_TOP_HEIGHT_PX;
+  const bottomRowPx = isLandscape
+    ? PHONE_TWO_ROW_LANDSCAPE_BOTTOM_HEIGHT_PX
+    : PHONE_TWO_ROW_PORTRAIT_BOTTOM_HEIGHT_PX;
+  const totalRowsPx = topRowPx + bottomRowPx;
+  const free3dPx = Math.max(0, safeH - totalRowsPx);
+  return {
+    topRowPx,
+    bottomRowPx,
+    totalRowsPx,
+    rowsFraction: totalRowsPx / safeH,
+    free3dPx,
+    free3dFraction: free3dPx / safeH,
+  };
+}
+
 export const LANDSCAPE_MIN_CLEAR_3D_FRACTION = 0.55;
 export const LANDSCAPE_MAX_DOCK_FRACTION = 0.30;
 

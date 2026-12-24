@@ -21,35 +21,35 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(6);
+    expect(barButtons.length).toBe(10);
 
-    // Order: Play/Pause, Go to, Time, View, Layers
+    // Order on desktop/iPad: Play/Pause, Go to, Time, View, Layers
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
-    expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
-    expect(barButtons[1]).toContain('aria-haspopup="menu"');
-    expect(barButtons[1]).toContain('aria-expanded={isGoToOpen}');
-    expect(barButtons[1]).toContain('>Go to<');
-    expect(barButtons[1]).not.toContain('Traveling...');
+    expect(barButtons[6]).toContain('aria-controls={GO_TO_MENU_ID}');
+    expect(barButtons[6]).toContain('aria-haspopup="menu"');
+    expect(barButtons[6]).toContain('aria-expanded={isGoToOpen}');
+    expect(barButtons[6]).toContain('>Go to<');
+    expect(barButtons[6]).not.toContain('Traveling...');
 
-    expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
-    expect(barButtons[2]).toContain('aria-haspopup="menu"');
-    expect(barButtons[2]).toContain('aria-expanded={isTimeOpen}');
-    expect(barButtons[2]).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
-    expect(barButtons[2]).toContain('`Time · ${speedReadoutLabel}`');
+    expect(barButtons[7]).toContain('aria-controls={TIME_MENU_ID}');
+    expect(barButtons[7]).toContain('aria-haspopup="menu"');
+    expect(barButtons[7]).toContain('aria-expanded={isTimeOpen}');
+    expect(barButtons[7]).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
+    expect(barButtons[7]).toContain('`Time · ${speedReadoutLabel}`');
 
-    expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
-    expect(barButtons[3]).toContain('aria-haspopup="menu"');
-    expect(barButtons[3]).toContain('aria-expanded={isViewOpen}');
-    expect(barButtons[3]).toContain('>View<');
+    expect(barButtons[8]).toContain('aria-controls={VIEW_MENU_ID}');
+    expect(barButtons[8]).toContain('aria-haspopup="menu"');
+    expect(barButtons[8]).toContain('aria-expanded={isViewOpen}');
+    expect(barButtons[8]).toContain('>View<');
 
-    expect(barButtons[4]).toContain('aria-controls={LAYERS_MENU_ID}');
-    expect(barButtons[4]).toContain('aria-haspopup="menu"');
-    expect(barButtons[4]).toContain('aria-expanded={isLayersOpen}');
-    expect(barButtons[4]).toContain('Layers');
+    expect(barButtons[9]).toContain('aria-controls={LAYERS_MENU_ID}');
+    expect(barButtons[9]).toContain('aria-haspopup="menu"');
+    expect(barButtons[9]).toContain('aria-expanded={isLayersOpen}');
+    expect(barButtons[9]).toContain('Layers');
 
     // Constant "Go to" label + pulsing icon + sr-only live region for transit
-    expect(barButtons[1]).toContain('animate-pulse');
-    expect(barButtons[1]).toContain('motion-reduce:animate-none');
+    expect(barButtons[6]).toContain('animate-pulse');
+    expect(barButtons[6]).toContain('motion-reduce:animate-none');
     expect(menuBarSrc).toContain('aria-live="polite"');
     expect(menuBarSrc).toContain('Traveling to ${fastTravelTransit.planetName}');
 
@@ -171,7 +171,7 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
 
     // Go to, Time, View, and Layers menus all use DockMenuPanel
     const menuBarPanelUsages = menuBarSrc.match(/<DockMenuPanel\b/g) ?? [];
-    expect(menuBarPanelUsages.length).toBe(4);
+    expect(menuBarPanelUsages.length).toBe(5);
     expect(menuBarSrc).toContain('id={GO_TO_MENU_ID}');
     expect(menuBarSrc).toContain('id={TIME_MENU_ID}');
     expect(menuBarSrc).toContain('id={VIEW_MENU_ID}');

@@ -739,6 +739,7 @@ export interface OrreryViewportProps {
   onSurfaceWalkTelemetry?: (snapshot: SurfaceWalkTelemetry) => void;
   onExitSurfaceWalk?: () => void;
   onSurfaceWalkLoadError?: () => void;
+  onCanvasGesture?: (event: import('../data/controlsFold').ControlsFoldGestureEvent) => void;
 }
 
 // Pre-allocated scratch math helpers (Zero GC inside render loop)
@@ -1002,6 +1003,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   onSurfaceWalkTelemetry,
   onExitSurfaceWalk,
   onSurfaceWalkLoadError,
+  onCanvasGesture,
   onXrInfoPanelAction,
   onXrMenuAction,
   openingHudRefs,
@@ -1412,6 +1414,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onSurfaceWalkTelemetry,
     onExitSurfaceWalk,
     onSurfaceWalkLoadError,
+    onCanvasGesture,
   });
   propsRef.current = {
     system,
@@ -1498,6 +1501,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     onSurfaceWalkTelemetry,
     onExitSurfaceWalk,
     onSurfaceWalkLoadError,
+    onCanvasGesture,
   };
 
   // Trigger flags read by the animation loop
@@ -2247,6 +2251,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const tickerRect = toRectLike(hudRefs?.tickerRef?.current);
       const dockTabRect = toRectLike(hudRefs?.dockTabRef?.current);
       const isPhone = isPhoneViewportDims(vis.width, vis.height);
+      const phoneBottomRowRect =
+        isPhone && typeof document !== 'undefined'
+          ? toRectLike(document.querySelector('[data-testid="phone-bottom-row"]'))
+          : null;
       const dockLine1Rect =
         isPhone && vis.width > vis.height && typeof document !== 'undefined'
           ? toRectLike(document.querySelector('[data-testid="dock-line-1"]'))
@@ -2254,6 +2262,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       let bottomHudRect: OpeningRectLike | null = null;
       if (!isPhone) {
         bottomHudRect = tickerRect;
+      } else if (phoneBottomRowRect) {
+        bottomHudRect = phoneBottomRowRect;
       } else if (dockTabRect && tickerRect) {
         bottomHudRect = {
           top: Math.min(dockTabRect.top, tickerRect.top),
@@ -2817,6 +2827,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         // Pinch out (ratio > 1) zooms in (negative log distance impulse)
         const logStep = -Math.log(ratio) * 1.15;
         wheelZoomLogImpulse = THREE.MathUtils.clamp(wheelZoomLogImpulse + logStep, -1.15, 1.15);
+        propsRef.current.onCanvasGesture?.({
+          type: 'move',
+          isMultiTouch: true,
+          pinchDeltaPx: Math.abs(ratio - 1) * 320,
+        });
       }
     };
 
@@ -2824,6 +2839,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       e.preventDefault();
       recordTapPinchGesture(tapGestureState, performance.now());
       lastSafariGestureScale = 1;
+      propsRef.current.onCanvasGesture?.({ type: 'end' });
     };
 
     renderer.domElement.addEventListener('touchstart', onCanvasTouchStart, { passive: true });
@@ -4248,6 +4264,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (e.pointerType === 'touch' || e.button === 0) {
         recordTapPointerDown(tapGestureState, e.pointerId, e.clientX, e.clientY, performance.now());
+        propsRef.current.onCanvasGesture?.({
+          type: 'start',
+          clientX: e.clientX,
+          clientY: e.clientY,
+          pointerId: e.pointerId,
+          isMultiTouch: activeTouchPointers.size >= 2,
+        });
       }
       if (
         e.button !== 0 ||
@@ -4358,6 +4381,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         activeTouchPointers.delete(e.pointerId);
       }
       if (e.pointerType !== 'touch' && e.button !== 0) return;
+      propsRef.current.onCanvasGesture?.({
+        type: 'end',
+        pointerId: e.pointerId,
+      });
       const isTrueTap = finishTapPointerUp(
         tapGestureState,
         e.pointerId,
@@ -4722,6 +4749,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (e.pointerType === 'touch') {
         activeTouchPointers.delete(e.pointerId);
       }
+      propsRef.current.onCanvasGesture?.({
+        type: 'end',
+        pointerId: e.pointerId,
+      });
       recordTapPointerCancel(tapGestureState, e.pointerId, performance.now());
       pointerDownActive = false;
       if (galaxyScreenDrag.active) {
@@ -4743,6 +4774,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let lastBeltHoverId: number | null = null;
     const onPointerMove = (e: PointerEvent) => {
       recordTapPointerMove(tapGestureState, e.pointerId, e.clientX, e.clientY);
+      if (activeTouchPointers.size > 0 || pointerDownActive) {
+        propsRef.current.onCanvasGesture?.({
+          type: 'move',
+          clientX: e.clientX,
+          clientY: e.clientY,
+          pointerId: e.pointerId,
+          isMultiTouch: activeTouchPointers.size >= 2,
+        });
+      }
       if (
         activeRealSizeShowcase ||
         propsRef.current.realSizeSpacecraftId ||

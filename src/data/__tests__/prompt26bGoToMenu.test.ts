@@ -22,7 +22,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     // BottomControlDock renders DockMenuBar as the first row inside #bottom-control-dock-panel
     const panelIdx = dockSrc.indexOf('id="bottom-control-dock-panel"');
     expect(panelIdx).toBeGreaterThan(0);
-    const panelTop = dockSrc.slice(panelIdx, panelIdx + 1100);
+    const panelTop = dockSrc.slice(panelIdx, panelIdx + 1500);
     expect(panelTop).toContain('<DockMenuBar');
     const dockMenuIdx = panelTop.indexOf('<DockMenuBar');
     const firstScrollRowIdx = panelTop.indexOf('<DockScrollRow');
@@ -42,12 +42,12 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(barMarkup).toContain('gap-2');
     expect(barMarkup).not.toContain('overflow-x-auto');
     expect(barMarkup).not.toContain('DockScrollRow');
-    expect(barMarkup).not.toContain('truncate');
-
-    // Every button inside the bar is at least 44 x 44 px (5 on iPad/desktop + phone-only Look button added in 26f)
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(6);
+    expect(barButtons.length).toBe(10);
     for (const btn of barButtons) {
+      if (!btn.includes('data-testid="phone-bottom-next-event"')) {
+        expect(btn).not.toContain('truncate');
+      }
       const minH = btn.match(/min-h-\[(\d+)px\]/);
       const minW = btn.match(/min-w-\[(\d+)px\]/);
       expect(minH && Number(minH[1])).toBeGreaterThanOrEqual(44);
@@ -79,8 +79,8 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(barMarkup).toContain('aria-controls={TIME_MENU_ID}');
     expect(barMarkup).toContain('aria-controls={VIEW_MENU_ID}');
     expect(barMarkup).toContain('aria-controls={LAYERS_MENU_ID}');
-    expect(barMarkup).toContain('aria-controls={LOOK_MENU_ID}');
-    expect(barMarkup).toContain('hidden phone:inline-flex');
+    expect(barMarkup).toContain('data-testid="phone-more-button"');
+    expect(barMarkup).toContain('data-testid="phone-events-button"');
 
     // Accessibility, bottom sheet / popover, tap-outside guard (shared DockMenuPanel), and Travel settings disclosure
     const panelSrc = readProjectFile('src/components/DockMenuPanel.tsx');

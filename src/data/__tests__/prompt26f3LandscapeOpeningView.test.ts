@@ -209,9 +209,7 @@ describe('Prompt 26f3 — Solar System opening view fills the free band on sidew
 
   it('prevents the 812×375 sliver regression and always frames for the closed dock on phones', () => {
     const insets = estimateOpeningInsetsPx(812, 375);
-    expect(insets.bottomInsetPx).toBe(
-      DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + DEFAULT_PHONE_TICKER_HEIGHT_PX
-    );
+    expect(insets.bottomInsetPx).toBe(44);
 
     // Passing an open-dock bottom height is no longer accepted by estimateOpeningInsetsPx;
     // measured ticker height still adjusts the closed-dock bottom inset.

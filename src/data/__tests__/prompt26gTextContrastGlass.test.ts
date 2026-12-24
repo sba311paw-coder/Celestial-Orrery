@@ -247,7 +247,7 @@ describe('prompt26g text scale, Dynamic Type, contrast, Glass setting, narrow ph
 
     const dockMenu = readRel('src/components/DockMenuBar.tsx');
     const hiddenLabelMatches = dockMenu.match(/dock-bar-label-narrow-hide/g) ?? [];
-    expect(hiddenLabelMatches.length).toBeGreaterThanOrEqual(6);
+    expect(hiddenLabelMatches.length).toBeGreaterThanOrEqual(5);
     expect(dockMenu).toContain('aria-label="Go to"');
     expect(dockMenu).toContain('aria-label="View"');
 

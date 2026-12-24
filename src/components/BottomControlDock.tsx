@@ -10,6 +10,7 @@ import {
   Navigation,
   Palette,
   Pause,
+  Play,
   QrCode,
   RotateCcw,
   Scan,
@@ -101,6 +102,7 @@ import {
   formatSpacecraftSlowChipText,
   type SpacecraftSpeedOverride,
 } from '../three/spacecraftPicking';
+import { formatSpeedForReadout } from '../data/timeMenu';
 
 interface BottomControlDockProps {
   system: StarSystemData;
@@ -156,6 +158,15 @@ interface BottomControlDockProps {
   isPhone?: boolean;
   isPhoneLandscape?: boolean;
   phoneCardOpen?: boolean;
+  phoneEventsCount?: number;
+  phoneEventsOpen?: boolean;
+  onTogglePhoneEvents?: () => void;
+  phoneNextEventText?: string | null;
+  showInlineNextEvent?: boolean;
+  controlsFolded?: boolean;
+  onUnfoldControls?: () => void;
+  onControlsFocusCapture?: () => void;
+  onAnyDockMenuOpenChange?: (open: boolean) => void;
   dockWrapMeasureRef?: React.RefObject<HTMLDivElement | null>;
   dockTabMeasureRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -195,7 +206,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onRestoreSpacecraftSpeed,
   discoveryMode = false,
   discoveryMatchIds,
-  dockCollapsed,
+  dockCollapsed: dockCollapsedProp,
   onToggleDockCollapsed,
   webXrStatus,
   onToggleVrMode,
@@ -215,10 +226,21 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   isPhone = false,
   isPhoneLandscape = false,
   phoneCardOpen = false,
+  phoneEventsCount = 0,
+  phoneEventsOpen = false,
+  onTogglePhoneEvents,
+  phoneNextEventText = null,
+  showInlineNextEvent = false,
+  controlsFolded = false,
+  onUnfoldControls,
+  onControlsFocusCapture,
+  onAnyDockMenuOpenChange,
   dockWrapMeasureRef,
   dockTabMeasureRef,
 }) => {
+  const dockCollapsed = isPhone ? false : dockCollapsedProp;
   const [goToMenuOpen, setGoToMenuOpen] = useState(false);
+  const [dockBarMenuOpen, setDockBarMenuOpen] = useState(false);
   const timeBtnRef = useRef<HTMLButtonElement | null>(null);
   const viewBtnRef = useRef<HTMLButtonElement | null>(null);
   const layersBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -353,7 +375,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
     // Once fully collapsed and settled, remove the panel from layout so the tab sits
     // flush above the events bar even if Reduce Motion disables transforms.
-    if (state.settled && state.position <= 0.005) {
+    if (!isPhone && state.settled && state.position <= 0.005) {
       panelEl.style.display = 'none';
       panelEl.style.visibility = 'hidden';
       panelEl.style.opacity = '0';
@@ -721,14 +743,108 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     Math.abs(directionalSunlightIntensity - DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY) > 0.01 ||
     !ambientLightEnabled;
 
+  const phoneCapsuleSpeedLabel = useMemo(
+    () =>
+      formatSpeedForReadout(
+        isTimeScaleTransitioning
+          ? (effectiveTimeScale ?? timeScaleDaysPerSec)
+          : timeScaleDaysPerSec,
+        isPlaying
+      )
+        .replace(/^Paused\b/, '')
+        .replace(/^·\s*/, '')
+        .trim() || formatSpeedForReadout(timeScaleDaysPerSec, true),
+    [effectiveTimeScale, isPlaying, isTimeScaleTransitioning, timeScaleDaysPerSec]
+  );
+
+  useEffect(() => {
+    onAnyDockMenuOpenChange?.(
+      dockBarMenuOpen ||
+        goToMenuOpen ||
+        orbitColorsOpen ||
+        cameraSpringOpen ||
+        vrEnvOpen ||
+        arHubOpen ||
+        speedPresetsOpen ||
+        lightingFineTuneOpen
+    );
+  }, [
+    arHubOpen,
+    cameraSpringOpen,
+    dockBarMenuOpen,
+    goToMenuOpen,
+    lightingFineTuneOpen,
+    onAnyDockMenuOpenChange,
+    orbitColorsOpen,
+    speedPresetsOpen,
+    vrEnvOpen,
+  ]);
+
+  const phoneFoldHidden = isPhone && controlsFolded;
+
   return (
+    <>
+      {isPhone && (
+        <div
+          data-testid="phone-bottom-folded-capsule"
+          data-controls-folded={phoneFoldHidden ? 'true' : 'false'}
+          aria-hidden={!phoneFoldHidden || undefined}
+          inert={!phoneFoldHidden ? true : undefined}
+          style={{
+            bottom: 'max(6px, env(safe-area-inset-bottom, 0px))',
+          }}
+          className={`controls-fold-capsule-bottom fixed left-1/2 -translate-x-1/2 z-[31] inline-flex items-center rounded-full border border-slate-700/90 glass-panel hud-sheet-backing shadow-xl ${
+            phoneFoldHidden ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
+            className="hud-touch-target inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] pl-3.5 pr-2.5 rounded-l-full text-xs font-semibold text-white hover:text-cyan-200 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+          >
+            {isPlaying ? (
+              <Pause className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+            ) : (
+              <Play className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+            )}
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
+          <span aria-hidden="true" className="h-4 w-px bg-slate-700/80 shrink-0" />
+          <button
+            type="button"
+            onClick={onUnfoldControls}
+            aria-label={`Show controls, ${phoneCapsuleSpeedLabel}`}
+            className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] pl-2.5 pr-3.5 rounded-r-full text-xs font-mono-tabular font-medium text-slate-200 hover:text-white transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+          >
+            {phoneCapsuleSpeedLabel}
+          </button>
+        </div>
+      )}
     <div
-      style={{
-        bottom: 'var(--hud-ticker-height, calc(36px + env(safe-area-inset-bottom, 0px)))',
-        paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
-        paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
-      }}
-      className="pointer-events-none fixed left-0 right-0 z-30 mx-auto w-full max-w-[1440px] hud-mount-bottom"
+      style={
+        isPhone
+          ? {
+              bottom: 0,
+              paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              paddingLeft: 'env(safe-area-inset-left, 0px)',
+              paddingRight: 'env(safe-area-inset-right, 0px)',
+            }
+          : {
+              bottom: 'var(--hud-ticker-height, calc(36px + env(safe-area-inset-bottom, 0px)))',
+              paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+              paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
+            }
+      }
+      data-testid={isPhone ? 'phone-bottom-row' : undefined}
+      data-controls-folded={isPhone ? (phoneFoldHidden ? 'true' : 'false') : undefined}
+      data-label-keepout="true"
+      aria-hidden={phoneFoldHidden || undefined}
+      inert={phoneFoldHidden ? true : undefined}
+      onFocusCapture={isPhone ? onControlsFocusCapture : undefined}
+      className={`pointer-events-none fixed left-0 right-0 z-30 mx-auto w-full max-w-[1440px] hud-mount-bottom ${
+        isPhone ? 'controls-fold-row-bottom' : ''
+      }`}
     >
       {/* Camera Spring Physics Panel (sheet < 640px, popover above View button >= 640px) */}
       <DockMenuPanel
@@ -2163,11 +2279,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           dockSpringWrapRef.current = node;
           if (dockWrapMeasureRef) dockWrapMeasureRef.current = node;
         }}
-        data-dock-state={dockCollapsed ? 'collapsed' : 'expanded'}
-        className={`${dockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'} hud-dock-spring`}
+        data-dock-state={isPhone ? 'expanded' : dockCollapsed ? 'collapsed' : 'expanded'}
+        className={`${isPhone || dockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'} hud-dock-spring`}
       >
-      {/* Collapse / Expand Tab (centered above dock except on open landscape phones, where it attaches to the bar's right end) */}
-      {(!isPhoneLandscape || dockCollapsed) && (
+      {/* Collapse / Expand Tab (iPad & desktop; hidden on phones where the slim row is permanent) */}
+      {!isPhone && (!isPhoneLandscape || dockCollapsed) && (
       <div
         ref={(node) => {
           dockTabRowRef.current = node;
@@ -2208,15 +2324,19 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         aria-hidden={dockCollapsed || undefined}
         inert={dockCollapsed ? true : undefined}
         className={`${
-          dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
-        } glass-panel origin-bottom will-change-[transform,opacity] rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 ${
-          isPhone ? 'px-2 py-1 space-y-0' : 'px-2.5 sm:px-3.5 py-2 sm:py-2.5 space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll'
-        } shadow-2xl hud-shimmer-panel`}
+          !isPhone && dockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
+        } glass-panel origin-bottom will-change-[transform,opacity] ${
+          isPhone
+            ? `rounded-none border-t border-x-0 border-b-0 border-slate-800/90 bg-[#070b14]/96 px-1.5 py-0 space-y-0 ${
+                isPhoneLandscape ? 'h-[44px]' : 'h-[54px]'
+              }`
+            : 'rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll shadow-2xl hud-shimmer-panel'
+        }`}
       >
-        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View + Layers [+ Look on phones]) + desktop/iPad Sun/Star Glow/Bloom & Flares */}
+        {/* Row 1: Fixed Menu Bar (Play/Pause + Go to + Time + View + Layers on desktop/iPad; slim 5-button row on phones) */}
         <div
           data-testid="dock-line-1"
-          className={`flex ${isPhoneLandscape ? 'flex-nowrap gap-2' : 'flex-wrap gap-x-2.5 gap-y-2'} items-center min-w-0`}
+          className={`flex ${isPhoneLandscape ? 'flex-nowrap gap-1' : isPhone ? 'flex-nowrap gap-1' : 'flex-wrap gap-x-2.5 gap-y-2'} items-center min-w-0`}
         >
         <DockMenuBar
           system={system}
@@ -2332,6 +2452,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           }}
           isPhone={isPhone}
           isPhoneLandscape={isPhoneLandscape}
+          phoneEventsCount={phoneEventsCount}
+          phoneEventsOpen={phoneEventsOpen}
+          onTogglePhoneEvents={onTogglePhoneEvents}
+          phoneNextEventText={phoneNextEventText}
+          showInlineNextEvent={showInlineNextEvent}
           onBeforeOpenMenu={() => {
             setOrbitColorsOpen(false);
             setCameraSpringOpen(false);
@@ -2341,6 +2466,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             setLightingFineTuneOpen(false);
           }}
           onMenuOpenChange={setGoToMenuOpen}
+          onAnyDockMenuOpenChange={setDockBarMenuOpen}
         />
 
         {!menuBarOnly && !isPhone && (
@@ -2445,7 +2571,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             )}
           </div>
         )}
-        {isPhoneLandscape && !dockCollapsed && (
+        {!isPhone && isPhoneLandscape && !dockCollapsed && (
           <button
             type="button"
             data-testid="dock-landscape-toggle-tab"
@@ -2733,5 +2859,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       </div>
       </div>
     </div>
+    </>
   );
 };

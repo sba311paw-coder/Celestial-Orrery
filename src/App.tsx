@@ -314,8 +314,17 @@ import {
   PHONE_CARD_PEEK_HEIGHT_PX,
   resolvePhoneBrandLabel,
 } from './data/phoneLayout';
+import {
+  getPhoneTopRowUtilityIds,
+  shouldShowNextEventInPhoneBottomRow,
+} from './data/phoneControlsMap';
 import { useHudBarMetrics } from './hooks/useHudBarMetrics';
 import { useIsPhoneViewport } from './hooks/useIsPhoneViewport';
+import { useControlsFold } from './hooks/useControlsFold';
+import {
+  getInitialKeepControlsVisible,
+  KEEP_CONTROLS_VISIBLE_EVENT,
+} from './data/controlsFold';
 import { BLACK_HOLES_CATALOG } from './data/blackHoles';
 import {
   CELESTIAL_VOYAGE_STOPS,
@@ -1058,6 +1067,22 @@ export default function App() {
   const dockTabMeasureRef = useRef<HTMLDivElement | null>(null);
   const tickerMeasureRef = useRef<HTMLElement | null>(null);
   const [hudSheetSnap, setHudSheetSnap] = useState<HudSheetSnap>('collapsed');
+  const [phoneEventsOpen, setPhoneEventsOpen] = useState<boolean>(false);
+  const [phoneNextEventText, setPhoneNextEventText] = useState<string | null>(null);
+  const [keepControlsVisible, setKeepControlsVisible] = useState<boolean>(() =>
+    getInitialKeepControlsVisible()
+  );
+  const [dockAnyMenuOpen, setDockAnyMenuOpen] = useState<boolean>(false);
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      if (typeof detail === 'boolean') {
+        setKeepControlsVisible(detail);
+      }
+    };
+    window.addEventListener(KEEP_CONTROLS_VISIBLE_EVENT, onSync);
+    return () => window.removeEventListener(KEEP_CONTROLS_VISIBLE_EVENT, onSync);
+  }, []);
   const [activeBelowLgPanelId, setActiveBelowLgPanelId] = useState<string>('telemetry');
   const [telemetryForceExpandSignal, setTelemetryForceExpandSignal] = useState<number>(0);
   const navBarRef = useRef<HTMLElement | null>(null);
@@ -5943,6 +5968,26 @@ export default function App() {
     hasPhoneSheetShown && isPhoneLandscape && hudSheetSnap !== 'collapsed'
       ? computeSidePanelWidthPx(hudMetrics.viewportWidth)
       : 0;
+  const {
+    isFolded: controlsFolded,
+    onCanvasGesture,
+    unfoldNow: unfoldControlsNow,
+    onControlsFocusCapture,
+  } = useControlsFold({
+    isPhone,
+    keepControlsVisible,
+    menuOpen: toolsMenuOpen || moreSystemsMenuOpen || dockAnyMenuOpen,
+    cardOpen: hasPhoneSheetShown,
+    sidePanelOpen: sidePanelWidthPx > 0,
+    eventsOpen: phoneEventsOpen,
+    searchOpen: phoneSearchOpen || searchDropdownOpen,
+    surfaceWalkActive: Boolean(surfaceWalkBodyId),
+    landingActive: Boolean(fastTravelTransit),
+    celestialVoyageActive,
+    xrActive: webXrStatus.isPresenting || webXrStatus.isTransitioning,
+  });
+  const phoneFoldBreadcrumbLabel =
+    navigationHistory.entries[navigationHistory.cursor]?.label ?? activeSystem.shortLabel;
   const openPanelIdsKey = openPanelIds.join('|');
   const prevOpenPanelIdsRef = useRef<string[]>(openPanelIds);
   const prevFocusKeyRef = useRef<string>(
@@ -6108,6 +6153,7 @@ export default function App() {
         focusSignal={focusSignal}
         onEclipseDilationChange={setEclipseDilatedSpeed}
         fastTravelSignal={fastTravelSignal}
+        onCanvasGesture={isPhone ? onCanvasGesture : undefined}
         interstellarTravelRequest={interstellarTravelRequest}
         onCommitInterstellarSystem={handleCommitInterstellarSystem}
         resetTrailsSignal={resetTrailsSignal}
@@ -6276,8 +6322,10 @@ export default function App() {
           screenshotSaved,
           isCoarsePointer,
         });
-        const visibleRow1Set = new Set(row1Layout.visibleUtilityIds);
         const movedRow1Set = new Set(row1Layout.movedToToolsIds);
+        const phoneTopUtilitySet = new Set(
+          isPhone ? getPhoneTopRowUtilityIds(hudMetrics.viewportWidth, isPhoneLandscape) : []
+        );
 
         const navSolarSystem =
           allStarSystems.find((s) => s.id === 'solar') ?? STAR_SYSTEMS[0];
@@ -6481,8 +6529,34 @@ export default function App() {
         );
 
         return (
+      <>
+      {isPhone && !zenMode && (
+        <button
+          type="button"
+          data-testid="phone-top-folded-capsule"
+          data-controls-folded={controlsFolded ? 'true' : 'false'}
+          aria-hidden={!controlsFolded || undefined}
+          inert={!controlsFolded ? true : undefined}
+          aria-label={`${phoneFoldBreadcrumbLabel}. Tap to open Menu and show controls`}
+          onClick={() => {
+            unfoldControlsNow();
+            setPhoneEventsOpen(false);
+            setToolsMenuOpen(true);
+          }}
+          style={{
+            top: 'max(6px, env(safe-area-inset-top, 0px))',
+          }}
+          className={`controls-fold-capsule-top fixed left-1/2 -translate-x-1/2 z-[31] inline-flex items-center gap-1.5 h-[44px] min-h-[44px] min-w-[44px] max-w-[calc(100vw-24px)] px-4 rounded-full border border-slate-700/90 glass-panel hud-sheet-backing text-xs font-semibold text-white hover:text-cyan-200 shadow-xl whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+            controlsFolded ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
+          <span className="truncate">{phoneFoldBreadcrumbLabel}</span>
+          <ChevronDown className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+        </button>
+      )}
       <div
         ref={topBarsRef}
+        onFocusCapture={isPhone ? onControlsFocusCapture : undefined}
         style={{
           paddingLeft: 'env(safe-area-inset-left, 0px)',
           paddingRight: 'env(safe-area-inset-right, 0px)',
@@ -6492,8 +6566,15 @@ export default function App() {
       <header
         ref={topHeaderRef}
         data-label-keepout="true"
-        data-testid={!isPhone ? 'desktop-one-row-top-bar' : undefined}
-        className="pointer-events-none relative z-30 w-full flex flex-col gap-1.5 px-3 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 sm:py-2 hud-mount-top"
+        data-testid={isPhone ? 'phone-top-row' : 'desktop-one-row-top-bar'}
+        data-controls-folded={isPhone ? (controlsFolded ? 'true' : 'false') : undefined}
+        aria-hidden={isPhone && controlsFolded ? true : undefined}
+        inert={isPhone && controlsFolded ? true : undefined}
+        className={`pointer-events-none relative z-30 w-full flex flex-col hud-mount-top ${
+          isPhone
+            ? 'controls-fold-row-top h-[calc(44px+env(safe-area-inset-top))] justify-center px-2 py-0 pt-[env(safe-area-inset-top)] border-b border-slate-800/80 bg-[#070b14]/92'
+            : 'gap-1.5 px-3 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 sm:py-2'
+        }`}
       >
         {/* Expandable search field — replaces row 1 cleanly on phones and on iPad portrait icon mode */}
         {phoneSearchOpen && !zenMode && (
@@ -6591,11 +6672,13 @@ export default function App() {
             <button
               type="button"
               onClick={handleResetOverview}
-              aria-label={brandLabel.ariaLabel}
-              title={brandLabel.ariaLabel}
-              className="hud-touch-target font-display text-[13px] sm:text-[19px] font-semibold tracking-[-0.01em] text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer hud-btn-interactive sm:mr-2.5"
+              aria-label={isPhone ? 'Celestial Orrery' : brandLabel.ariaLabel}
+              title={isPhone ? 'Celestial Orrery' : brandLabel.ariaLabel}
+              className={`hud-touch-target font-display font-semibold tracking-[-0.01em] text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer hud-btn-interactive ${
+                isPhone ? 'min-h-[44px] text-[13px] px-1' : 'text-[13px] sm:text-[19px] sm:mr-2.5'
+              }`}
             >
-              {brandLabel.text}
+              {isPhone ? 'Orrery' : brandLabel.text}
             </button>
           </div>
 
@@ -6897,15 +6980,15 @@ export default function App() {
             </div>
           )}
 
-          {/* Landscape phone compact inline back + current step so top stays strictly 1 row */}
-          {isPhone && isPhoneLandscape && !zenMode && (() => {
+          {/* Phone compact inline back + current step so top stays strictly 1 row both sideways & upright */}
+          {isPhone && !zenMode && (() => {
             const currentEntry = navigationHistory.entries[navigationHistory.cursor];
             const backEnabled = canStepBack(navigationHistory);
             if (!currentEntry && !backEnabled) return null;
             return (
               <div
                 aria-label="Current location"
-                className="pointer-events-auto flex items-center gap-1 min-w-0 flex-1 overflow-hidden px-1.5 rounded-lg border border-slate-800/80 bg-[#0a0f1c]/90 min-h-[36px]"
+                className="pointer-events-auto flex items-center gap-0.5 min-w-0 flex-1 overflow-hidden px-1 h-[36px] rounded-lg border border-slate-800/80 bg-[#0a0f1c]/90"
               >
                 <button
                   type="button"
@@ -6917,7 +7000,7 @@ export default function App() {
                       ? `Back to ${navigationHistory.entries[navigationHistory.cursor - 1]?.label ?? 'previous view'}`
                       : 'No previous location in history'
                   }
-                  className={`hud-touch-target inline-flex items-center justify-center rounded-md shrink-0 transition-colors ${
+                  className={`hud-touch-target inline-flex items-center justify-center min-w-[32px] min-h-[36px] rounded-md shrink-0 transition-colors ${
                     backEnabled
                       ? 'text-slate-200 hover:text-white hover:bg-slate-800/80 cursor-pointer'
                       : 'text-slate-400 cursor-not-allowed'
@@ -6926,7 +7009,7 @@ export default function App() {
                   <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
                 {currentEntry && (
-                  <span className="text-[11px] font-medium text-cyan-200 whitespace-nowrap truncate min-w-0">
+                  <span className="text-[11px] font-medium text-cyan-200 whitespace-nowrap truncate min-w-0 leading-snug">
                     {currentEntry.label}
                   </span>
                 )}
@@ -6951,6 +7034,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setToolsMenuOpen(false);
+                  setPhoneEventsOpen(false);
                   setPhoneSearchOpen(true);
                   setSearchDropdownOpen(true);
                 }}
@@ -6962,120 +7046,81 @@ export default function App() {
               </button>
               )}
 
-              {/* Phone Systems Dropdown (< 640 px) — folds full star-systems ribbon into row 1 */}
-              {isPhone && (
-                <div className="sm:hidden phone:block! shrink-0">
-                  <MoreSystemsDropdown
-                    systems={navMoreSystems}
-                    activeSystemId={activeSystem.id}
-                    isActiveInMenu={navIsActiveInMoreMenu}
-                    activeSystem={navIsActiveInMoreMenu ? activeSystem : null}
-                    importedSystemIds={navImportedIdSet}
-                    searchQuery={systemSearchQuery}
-                    discoveryMode={discoveryMode}
-                    discoveryMatchCounts={navDiscoveryMatchCounts}
-                    overflowActions={sharedSystemsOverflowActions}
-                    triggerLabelOverride="Systems"
-                    listboxId="phone-systems-listbox"
-                    compactTriggerClassName="hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] px-2 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-200 hover:text-white hover:border-slate-700 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                    onOpenChange={setMoreSystemsMenuOpen}
-                    onSelectSystem={(sysId) => {
-                      setCelestialVoyageActive(false);
-                      handleSelectSystem(sysId);
-                    }}
-                  />
-                </div>
-              )}
-
-              {isPhone && visibleRow1Set.has('screenshot') && (
+              {/* Phone sideways utility icons shown only when there is room (also always inside Menu) */}
+              {isPhone && phoneTopUtilitySet.has('screenshot') && (
               <button
                 type="button"
+                data-testid="phone-top-screenshot"
                 onClick={handleExportScreenshot}
                 title="Export PNG screenshot (S)"
                 aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot'}
-                className={`hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   screenshotSaved
                     ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
                 }`}
               >
                 {screenshotSaved ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
                 ) : (
-                  <Camera className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                )}
-                {!row1Layout.iconsOnly && (
-                  <span className="hidden @[700px]:inline">
-                    {screenshotSaved ? 'Saved' : 'Screenshot'}
-                  </span>
+                  <Camera className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
                 )}
               </button>
               )}
 
-              {isPhone && visibleRow1Set.has('shareQr') && (
+              {isPhone && phoneTopUtilitySet.has('shareQr') && (
               <button
                 type="button"
+                data-testid="phone-top-share-qr"
                 onClick={() => setShareQrOpen(true)}
                 title="Share current view via scannable QR code"
                 aria-label="Share current view via QR code"
-                className={`hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                className={`hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   shareQrOpen
                     ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45'
                 }`}
               >
-                <QrCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                {!row1Layout.iconsOnly && (
-                  <span className="hidden @[760px]:inline">Share QR</span>
-                )}
+                <QrCode className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
               </button>
               )}
 
-              {isPhone && visibleRow1Set.has('soundscape') && (
-              <Suspense fallback={null}>
-                <SoundscapeControl
-                  settings={soundscapeSettings}
-                  focusedBodyId={focusedBodyId}
-                  focusedMoonId={focusedMoonId}
-                  compact={row1Layout.iconsOnly}
-                  onToggleMaster={handleToggleSoundscapeMaster}
-                  onChangeVolume={handleChangeSoundscapeVolume}
-                  onToggleLayer={handleToggleSoundscapeLayer}
-                  onEnableAllLayers={handleEnableAllSoundscapeLayers}
-                  onMuteAll={handleMuteSoundscape}
-                />
-              </Suspense>
-              )}
-
-              {isPhone && visibleRow1Set.has('voice') && (
+              {isPhone && phoneTopUtilitySet.has('voice') && (
               <Suspense fallback={null}>
                 <VoiceCommandControl
-                  compact={row1Layout.iconsOnly}
+                  compact
                   onExecuteAction={handleExecuteVoiceCommand}
                 />
               </Suspense>
               )}
 
-              {isPhone && visibleRow1Set.has('installApp') && (
-              <PWAInstallButton variant="header" compact={row1Layout.iconsOnly} />
-              )}
-
-              {/* Observatory Tools Dropdown Trigger */}
+              {/* Phone Menu / Desktop Observatory Tools Dropdown Trigger */}
               <button
                 ref={toolsBtnRef}
                 type="button"
+                data-testid={isPhone ? 'phone-menu-button' : undefined}
                 aria-expanded={toolsMenuOpen}
                 aria-haspopup="menu"
-                onClick={() => setToolsMenuOpen((o) => !o)}
-                title="Analysis tools, charts, Discovery Mode, and export options"
-                className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                aria-label={isPhone ? 'Menu' : undefined}
+                onClick={() => {
+                  setPhoneEventsOpen(false);
+                  setToolsMenuOpen((o) => !o);
+                }}
+                title={
+                  isPhone
+                    ? 'Systems, tools, charts, Discovery Mode, and export options'
+                    : 'Analysis tools, charts, Discovery Mode, and export options'
+                }
+                className={`hud-touch-target flex items-center gap-1.5 ${
+                  isPhone ? 'min-h-[44px] px-2.5' : 'px-2.5 py-1.5'
+                } rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   toolsMenuOpen || activeToolsCount > 0
                     ? 'border-cyan-400/60 bg-cyan-500/18 text-cyan-100'
                     : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-200 hover:text-white hover:border-slate-700'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span>Tools</span>
+                <span>{isPhone ? 'Menu' : 'Tools'}</span>
                 {activeToolsCount > 0 && (
                   <span className="font-mono-tabular text-[11px] text-cyan-300">
                     · {activeToolsCount}
@@ -7089,7 +7134,7 @@ export default function App() {
               </button>
             </div>
 
-            {!(isPhone && isPhoneLandscape && !zenMode) && (
+            {!isPhone && (
               <button
                 type="button"
                 onClick={() => setZenMode((z) => !z)}
@@ -7108,14 +7153,108 @@ export default function App() {
               </button>
             )}
 
-            {/* Observatory Tools Popover Menu */}
+            {/* Observatory Tools / Phone Merged Menu Popover */}
             {toolsMenuOpen && !zenMode && (
               <div
                 ref={toolsMenuRef}
                 role="menu"
-                aria-label="Observatory tools and utilities"
-                className="absolute right-0 top-full mt-2 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter"
+                data-testid={isPhone ? 'phone-merged-menu' : undefined}
+                aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}
+                className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
+                  isPhone ? 'hud-sheet-backing' : ''
+                }`}
               >
+                {/* Phone Systems section (merged from standalone Systems button) */}
+                {isPhone && (
+                  <div
+                    data-testid="phone-menu-systems-section"
+                    className="p-2.5 border-b border-slate-800/90 bg-[#070b14] space-y-1"
+                  >
+                    <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
+                      Systems
+                    </div>
+                    {sharedSystemsOverflowActions.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          item.onSelect();
+                          setToolsMenuOpen(false);
+                        }}
+                        title={item.title}
+                        className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                          item.active
+                            ? item.activeClass ?? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
+                            : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          {item.icon}
+                          <span className="sm:truncate text-left">{item.label}</span>
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {item.badge && (
+                            <span className="font-mono-tabular text-caption-2 text-slate-400">
+                              {item.badge}
+                            </span>
+                          )}
+                          {item.active && (
+                            <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                          )}
+                        </span>
+                      </button>
+                    ))}
+                    {navMoreSystems.length > 0 && (
+                      <div className="pt-1 mt-1 border-t border-slate-800/80 space-y-0.5">
+                        {navMoreSystems.map((sys) => {
+                          const isCurrent =
+                            sys.id === activeSystem.id &&
+                            !displaySettings.galaxyView &&
+                            !celestialVoyageActive;
+                          const matchCount = navDiscoveryMatchCounts.get(sys.id) ?? 0;
+                          const spectral = extractStarSpectralCode(sys);
+                          return (
+                            <button
+                              key={sys.id}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setCelestialVoyageActive(false);
+                                handleSelectSystem(sys.id);
+                                setToolsMenuOpen(false);
+                              }}
+                              title={`${sys.name} · ${sys.star.spectralOrClass}`}
+                              className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                                isCurrent
+                                  ? 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/50'
+                                  : 'text-slate-200 hover:bg-slate-800/80 hover:text-white'
+                              }`}
+                            >
+                              <span className="sm:truncate text-left">{sys.shortLabel}</span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                {discoveryMode && matchCount > 0 && (
+                                  <span className="font-mono-tabular text-[11px] text-amber-300">
+                                    {matchCount}
+                                  </span>
+                                )}
+                                {spectral && (
+                                  <span className="font-mono-tabular text-caption-2 text-slate-400">
+                                    {spectral}
+                                  </span>
+                                )}
+                                {isCurrent && (
+                                  <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Quick actions (iPad & desktop top bar utilities moved into Tools menu) */}
                 {!isPhone && (
                   <div className="p-2.5 border-b border-slate-800/90 bg-[#070b14] space-y-1">
@@ -7637,7 +7776,7 @@ export default function App() {
                     />
                   )}
 
-                  {isPhone && isPhoneLandscape && (
+                  {isPhone && (
                     <button
                       type="button"
                       role="menuitem"
@@ -7819,26 +7958,10 @@ export default function App() {
           </div>
         </div>
 
-      {/* Navigation History Breadcrumb Bar (Phones portrait only; folded into Row 1 on landscape phones, iPad, and desktop) */}
+      {/* Separate portrait breadcrumb bar removed on phones (folded into row 1 on all phones, iPad, and desktop) */}
       </header>
-
-      {isPhone && !isPhoneLandscape && (
-        <div
-          aria-hidden={zenMode}
-          className={`pointer-events-none relative z-20 px-3 items-center zen-hud-layer flex ${
-            zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
-          }`}
-        >
-          <NavigationBreadcrumbBar
-            history={navigationHistory}
-            onStepBack={handleHistoryBack}
-            onStepForward={handleHistoryForward}
-            onJumpToIndex={handleHistoryJumpToIndex}
-            onClearHistory={handleClearNavigationHistory}
-          />
-        </div>
-      )}
       </div>
+      </>
         );
       })()}
 
@@ -8738,6 +8861,32 @@ export default function App() {
           isPhone={isPhone}
           isPhoneLandscape={isPhone && isPhoneLandscape}
           phoneCardOpen={hasPhoneSheetShown}
+          phoneEventsCount={
+            (liveEclipsePanelOpen
+              ? transitAlerts.length
+              : transitAlerts.filter(
+                  (a) =>
+                    a.kind !== 'solar-eclipse' &&
+                    a.kind !== 'lunar-eclipse' &&
+                    a.kind !== 'secondary-eclipse'
+                ).length) +
+            resonanceNotifications.length +
+            lagrangeNotifications.length
+          }
+          phoneEventsOpen={phoneEventsOpen}
+          onTogglePhoneEvents={() => {
+            setToolsMenuOpen(false);
+            setPhoneEventsOpen((o) => !o);
+          }}
+          phoneNextEventText={phoneNextEventText}
+          showInlineNextEvent={shouldShowNextEventInPhoneBottomRow(
+            hudMetrics.viewportWidth,
+            isPhone && isPhoneLandscape
+          )}
+          controlsFolded={isPhone && controlsFolded}
+          onUnfoldControls={unfoldControlsNow}
+          onControlsFocusCapture={onControlsFocusCapture}
+          onAnyDockMenuOpenChange={setDockAnyMenuOpen}
           dockWrapMeasureRef={dockWrapMeasureRef}
           dockTabMeasureRef={dockTabMeasureRef}
         />
@@ -8842,6 +8991,10 @@ export default function App() {
           onAlertsPopoverOpenChange={setTickerAlertsPopoverOpen}
           onFilterMenuOpenChange={setTickerFilterMenuOpen}
           tickerMeasureRef={tickerMeasureRef}
+          isPhone={isPhone}
+          phoneEventsOpen={phoneEventsOpen}
+          onClosePhoneEvents={() => setPhoneEventsOpen(false)}
+          onPhoneNextEventChange={setPhoneNextEventText}
         />
       </div>
       )}

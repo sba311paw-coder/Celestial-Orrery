@@ -184,13 +184,13 @@ describe('Prompt 21b2e — Venus parachute release, smooth final approach, and w
       'activeSurfaceWalk || surfaceWalkLoading || propsRef.current.surfaceWalkBodyId'
     );
     expect(viewportSrc).toMatch(
-      /const onPointerDown = \(e: PointerEvent\) => \{[\s\S]{0,600}isSurfaceWalkBlocked\(\)/
+      /const onPointerDown = \(e: PointerEvent\) => \{[\s\S]{0,900}isSurfaceWalkBlocked\(\)/
     );
     expect(viewportSrc).toMatch(
       /const onPointerUp = \(e: PointerEvent\) => \{[\s\S]{0,1200}isSurfaceWalkBlocked\(\)/
     );
     expect(viewportSrc).toMatch(
-      /const onPointerMove = \(e: PointerEvent\) => \{[\s\S]{0,400}isSurfaceWalkBlocked\(\)/
+      /const onPointerMove = \(e: PointerEvent\) => \{[\s\S]{0,750}isSurfaceWalkBlocked\(\)/
     );
     expect(viewportSrc).toMatch(
       /const onDoubleClick = \(e: MouseEvent\) => \{[\s\S]{0,400}isSurfaceWalkBlocked\(\)/

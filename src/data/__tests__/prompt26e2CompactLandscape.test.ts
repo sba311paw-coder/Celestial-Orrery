@@ -89,8 +89,8 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
 
     const appSrc = readProjectFile('src/App.tsx');
     expect(appSrc).toContain('isPhone,');
-    expect(appSrc).toContain('!(isPhone && isPhoneLandscape && !zenMode)');
-    expect(appSrc).toContain('{isPhone && isPhoneLandscape && (');
+    expect(appSrc).toContain('{!isPhone && (');
+    expect(appSrc).toContain('{isPhone && (');
     expect(appSrc).toContain('<span>Hide HUD</span>');
   });
 

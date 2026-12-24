@@ -63,19 +63,20 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
     expect(barMarkup).not.toContain('DockScrollRow');
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(6);
+    expect(barButtons.length).toBe(10);
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
-    expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
-    expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
-    expect(barButtons[2]).toContain('isCompactPhoneBar ? shortSpeedReadout');
-    expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
-    expect(barButtons[4]).toContain('aria-controls={LAYERS_MENU_ID}');
-    expect(barButtons[5]).toContain('data-testid="dock-look-button"');
-    expect(barButtons[5]).toContain('aria-controls={LOOK_MENU_ID}');
-    expect(barButtons[5]).toContain('aria-label="Look settings"');
-    expect(barButtons[5]).toContain('aria-haspopup="dialog"');
-    expect(barButtons[5]).toContain('aria-expanded={isLookOpen}');
-    expect(barButtons[5]).toContain('>Look<');
+    expect(barButtons[1]).toContain('aria-controls={TIME_MENU_ID}');
+    expect(barButtons[1]).toContain('shortSpeedReadout');
+    expect(barButtons[2]).toContain('aria-controls={GO_TO_MENU_ID}');
+    expect(barButtons[3]).toContain('data-testid="phone-more-button"');
+    expect(barButtons[4]).toContain('data-testid="phone-events-button"');
+    expect(menuBarSrc).toContain('data-testid="dock-look-button"');
+    expect(barButtons[8]).toContain('aria-controls={VIEW_MENU_ID}');
+    expect(barButtons[9]).toContain('aria-controls={LAYERS_MENU_ID}');
+    expect(menuBarSrc).toContain('aria-label="Look settings"');
+    expect(menuBarSrc).toContain('aria-haspopup="dialog"');
+    expect(menuBarSrc).toContain('aria-expanded={isLookOpen}');
+    expect(menuBarSrc).toContain("Look{hasCustomLook ? ' · Custom' : ''}");
 
     for (const btn of barButtons) {
       const minH = btn.match(/min-h-\[(\d+)px\]/);
@@ -237,9 +238,9 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
     const menuBarSrc = readProjectFile('src/components/DockMenuBar.tsx');
 
     // Look button is gated to phones only both in JS and CSS
-    expect(menuBarSrc).toContain('{isPhone && (');
-    expect(menuBarSrc).toContain('hidden phone:inline-flex');
-    expect(menuBarSrc).toContain('computeMenuBarLayout(barWidthPx, isPhone ? 6 : 5)');
+    expect(menuBarSrc).toContain('isPhone ? (');
+    expect(menuBarSrc).toContain('data-testid="phone-more-button"');
+    expect(menuBarSrc).toContain('data-testid="dock-look-button"');
 
     // Desktop/iPad line 1 and line 2 remain intact under !menuBarOnly && !isPhone
     const line1Start = dockSrc.indexOf('data-testid="dock-line-1"');

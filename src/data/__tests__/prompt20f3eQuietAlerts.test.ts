@@ -284,7 +284,9 @@ describe('Prompt 20f3e: quiet alert pop-ups and single String Theory Tools item'
 
   it('keeps exactly one String Theory item in the Tools menu with the info page button inside 3D view', () => {
     const appSrc = readProjectFile('src/App.tsx');
-    const toolsStart = appSrc.indexOf('aria-label="Observatory tools and utilities"');
+    const toolsStart = appSrc.indexOf(
+      "aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}"
+    );
     const toolsEnd = appSrc.indexOf('</header>', toolsStart);
     expect(toolsStart).toBeGreaterThan(-1);
     expect(toolsEnd).toBeGreaterThan(toolsStart);

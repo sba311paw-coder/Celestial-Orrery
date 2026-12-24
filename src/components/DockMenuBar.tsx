@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  Bell,
   Box,
   Check,
   ChevronDown,
@@ -11,6 +12,7 @@ import {
   Glasses,
   Layers,
   Lock,
+  MoreHorizontal,
   Navigation,
   Orbit,
   Palette,
@@ -116,7 +118,7 @@ const VIEW_CAMERA_MODES: Array<{
   },
 ];
 
-export type ActiveDockMenuId = 'goto' | 'time' | 'view' | 'layers' | 'look' | null;
+export type ActiveDockMenuId = 'goto' | 'time' | 'view' | 'layers' | 'look' | 'more' | null;
 
 export interface DockMenuBarProps {
   system: StarSystemData;
@@ -191,8 +193,14 @@ export interface DockMenuBarProps {
   isPhone?: boolean;
   isPhoneLandscape?: boolean;
   phoneCardOpen?: boolean;
+  phoneEventsCount?: number;
+  phoneEventsOpen?: boolean;
+  onTogglePhoneEvents?: () => void;
+  phoneNextEventText?: string | null;
+  showInlineNextEvent?: boolean;
   onBeforeOpenMenu?: () => void;
   onMenuOpenChange?: (open: boolean) => void;
+  onAnyDockMenuOpenChange?: (open: boolean) => void;
 }
 
 function readInitialBarWidth(): number {
@@ -269,10 +277,17 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   isPhone = false,
   isPhoneLandscape = false,
   phoneCardOpen = false,
+  phoneEventsCount = 0,
+  phoneEventsOpen = false,
+  onTogglePhoneEvents,
+  phoneNextEventText = null,
+  showInlineNextEvent = false,
   onBeforeOpenMenu,
   onMenuOpenChange,
+  onAnyDockMenuOpenChange,
 }) => {
   const [openMenu, setOpenMenu] = useState<ActiveDockMenuId>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const [filterQuery, setFilterQuery] = useState('');
   const [layersFilterQuery, setLayersFilterQuery] = useState('');
   const [travelSettingsOpen, setTravelSettingsOpen] = useState(false);
@@ -353,6 +368,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const isViewOpen = openMenu === 'view';
   const isLayersOpen = openMenu === 'layers';
   const isLookOpen = openMenu === 'look';
+  const isMoreOpen = openMenu === 'more';
   const hasCustomLook = useMemo(
     () => hasCustomLookSettings(displaySettings),
     [displaySettings]
@@ -460,11 +476,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const setActiveMenu = useCallback(
     (
       next: ActiveDockMenuId,
-      restoreTarget: 'goto' | 'time' | 'view' | 'layers' | 'look' | null = null
+      restoreTarget: 'goto' | 'time' | 'view' | 'layers' | 'look' | 'more' | null = null
     ) => {
-      pendingFocusRestoreRef.current = restoreTarget;
+      pendingFocusRestoreRef.current = restoreTarget === 'more' ? null : restoreTarget;
       setOpenMenu(next);
       onMenuOpenChange?.(next === 'goto');
+      onAnyDockMenuOpenChange?.(next !== null);
       if (next !== 'goto') {
         setFilterQuery('');
         setTravelSettingsOpen(false);
@@ -476,11 +493,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         setLayersFilterQuery('');
       }
     },
-    [onMenuOpenChange]
+    [onMenuOpenChange, onAnyDockMenuOpenChange]
   );
 
   const openSpecificMenu = useCallback(
-    (target: 'goto' | 'time' | 'view' | 'layers' | 'look') => {
+    (target: 'goto' | 'time' | 'view' | 'layers' | 'look' | 'more') => {
       onBeforeOpenMenu?.();
       setActiveMenu(target, null);
     },
@@ -1029,7 +1046,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           data-testid="dock-menu-bar"
           data-bar-layout={barLayout.mode}
           data-bar-breakpoint={MENU_BAR_BREAKPOINT_PX}
-          className="flex items-center flex-nowrap gap-2 w-full not-phone:w-auto min-w-0 shrink-0"
+          className={`flex items-center flex-nowrap ${isPhone ? (isPhoneLandscape ? 'gap-1 h-[44px]' : 'gap-1 h-[54px]') : 'gap-2'} w-full not-phone:w-auto min-w-0 shrink-0`}
         >
           <button
             type="button"
@@ -1037,7 +1054,13 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
             title={isPlaying ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
             className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[88px]`
+              isPhone
+                ? isPhoneLandscape
+                  ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0'
+                  : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
+                : isStacked
+                  ? buttonDirectionClass
+                  : `${buttonDirectionClass} min-w-[88px]`
             } rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300`}
           >
             {isPlaying ? (
@@ -1045,173 +1068,274 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             ) : (
               <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
             )}
-            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
+            <span className={`${isPhone ? 'text-[11px] leading-snug' : `${labelSizeClass} dock-bar-label-narrow-hide`}`}>
               {isPlaying ? 'Pause' : 'Play'}
             </span>
           </button>
 
-          <button
-            ref={goToBtnRef}
-            type="button"
-            aria-label="Go to"
-            aria-haspopup="menu"
-            aria-expanded={isGoToOpen}
-            aria-controls={GO_TO_MENU_ID}
-            onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
-            title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
-            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[100px]`
-            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-              isGoToOpen || fastTravelTransit
-                ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
-                : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20 hover:border-sky-400/55'
-            }`}
-          >
-            <Navigation
-              className={`w-4 h-4 text-sky-300 shrink-0 ${
-                fastTravelTransit ? 'animate-pulse motion-reduce:animate-none' : ''
-              }`}
-              aria-hidden="true"
-            />
-            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>Go to</span>
-            {!isCompactPhoneBar && (
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-sky-300/80 shrink-0 transition-transform duration-150 ${
-                  isGoToOpen ? 'rotate-180' : ''
+          {isPhone ? (
+            <>
+              <button
+                ref={setTimeBtnRef}
+                type="button"
+                aria-label={`Time, ${speedReadoutLabel}`}
+                aria-haspopup="menu"
+                aria-expanded={isTimeOpen}
+                aria-controls={TIME_MENU_ID}
+                onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
+                title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
+                className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                  isTimeOpen
+                    ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
                 }`}
-                aria-hidden="true"
-              />
-            )}
-          </button>
+              >
+                <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                <span className="text-[11px] leading-snug font-mono-tabular">{shortSpeedReadout}</span>
+              </button>
 
-          <button
-            ref={setTimeBtnRef}
-            type="button"
-            aria-label={`Time, ${speedReadoutLabel}`}
-            aria-haspopup="menu"
-            aria-expanded={isTimeOpen}
-            aria-controls={TIME_MENU_ID}
-            onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
-            title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
-            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
-            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
-              isTimeOpen
-                ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
-                : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
-            }`}
-          >
-            <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
-              {isCompactPhoneBar ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}
-            </span>
-            {!isCompactPhoneBar && (
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
-                  isTimeOpen ? 'rotate-180' : ''
+              <button
+                ref={goToBtnRef}
+                type="button"
+                aria-label="Go to"
+                aria-haspopup="menu"
+                aria-expanded={isGoToOpen}
+                aria-controls={GO_TO_MENU_ID}
+                onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
+                title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
+                className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                  isGoToOpen || fastTravelTransit
+                    ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
+                    : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20'
                 }`}
-                aria-hidden="true"
-              />
-            )}
-          </button>
-
-          <button
-            ref={setViewBtnRef}
-            type="button"
-            aria-label="View"
-            aria-haspopup="menu"
-            aria-expanded={isViewOpen}
-            aria-controls={VIEW_MENU_ID}
-            onClick={() => (isViewOpen ? closeActiveMenu('view', false) : openSpecificMenu('view'))}
-            title="Camera perspective, spring physics, and VR/AR controls"
-            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-              isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
-            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
-              isViewOpen || isVrActive || isArActive
-                ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
-                : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
-            }`}
-          >
-            <Eye className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>View</span>
-            {!isCompactPhoneBar && (
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
-                  isViewOpen ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              />
-            )}
-          </button>
-
-          <button
-            ref={setLayersBtnRef}
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={isLayersOpen}
-            aria-controls={LAYERS_MENU_ID}
-            aria-label={`Layers, ${activeLayerCount} on`}
-            onClick={() =>
-              isLayersOpen ? closeActiveMenu('layers', false) : openSpecificMenu('layers')
-            }
-            title="Search and toggle orbits, labels, gravity, Lagrange points, and science layers"
-            className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
-              isStacked ? buttonDirectionClass : `${buttonDirectionClass} w-[128px]`
-            } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
-              isLayersOpen
-                ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
-                : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
-            }`}
-          >
-            <Layers className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
-            <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
-              {isCompactPhoneBar ? (
-                'Layers'
-              ) : (
-                <>
-                  Layers <span className="font-mono-tabular text-cyan-300">· {activeLayerCount}</span>
-                </>
-              )}
-            </span>
-            {!isCompactPhoneBar && (
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
-                  isLayersOpen ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              />
-            )}
-          </button>
-
-          {isPhone && (
-            <button
-              ref={lookBtnRef}
-              type="button"
-              data-testid="dock-look-button"
-              aria-haspopup="dialog"
-              aria-expanded={isLookOpen}
-              aria-controls={LOOK_MENU_ID}
-              aria-label="Look settings"
-              onClick={() =>
-                isLookOpen ? closeActiveMenu('look', false) : openSpecificMenu('look')
-              }
-              title="Lighting, surface maps, sky, stars, and headset settings"
-              className={`relative hud-touch-target hidden phone:inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${buttonDirectionClass} rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                isLookOpen
-                  ? 'bg-amber-500/22 text-amber-100 border-amber-400/60'
-                  : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
-              <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>Look</span>
-              {hasCustomLook && (
-                <span
-                  data-testid="look-custom-dot"
+              >
+                <Navigation
+                  className={`w-4 h-4 text-sky-300 shrink-0 ${
+                    fastTravelTransit ? 'animate-pulse motion-reduce:animate-none' : ''
+                  }`}
                   aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400"
                 />
+                <span className="text-[11px] leading-snug">Go to</span>
+              </button>
+
+              <button
+                ref={moreBtnRef}
+                type="button"
+                data-testid="phone-more-button"
+                aria-label="More: View, Layers, and Look"
+                aria-haspopup="menu"
+                aria-expanded={isMoreOpen || isViewOpen || isLayersOpen || isLookOpen}
+                onClick={() =>
+                  isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
+                    ? setActiveMenu(null, null)
+                    : openSpecificMenu('more')
+                }
+                title="View, Layers, and Look settings"
+                className={`relative hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                  isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
+                    ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <MoreHorizontal className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                <span className="text-[11px] leading-snug">More</span>
+                {hasCustomLook && (
+                  <span
+                    data-testid="look-custom-dot"
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="phone-events-button"
+                aria-label={
+                  phoneEventsCount > 0
+                    ? `Events, ${phoneEventsCount} alerts`
+                    : 'Events'
+                }
+                aria-haspopup="dialog"
+                aria-expanded={phoneEventsOpen}
+                onClick={() => {
+                  setActiveMenu(null, null);
+                  onTogglePhoneEvents?.();
+                }}
+                title="Alerts, Log, filter, Fast Forward, and next event"
+                className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isPhoneLandscape ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0' : 'flex-1 flex-col gap-0.5 px-1 h-[50px]'
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                  phoneEventsOpen || phoneEventsCount > 0
+                    ? 'bg-amber-950/90 text-amber-100 border-amber-400/75'
+                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Bell className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                <span className="text-[11px] leading-snug">
+                  Events
+                  {phoneEventsCount > 0 && (
+                    <span className="font-mono-tabular text-amber-300"> · {phoneEventsCount}</span>
+                  )}
+                </span>
+              </button>
+
+              {isPhoneLandscape && showInlineNextEvent && phoneNextEventText && (
+                <button
+                  type="button"
+                  data-testid="phone-bottom-next-event"
+                  onClick={() => {
+                    setActiveMenu(null, null);
+                    onTogglePhoneEvents?.();
+                  }}
+                  title={phoneNextEventText}
+                  className="hud-touch-target flex-1 min-w-[44px] min-h-[44px] h-[44px] px-2.5 rounded-lg border border-slate-800/80 bg-[#070b14]/90 text-left text-[11px] leading-snug font-medium text-slate-200 hover:text-white hover:border-cyan-500/45 transition-colors cursor-pointer overflow-hidden"
+                >
+                  <span className="block truncate whitespace-nowrap">{phoneNextEventText}</span>
+                </button>
               )}
-            </button>
+            </>
+          ) : (
+            <>
+              <button
+                ref={goToBtnRef}
+                type="button"
+                aria-label="Go to"
+                aria-haspopup="menu"
+                aria-expanded={isGoToOpen}
+                aria-controls={GO_TO_MENU_ID}
+                onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
+                title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
+                className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[100px]`
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                  isGoToOpen || fastTravelTransit
+                    ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
+                    : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20 hover:border-sky-400/55'
+                }`}
+              >
+                <Navigation
+                  className={`w-4 h-4 text-sky-300 shrink-0 ${
+                    fastTravelTransit ? 'animate-pulse motion-reduce:animate-none' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>Go to</span>
+                {!isCompactPhoneBar && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-sky-300/80 shrink-0 transition-transform duration-150 ${
+                      isGoToOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <button
+                ref={setTimeBtnRef}
+                type="button"
+                aria-label={`Time, ${speedReadoutLabel}`}
+                aria-haspopup="menu"
+                aria-expanded={isTimeOpen}
+                aria-controls={TIME_MENU_ID}
+                onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
+                title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
+                className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                  isTimeOpen
+                    ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
+                }`}
+              >
+                <Clock className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
+                  {isCompactPhoneBar ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}
+                </span>
+                {!isCompactPhoneBar && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                      isTimeOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <button
+                ref={setViewBtnRef}
+                type="button"
+                aria-label="View"
+                aria-haspopup="menu"
+                aria-expanded={isViewOpen}
+                aria-controls={VIEW_MENU_ID}
+                onClick={() => (isViewOpen ? closeActiveMenu('view', false) : openSpecificMenu('view'))}
+                title="Camera perspective, spring physics, and VR/AR controls"
+                className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                  isViewOpen || isVrActive || isArActive
+                    ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
+                }`}
+              >
+                <Eye className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>View</span>
+                {!isCompactPhoneBar && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                      isViewOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <button
+                ref={setLayersBtnRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={isLayersOpen}
+                aria-controls={LAYERS_MENU_ID}
+                aria-label={`Layers, ${activeLayerCount} on`}
+                onClick={() =>
+                  isLayersOpen ? closeActiveMenu('layers', false) : openSpecificMenu('layers')
+                }
+                title="Search and toggle orbits, labels, gravity, Lagrange points, and science layers"
+                className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
+                  isStacked ? buttonDirectionClass : `${buttonDirectionClass} w-[128px]`
+                } rounded-lg border font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                  isLayersOpen
+                    ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
+                    : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:border-slate-600 hover:text-white'
+                }`}
+              >
+                <Layers className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+                <span className={`${labelSizeClass} dock-bar-label-narrow-hide`}>
+                  {isCompactPhoneBar ? (
+                    'Layers'
+                  ) : (
+                    <>
+                      Layers <span className="font-mono-tabular text-cyan-300">· {activeLayerCount}</span>
+                    </>
+                  )}
+                </span>
+                {!isCompactPhoneBar && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                      isLayersOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </>
           )}
         </div>
 
@@ -2239,6 +2363,96 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         </div>
       </DockMenuPanel>
 
+      {/* Phone More menu: View, Layers, and Look in one tap */}
+      <DockMenuPanel
+        open={isPhone && isMoreOpen && !dockCollapsed}
+        id="dock-more-menu"
+        role="menu"
+        ariaLabel="More controls: View, Layers, and Look"
+        anchorRef={moreBtnRef}
+        onClose={() => setActiveMenu(null, null)}
+        borderClassName="border-cyan-400/45"
+        popoverWidthPx={320}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <MoreHorizontal className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white">More</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMenu(null, null)}
+            aria-label="Close More menu"
+            className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="p-2.5 space-y-1.5">
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => openSpecificMenu('view')}
+            className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/70 hover:border-cyan-400/60 text-left text-slate-100 cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Eye className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold leading-snug">View</span>
+                <span className="block text-[11px] text-slate-400 leading-snug">
+                  Camera perspective, spring physics &amp; VR/AR
+                </span>
+              </span>
+            </span>
+            <ChevronDown className="w-4 h-4 -rotate-90 text-slate-400 shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => openSpecificMenu('layers')}
+            className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/70 hover:border-cyan-400/60 text-left text-slate-100 cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Layers className="w-4 h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold leading-snug">
+                  Layers <span className="font-mono-tabular text-cyan-300">· {activeLayerCount}</span>
+                </span>
+                <span className="block text-[11px] text-slate-400 leading-snug">
+                  Orbits, labels, gravity &amp; science overlays
+                </span>
+              </span>
+            </span>
+            <ChevronDown className="w-4 h-4 -rotate-90 text-slate-400 shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="dock-look-button"
+            aria-label="Look settings"
+            aria-haspopup="dialog"
+            aria-expanded={isLookOpen}
+            onClick={() => openSpecificMenu('look')}
+            className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/70 hover:border-amber-400/60 text-left text-slate-100 cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold leading-snug">
+                  Look{hasCustomLook ? ' · Custom' : ''}
+                </span>
+                <span className="block text-[11px] text-slate-400 leading-snug">
+                  Lighting, surface maps, sky, stars &amp; glass
+                </span>
+              </span>
+            </span>
+            <ChevronDown className="w-4 h-4 -rotate-90 text-slate-400 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+      </DockMenuPanel>
+
       {/* Lazy-loaded phone Look menu */}
       {isLookOpen && !dockCollapsed && (
         <Suspense fallback={null}>
@@ -2247,8 +2461,8 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             id={LOOK_MENU_ID}
             system={system}
             displaySettings={displaySettings}
-            anchorRef={lookBtnRef}
-            onClose={(restore) => setActiveMenu(null, restore ? 'look' : null)}
+            anchorRef={moreBtnRef}
+            onClose={(restore) => setActiveMenu(null, restore ? 'more' : null)}
             onToggleSetting={onToggleSetting}
             onUpdateSettings={onUpdateSettings}
             onOpenLightingFineTune={onOpenLightingFineTune}

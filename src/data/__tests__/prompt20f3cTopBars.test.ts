@@ -23,7 +23,9 @@ describe('Prompt 20f3c: Top bar declutter, Tools menu items, and non-clipping le
 
     // Top-right bar Zone 3 section ends right before Tools popover menu
     const zone3Start = appSrc.indexOf('ref={topRightZoneRef}');
-    const toolsMenuStart = appSrc.indexOf('aria-label="Observatory tools and utilities"');
+    const toolsMenuStart = appSrc.indexOf(
+      "aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}"
+    );
     const toolsMenuEnd = appSrc.indexOf('</header>', toolsMenuStart);
     expect(zone3Start).toBeGreaterThan(-1);
     expect(toolsMenuStart).toBeGreaterThan(zone3Start);

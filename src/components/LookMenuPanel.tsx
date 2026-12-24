@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, SlidersHorizontal, Sparkles, Sun, X } from 'lucide-react';
 import {
   buildSurfaceMaterialPatch,
@@ -8,6 +8,11 @@ import {
   LOOK_MENU_SECTIONS,
   type HydratedLookMenuItem,
 } from '../data/lookMenu';
+import {
+  getInitialKeepControlsVisible,
+  KEEP_CONTROLS_VISIBLE_EVENT,
+  saveKeepControlsVisible,
+} from '../data/controlsFold';
 import {
   LIGHTING_ENVIRONMENT_PRESETS,
   type LightingEnvironmentPresetId,
@@ -59,6 +64,28 @@ export const LookMenuPanel: React.FC<LookMenuPanelProps> = ({
     () => hasCustomLookSettings(displaySettings),
     [displaySettings]
   );
+  const [keepControlsVisible, setKeepControlsVisible] = useState<boolean>(() =>
+    getInitialKeepControlsVisible()
+  );
+
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      if (typeof detail === 'boolean') {
+        setKeepControlsVisible(detail);
+      }
+    };
+    window.addEventListener(KEEP_CONTROLS_VISIBLE_EVENT, onSync);
+    return () => window.removeEventListener(KEEP_CONTROLS_VISIBLE_EVENT, onSync);
+  }, []);
+
+  const handleSetKeepControlsVisible = (next: boolean) => {
+    setKeepControlsVisible(next);
+    saveKeepControlsVisible(next);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent<boolean>(KEEP_CONTROLS_VISIBLE_EVENT, { detail: next }));
+    }
+  };
 
   const activeStarGlow = useMemo(
     () => computeSpectralStarGlowPalette(system.star.spectralOrClass, system.starTempK),
@@ -380,7 +407,56 @@ export const LookMenuPanel: React.FC<LookMenuPanelProps> = ({
                 {section.title}
               </div>
               {sectionItems.map(renderControl)}
-              {section.id === 'sky' && <GlassModeControl variant="look-menu" />}
+              {section.id === 'sky' && (
+                <>
+                  <GlassModeControl variant="look-menu" />
+                  <div
+                    data-testid="keep-controls-visible-control"
+                    className="flex items-center justify-between gap-3 px-2 py-1.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium text-slate-100">
+                        Keep controls visible
+                      </div>
+                      <div className="text-[11px] text-slate-400 leading-tight">
+                        Stop phone bars from shrinking while dragging
+                      </div>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Keep controls visible"
+                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-slate-800 bg-[#070b14] shrink-0"
+                    >
+                      <button
+                        type="button"
+                        data-testid="keep-controls-visible-off"
+                        aria-pressed={!keepControlsVisible}
+                        onClick={() => handleSetKeepControlsVisible(false)}
+                        className={`hud-touch-target min-h-[44px] min-w-[44px] px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                          !keepControlsVisible
+                            ? 'bg-slate-700/60 text-slate-100 border border-slate-500/60'
+                            : 'text-slate-400 border border-transparent hover:text-slate-200'
+                        }`}
+                      >
+                        Off
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="keep-controls-visible-on"
+                        aria-pressed={keepControlsVisible}
+                        onClick={() => handleSetKeepControlsVisible(true)}
+                        className={`hud-touch-target min-h-[44px] min-w-[44px] px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+                          keepControlsVisible
+                            ? 'bg-cyan-500/20 border border-cyan-400/60 text-cyan-100'
+                            : 'text-slate-400 border border-transparent hover:text-slate-200'
+                        }`}
+                      >
+                        On
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           );
         })}

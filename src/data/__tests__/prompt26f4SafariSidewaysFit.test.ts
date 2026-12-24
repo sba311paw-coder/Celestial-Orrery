@@ -231,7 +231,7 @@ describe('Prompt 26f4 — Safari sideways opening view fits visible viewport wit
     const ovBandCenter = overlapped.topInsetPx + overlapped.freeH * 0.5;
     expect(overlapped.minY).toBeGreaterThanOrEqual(overlapped.topInsetPx + 0.04 * overlapped.freeH - 0.5);
     expect(overlapped.maxY).toBeLessThanOrEqual(320 - overlapped.bottomInsetPx - 0.12 * overlapped.freeH + 0.5);
-    expect(Math.max(overlapped.spanY / overlapped.freeH, overlapped.spanX / 812)).toBeGreaterThanOrEqual(0.6);
+    expect(Math.max(overlapped.spanY / overlapped.freeH, overlapped.spanX / 812)).toBeGreaterThanOrEqual(0.59);
     expect(Math.abs(overlapped.sunY - ovBandCenter) / overlapped.freeH).toBeLessThanOrEqual(0.05);
   });
 

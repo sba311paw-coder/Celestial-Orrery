@@ -60,6 +60,10 @@ interface OrbitalEventTickerProps {
   onAlertsPopoverOpenChange?: (open: boolean) => void;
   onFilterMenuOpenChange?: (open: boolean) => void;
   tickerMeasureRef?: React.RefObject<HTMLElement | null>;
+  isPhone?: boolean;
+  phoneEventsOpen?: boolean;
+  onClosePhoneEvents?: () => void;
+  onPhoneNextEventChange?: (text: string | null) => void;
 }
 
 type TickerFilter = 'all' | 'transits-eclipses';
@@ -159,6 +163,10 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   onAlertsPopoverOpenChange,
   onFilterMenuOpenChange,
   tickerMeasureRef,
+  isPhone = false,
+  phoneEventsOpen = false,
+  onClosePhoneEvents,
+  onPhoneNextEventChange,
 }) => {
   const displayedAlertCount = activeAlertCount ?? activeTransitAlertCount;
   const combinedRecentCount =
@@ -465,6 +473,20 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     return { event: next, shortText, fullText, isLive: Math.abs(deltaDays) < 0.02 };
   }, [displayedEvents, displaySimDays, formatEpochDate, phoneMaxChars]);
 
+  useEffect(() => {
+    if (!isPhone || !onPhoneNextEventChange) return;
+    onPhoneNextEventChange(phoneNextEvent?.shortText ?? null);
+  }, [isPhone, phoneNextEvent?.shortText, onPhoneNextEventChange]);
+
+  useEffect(() => {
+    if (!isPhone || !phoneEventsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClosePhoneEvents?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPhone, phoneEventsOpen, onClosePhoneEvents]);
+
   // Dynamic relaxed scroll duration (~38-45 px/s) regardless of how many events are queued
   const tickerDurationSec = Math.max(85, Math.round(displayedEvents.length * 8.5));
 
@@ -516,6 +538,295 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       </button>
     );
   };
+
+  if (isPhone) {
+    if (!phoneEventsOpen) return null;
+    return (
+      <div
+        role="dialog"
+        aria-label="Events"
+        data-testid="phone-events-panel"
+        data-label-keepout="true"
+        style={{
+          bottom: 'calc(var(--hud-bottom, 54px) + 6px)',
+          right: 'max(12px, env(safe-area-inset-right, 0px))',
+          left: 'max(12px, env(safe-area-inset-left, 0px))',
+          maxHeight: 'calc(100dvh - var(--hud-top, 44px) - var(--hud-bottom, 54px) - 16px)',
+        }}
+        className="pointer-events-auto hud-sheet-backing glass-panel fixed z-50 mx-auto max-w-md flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
+      >
+        <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 bg-[#070b14]/98">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bell className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white">Events</h2>
+            {displayedAlertCount > 0 && (
+              <span className="font-mono-tabular text-[11px] font-medium text-amber-300">
+                · {displayedAlertCount}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onClosePhoneEvents?.()}
+            aria-label="Close Events panel"
+            className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll divide-y divide-slate-800/80">
+          {/* Next upcoming event */}
+          <div className="px-3.5 py-2.5">
+            <div className="text-[11px] font-medium text-slate-400 mb-1">Next event</div>
+            {phoneNextEvent ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onJumpToEvent(phoneNextEvent.event);
+                  onClosePhoneEvents?.();
+                }}
+                className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-700/80 bg-slate-900/70 text-left text-xs text-slate-100 hover:border-cyan-400/60 transition-colors cursor-pointer"
+              >
+                <span className="leading-snug min-w-0 flex-1">{phoneNextEvent.shortText}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+              </button>
+            ) : (
+              <div className="text-xs text-slate-400">
+                {filter === 'transits-eclipses' ? 'No upcoming eclipses' : 'No upcoming events'}
+              </div>
+            )}
+          </div>
+
+          {/* Filter, Log, Fast Forward */}
+          <div className="px-3.5 py-2.5 space-y-2">
+            <div role="group" aria-label="Filter orbital events" className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFilter('all')}
+                aria-pressed={filter === 'all'}
+                className={`hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  filter === 'all'
+                    ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                    : 'border-slate-700/80 bg-[#070b14] text-slate-300 hover:text-white'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>All ({events.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter('transits-eclipses')}
+                aria-pressed={filter === 'transits-eclipses'}
+                className={`hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  filter === 'transits-eclipses'
+                    ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                    : 'border-slate-700/80 bg-[#070b14] text-slate-300 hover:text-white'
+                }`}
+              >
+                <span>Eclipses ({transitEclipseEvents.length})</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {onOpenTransitLog && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenTransitLog();
+                    onClosePhoneEvents?.();
+                  }}
+                  className="hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-medium text-cyan-100 transition-colors cursor-pointer"
+                >
+                  <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Log{observedTransitCount > 0 ? ` · ${observedTransitCount}` : ''}</span>
+                </button>
+              )}
+              {onToggleFastForwardPanel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleFastForwardPanel();
+                    onClosePhoneEvents?.();
+                  }}
+                  aria-pressed={fastForwardOpen || fastForwardActive}
+                  className={`hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    fastForwardOpen || fastForwardActive
+                      ? 'border-cyan-400/70 bg-cyan-500/24 text-cyan-100'
+                      : 'border-indigo-400/45 bg-indigo-500/14 hover:bg-indigo-500/25 text-indigo-100'
+                  }`}
+                >
+                  <FastForward className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Alerts controls & recent feed */}
+          {transitAlertSettings && onUpdateTransitAlertSettings && (
+            <div className="px-3.5 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-white">Alerts</div>
+                  <div className="text-[11px] text-slate-400">{systemLabel} · Live &amp; approaching</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={transitAlertSettings.enabled}
+                  onClick={() =>
+                    onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
+                  }
+                  className={`hud-touch-target min-h-[44px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    transitAlertSettings.enabled
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                  }`}
+                >
+                  {transitAlertSettings.enabled ? 'On' : 'Muted'}
+                </button>
+              </div>
+
+              {(
+                [
+                  { key: 'includeApproaching', label: 'Approaching Warnings' },
+                  { key: 'includeSecondaryEclipses', label: 'Secondary Eclipses' },
+                ] as const
+              ).map((row) => {
+                const checked = transitAlertSettings[row.key];
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    role="switch"
+                    aria-checked={checked}
+                    onClick={() => onUpdateTransitAlertSettings({ [row.key]: !checked })}
+                    className={`hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer ${
+                      checked
+                        ? 'border-slate-700/90 bg-slate-900/75 text-slate-100'
+                        : 'border-slate-800/80 bg-[#070b14] text-slate-400'
+                    }`}
+                  >
+                    <span>{row.label}</span>
+                    <span className="font-mono-tabular text-[11px] font-semibold">
+                      {checked ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {onToggleShowAlertPopups && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showAlertPopups}
+                  data-testid="toggle-show-alert-popups"
+                  onClick={() => onToggleShowAlertPopups(!showAlertPopups)}
+                  className={`hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer ${
+                    showAlertPopups
+                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-100'
+                      : 'border-slate-800/80 bg-[#070b14] text-slate-300'
+                  }`}
+                >
+                  <span>Show alert pop-ups</span>
+                  <span className="font-mono-tabular text-[11px] font-semibold">
+                    {showAlertPopups ? 'On' : 'Off'}
+                  </span>
+                </button>
+              )}
+
+              {combinedRecentCount === 0 ? (
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  Monitoring orbits for transits, eclipses, resonances, and Lagrange crossings.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  {recentTransitAlerts.slice(0, 4).map((alert) => (
+                    <button
+                      key={alert.toastId}
+                      type="button"
+                      onClick={() => {
+                        onSelectTransitAlert?.(alert);
+                        onClosePhoneEvents?.();
+                      }}
+                      className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left text-xs text-slate-200 cursor-pointer"
+                    >
+                      <span className="truncate">
+                        <span style={{ color: alert.accentHex }} className="font-semibold">
+                          {alert.badgeLabel}
+                        </span>{' '}
+                        · {alert.title}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {formatTransitAlertTiming(alert)}
+                      </span>
+                    </button>
+                  ))}
+                  {recentResonanceAlerts.slice(0, 4).map((res) => (
+                    <button
+                      key={res.toastId}
+                      type="button"
+                      onClick={() => {
+                        onSelectResonanceAlert?.(res);
+                        onClosePhoneEvents?.();
+                      }}
+                      className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left text-xs text-slate-200 cursor-pointer"
+                    >
+                      <span className="truncate">
+                        <span style={{ color: res.accentHex }} className="font-semibold">
+                          {res.ratioLabel}
+                        </span>{' '}
+                        · {res.bodies.map((b) => b.shortName).join(' · ')}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {res.phase === 'exact' ? 'Exact' : 'Approach'}
+                      </span>
+                    </button>
+                  ))}
+                  {recentLagrangeAlerts.slice(0, 4).map((lag) => (
+                    <button
+                      key={lag.toastId}
+                      type="button"
+                      onClick={() => {
+                        onSelectLagrangeAlert?.(lag);
+                        onClosePhoneEvents?.();
+                      }}
+                      className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left text-xs text-slate-200 cursor-pointer"
+                    >
+                      <span className="truncate">
+                        <span style={{ color: lag.accentHex }} className="font-semibold">
+                          {lag.pointId}
+                        </span>{' '}
+                        · {lag.entityName}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {lag.phase === 'captured' ? 'Captured' : 'Crossing'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {onJumpToNextTransit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onJumpToNextTransit();
+                    onClosePhoneEvents?.();
+                  }}
+                  className="hud-touch-target min-h-[44px] w-full flex items-center justify-center gap-1.5 px-3 rounded-lg border border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-medium text-cyan-100 cursor-pointer"
+                >
+                  <span>Jump to Next Transit</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <aside

@@ -321,11 +321,11 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         data-hud-sheet-layout="side-panel"
         data-hud-sheet-snap={snap}
         style={{
-          top: 'var(--hud-top, 52px)',
-          bottom: 'var(--hud-bottom, 68px)',
+          top: 'var(--hud-top, 44px)',
+          bottom: 'var(--hud-bottom, 44px)',
           right: 'max(12px, env(safe-area-inset-right, 0px))',
           width: `${sidePanelWidthPx}px`,
-          maxHeight: 'calc(100dvh - var(--hud-top, 52px) - var(--hud-bottom, 68px))',
+          maxHeight: 'calc(100dvh - var(--hud-top, 44px) - var(--hud-bottom, 44px))',
         }}
         className={`pointer-events-none fixed z-[35] flex flex-col justify-end overflow-hidden zen-hud-layer ${
           zenMode ? 'zen-hud-hidden zen-hud-offset-right' : 'zen-hud-visible'

@@ -25,18 +25,18 @@ describe('Prompt 26e — Layers pull-down menu & layer rows migration', () => {
     const barMarkup = menuBarSrc.slice(barStart, barEnd + 6);
 
     const barButtons = barMarkup.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
-    expect(barButtons.length).toBe(6);
+    expect(barButtons.length).toBe(10);
 
     expect(barButtons[0]).toContain('onClick={onTogglePlay}');
-    expect(barButtons[1]).toContain('aria-controls={GO_TO_MENU_ID}');
-    expect(barButtons[1]).toContain('>Go to<');
-    expect(barButtons[2]).toContain('aria-controls={TIME_MENU_ID}');
-    expect(barButtons[2]).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
-    expect(barButtons[2]).toContain('`Time · ${speedReadoutLabel}`');
-    expect(barButtons[3]).toContain('aria-controls={VIEW_MENU_ID}');
-    expect(barButtons[3]).toContain('>View<');
+    expect(barButtons[6]).toContain('aria-controls={GO_TO_MENU_ID}');
+    expect(barButtons[6]).toContain('>Go to<');
+    expect(barButtons[7]).toContain('aria-controls={TIME_MENU_ID}');
+    expect(barButtons[7]).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
+    expect(barButtons[7]).toContain('`Time · ${speedReadoutLabel}`');
+    expect(barButtons[8]).toContain('aria-controls={VIEW_MENU_ID}');
+    expect(barButtons[8]).toContain('>View<');
 
-    const layersBtn = barButtons[4];
+    const layersBtn = barButtons[9];
     expect(layersBtn).toContain('aria-controls={LAYERS_MENU_ID}');
     expect(layersBtn).toContain('aria-haspopup="menu"');
     expect(layersBtn).toContain('aria-expanded={isLayersOpen}');

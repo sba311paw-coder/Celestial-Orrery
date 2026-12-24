@@ -72,31 +72,41 @@ export function useHudBarMetrics({
       const vh = window.innerHeight;
       const layoutMode = getHudLayout(vw, vh).mode;
 
+      const isPhoneMode = layoutMode === 'phone-sheet';
+      const isPhoneLandscapeNow = isPhoneMode && vw > vh;
       const topBarsEl = topBarsRef.current;
       const topBarsHeight = topBarsEl ? Math.ceil(topBarsEl.offsetHeight) : 0;
       const nextTop =
         topBarsHeight > 0
           ? topBarsHeight
-          : vw >= 1420
-            ? DEFAULT_HUD_TOP_DESKTOP
-            : DEFAULT_HUD_TOP_COMPACT;
+          : isPhoneMode
+            ? 44
+            : vw >= 1420
+              ? DEFAULT_HUD_TOP_DESKTOP
+              : DEFAULT_HUD_TOP_COMPACT;
 
       const tickerEl = tickerRef.current;
       const dockWrapEl = dockWrapRef.current;
       const dockTabEl = dockTabRef.current;
 
-      const tickerH = tickerEl ? Math.ceil(tickerEl.offsetHeight) : 36;
+      const tickerH = isPhoneMode ? 0 : tickerEl ? Math.ceil(tickerEl.offsetHeight) : 36;
       const collapsedTabH =
         dockTabEl && dockTabEl.offsetHeight > 0
           ? Math.ceil(dockTabEl.offsetHeight)
           : 44;
-      const dockH = dockCollapsed
-        ? collapsedTabH + 8
-        : dockWrapEl
+      const dockH = isPhoneMode
+        ? dockWrapEl && dockWrapEl.offsetHeight > 0
           ? Math.ceil(dockWrapEl.offsetHeight)
-          : 116;
+          : isPhoneLandscapeNow
+            ? 44
+            : 54
+        : dockCollapsed
+          ? collapsedTabH + 8
+          : dockWrapEl
+            ? Math.ceil(dockWrapEl.offsetHeight)
+            : 116;
 
-      const nextBottom = tickerH + dockH + 8;
+      const nextBottom = isPhoneMode ? dockH : tickerH + dockH + 8;
 
       const rootStyle = document.documentElement.style;
       const topCss = `${nextTop}px`;

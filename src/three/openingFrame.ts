@@ -7,10 +7,11 @@ export const DEFAULT_OPENING_MARGIN_FRACTION = 0.04;
 export const DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION = 0.12;
 export const DEFAULT_DESKTOP_TOP_INSET_PX = 56;
 export const DEFAULT_DESKTOP_BOTTOM_INSET_PX = 36;
-export const DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX = 96;
-export const DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX = 52;
-export const DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX = 54;
+export const DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX = 44;
+export const DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX = 44;
+export const DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX = 44;
 export const DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX = 44;
+export const DEFAULT_PHONE_PORTRAIT_BOTTOM_HEIGHT_PX = 54;
 export const DEFAULT_PHONE_TICKER_HEIGHT_PX = 36;
 
 /**
@@ -107,9 +108,9 @@ export function computeOpeningBandFromRects(input: {
 }
 
 /**
- * Estimates the vertical HUD space occupied by the top row and the *closed* dock
- * (bar or Show Controls tab) plus the events ticker for opening-camera framing.
- * Never uses an open dock or sheet height.
+ * Estimates the vertical HUD space occupied by the top row and bottom row
+ * (two-row layout on phones: 44+44 px sideways, 44+54 px upright) for
+ * opening-camera framing. Never uses an open sheet height.
  */
 export function estimateOpeningInsetsPx(
   width: number,
@@ -124,13 +125,15 @@ export function estimateOpeningInsetsPx(
     const defaultTop = isLandscape
       ? DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX
       : DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX;
-    const tickerHeightPx =
+    const hasExplicitTicker =
       typeof measured?.tickerHeightPx === 'number' &&
       Number.isFinite(measured.tickerHeightPx) &&
-      measured.tickerHeightPx > 0
-        ? measured.tickerHeightPx
-        : DEFAULT_PHONE_TICKER_HEIGHT_PX;
-    const defaultBottom = DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + tickerHeightPx;
+      measured.tickerHeightPx > 0;
+    const defaultBottom = hasExplicitTicker
+      ? DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + measured!.tickerHeightPx!
+      : isLandscape
+        ? DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX
+        : DEFAULT_PHONE_PORTRAIT_BOTTOM_HEIGHT_PX;
     const topInsetPx =
       typeof measured?.topInsetPx === 'number' &&
       Number.isFinite(measured.topInsetPx) &&

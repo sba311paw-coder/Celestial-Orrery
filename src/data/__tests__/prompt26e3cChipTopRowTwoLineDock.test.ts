@@ -108,7 +108,7 @@ describe('Prompt 26e3c: System chip in top row, deduped Systems menu, surface co
     const line1Slice = dockSrc.slice(line1Start, line2Start);
 
     // Wraps as a group when narrow on iPad/desktop; stays single-line on landscape phones
-    expect(line1Slice).toContain("isPhoneLandscape ? 'flex-nowrap gap-2' : 'flex-wrap gap-x-2.5 gap-y-2'");
+    expect(line1Slice).toContain("isPhoneLandscape ? 'flex-nowrap gap-1' : isPhone ? 'flex-nowrap gap-1' : 'flex-wrap gap-x-2.5 gap-y-2'");
     const menuBarIdx = line1Slice.indexOf('<DockMenuBar');
     const groupIdx = line1Slice.indexOf('data-testid="dock-sun-glow-bloom-group"');
     const sunIdx = line1Slice.indexOf('id="sun-intensity-slider"');

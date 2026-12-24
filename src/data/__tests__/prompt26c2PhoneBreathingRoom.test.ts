@@ -26,12 +26,12 @@ describe('Prompt 26c2: Phone breathing room (<= 2 top rows, 35% clear 3D view, s
 
     // Separate Star Systems ribbon is gone everywhere; phones use Search button + Systems dropdown in Row 1
     expect(appSrc).not.toContain('aria-label="Star Systems"');
-    expect(appSrc).toContain('listboxId="phone-systems-listbox"');
+    expect(appSrc).toContain('data-testid="phone-menu-systems-section"');
 
     // Phone Row 1 has Search icon button + Systems dropdown reusing MoreSystemsDropdown with all views
     expect(appSrc).toContain('aria-label="Open search"');
-    expect(appSrc).toContain('triggerLabelOverride="Systems"');
-    expect(appSrc).toContain('listboxId="phone-systems-listbox"');
+    expect(appSrc).toContain('data-testid={isPhone ? \'phone-merged-menu\' : undefined}');
+    expect(appSrc).toContain('data-testid="phone-menu-systems-section"');
     expect(appSrc).toContain('id: \'galaxy\'');
     expect(appSrc).toContain('id: \'solar\'');
     expect(appSrc).toContain('id: \'voyager\'');

@@ -130,7 +130,7 @@ describe('Prompt 26c3: Phone card peek snap, content-fit sizing, and Show Contro
     expect(metricsSrc).toContain('const DEFAULT_HUD_BOTTOM_COLLAPSED = 88;');
     expect(metricsSrc).toContain(': 44;');
     expect(metricsSrc).toContain('collapsedTabH + 8');
-    expect(metricsSrc).toContain('const nextBottom = tickerH + dockH + 8;');
+    expect(metricsSrc).toContain('const nextBottom = isPhoneMode ? dockH : tickerH + dockH + 8;');
 
     // Simulate iPhone 15 Pro with home bar (34 px safe area + 36 px ticker = 70 px) and 44 px tab
     const safeAreaBottom = 34;

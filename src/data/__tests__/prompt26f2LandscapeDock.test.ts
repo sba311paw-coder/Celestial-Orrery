@@ -66,8 +66,8 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
     expect(landscapeBlock).toContain('max-height: min(30dvh');
     expect(landscapeBlock).toContain('overflow-y: scroll !important;');
 
-    // Dock bar height (44 px button + 8 px vertical padding + 2 px border = 54 px) fits inside every landscape budget
-    expect(DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX).toBe(54);
+    // 26f12 two-row phone bottom bar height is 44 px sideways
+    expect(DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX).toBe(44);
     for (const vp of landscapeViewports) {
       expect(isLandscapePhone(vp.w, vp.h)).toBe(true);
       const budget = computeLandscapeBudget({
@@ -90,7 +90,7 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
     expect(line1Idx).toBeGreaterThan(-1);
     expect(scrollAreaIdx).toBeGreaterThan(line1Idx);
     expect(line2Idx).toBeGreaterThan(scrollAreaIdx);
-    expect(dockSrc).toContain("isPhone ? 'px-2 py-1 space-y-0'");
+    expect(dockSrc).toContain("px-1.5 py-0 space-y-0");
   });
 
   it('(b) uses one-line 44 pt icon-plus-label buttons (not stacked) on landscape phones while keeping short Time speed', () => {
@@ -132,9 +132,7 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
 
       const insets = estimateOpeningInsetsPx(vp.w, vp.h);
       expect(insets.topInsetPx).toBe(DEFAULT_PHONE_LANDSCAPE_TOP_INSET_PX);
-      expect(insets.bottomInsetPx).toBe(
-        DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX + DEFAULT_PHONE_TICKER_HEIGHT_PX
-      );
+      expect(insets.bottomInsetPx).toBe(DEFAULT_PHONE_LANDSCAPE_DOCK_HEIGHT_PX);
 
       // Measured top bar and ticker height override defaults while keeping closed-dock height
       const measuredInsets = estimateOpeningInsetsPx(vp.w, vp.h, {
@@ -185,8 +183,8 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
   it('(d) renders the landscape Hide / Show Controls control as a 44 pt chevron attached to the bar right end (never over the 3D view centre)', () => {
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
 
-    // Centered top tab is skipped when landscape phone dock is open; right-aligned when collapsed
-    expect(dockSrc).toContain('{(!isPhoneLandscape || dockCollapsed) && (');
+    // Separate Show/Hide Controls tab is hidden on phones in 26f12 two-row layout
+    expect(dockSrc).toContain('const dockCollapsed = isPhone ? false : dockCollapsedProp;');
     expect(dockSrc).toContain("className={`flex ${isPhoneLandscape ? 'justify-end' : 'justify-center'}`}");
 
     // Right-end 44x44 chevron button sits inside dock-line-1 after DockMenuBar with preserved aria-label

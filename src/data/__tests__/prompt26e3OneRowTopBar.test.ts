@@ -125,7 +125,9 @@ describe('Prompt 26e3: One-row top bar on iPad and desktop', () => {
     const appSrc = readProjectFile('src/App.tsx');
 
     // Quick actions section sits at the very top of the Tools menu before Epoch (UTC)
-    const toolsMenuStart = appSrc.indexOf('aria-label="Observatory tools and utilities"');
+    const toolsMenuStart = appSrc.indexOf(
+      "aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}"
+    );
     const quickActionsIdx = appSrc.indexOf('Quick actions', toolsMenuStart);
     const epochIdx = appSrc.indexOf('Epoch (UTC)', toolsMenuStart);
     expect(toolsMenuStart).toBeGreaterThan(-1);
@@ -152,11 +154,11 @@ describe('Prompt 26e3: One-row top bar on iPad and desktop', () => {
     // Top-bar utility buttons in rightZone are strictly phone-gated; desktop utility icons live in top-bar-utility-icons gated by topRowUtilitiesMode
     const rightZoneStart = appSrc.indexOf('ref={topRightZoneRef}');
     const rightZoneSlice = appSrc.slice(rightZoneStart, toolsMenuStart);
-    expect(rightZoneSlice).toContain("isPhone && visibleRow1Set.has('screenshot')");
-    expect(rightZoneSlice).toContain("isPhone && visibleRow1Set.has('shareQr')");
-    expect(rightZoneSlice).toContain("isPhone && visibleRow1Set.has('soundscape')");
-    expect(rightZoneSlice).toContain("isPhone && visibleRow1Set.has('voice')");
-    expect(rightZoneSlice).toContain("isPhone && visibleRow1Set.has('installApp')");
+    expect(rightZoneSlice).toContain("isPhone && phoneTopUtilitySet.has('screenshot')");
+    expect(rightZoneSlice).toContain("isPhone && phoneTopUtilitySet.has('shareQr')");
+    expect(rightZoneSlice).toContain("isPhone && phoneTopUtilitySet.has('voice')");
+    expect(appSrc).toContain("isPhone && movedRow1Set.has('soundscape')");
+    expect(appSrc).toContain("isPhone && movedRow1Set.has('installApp')");
 
     // SoundscapeControl menu variant reports explicit Sound: On / Sound: Off state
     const soundOffHtml = renderToStaticMarkup(
@@ -194,15 +196,15 @@ describe('Prompt 26e3: One-row top bar on iPad and desktop', () => {
     const appSrc = readProjectFile('src/App.tsx');
 
     // Single-row top bar renders for !isPhone with desktop Systems dropdown reusing MoreSystemsDropdown
-    expect(appSrc).toContain("data-testid={!isPhone ? 'desktop-one-row-top-bar' : undefined}");
+    expect(appSrc).toContain("data-testid={isPhone ? 'phone-top-row' : 'desktop-one-row-top-bar'}");
     expect(appSrc).toContain('listboxId="desktop-systems-listbox"');
     expect(appSrc).toContain('triggerLabelOverride={desktopSystemsTriggerLabel}');
 
     // Star Systems ribbon is completely gone
     expect(appSrc).not.toContain('aria-label="Star Systems"');
 
-    // Separate path row renders ONLY for portrait phones
-    expect(appSrc).toContain('{isPhone && !isPhoneLandscape && (');
+    // Separate path row is removed in 26f12 two-row layout (inline breadcrumb renders in row 1 on all phones)
+    expect(appSrc).not.toContain('{isPhone && !isPhoneLandscape && (');
   });
 
   it('(d) TelemetryCard header shows the full system/body name without truncation on line 1 and aligns badges and 44x44-touch actions on line 2', () => {
