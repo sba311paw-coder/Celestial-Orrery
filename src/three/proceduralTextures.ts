@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PlanetTextureType, RingSpec } from '../data/systems';
 import { getEarthGeography, getMarsGeography } from './planetaryGeography';
+import { isLowMemoryOrMobileDevice } from './realSkySphere';
 
 // Fast deterministic integer hash & 2D fractal value noise for planetary textures
 function hash2(ix: number, iy: number, seedInt: number): number {
@@ -236,9 +237,10 @@ export class ProceduralTextureLibrary {
     const buildBase = target === 'base';
     const buildFalse = target === 'false-albedo';
 
-    // Earth & Mars get crisp 2048x1024 geographic maps; other planets 1024x512
-    const w = type === 'earth' || type === 'mars' ? 2048 : 1024;
-    const h = type === 'earth' || type === 'mars' ? 1024 : 512;
+    // Earth & Mars get crisp 2048x1024 geographic maps on desktop; phones keep compact 512x256 fallbacks
+    const isPhone = isLowMemoryOrMobileDevice();
+    const w = isPhone ? 512 : type === 'earth' || type === 'mars' ? 2048 : 1024;
+    const h = isPhone ? 256 : type === 'earth' || type === 'mars' ? 1024 : 512;
 
     let colorCanvas: HTMLCanvasElement | null = null;
     let cCtx: CanvasRenderingContext2D | null = null;
@@ -1027,8 +1029,9 @@ export class ProceduralTextureLibrary {
     const cached = this.moonCache.get(key);
     if (cached) return cached;
 
-    const w = 512;
-    const h = 256;
+    const isPhone = isLowMemoryOrMobileDevice();
+    const w = isPhone ? 256 : 512;
+    const h = isPhone ? 128 : 256;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -1136,8 +1139,9 @@ export class ProceduralTextureLibrary {
     if (cached) return cached;
 
     const isEarth = planetType === 'earth';
-    const w = isEarth ? 2048 : 1024;
-    const h = isEarth ? 1024 : 512;
+    const isPhone = isLowMemoryOrMobileDevice();
+    const w = isPhone ? 512 : isEarth ? 2048 : 1024;
+    const h = isPhone ? 256 : isEarth ? 1024 : 512;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -1304,7 +1308,7 @@ export class ProceduralTextureLibrary {
   public getOrreryDialTexture(): THREE.CanvasTexture {
     if (this.dialTexture) return this.dialTexture;
 
-    const size = 1024;
+    const size = isLowMemoryOrMobileDevice() ? 512 : 1024;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;

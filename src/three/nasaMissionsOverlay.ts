@@ -23,6 +23,7 @@ import {
   resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+import { isLowMemoryOrMobileDevice } from './realSkySphere';
 import {
   CALM_FAST_CRAFT_LAP_SECONDS,
   shouldUseCalmFastCraftOrbit,
@@ -670,24 +671,31 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     });
   });
 
+  const requestedModelIds = new Set<NasaSpacecraftId>();
+  function ensureSingleModelRequested(id: NasaSpacecraftId) {
+    if (disposed || requestedModelIds.has(id)) return;
+    const node = nodes.get(id);
+    if (!node || node.asset.procedural || !node.asset.repoPath) return;
+    requestedModelIds.add(id);
+    const urls = resolveNasaAssetUrls(node.asset.repoPath);
+    void loadNormalizedGlbModel(urls, {
+      targetRadius: CRAFT_TARGET_RADIUS,
+    }).then((model) => {
+      if (!model || disposed) {
+        if (model) disposeClonedModelTree(model, false);
+        return;
+      }
+      node.nasaModel = model;
+      node.craftPivot.add(model);
+      node.placeholder.visible = false;
+    });
+  }
+
   function ensureModelsRequested() {
     if (modelsLoadedRequested || disposed) return;
     modelsLoadedRequested = true;
-
     nodes.forEach((node) => {
-      if (node.asset.procedural || !node.asset.repoPath) return;
-      const urls = resolveNasaAssetUrls(node.asset.repoPath);
-      void loadNormalizedGlbModel(urls, {
-        targetRadius: CRAFT_TARGET_RADIUS,
-      }).then((model) => {
-        if (!model || disposed) {
-          if (model) disposeClonedModelTree(model, false);
-          return;
-        }
-        node.nasaModel = model;
-        node.craftPivot.add(model);
-        node.placeholder.visible = false;
-      });
+      ensureSingleModelRequested(node.asset.id);
     });
   }
 
@@ -758,7 +766,13 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       root.visible = visible;
       if (!visible) return;
 
-      ensureModelsRequested();
+      if (isLowMemoryOrMobileDevice()) {
+        if (selectedId) {
+          ensureSingleModelRequested(selectedId);
+        }
+      } else {
+        ensureModelsRequested();
+      }
 
       const hTable = getActiveHorizonsTable();
       const jd = simDaysToJd(simDays);

@@ -1923,10 +1923,21 @@ export function applyPlanetSurfaceMaterial(
     }
   };
 
+  const skipStateHost = (planet.root?.userData ?? planet) as { appliedSkipEarthExtra?: boolean };
+  const prevSkipEarthExtra = Boolean(skipStateHost.appliedSkipEarthExtra);
+  if (planet.data.id === 'earth' && skipEarthExtra && !prevSkipEarthExtra) {
+    restoreProceduralAuxiliaryLayers();
+    if (planet.cloudMesh) {
+      restoreProceduralCloudLayer(planet.baseCloudOpacity);
+      planet.cloudMesh.visible = false;
+    }
+  }
+
   if (
     planet.appliedSurfaceMode === colorMode &&
     planet.appliedMaterialSource === materialSource &&
     planet.appliedVenusMagellanSurface === venusShowMagellan &&
+    prevSkipEarthExtra === skipEarthExtra &&
     (!wantsRealAlbedo || planet.appliedAlbedoVersion === managerVersion)
   ) {
     return;
@@ -1935,6 +1946,7 @@ export function applyPlanetSurfaceMaterial(
   planet.appliedSurfaceMode = colorMode;
   planet.appliedMaterialSource = materialSource;
   planet.appliedVenusMagellanSurface = venusShowMagellan;
+  skipStateHost.appliedSkipEarthExtra = skipEarthExtra;
 
   const mat = planet.surfaceMesh.material as THREE.MeshStandardMaterial;
   const isFalse = colorMode === 'false-albedo';

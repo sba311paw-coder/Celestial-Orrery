@@ -100,6 +100,11 @@ export default defineConfig(({ command }) => {
                 priority: 20,
               },
               {
+                name: 'vendor-three-addons',
+                test: /[\\/]node_modules[\\/]three[\\/]examples[\\/]jsm[\\/](?:controls[\\/]OrbitControls|environments[\\/]RoomEnvironment|postprocessing[\\/])/,
+                priority: 18,
+              },
+              {
                 name: 'vendor-react',
                 test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
                 priority: 15,

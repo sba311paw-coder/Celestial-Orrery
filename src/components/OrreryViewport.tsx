@@ -180,8 +180,10 @@ import { ProceduralTextureLibrary } from '../three/proceduralTextures';
 import {
   buildRealSkySphere,
   BuiltRealSkySphere,
+  isLowMemoryOrMobileDevice,
   setXrMaxTextureWidthCap,
 } from '../three/realSkySphere';
+import { formatFitDebugMemoryLine } from '../three/phoneTextureBudget';
 import { buildHygStarSky, BuiltHygStarSky } from '../three/hygStarSky';
 import {
   buildStarAngularGrid,
@@ -2184,6 +2186,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     );
     let hasOpeningViewOffset = false;
     let openingRefitTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastFitDebugBaseTxt = '';
+    let lastFitDebugMemUpdateMs = 0;
+    let activeAlbedoManagerRef: PlanetaryAlbedoTextureManager | null = null;
+    const composeFitDebugText = (baseTxt: string): string => {
+      const memInfo = renderer.info?.memory;
+      const estBytes = activeAlbedoManagerRef?.getEstimatedTextureMemory().bytes ?? 0;
+      const memLine = formatFitDebugMemoryLine({
+        textures: memInfo?.textures ?? 0,
+        geometries: memInfo?.geometries ?? 0,
+        estimatedTextureBytes: estBytes,
+      });
+      return baseTxt ? `${baseTxt}\n${memLine}` : memLine;
+    };
     let lastOpeningVisW = 0;
     let lastOpeningVisH = 0;
     let lastOpeningVisTop = 0;
@@ -2292,7 +2307,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const dist = Math.hypot(pos[0], pos[1], pos[2]);
         const f = (n: number) => Math.round(n * 10) / 10;
         const fmtR = (r: OpeningRectLike | null) => (r ? `t=${f(r.top)} b=${f(r.bottom)} h=${f(r.height ?? r.bottom - r.top)}` : 'none');
-        const txt = [
+        const baseTxt = [
           `canvas: ${fmtR(canvasRect)} (${f(fitW)}x${f(fitH)})`,
           `win.innerH: ${typeof window !== 'undefined' ? window.innerHeight : 0}`,
           `vv: h=${vv ? f(vv.height) : 'n/a'} offTop=${vv ? f(vv.offsetTop) : 'n/a'}`,
@@ -2301,6 +2316,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           `band: top=${f(topInsetPx)} bot=${f(bottomInsetPx)} freeH=${f(fitH - topInsetPx - bottomInsetPx)}`,
           `cam: dist=${f(dist)} offsetY=${f(viewOffsetY)}`,
         ].join('\n');
+        lastFitDebugBaseTxt = baseTxt;
+        const txt = composeFitDebugText(baseTxt);
         setFitDebugText(txt);
         if (!didLogFitDebug) {
           didLogFitDebug = true;
@@ -2600,6 +2617,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.rotateSpeed = 0.85;
+    controls.enableZoom = true;
     controls.enablePan = true;
     controls.screenSpacePanning = true;
     controls.touches = {
@@ -2732,10 +2750,43 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const tapGestureState = createTapGestureState();
 
+    // Stop the opening refit on the very first touch and abort single-finger orbit drags on two-finger pinch
+    const activeTouchPointers = new Set<number>();
+    const stopOpeningRefitOnTouch = () => {
+      solarUserInteractedRef.current = true;
+      if (openingRefitTimer) {
+        clearTimeout(openingRefitTimer);
+        openingRefitTimer = null;
+      }
+      if (!hasGalaxyViewOffset) {
+        clearOpeningViewOffset();
+      }
+    };
+    const abortDragsForPinch = () => {
+      pointerDownActive = false;
+      if (orbitDrag.active) {
+        finishOrbitDrag(null, false);
+      }
+      if (galaxyScreenDrag.active) {
+        finishGalaxyScreenDrag(undefined);
+      }
+      if (!isSurfaceWalkBlocked() && !activeRealSizeShowcase && !activeInteriorDive) {
+        controls.enabled = true;
+      }
+    };
+    const onCanvasTouchStart = (e: TouchEvent) => {
+      stopOpeningRefitOnTouch();
+      if (e.touches.length >= 2) {
+        abortDragsForPinch();
+      }
+    };
+
     // Prevent Safari / iPadOS / Apple visionOS browser-level page zoom on trackpad/touch pinch gestures
     const onSafariGestureStart = (e: Event) => {
       if (renderer.xr.isPresenting) return;
       e.preventDefault();
+      stopOpeningRefitOnTouch();
+      abortDragsForPinch();
       recordTapPinchGesture(tapGestureState, performance.now());
       const ge = e as Event & { scale?: number };
       lastSafariGestureScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
@@ -2765,6 +2816,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       lastSafariGestureScale = 1;
     };
 
+    renderer.domElement.addEventListener('touchstart', onCanvasTouchStart, { passive: true });
     renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: false, capture: true });
     renderer.domElement.addEventListener('gesturestart', onSafariGestureStart, { passive: false });
     renderer.domElement.addEventListener('gesturechange', onSafariGestureChange, { passive: false });
@@ -2839,8 +2891,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     // 6. Persistent Starfield, Procedural Texture Library & Real-World Planetary Albedo Manager
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const isPhoneMemoryDevice = isLowMemoryOrMobileDevice();
     const textures = new ProceduralTextureLibrary(maxAniso);
-    const albedoManager = new PlanetaryAlbedoTextureManager(maxAniso);
+    const albedoManager = new PlanetaryAlbedoTextureManager(maxAniso, {
+      deferPhotoDownloads: isPhoneMemoryDevice,
+      phoneBudgetMode: isPhoneMemoryDevice,
+    });
+    activeAlbedoManagerRef = albedoManager;
+    let lastBudgetFocusedBodyId: string | null | undefined = undefined;
     const starfield = buildStarfield(2600);
     scene.add(starfield);
     const hygStarSky: BuiltHygStarSky = buildHygStarSky();
@@ -3526,7 +3584,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           effPlanetSrc,
           albedoManager,
           undefined,
-          { venusShowMagellanSurface: initSettings.venusShowMagellanSurface }
+          {
+            skipEarthCloudsAndNight: isPhoneMemoryDevice,
+            venusShowMagellanSurface: initSettings.venusShowMagellanSurface,
+          }
         );
         for (let mIdx = 0; mIdx < built.moons.length; mIdx++) {
           const bm = built.moons[mIdx];
@@ -4164,6 +4225,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       Boolean(activeSurfaceWalk || surfaceWalkLoading || propsRef.current.surfaceWalkBodyId);
 
     const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        activeTouchPointers.add(e.pointerId);
+        stopOpeningRefitOnTouch();
+        if (activeTouchPointers.size >= 2) {
+          recordTapPinchGesture(tapGestureState, performance.now());
+          abortDragsForPinch();
+          return;
+        }
+      }
       if (e.pointerType === 'touch' || e.button === 0) {
         recordTapPointerDown(tapGestureState, e.pointerId, e.clientX, e.clientY, performance.now());
       }
@@ -4272,6 +4342,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        activeTouchPointers.delete(e.pointerId);
+      }
       if (e.pointerType !== 'touch' && e.button !== 0) return;
       const isTrueTap = finishTapPointerUp(
         tapGestureState,
@@ -4634,6 +4707,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     const onPointerCancel = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        activeTouchPointers.delete(e.pointerId);
+      }
       recordTapPointerCancel(tapGestureState, e.pointerId, performance.now());
       pointerDownActive = false;
       if (galaxyScreenDrag.active) {
@@ -6384,6 +6460,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         !curStarClusterView &&
         !curParallaxView;
 
+      // Enforce phone single-focused-body texture budget (no-op on desktop)
+      const selectedCraftHostId = curSelectedNasaSpacecraftId
+        ? NASA_SPACECRAFT_ASSETS[curSelectedNasaSpacecraftId]?.hostId ?? null
+        : null;
+      const budgetTargetBodyId =
+        curFocus ?? (selectedCraftHostId === 'earth' || selectedCraftHostId === 'L1' || selectedCraftHostId === 'L2' ? 'earth' : null);
+      if (isPhoneMemoryDevice && lastBudgetFocusedBodyId !== budgetTargetBodyId) {
+        lastBudgetFocusedBodyId = budgetTargetBodyId;
+        albedoManager.setFocusedBodyForBudget(budgetTargetBodyId);
+      }
+
       // Update Planets, Axial Spin, Moons, Persistent Trails, Transit/Occultation & Focus Reticles
       let focusedPlanet: BuiltPlanet | null = null;
       const frameEclipses: ActiveEclipseTelemetry[] = [];
@@ -6402,7 +6489,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           albedoManager,
           undefined,
           {
-            skipEarthCloudsAndNight: isXrPhoneOrSmooth,
+            skipEarthCloudsAndNight:
+              isXrPhoneOrSmooth || (isPhoneMemoryDevice && budgetTargetBodyId !== 'earth'),
             venusShowMagellanSurface: curVenusShowMagellanSurface,
           }
         );
@@ -6795,11 +6883,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (
           effPlanetSrc !== 'procedural' &&
           isOptionalSscPlanetMapBody(bp.data.id) &&
-          (isFocused || _camWorldPos.distanceTo(bp.root.position) <= bp.data.visualRadius * 14)
+          (isFocused ||
+            (!isPhoneMemoryDevice &&
+              _camWorldPos.distanceTo(bp.root.position) <= bp.data.visualRadius * 14))
         ) {
           albedoManager.requestHighResSscPlanetMap(bp.data.id);
         }
         if (
+          !isPhoneMemoryDevice &&
           effPlanetSrc !== 'procedural' &&
           bp.data.id === 'earth' &&
           isEarthBlueMarbleCloseTrigger({
@@ -11747,6 +11838,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         renderer.render(scene, camera);
       }
       dismissBootLoaderOnce();
+      if (fitDebugEnabledRef.current) {
+        const nowMs = performance.now();
+        if (nowMs - lastFitDebugMemUpdateMs >= 500) {
+          lastFitDebugMemUpdateMs = nowMs;
+          setFitDebugText(composeFitDebugText(lastFitDebugBaseTxt));
+        }
+      }
 
       // Hide every projected orrery HTML label immediately during Real size showcase or Interior dive
       if (labelsLayerRef.current) {
@@ -15615,6 +15713,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       controls.removeEventListener('start', cancelTransitionOnUserDrag);
       controls.removeEventListener('end', handleControlEndForChase);
       controls.dispose();
+      renderer.domElement.removeEventListener('touchstart', onCanvasTouchStart);
       renderer.domElement.removeEventListener('wheel', onCanvasWheel, { capture: true });
       renderer.domElement.removeEventListener('gesturestart', onSafariGestureStart);
       renderer.domElement.removeEventListener('gesturechange', onSafariGestureChange);
