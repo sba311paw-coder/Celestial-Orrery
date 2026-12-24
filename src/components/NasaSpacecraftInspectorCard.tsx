@@ -5,8 +5,6 @@ import {
   Minimize2,
   Navigation,
   Orbit,
-  Pause,
-  Play,
   RotateCcw,
   Satellite,
   X,
@@ -14,6 +12,7 @@ import {
 import { NasaSpacecraftAsset } from '../data/nasa3dResources';
 import { formatSpacecraftInfoCard } from '../data/infoCardFormatter';
 import { useHudContainer } from './HudContainerContext';
+import { CompactPlaybackToggle } from './HudBottomSheet';
 
 interface NasaSpacecraftInspectorCardProps {
   asset: NasaSpacecraftAsset;
@@ -161,23 +160,13 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
             />
             <p className="text-[11px] text-sky-300/95 truncate">{card.subtitle}</p>
           </div>
-          {showPlaybackControls && (
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              data-testid="craft-card-play-toggle"
-              aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-              className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 hover:border-sky-400/60 text-[11px] font-medium text-slate-100 shrink-0 cursor-pointer touch-manipulation"
-            >
-              {isPlaying ? (
-                <Pause className="w-3 h-3 shrink-0 text-sky-300" aria-hidden="true" />
-              ) : (
-                <Play className="w-3 h-3 shrink-0 text-emerald-300" aria-hidden="true" />
-              )}
-              <span className="tabular-nums">
-                {isPlaying ? (speedLabel ?? 'Playing') : 'Paused'}
-              </span>
-            </button>
+          {showPlaybackControls && onTogglePlay && typeof isPlaying === 'boolean' && (
+            <CompactPlaybackToggle
+              isPlaying={isPlaying}
+              speedLabel={speedLabel}
+              onTogglePlay={onTogglePlay}
+              testId="craft-card-play-toggle"
+            />
           )}
         </div>
       ) : (

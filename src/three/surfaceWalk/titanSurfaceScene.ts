@@ -12,6 +12,7 @@ import {
   SurfaceWalkTelemetry,
 } from '../../surface/surfaceTypes';
 import { isSurfaceWalkMovementCode } from '../../surface/surfaceWalkKeys';
+import { capTextureForDevice } from '../realSkySphere';
 
 const TITAN_PROBE_POS = { x: 0, z: 2.3, exclusionRadiusM: 1.05 };
 const SPAWN_POS = { x: 0, z: 7.4 };
@@ -587,7 +588,9 @@ export function createTitanSurfaceExperience(
   // Orbital proxy Titan globe textured with existing public/nasa/maps/titan.jpg
   let titanOrbitalTex: THREE.Texture;
   if (typeof document !== 'undefined') {
-    titanOrbitalTex = new THREE.TextureLoader().load(site.globalMapUrl);
+    titanOrbitalTex = new THREE.TextureLoader().load(site.globalMapUrl, (loaded) => {
+      capTextureForDevice(loaded);
+    });
   } else {
     titanOrbitalTex = new THREE.DataTexture(new Uint8Array([196, 136, 68, 255]), 1, 1);
     titanOrbitalTex.needsUpdate = true;

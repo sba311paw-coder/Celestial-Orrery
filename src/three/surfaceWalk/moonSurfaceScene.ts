@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { StarSystemData } from '../../data/systems';
+import { capTextureForDevice } from '../realSkySphere';
 import {
   APOLLO11_FIRST_STEP_SIM_DAYS,
   APOLLO11_FIRST_STEP_UTC_MS,
@@ -1590,6 +1591,7 @@ normal = normalize( normal + rGradView * ${LUNAR_ROCK_NORMAL_STRENGTH.toFixed(3)
   const moonOrbitalTex = texLoader.load(
     site.globalMapUrl,
     (loadedTex) => {
+      capTextureForDevice(loadedTex);
       configureColorTexture(loadedTex);
       loadedTex.needsUpdate = true;
       orbitalMoonMat.map = loadedTex;
@@ -1601,6 +1603,7 @@ normal = normalize( normal + rGradView * ${LUNAR_ROCK_NORMAL_STRENGTH.toFixed(3)
       const legacyTex = texLoader.load(
         '/nasa/maps/moon.jpg',
         (fallbackLoaded) => {
+          capTextureForDevice(fallbackLoaded);
           configureColorTexture(fallbackLoaded);
           fallbackLoaded.needsUpdate = true;
           orbitalMoonMat.map = fallbackLoaded;
@@ -1625,6 +1628,7 @@ normal = normalize( normal + rGradView * ${LUNAR_ROCK_NORMAL_STRENGTH.toFixed(3)
     moonHeightTex = texLoader.load(
       heightUrl,
       (loadedHeightTex) => {
+        capTextureForDevice(loadedHeightTex);
         configureHeightTexture(loadedHeightTex);
         loadedHeightTex.needsUpdate = true;
         orbitalMoonMat.bumpMap = loadedHeightTex;

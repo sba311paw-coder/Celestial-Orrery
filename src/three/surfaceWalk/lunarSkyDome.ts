@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LunarSurfaceSkyState } from '../../surface/surfaceAstronomy';
+import { capTextureForDevice } from '../realSkySphere';
 
 export interface LunarSkyDomeHandle {
   root: THREE.Group;
@@ -75,7 +76,9 @@ export function buildLunarSkyDome(
 
   // 2. Earth in the sky at ~1.9° angular diameter with custom opposite-phase solar terminator shader
   const loader = new THREE.TextureLoader();
-  const earthTex = loader.load(earthTextureUrl);
+  const earthTex = loader.load(earthTextureUrl, (loaded) => {
+    capTextureForDevice(loaded);
+  });
   earthTex.colorSpace = THREE.SRGBColorSpace;
   earthTex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
 

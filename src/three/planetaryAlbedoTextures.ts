@@ -12,7 +12,12 @@ import {
   SscTextureKey,
 } from '../data/solarSystemScopeTextures';
 import { getMarsGeography } from './planetaryGeography';
-import { getMaxPlanetTextureWidth } from './realSkySphere';
+import {
+  capImageForDevice,
+  getMaxPlanetTextureWidth,
+  isLowMemoryOrMobileDevice,
+  releaseImageElement,
+} from './realSkySphere';
 
 export function isPhoneViewport(): boolean {
   if (typeof window === 'undefined') return false;
@@ -214,8 +219,19 @@ function buildBlueMarbleTextureBundle(
   bCtx.putImageData(bumpImg, 0, 0);
   rCtx.putImageData(roughImg, 0, 0);
 
+  // Release temporary sample canvas buffer immediately after extracting bump/roughness maps.
+  sampleCanvas.width = 0;
+  sampleCanvas.height = 0;
+
+  // On phones/low-memory devices cap the 5400x2700 Blue Marble image to <= 2048px wide before GPU upload.
+  const cappedSource = capImageForDevice(img);
+  const map =
+    cappedSource !== img
+      ? configureAlbedoTexture(new THREE.CanvasTexture(cappedSource as HTMLCanvasElement), maxAnisotropy, true)
+      : configureAlbedoTexture(new THREE.Texture(img), maxAnisotropy, true);
+
   return {
-    map: configureAlbedoTexture(new THREE.Texture(img), maxAnisotropy, true),
+    map,
     bumpMap: configureAlbedoTexture(
       new THREE.CanvasTexture(bumpCanvas),
       maxAnisotropy,
@@ -1191,9 +1207,13 @@ export class PlanetaryAlbedoTextureManager {
 
       img.onload = () => {
         this.loadingIds.delete(bodyId);
-        if (this.disposed) return;
+        if (this.disposed) {
+          releaseImageElement(img);
+          return;
+        }
 
         const processed = processEquirectangularPhotoToMaps(img, bodyId, this.maxAnisotropy);
+        releaseImageElement(img);
         if (!processed) return;
 
         const prev = this.bundles.get(bodyId);
@@ -1221,6 +1241,7 @@ export class PlanetaryAlbedoTextureManager {
       };
 
       img.onerror = () => {
+        releaseImageElement(img);
         if (fallbackUrl && fallbackUrl !== url && !this.disposed) {
           attemptLoad(fallbackUrl, null);
           return;
@@ -1258,8 +1279,25 @@ export class PlanetaryAlbedoTextureManager {
     img.decoding = 'async';
 
     img.onload = () => {
-      if (this.disposed) return;
-      const tex = new THREE.Texture(img);
+      if (this.disposed) {
+        releaseImageElement(img);
+        return;
+      }
+      const source = capImageForDevice(img);
+      const tex =
+        source !== img
+          ? new THREE.CanvasTexture(source as HTMLCanvasElement)
+          : new THREE.Texture(img);
+      if (source !== img) {
+        releaseImageElement(img);
+      } else if (isLowMemoryOrMobileDevice()) {
+        const prevOnUpdate = tex.onUpdate;
+        tex.onUpdate = (t) => {
+          tex.onUpdate = prevOnUpdate;
+          if (typeof prevOnUpdate === 'function') prevOnUpdate(t);
+          releaseImageElement(img);
+        };
+      }
       tex.colorSpace = meta.isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.wrapS = key === 'saturnRing' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -1275,6 +1313,7 @@ export class PlanetaryAlbedoTextureManager {
     };
 
     img.onerror = () => {
+      releaseImageElement(img);
       // Missing local texture: leave unset so procedural fallback continues seamlessly.
     };
 
@@ -1316,12 +1355,16 @@ export class PlanetaryAlbedoTextureManager {
     img.decoding = 'async';
 
     img.onload = () => {
-      if (this.disposed) return;
+      if (this.disposed) {
+        releaseImageElement(img);
+        return;
+      }
       const processed = processEquirectangularPhotoToMaps(
         img,
         bodyId,
         this.deviceAnisotropyCap8
       );
+      releaseImageElement(img);
       if (!processed) return;
 
       const cap = this.activeWidthCap;
@@ -1385,6 +1428,7 @@ export class PlanetaryAlbedoTextureManager {
     };
 
     img.onerror = () => {
+      releaseImageElement(img);
       // Optional local 2K file not present: keep the NASA map cleanly with zero retries.
     };
 
@@ -1412,9 +1456,25 @@ export class PlanetaryAlbedoTextureManager {
     img.decoding = 'async';
 
     img.onload = () => {
-      if (this.disposed) return;
+      if (this.disposed) {
+        releaseImageElement(img);
+        return;
+      }
       const processed = buildBlueMarbleTextureBundle(img, this.maxAnisotropy);
-      if (!processed) return;
+      if (!processed) {
+        releaseImageElement(img);
+        return;
+      }
+      if (processed.map.image !== img) {
+        releaseImageElement(img);
+      } else {
+        const prevOnUpdate = processed.map.onUpdate;
+        processed.map.onUpdate = (t) => {
+          processed.map.onUpdate = prevOnUpdate;
+          if (typeof prevOnUpdate === 'function') prevOnUpdate(t);
+          releaseImageElement(img);
+        };
+      }
 
       const prev = this.bundles.get('earth');
       if (prev) {
@@ -1442,6 +1502,7 @@ export class PlanetaryAlbedoTextureManager {
     };
 
     img.onerror = () => {
+      releaseImageElement(img);
       // Optional 5400px Blue Marble file not present: keep earth.jpg silently with zero retries.
     };
 

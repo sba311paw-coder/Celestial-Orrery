@@ -7866,39 +7866,7 @@ export default function App() {
           );
         })()}
 
-      {/* Parent-Planet Follow Chip ("Time slowed to follow" now lives inside the craft card, never floating over top rows) */}
-      {(() => {
-        const followEval = evaluateSpacecraftFollowState({
-          craftId: selectedNasaSpacecraftId,
-          timeScaleDaysPerSec,
-          isPlaying,
-        });
-        if (
-          shouldShowSpacecraftParentFollowChip({
-            override: spacecraftSpeedOverride,
-            followEval,
-            selectedSpacecraftId: selectedNasaSpacecraftId,
-            inRealSize: Boolean(realSizeSpacecraftId),
-            zenMode,
-          }) &&
-          followEval?.noteText
-        ) {
-          return (
-            <div
-              role="status"
-              data-testid="spacecraft-parent-follow-chip"
-              aria-label={followEval.noteText}
-              style={{ top: 'var(--hud-top, 128px)' }}
-              className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 rounded-xl border border-cyan-400/45 bg-[#070d1b]/97 text-cyan-100 shadow-2xl"
-            >
-              <span className="text-[11px] sm:text-xs font-medium text-cyan-100/95 leading-snug text-center">
-                {followEval.noteText}
-              </span>
-            </div>
-          );
-        }
-        return null;
-      })()}
+      {/* Slow-down and parent-follow notices both render inline inside NasaSpacecraftInspectorCard (never floating over cards). */}
 
       {/* Auto-Animate Orbital Transitions Floating Control Pill */}
       {!surfaceWalkBodyId &&
@@ -8262,22 +8230,38 @@ export default function App() {
                 }) &&
                 Boolean(spacecraftSpeedOverride) &&
                 spacecraftSpeedOverride?.craftId === activeNasaCraftAsset.id;
+              const followEval = evaluateSpacecraftFollowState({
+                craftId: selectedNasaSpacecraftId,
+                timeScaleDaysPerSec,
+                isPlaying,
+              });
+              const showParentFollowNotice =
+                shouldShowSpacecraftParentFollowChip({
+                  override: spacecraftSpeedOverride,
+                  followEval,
+                  selectedSpacecraftId: selectedNasaSpacecraftId,
+                  inRealSize: Boolean(realSizeSpacecraftId),
+                  zenMode,
+                }) && Boolean(followEval?.noteText);
+              const inlineCraftNotice =
+                showCardSlowNotice && spacecraftSpeedOverride
+                  ? formatSpacecraftSlowChipText(spacecraftSpeedOverride)
+                  : showParentFollowNotice && followEval?.noteText
+                    ? followEval.noteText
+                    : null;
+              const isPhoneSheetMode = hudMetrics.layoutMode === 'phone-sheet';
               return (
                 <NasaSpacecraftInspectorCard
                   asset={activeNasaCraftAsset}
                   inRealSize={realSizeSpacecraftId === activeNasaCraftAsset.id}
                   chaseViewEnabled={craftChaseViewEnabled}
-                  timeSlowedNotice={
-                    showCardSlowNotice && spacecraftSpeedOverride
-                      ? formatSpacecraftSlowChipText(spacecraftSpeedOverride)
-                      : null
-                  }
+                  timeSlowedNotice={inlineCraftNotice}
                   onRestoreSpeed={
                     showCardSlowNotice ? restoreSpacecraftSpeedIfNeeded : undefined
                   }
-                  isPlaying={isPlaying}
-                  speedLabel={formatTimeScale(timeScaleDaysPerSec)}
-                  onTogglePlay={() => setIsPlaying((p) => !p)}
+                  isPlaying={isPhoneSheetMode ? undefined : isPlaying}
+                  speedLabel={isPhoneSheetMode ? undefined : formatTimeScale(timeScaleDaysPerSec)}
+                  onTogglePlay={isPhoneSheetMode ? undefined : () => setIsPlaying((p) => !p)}
                   onToggleChaseView={() => setCraftChaseViewEnabled((prev) => !prev)}
                   onToggleRealSize={() =>
                     setRealSizeSpacecraftId((prev) =>
@@ -8462,6 +8446,9 @@ export default function App() {
                 onCloseActive={resolvedOnClose}
                 closeLabel={resolvedCloseLabel}
                 zenMode={zenMode}
+                isPlaying={isPlaying}
+                speedLabel={formatTimeScale(timeScaleDaysPerSec)}
+                onTogglePlay={() => setIsPlaying((p) => !p)}
               >
                 <Suspense
                   fallback={

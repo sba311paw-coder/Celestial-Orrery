@@ -7,6 +7,7 @@ import {
 
 import {
   buildSpaceImageProxyUrl,
+  capTextureForDevice,
   ESO_MILKY_WAY_PUB_URL,
   ESO_MILKY_WAY_SCREEN_URL,
   getMaxPlanetTextureWidth,
@@ -173,6 +174,7 @@ export function buildVrEnvironmentDome(maxAnisotropy = 4): BuiltVrEnvironmentDom
           loadedTex.dispose();
           return;
         }
+        capTextureForDevice(loadedTex);
         loadedTex.colorSpace = THREE.SRGBColorSpace;
         loadedTex.wrapS = THREE.RepeatWrapping;
         loadedTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -229,6 +231,7 @@ export function buildVrEnvironmentDome(maxAnisotropy = 4): BuiltVrEnvironmentDom
           loadedTex.dispose();
           return;
         }
+        capTextureForDevice(loadedTex);
         loadedTex.colorSpace = THREE.SRGBColorSpace;
         loadedTex.wrapS = THREE.RepeatWrapping;
         loadedTex.wrapT = THREE.ClampToEdgeWrapping;

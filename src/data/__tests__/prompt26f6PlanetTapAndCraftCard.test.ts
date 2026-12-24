@@ -252,7 +252,7 @@ describe('prompt26f6 planet tap priority, craft card, and sideways opening ring 
     // Phone sheet Suspense fallback is inline (never fixed inset-0)
     const sheetStart = appSrc.indexOf('<HudBottomSheet');
     expect(sheetStart).toBeGreaterThan(-1);
-    const sheetSlice = appSrc.slice(sheetStart, sheetStart + 1200);
+    const sheetSlice = appSrc.slice(sheetStart, sheetStart + 1500);
     expect(sheetSlice).not.toContain('<LazyOverlayFallback');
     expect(sheetSlice).toContain('Loading panel…');
 

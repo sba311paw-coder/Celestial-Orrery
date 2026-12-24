@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pause, Play, X } from 'lucide-react';
 import {
   computeHudSheetHeights,
   computeHudSheetTranslateYPx,
@@ -32,8 +32,53 @@ interface HudBottomSheetProps {
   onCloseActive?: () => void;
   closeLabel?: string;
   zenMode?: boolean;
+  isPlaying?: boolean;
+  speedLabel?: string;
+  onTogglePlay?: () => void;
   children: React.ReactNode;
 }
+
+export interface CompactPlaybackToggleProps {
+  isPlaying: boolean;
+  speedLabel?: string;
+  onTogglePlay: () => void;
+  testId?: string;
+}
+
+/**
+ * Shared compact Play/Pause + speed control reused across HudBottomSheet's phone header
+ * and NasaSpacecraftInspectorCard so every phone card shares one control style.
+ */
+export const CompactPlaybackToggle: React.FC<CompactPlaybackToggleProps> = ({
+  isPlaying,
+  speedLabel,
+  onTogglePlay,
+  testId = 'hud-sheet-play-toggle',
+}) => (
+  <button
+    type="button"
+    data-sheet-action="true"
+    data-testid={testId}
+    onClick={(e) => {
+      e.stopPropagation();
+      onTogglePlay();
+    }}
+    onPointerDown={(e) => {
+      e.stopPropagation();
+    }}
+    aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
+    className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-md border border-slate-700/90 bg-slate-900/90 hover:border-sky-400/60 text-[11px] font-medium text-slate-100 shrink-0 cursor-pointer touch-manipulation"
+  >
+    {isPlaying ? (
+      <Pause className="w-3 h-3 shrink-0 text-sky-300" aria-hidden="true" />
+    ) : (
+      <Play className="w-3 h-3 shrink-0 text-emerald-300" aria-hidden="true" />
+    )}
+    <span className="tabular-nums">
+      {isPlaying ? (speedLabel ?? 'Playing') : 'Paused'}
+    </span>
+  </button>
+);
 
 const CHIP_BAR_HEIGHT_PX = 38;
 const TAP_THRESHOLD_PX = 6;
@@ -51,8 +96,12 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   onCloseActive,
   closeLabel = 'Close panel',
   zenMode = false,
+  isPlaying,
+  speedLabel,
+  onTogglePlay,
   children,
 }) => {
+  const showPlaybackControls = Boolean(onTogglePlay && typeof isPlaying === 'boolean');
   const hasChips = chips.length > 0;
   const minFree = viewportHeightPx < 500 ? 96 : 140;
   const availableFreeHeight = Math.max(
@@ -161,9 +210,14 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Do not hijack taps on the explicit close button
+    // Do not hijack taps on the explicit close or playback buttons
     const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-sheet-close="true"]')) return;
+    if (
+      target?.closest('[data-sheet-close="true"]') ||
+      target?.closest('[data-sheet-action="true"]')
+    ) {
+      return;
+    }
 
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -328,7 +382,15 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
                   {title}
                 </span>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                {showPlaybackControls && onTogglePlay && typeof isPlaying === 'boolean' && (
+                  <CompactPlaybackToggle
+                    isPlaying={isPlaying}
+                    speedLabel={speedLabel}
+                    onTogglePlay={onTogglePlay}
+                    testId="hud-sheet-play-toggle"
+                  />
+                )}
                 <span className="inline-flex items-center text-slate-400">
                   {snap === 'full' ? (
                     <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />

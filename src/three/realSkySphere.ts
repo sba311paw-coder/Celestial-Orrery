@@ -79,12 +79,97 @@ export function getXrMaxTextureWidthCap(): number | null {
   return xrMaxTextureWidthOverride;
 }
 
+export const PHONE_MAX_TEXTURE_PX = 2048;
+
+/**
+ * Releases a decoded `HTMLImageElement`'s backing bitmap after canvas/GPU upload
+ * so Safari's WebContent process does not retain multi-megabyte raw image buffers.
+ */
+export function releaseImageElement(img: HTMLImageElement | null | undefined): void {
+  if (!img) return;
+  try {
+    img.onload = null;
+    img.onerror = null;
+    img.src = '';
+  } catch {
+    // Ignore detached or mock image errors
+  }
+}
+
+/**
+ * Caps an `HTMLImageElement` to at most `maxPx` on its longest side on phones and
+ * low-memory devices (or whenever an explicit `maxPx` smaller than the image is given).
+ * Draws into a downscaled `<canvas>` and returns the original image untouched on desktop.
+ */
+export function capImageForDevice(
+  img: HTMLImageElement,
+  maxPx?: number
+): HTMLCanvasElement | HTMLImageElement {
+  const naturalW = img.naturalWidth || img.width || 0;
+  const naturalH = img.naturalHeight || img.height || 0;
+  const limit =
+    typeof maxPx === 'number' && Number.isFinite(maxPx) && maxPx > 0
+      ? Math.round(maxPx)
+      : isLowMemoryOrMobileDevice()
+        ? PHONE_MAX_TEXTURE_PX
+        : Number.POSITIVE_INFINITY;
+
+  const longest = Math.max(naturalW, naturalH);
+  if (longest <= limit || longest <= 0 || typeof document === 'undefined') {
+    return img;
+  }
+
+  const scale = limit / longest;
+  const targetW = Math.max(1, Math.round(naturalW * scale));
+  const targetH = Math.max(1, Math.round(naturalH * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+  return canvas;
+}
+
+/**
+ * Ensures a loaded `THREE.Texture` (e.g. from `THREE.TextureLoader`) does not exceed
+ * `maxPx` on phones/low-memory devices, replacing its image with a capped canvas and
+ * releasing the decoded source `HTMLImageElement`.
+ */
+export function capTextureForDevice(
+  texture: THREE.Texture,
+  maxPx?: number
+): THREE.Texture {
+  const rawImg = texture.image as HTMLImageElement | undefined;
+  if (!rawImg) return texture;
+  const isImgElement =
+    typeof HTMLImageElement !== 'undefined' && rawImg instanceof HTMLImageElement;
+  const capped = capImageForDevice(rawImg, maxPx);
+  if (capped !== rawImg) {
+    texture.image = capped;
+    texture.needsUpdate = true;
+    if (isImgElement) {
+      releaseImageElement(rawImg);
+    }
+  } else if (isImgElement && isLowMemoryOrMobileDevice()) {
+    const prevOnUpdate = texture.onUpdate;
+    texture.onUpdate = (tex) => {
+      texture.onUpdate = prevOnUpdate;
+      if (typeof prevOnUpdate === 'function') prevOnUpdate(tex);
+      releaseImageElement(rawImg);
+    };
+  }
+  return texture;
+}
+
 /**
  * Maximum equirectangular texture width for planetary maps & sky panoramas:
  * 2048 px on phones/low-memory devices or XR Smooth mode, 4096 px on desktop.
  */
 export function getMaxPlanetTextureWidth(maxWebGlTextureSize = 4096): number {
-  const baseCap = isLowMemoryOrMobileDevice() ? 2048 : 4096;
+  const baseCap = isLowMemoryOrMobileDevice() ? PHONE_MAX_TEXTURE_PX : 4096;
   const effectiveCap =
     xrMaxTextureWidthOverride !== null
       ? Math.min(baseCap, xrMaxTextureWidthOverride)
@@ -143,29 +228,9 @@ function createBoundedSkyTexture(
     typeof explicitMaxWidth === 'number'
       ? Math.min(explicitMaxWidth, getMaxPlanetTextureWidth(maxWebGlTextureSize))
       : getMaxPlanetTextureWidth(maxWebGlTextureSize);
-  const naturalW = img.naturalWidth || img.width || 2048;
-  const naturalH = img.naturalHeight || img.height || 1024;
-
-  let texture: THREE.Texture;
-  if (naturalW > maxWidth && typeof document !== 'undefined') {
-    const scale = maxWidth / naturalW;
-    const targetW = Math.max(512, Math.round(naturalW * scale));
-    const targetH = Math.max(256, Math.round(naturalH * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-      texture = new THREE.CanvasTexture(canvas);
-    } else {
-      texture = new THREE.Texture(img);
-    }
-  } else {
-    texture = new THREE.Texture(img);
-  }
+  const capped = capImageForDevice(img, maxWidth);
+  const texture =
+    capped !== img ? new THREE.CanvasTexture(capped as HTMLCanvasElement) : new THREE.Texture(img);
 
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
@@ -291,9 +356,27 @@ export function buildRealSkySphere(
       }
       img.decoding = 'async';
       img.onload = () => {
-        if (disposed) return;
-        loadedSourceImage = img;
+        if (disposed) {
+          releaseImageElement(img);
+          return;
+        }
         const tex = createBoundedSkyTexture(img, maxAnisotropy, maxWebGlTextureSize);
+        if (isLowMemoryOrMobileDevice()) {
+          // On phones the sky texture is already capped at 2048px; release raw bitmap immediately.
+          loadedSourceImage = null;
+          if (tex.image !== img) {
+            releaseImageElement(img);
+          } else {
+            const prevOnUpdate = tex.onUpdate;
+            tex.onUpdate = (t) => {
+              tex.onUpdate = prevOnUpdate;
+              if (typeof prevOnUpdate === 'function') prevOnUpdate(t);
+              releaseImageElement(img);
+            };
+          }
+        } else {
+          loadedSourceImage = img;
+        }
         if (loadedTexture) loadedTexture.dispose();
         if (cappedTexture) {
           cappedTexture.dispose();
@@ -303,6 +386,7 @@ export function buildRealSkySphere(
         applyActiveSkyTexture();
       };
       img.onerror = () => {
+        releaseImageElement(img);
         if (disposed) return;
         if (onFail) {
           onFail();
@@ -389,6 +473,7 @@ export function buildRealSkySphere(
       cappedTexture.dispose();
       cappedTexture = null;
     }
+    releaseImageElement(loadedSourceImage);
     loadedSourceImage = null;
   };
 

@@ -529,7 +529,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
       className="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 min-h-9 max-w-full overflow-x-clip flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >
       {/* Left Label Anchor & Transit/Eclipse Geometry Filter */}
-      <div className="flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full">
+      <div className="relative z-10 flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full">
         <span className="hidden sm:inline hud-short-hide text-[11px] font-medium text-slate-300 whitespace-nowrap">
           Upcoming Events
         </span>
@@ -712,9 +712,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 transitAlertSettings.enabled
                   ? displayedAlertCount > 0 || alertsPopoverOpen
-                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
-                    : 'border-amber-500/40 bg-amber-500/12 hover:bg-amber-500/22 text-amber-200'
-                  : 'border-slate-500/80 bg-slate-900/95 text-slate-100 hover:bg-slate-800 hover:text-white'
+                    ? 'border-amber-400/85 bg-amber-950/95 text-amber-100 hover:bg-amber-900/90'
+                    : 'border-amber-400/70 bg-amber-950/95 text-amber-100 hover:bg-amber-900/85'
+                  : 'border-slate-400/90 bg-slate-900/95 text-slate-100 hover:bg-slate-800 hover:text-white'
               }`}
             >
               {transitAlertSettings.enabled ? (
