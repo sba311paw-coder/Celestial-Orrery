@@ -26,6 +26,15 @@ const DEFAULT_HUD_BOTTOM_EXPANDED = 160;
 const DEFAULT_HUD_BOTTOM_COLLAPSED = 88;
 
 /**
+ * Height of the whole phone bottom bar. The measured dock sits inside a row that adds the
+ * home-indicator inset and a border, and sheets must end above all of it.
+ */
+export function measurePhoneBottomBarPx(dockWrapEl: HTMLElement | null): number {
+  const row = dockWrapEl?.closest<HTMLElement>('[data-testid="phone-bottom-row"]');
+  return Math.ceil(row?.offsetHeight || dockWrapEl?.offsetHeight || 44);
+}
+
+/**
  * Observes the real rendered height of the top bars (header + breadcrumb bar)
  * and bottom bars (dock + event ticker) via ResizeObserver and publishes
  * `--hud-top` and `--hud-bottom` CSS custom properties on `document.documentElement`.
@@ -73,7 +82,6 @@ export function useHudBarMetrics({
       const layoutMode = getHudLayout(vw, vh).mode;
 
       const isPhoneMode = layoutMode === 'phone-sheet';
-      const isPhoneLandscapeNow = isPhoneMode && vw > vh;
       const topBarsEl = topBarsRef.current;
       const topBarsHeight = topBarsEl ? Math.ceil(topBarsEl.offsetHeight) : 0;
       const nextTop =
@@ -95,11 +103,7 @@ export function useHudBarMetrics({
           ? Math.ceil(dockTabEl.offsetHeight)
           : 44;
       const dockH = isPhoneMode
-        ? dockWrapEl && dockWrapEl.offsetHeight > 0
-          ? Math.ceil(dockWrapEl.offsetHeight)
-          : isPhoneLandscapeNow
-            ? 44
-            : 44
+        ? measurePhoneBottomBarPx(dockWrapEl)
         : dockCollapsed
           ? collapsedTabH + 8
           : dockWrapEl

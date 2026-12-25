@@ -259,15 +259,16 @@ export function computePhoneBannerMaxHeightPx(viewportHeightPx: number): number 
 }
 
 /**
- * The upright phone opening screen (nothing selected) shows no Phasing or Albedo maps chip.
+ * A phone opening screen (nothing selected) shows no Albedo maps chip; upright also hides Phasing.
  * Albedo maps stay in More > Look; More > Layers brings the Phasing chip back.
  */
 export function filterOpeningScreenBannerIds(
   ids: readonly PhoneBannerId[],
-  state: { isUprightPhone: boolean; hasSelection: boolean; phasingRevealed: boolean }
+  state: { isPhone?: boolean; isUprightPhone: boolean; hasSelection: boolean; phasingRevealed: boolean }
 ): PhoneBannerId[] {
-  if (!state.isUprightPhone || state.hasSelection) return [...ids];
+  if (!(state.isPhone || state.isUprightPhone) || state.hasSelection) return [...ids];
   return ids.filter(
-    (id) => id !== 'albedoMaps' && (id !== 'phasing' || state.phasingRevealed)
+    (id) =>
+      id !== 'albedoMaps' && (id !== 'phasing' || !state.isUprightPhone || state.phasingRevealed)
   );
 }

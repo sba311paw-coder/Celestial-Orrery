@@ -556,7 +556,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         data-testid="phone-events-panel"
         data-label-keepout="true"
         style={{
-          bottom: 'calc(var(--hud-bottom, 54px) + 6px)',
+          bottom: 'var(--hud-bottom, 54px)',
           right: 'max(12px, env(safe-area-inset-right, 0px))',
           left: 'max(12px, env(safe-area-inset-left, 0px))',
           maxHeight: 'calc(100dvh - var(--hud-top, 44px) - var(--hud-bottom, 54px) - 16px)',

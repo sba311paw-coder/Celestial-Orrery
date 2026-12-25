@@ -39,6 +39,8 @@ export interface DeclutterLabelCandidate {
   ignoreKeepOutCircles?: boolean;
   /** Optional vertical pixel offsets to try if the primary position collides */
   fallbackOffsetY?: readonly number[];
+  /** Planet dot this label draws a leader line to; the line must not cross another label */
+  leaderTo?: { x: number; y: number };
   /** Optional alternative screen coordinates (e.g. points along a spiral arm) to try if the primary position collides */
   fallbackPositions?: ReadonlyArray<{ x: number; y: number }>;
 }
@@ -208,6 +210,34 @@ export function clampLabelAnchorToViewport({
   }
 
   return { x: clampedX, y: clampedY };
+}
+
+type ScreenSegment = [{ x: number; y: number }, { x: number; y: number }];
+
+/** The drawn part of a label's leader line: from the nearest point of its box to the planet. */
+function leaderSegment(planet: { x: number; y: number }, box: ScreenBox): ScreenSegment | null {
+  const line = computeLabelLeaderLine(planet, box);
+  return line ? [{ x: box.left + line.left, y: box.top + line.top }, planet] : null;
+}
+
+function segmentCrossesBox([a, b]: ScreenSegment, box: ScreenBox): boolean {
+  let from = 0;
+  let to = 1;
+  for (const [start, delta, min, max] of [
+    [a.x, b.x - a.x, box.left, box.right],
+    [a.y, b.y - a.y, box.top, box.bottom],
+  ]) {
+    if (delta === 0) {
+      if (start <= min || start >= max) return false;
+      continue;
+    }
+    const t1 = (min - start) / delta;
+    const t2 = (max - start) / delta;
+    from = Math.max(from, Math.min(t1, t2));
+    to = Math.min(to, Math.max(t1, t2));
+    if (from >= to) return false;
+  }
+  return true;
 }
 
 function isBoxWithinViewport(
@@ -390,6 +420,9 @@ export function declutterScreenLabels(
 
   const placedBoxes: ScreenBox[] = [];
   const placedIds: string[] = [];
+  const placedLeaders: ScreenSegment[] = [];
+  // No name may sit on another planet's dot, or that planet's line could not reach it.
+  const leaderDots = candidates.flatMap((c) => (c.leaderTo ? [{ id: c.id, ...c.leaderTo }] : []));
   const planetClearance = Math.max(paddingPx, options.planetLabelClearancePx ?? 0);
   const craftBodyClearance = Math.max(paddingPx, options.craftBodyClearancePx ?? 0);
   const craftMoonClearance = Math.max(
@@ -474,6 +507,24 @@ export function declutterScreenLabels(
       }
     }
 
+    // Labels with a leader line take the spot with the shortest line first.
+    const dot = c.leaderTo;
+    if (dot) {
+      // Spots ringing the planet itself, so a crowded name finds a short, clear line.
+      for (const gap of [4, 14, 26, 40, 56, 74, 96, 120, 150]) {
+        for (let deg = 0; deg < 360; deg += 10) {
+          const ux = Math.cos((deg * Math.PI) / 180);
+          const uy = Math.sin((deg * Math.PI) / 180);
+          const x = dot.x + ux * gap + ux * (c.width / 2) + (ax - 0.5) * c.width;
+          const y = dot.y + uy * gap + uy * (c.height / 2) + (ay - 0.5) * c.height;
+          spots.push({ x, y, offsetY: y - c.y, isFallback: true });
+        }
+      }
+      const lineLength = (s: { x: number; y: number }) =>
+        computeLabelLeaderLine(dot, computeLabelBox(s.x, s.y, c.width, c.height, ax, ay))?.lengthPx ?? 0;
+      spots.sort((a, b) => lineLength(a) - lineLength(b));
+    }
+
     let placed = false;
     for (let si = 0; si < spots.length; si++) {
       const spot = spots[si];
@@ -516,6 +567,17 @@ export function declutterScreenLabels(
           }
         }
       }
+      const leader = dot ? leaderSegment(dot, box) : null;
+      if (!collides) {
+        collides =
+          placedLeaders.some((other) => segmentCrossesBox(other, box)) ||
+          leaderDots.some(
+            (d) =>
+              d.id !== c.id &&
+              d.x > box.left - 3 && d.x < box.right + 3 && d.y > box.top - 3 && d.y < box.bottom + 3
+          ) ||
+          (leader !== null && placedBoxes.some((other) => segmentCrossesBox(leader, other)));
+      }
       if (!collides) {
         const cIsPlanet = c.id.startsWith('body:');
         const cIsMoon = c.id.startsWith('moon:');
@@ -543,6 +605,7 @@ export function declutterScreenLabels(
       if (!collides) {
         placedBoxes.push(box);
         placedIds.push(c.id);
+        if (leader) placedLeaders.push(leader);
         if (!skipsCap) {
           nonBypassCount++;
         }

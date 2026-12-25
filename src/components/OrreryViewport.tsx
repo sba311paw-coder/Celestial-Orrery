@@ -12318,7 +12318,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 0.5,
                 1.0,
                 'translate(-50%, -100%)',
-                undefined,
+                // Sideways: the Sun's name steps off a planet's dot so that planet's line can reach it.
+                sunGlowKeepOut && cw > ch ? PHONE_PLANET_LABEL_FALLBACK_OFFSETS : undefined,
                 true
               );
             } else {
@@ -12431,7 +12432,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               if (sunGlowKeepOut) {
                 _projVec.copy(p).project(camera);
                 const dot = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch };
-                if (INNER_PLANET_IDS.includes(bp.data.id)) innerPlanetDots.set(`body:${bp.data.id}`, dot);
+                if (INNER_PLANET_IDS.includes(bp.data.id)) {
+                  innerPlanetDots.set(`body:${bp.data.id}`, dot);
+                  // Sideways is short and crowded: keep each leader line short and clear of other names.
+                  solarDeclutterCandidates[solarDeclutterCandidates.length - 1].leaderTo = cw > ch ? dot : undefined;
+                }
                 solarDeclutterCandidates[solarDeclutterCandidates.length - 1].fallbackPositions =
                   computeOutwardLabelSpots({
                     sun: sunGlowKeepOut,
@@ -18238,6 +18243,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (hasGalaxyPosBanner) activePhoneBannerIds.push('galaxyPosition');
 
           const shownBannerIds = filterOpeningScreenBannerIds(activePhoneBannerIds, {
+            isPhone: isPhoneBannerMode,
             isUprightPhone,
             hasSelection: Boolean(focusedBodyId || focusedMoonId),
             phasingRevealed,
