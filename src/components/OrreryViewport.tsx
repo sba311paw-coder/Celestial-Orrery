@@ -184,7 +184,14 @@ import {
   setXrMaxTextureWidthCap,
 } from '../three/realSkySphere';
 import { formatFitDebugMemoryLine } from '../three/phoneTextureBudget';
-import { formatFitDebugSheetLine } from '../data/hudLayout';
+import { formatFitDebugSheetLine, getHudLayout } from '../data/hudLayout';
+import {
+  computePhoneBannerMaxHeightPx,
+  PHONE_BANNER_DESCRIPTORS,
+  PhoneBannerId,
+  resolvePhoneBannerStack,
+  togglePhoneBannerExpanded,
+} from '../data/phoneBannerStack';
 import { buildHygStarSky, BuiltHygStarSky } from '../three/hygStarSky';
 import {
   buildStarAngularGrid,
@@ -1049,10 +1056,33 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     vrEnvironment,
     vrEnvironmentDesktopPreview,
   } = displaySettings;
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    h: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncViewport = () => setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
+  const isPhoneBannerMode = getHudLayout(viewportSize.w, viewportSize.h).mode === 'phone-sheet';
+  const [expandedPhoneBannerId, setExpandedPhoneBannerId] = useState<PhoneBannerId | null>(null);
+  useEffect(() => {
+    if (phoneCardOpen) {
+      setExpandedPhoneBannerId(null);
+    }
+  }, [phoneCardOpen]);
+
   const [albedoBannerCollapsed, setAlbedoBannerCollapsed] = useState<boolean>(() =>
     loadAlbedoBannerCollapsedPreference()
   );
   const toggleAlbedoBannerCollapsed = () => {
+    if (isPhoneBannerMode) {
+      setExpandedPhoneBannerId((prev) => togglePhoneBannerExpanded(prev, 'albedoMaps'));
+      return;
+    }
     setAlbedoBannerCollapsed((prev) => {
       const next = !prev;
       saveAlbedoBannerCollapsedPreference(next);
@@ -18018,35 +18048,65 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       {interiorJourneyStep === null &&
         !realSizeSpacecraftId &&
         !surfaceWalkBodyId &&
-        !phoneCardOpen &&
-        (orbitPhaseHud.draggingBodyId !== null ||
-          orbitPhaseHud.shiftedBodies.length > 0 ||
-          showCircularOrbits ||
-          showSunEarthLagrange ||
-          showLagrangePath ||
-          showHaloOrbits ||
-          showTidalForces ||
-          showGravityAssist ||
-          lightTravelDelay ||
-          showCollisionProximity ||
-          showResonanceMap ||
-          showConstellations ||
-          showCelestialSphere ||
-          showAllVelocityVectors ||
-          (vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview) ||
-          (showHillSphere && showStabilityHeatmap) ||
-          (showResonances && activeResonances.length > 0)) && (
-        <div
-          style={{ top: 'var(--hud-top, 128px)' }}
-          className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))]"
-        >
-          <div
-            aria-hidden={zenMode}
-            className={`flex flex-col items-center gap-1.5 zen-hud-layer ${
-              zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
-            }`}
-          >
-          {(orbitPhaseHud.draggingBodyId !== null || orbitPhaseHud.shiftedBodies.length > 0) && (
+        (!phoneCardOpen || isPhoneBannerMode) &&
+        (() => {
+          const activePhoneBannerIds: PhoneBannerId[] = [];
+          const hasPhasingBanner =
+            orbitPhaseHud.draggingBodyId !== null || orbitPhaseHud.shiftedBodies.length > 0;
+          const hasAlbedoBanner =
+            surfaceMaterialSource === 'albedo-map' ||
+            Object.keys(bodyMaterialOverrides).length > 0;
+          const hasHillStabilityBanner = showHillSphere && showStabilityHeatmap;
+          const hasResonancesBanner = showResonances && activeResonances.length > 0;
+          const hasVrBanner = vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview;
+          const hasGravityAssistBanner =
+            showGravityAssist &&
+            !galaxyView &&
+            !starClusterView &&
+            !parallaxView &&
+            gravityAssistPaths.length > 0;
+          const hasGalaxyPosBanner =
+            galaxyView &&
+            (galaxyPositionMode ||
+              Math.abs(galaxyScreenPos.x) > 0.02 ||
+              Math.abs(galaxyScreenPos.y) > 0.02);
+
+          if (hasPhasingBanner) activePhoneBannerIds.push('phasing');
+          if (showCircularOrbits) activePhoneBannerIds.push('eccentricity');
+          if (showLagrangePath) activePhoneBannerIds.push('lagrangePath');
+          if (showHaloOrbits) activePhoneBannerIds.push('haloOrbits');
+          if (hasAlbedoBanner) activePhoneBannerIds.push('albedoMaps');
+          if (showSunEarthLagrange) activePhoneBannerIds.push('sunEarthLagrange');
+          if (showTidalForces) activePhoneBannerIds.push('tidalForces');
+          if (showCollisionProximity) activePhoneBannerIds.push('collisionProximity');
+          if (showResonanceMap) activePhoneBannerIds.push('resonanceMap');
+          if (lightTravelDelay) activePhoneBannerIds.push('lightTravelDelay');
+          if (showAllVelocityVectors) activePhoneBannerIds.push('velocityVectors');
+          if (hasVrBanner) activePhoneBannerIds.push('vrEnvironment');
+          if (showConstellations) activePhoneBannerIds.push('constellations');
+          if (showCelestialSphere) activePhoneBannerIds.push('celestialSphere');
+          if (hasHillStabilityBanner) activePhoneBannerIds.push('hillStability');
+          if (hasResonancesBanner) activePhoneBannerIds.push('resonances');
+          if (hasGravityAssistBanner) activePhoneBannerIds.push('gravityAssist');
+          if (hasGalaxyPosBanner) activePhoneBannerIds.push('galaxyPosition');
+
+          if (activePhoneBannerIds.length === 0) return null;
+
+          const phoneBannerStack = resolvePhoneBannerStack({
+            activeIds: activePhoneBannerIds,
+            expandedId: expandedPhoneBannerId,
+            phoneCardOpen,
+          });
+          const activeExpandedDesc = phoneBannerStack.expandedId
+            ? PHONE_BANNER_DESCRIPTORS[phoneBannerStack.expandedId]
+            : null;
+          const shouldRenderBanner = (id: PhoneBannerId) =>
+            !isPhoneBannerMode || phoneBannerStack.expandedId === id;
+          const phoneBannerMaxHeightPx = computePhoneBannerMaxHeightPx(viewportSize.h);
+
+          const bannerNodes = (
+            <>
+          {shouldRenderBanner('phasing') && hasPhasingBanner && (
             <div
               role="status"
               aria-live="polite"
@@ -18102,7 +18162,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               )}
             </div>
           )}
-          {showCircularOrbits && (() => {
+          {shouldRenderBanner('eccentricity') && showCircularOrbits && (() => {
             const samplePlanet = pickHighlightEccentricPlanet(system, focusedBodyId);
             const metrics = samplePlanet ? computeApsidalDeviationMetrics(samplePlanet) : null;
             return (
@@ -18148,7 +18208,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {showLagrangePath && (() => {
+          {shouldRenderBanner('lagrangePath') && showLagrangePath && (() => {
             const targetPlanet = pickLagrangePathTargetPlanet(system, focusedBodyId);
             const telemetry = targetPlanet
               ? computeLagrangePathTelemetry(system, targetPlanet)
@@ -18478,7 +18538,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {showHaloOrbits && (() => {
+          {shouldRenderBanner('haloOrbits') && showHaloOrbits && (() => {
             const haloOverridePlanet = haloPlanetOverrideId
               ? system.planets.find((p) => p.id === haloPlanetOverrideId)
               : undefined;
@@ -18630,8 +18690,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {(surfaceMaterialSource === 'albedo-map' ||
-            Object.keys(bodyMaterialOverrides).length > 0) && (() => {
+          {shouldRenderBanner('albedoMaps') && hasAlbedoBanner && (() => {
             const coverage = getSystemAlbedoCoverage(system);
             const activeBodyId = focusedMoonId ?? focusedBodyId ?? 'earth';
             const activeDesc =
@@ -18649,7 +18708,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               : 'procedural';
             const isFalseColorActive = surfaceColorMode === 'false-albedo';
 
-            if (albedoBannerCollapsed) {
+            if (!isPhoneBannerMode && albedoBannerCollapsed) {
               return (
                 <button
                   type="button"
@@ -18765,7 +18824,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {showSunEarthLagrange && (() => {
+          {shouldRenderBanner('sunEarthLagrange') && showSunEarthLagrange && (() => {
             const inspectedMeta =
               SUN_EARTH_LAGRANGE_POINTS.find((p) => p.id === selectedSunEarthLPoint) ??
               SUN_EARTH_LAGRANGE_POINTS[1]; // Default summary: L2 (JWST)
@@ -18868,7 +18927,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             );
           })()}
 
-          {showTidalForces && (() => {
+          {shouldRenderBanner('tidalForces') && showTidalForces && (() => {
             const fallbackPlanet = pickDefaultTidalFocusPlanet(system);
             return (
               <div
@@ -18952,7 +19011,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {showCollisionProximity && (
+          {shouldRenderBanner('collisionProximity') && showCollisionProximity && (
             <div
               role="note"
               aria-label="Collision proximity close-approach legend"
@@ -19014,7 +19073,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               )}
             </div>
           )}
-          {showResonanceMap && (
+          {shouldRenderBanner('resonanceMap') && showResonanceMap && (
             <div
               role="note"
               aria-label="Orbital resonance map color legend"
@@ -19077,7 +19136,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               )}
             </div>
           )}
-          {lightTravelDelay && (
+          {shouldRenderBanner('lightTravelDelay') && lightTravelDelay && (
             <div
               role="note"
               aria-label="Light-travel delay legend"
@@ -19099,7 +19158,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </span>
             </div>
           )}
-          {showAllVelocityVectors && (() => {
+          {shouldRenderBanner('velocityVectors') && showAllVelocityVectors && (() => {
             const range = computeSystemVelocityRangeAtEpoch(system, simDaysRef.current);
             return (
               <div
@@ -19131,7 +19190,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {vrEnvironment !== 'deep-space' && vrEnvironmentDesktopPreview && (() => {
+          {shouldRenderBanner('vrEnvironment') && hasVrBanner && (() => {
             const preset = getVrEnvironmentPreset(vrEnvironment);
             return (
               <div
@@ -19156,7 +19215,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {showConstellations && (
+          {shouldRenderBanner('constellations') && showConstellations && (
             <div
               role="note"
               aria-label="Night sky constellations in current view"
@@ -19183,7 +19242,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </span>
             </div>
           )}
-          {showCelestialSphere && (
+          {shouldRenderBanner('celestialSphere') && showCelestialSphere && (
             <div
               role="note"
               aria-label="Celestial sphere reference frame legend"
@@ -19206,7 +19265,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </span>
             </div>
           )}
-          {showHillSphere && showStabilityHeatmap && (
+          {shouldRenderBanner('hillStability') && hasHillStabilityBanner && (
             <div
               role="note"
               aria-label="Hill sphere stability heatmap legend"
@@ -19238,7 +19297,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             </div>
           )}
 
-          {showResonances && activeResonances.length > 0 && (
+          {shouldRenderBanner('resonances') && hasResonancesBanner && (
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               {activeResonances.slice(0, 2).map((res) => (
                 <button
@@ -19275,11 +19334,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               )}
             </div>
           )}
-          {showGravityAssist &&
-            !galaxyView &&
-            !starClusterView &&
-            !parallaxView &&
-            gravityAssistPaths.length > 0 && (() => {
+          {shouldRenderBanner('gravityAssist') && hasGravityAssistBanner && (() => {
               const activePath =
                 gravityAssistPaths.find((p) => p.id === selectedGravityAssistPathId) ??
                 gravityAssistPaths[0];
@@ -19325,7 +19380,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               );
             })()}
 
-          {galaxyView && (galaxyPositionMode || Math.abs(galaxyScreenPos.x) > 0.02 || Math.abs(galaxyScreenPos.y) > 0.02) && (
+          {shouldRenderBanner('galaxyPosition') && hasGalaxyPosBanner && (
             <div
               role="status"
               className="pointer-events-auto flex items-center gap-2 px-3 py-1 rounded-lg border border-violet-400/55 bg-[#0a0f1c]/95 text-[11px] text-violet-100 shadow-lg whitespace-nowrap"
@@ -19361,9 +19416,153 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             </div>
           )}
 
-          </div>
-        </div>
-      )}
+            </>
+          );
+
+          if (isPhoneBannerMode) {
+            return (
+              <div
+                style={{
+                  top: 'var(--hud-top, 44px)',
+                  paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+                  paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
+                }}
+                data-testid="phone-banner-stack"
+                className="pointer-events-none fixed left-0 right-0 z-20"
+              >
+                <div
+                  aria-hidden={zenMode}
+                  className={`flex flex-col items-stretch gap-1.5 zen-hud-layer ${
+                    zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
+                  }`}
+                >
+                  {/* One compact row of 44 px pills with horizontal scroll and subtle edge fade */}
+                  <div className="relative w-full">
+                    <div
+                      role="region"
+                      aria-label="Active layer banners"
+                      data-testid="phone-banner-pill-row"
+                      className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto orrery-nav-scroll-hidden py-0.5 pr-4"
+                    >
+                      {phoneBannerStack.pillIds.map((id) => {
+                        const desc = PHONE_BANNER_DESCRIPTORS[id];
+                        const isExpanded = phoneBannerStack.expandedId === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-testid={`phone-banner-pill-${id}`}
+                            aria-expanded={isExpanded}
+                            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${desc.title}`}
+                            onClick={() =>
+                              setExpandedPhoneBannerId((prev) =>
+                                togglePhoneBannerExpanded(prev, id)
+                              )
+                            }
+                            className={`hud-touch-target glass-chip inline-flex items-center gap-1.5 min-h-[44px] h-[44px] px-3.5 rounded-full border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                              isExpanded
+                                ? `${desc.activePillClassName} font-semibold`
+                                : 'border-slate-700/90 text-slate-100 hover:border-slate-500'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${desc.dotColorClassName}`}
+                            />
+                            <span>{desc.pillLabel}</span>
+                            <svg
+                              viewBox="0 0 12 12"
+                              className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
+                                isExpanded ? 'rotate-180' : ''
+                              }`}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M2.5 4.5L6 8l3.5-3.5" />
+                            </svg>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-0 bottom-0 right-0 w-6"
+                      style={{
+                        background: 'linear-gradient(to left, rgba(5, 7, 13, 0.92), transparent)',
+                      }}
+                    />
+                  </div>
+
+                  {/* At most one expanded banner, capped at 40% of viewport height and scrollable inside */}
+                  {activeExpandedDesc && (
+                    <div
+                      data-testid="phone-banner-expanded"
+                      data-phone-banner-id={activeExpandedDesc.id}
+                      style={{ maxHeight: `${phoneBannerMaxHeightPx}px` }}
+                      className={`pointer-events-auto glass-panel w-full flex flex-col rounded-xl border ${activeExpandedDesc.borderClassName} shadow-2xl overflow-hidden`}
+                    >
+                      <button
+                        type="button"
+                        data-testid="phone-banner-collapse-header"
+                        aria-label={`Collapse ${activeExpandedDesc.title}`}
+                        aria-expanded={true}
+                        onClick={() => setExpandedPhoneBannerId(null)}
+                        className="hud-touch-target shrink-0 flex items-center justify-between gap-2 min-h-[44px] px-3 border-b border-slate-800/80 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70"
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <span
+                            aria-hidden="true"
+                            className={`w-2 h-2 rounded-full shrink-0 ${activeExpandedDesc.dotColorClassName}`}
+                          />
+                          <span
+                            className={`font-display text-xs font-semibold truncate ${activeExpandedDesc.textClassName}`}
+                          >
+                            {activeExpandedDesc.title}
+                          </span>
+                        </span>
+                        <svg
+                          viewBox="0 0 12 12"
+                          className="w-4 h-4 text-slate-300 shrink-0"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M2.5 7.5L6 4l3.5 3.5" />
+                        </svg>
+                      </button>
+                      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden orrery-scroll p-2 flex flex-col items-stretch gap-1.5">
+                        {bannerNodes}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div
+              style={{ top: 'var(--hud-top, 128px)' }}
+              className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))]"
+            >
+              <div
+                aria-hidden={zenMode}
+                className={`flex flex-col items-center gap-1.5 zen-hud-layer ${
+                  zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
+                }`}
+              >
+                {bannerNodes}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Graceful WebGL Context Loss Fallback */}
       {contextLost && (

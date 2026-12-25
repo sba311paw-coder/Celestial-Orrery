@@ -404,7 +404,7 @@ describe('Prompt 26f9 — Phone cards, labels, Glass backing, and sideways openi
 
     const viewportSrc = readSrc('src/components/OrreryViewport.tsx');
     expect(viewportSrc).toMatch(
-      /interiorJourneyStep === null &&\s*!realSizeSpacecraftId &&\s*!surfaceWalkBodyId &&\s*!phoneCardOpen &&/
+      /interiorJourneyStep === null &&\s*!realSizeSpacecraftId &&\s*!surfaceWalkBodyId &&\s*\(!phoneCardOpen \|\| isPhoneBannerMode\) &&/
     );
   });
 

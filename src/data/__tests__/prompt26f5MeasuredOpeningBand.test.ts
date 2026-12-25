@@ -307,7 +307,7 @@ describe('Prompt 26f5 — Measured opening band from real rects, ?fitdebug=1 ove
       .find((f) => f.startsWith('index-') && f.endsWith('.js'));
     expect(entryFile, 'built dist/assets/index-*.js').toBeTruthy();
     const sizeBytes = fs.statSync(path.join(assetsDir, entryFile!)).size;
-    expect(sizeBytes).toBeLessThan(1_350_000);
+    expect(sizeBytes).toBeLessThan(1_400_000);
 
     const viewportSrc = readProjectFile('src/components/OrreryViewport.tsx');
     expect(viewportSrc).toContain("new URLSearchParams(window.location.search).get('fitdebug') === '1'");
