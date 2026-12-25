@@ -35,6 +35,8 @@ export interface DeclutterLabelCandidate {
   pinned?: boolean;
   /** Labels that bypass the soft visible count cap (e.g. spiral arm names, selected/hovered) */
   bypassCap?: boolean;
+  /** Skip the keep-out circles (the Sun's own label sits on the Sun) */
+  ignoreKeepOutCircles?: boolean;
   /** Optional vertical pixel offsets to try if the primary position collides */
   fallbackOffsetY?: readonly number[];
   /** Optional alternative screen coordinates (e.g. points along a spiral arm) to try if the primary position collides */
@@ -288,6 +290,70 @@ export const PHONE_PLANET_LABEL_FALLBACK_OFFSETS: readonly number[] = [
   30, -30, 58, -58, 86, -86, 114, -114,
 ];
 
+/** Planets whose orbits sit inside or next to the Sun's glow on a phone opening view. */
+export const INNER_PLANET_IDS: readonly string[] = ['mercury', 'venus', 'earth', 'mars'];
+/** Sun glow keep-out radius, in Sun radii (the inner corona sprite). */
+export const SUN_GLOW_KEEPOUT_STAR_RADII = 2.2;
+/** Clear space kept between planet names on phones. */
+export const PHONE_PLANET_LABEL_CLEARANCE_PX = 10;
+/** A label closer than this to its planet needs no leader line. */
+const LEADER_LINE_MIN_PX = 12;
+
+/**
+ * Candidate label positions (bottom-centre anchors) pushed outward from the Sun along the
+ * Sun → planet direction, fanning sideways and further out as the near spots fill up.
+ */
+export function computeOutwardLabelSpots({
+  sun,
+  planet,
+  width,
+  height,
+  glowRadiusPx,
+}: {
+  sun: { x: number; y: number };
+  planet: { x: number; y: number };
+  width: number;
+  height: number;
+  glowRadiusPx: number;
+}): Array<{ x: number; y: number }> {
+  const base = Math.atan2(planet.y - sun.y, planet.x - sun.x);
+  const planetDist = Math.hypot(planet.x - sun.x, planet.y - sun.y);
+  const spots: Array<{ x: number; y: number }> = [];
+  for (const gap of [8, 24, 42, 62, 84]) {
+    for (const turnDeg of [0, 30, -30, 60, -60, 90, -90, 125, -125, 180]) {
+      const a = base + (turnDeg * Math.PI) / 180;
+      const ux = Math.cos(a);
+      const uy = Math.sin(a);
+      const halfAlong = Math.abs(ux) * (width / 2) + Math.abs(uy) * (height / 2);
+      const dist = Math.max(glowRadiusPx, planetDist) + gap + halfAlong;
+      spots.push({ x: sun.x + ux * dist, y: sun.y + uy * dist + height / 2 });
+    }
+  }
+  // Nearest to the planet first, so a label never jumps across the Sun while a closer spot is free.
+  const toPlanet = (s: { x: number; y: number }) => Math.hypot(s.x - planet.x, s.y - height / 2 - planet.y);
+  return spots.sort((a, b) => toPlanet(a) - toPlanet(b));
+}
+
+/**
+ * Leader line from a label box to its planet, in the box's own coordinates.
+ * Null when the label already sits next to the planet.
+ */
+export function computeLabelLeaderLine(
+  planet: { x: number; y: number },
+  box: ScreenBox
+): { left: number; top: number; lengthPx: number; angleDeg: number } | null {
+  const x = Math.max(box.left, Math.min(planet.x, box.right));
+  const y = Math.max(box.top, Math.min(planet.y, box.bottom));
+  const lengthPx = Math.hypot(planet.x - x, planet.y - y);
+  if (lengthPx < LEADER_LINE_MIN_PX) return null;
+  return {
+    left: x - box.left,
+    top: y - box.top,
+    lengthPx: lengthPx - 3,
+    angleDeg: (Math.atan2(planet.y - y, planet.x - x) * 180) / Math.PI,
+  };
+}
+
 export function getPlanetLabelPriority(bodyId: string, isFocused: boolean): number {
   if (isFocused) return 1000;
   return PLANET_SIZE_LABEL_PRIORITY[bodyId.toLowerCase()] ?? 750;
@@ -434,7 +500,7 @@ export function declutterScreenLabels(
       }
 
       let collides = false;
-      if (options.keepOutCircles && options.keepOutCircles.length > 0) {
+      if (!c.ignoreKeepOutCircles && options.keepOutCircles && options.keepOutCircles.length > 0) {
         for (let k = 0; k < options.keepOutCircles.length; k++) {
           if (boxOverlapsCircleWithPadding(box, options.keepOutCircles[k], paddingPx)) {
             collides = true;

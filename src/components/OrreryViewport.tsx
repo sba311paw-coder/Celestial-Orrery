@@ -280,6 +280,11 @@ import {
   getPlanetLabelPriority,
   clampLabelAnchorToViewport,
   PHONE_PLANET_LABEL_FALLBACK_OFFSETS,
+  PHONE_PLANET_LABEL_CLEARANCE_PX,
+  SUN_GLOW_KEEPOUT_STAR_RADII,
+  INNER_PLANET_IDS,
+  computeOutwardLabelSpots,
+  computeLabelLeaderLine,
   isScreenYInBarZone,
   parseHudBarZonePx,
   ScreenBox,
@@ -12245,6 +12250,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const dims = getCachedLabelDimensions(el, labelDimsCache, fallbackW, fallbackH);
         solarDeclutterCandidates.push({
           id,
+          ignoreKeepOutCircles: id === `body:${builtStar?.data.id}`,
           x: sx,
           y: sy,
           width: dims.width,
@@ -12265,6 +12271,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           zIndex,
         });
       };
+
+      // Phone overview: inner-planet names are pushed out past the Sun's glow (not when zoomed in).
+      let sunGlowKeepOut: ScreenKeepOutCircle | null = null;
+      const innerPlanetDots = new Map<string, { x: number; y: number }>();
+      if (builtStar && curSys.id === 'solar' && isPhoneViewportDims(cw, ch) && curFocus !== builtStar.data.id) {
+        _projVec.set(0, 0, 0).project(camera);
+        const radius =
+          (builtStar.data.visualRadius * SUN_GLOW_KEEPOUT_STAR_RADII * ch) /
+          (2 * camera.position.length() * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)));
+        if (_projVec.z <= 1 && _projVec.z >= -1 && radius <= Math.min(cw, ch) * 0.15) {
+          sunGlowKeepOut = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch, radius };
+        }
+      }
 
       if (builtStar) {
         const starEl = labelRefs.current[builtStar.data.id];
@@ -12403,9 +12422,25 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 0.5,
                 1.0,
                 'translate(-50%, -100%)',
-                isPhoneViewportDims(cw, ch) ? [...PHONE_PLANET_LABEL_FALLBACK_OFFSETS] : undefined,
+                isPhoneViewportDims(cw, ch) && !(sunGlowKeepOut && INNER_PLANET_IDS.includes(bp.data.id))
+                  ? [...PHONE_PLANET_LABEL_FALLBACK_OFFSETS]
+                  : undefined,
                 true
               );
+              // Outward spots: the first fallback for inner planets, the last resort for outer ones.
+              if (sunGlowKeepOut) {
+                _projVec.copy(p).project(camera);
+                const dot = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch };
+                if (INNER_PLANET_IDS.includes(bp.data.id)) innerPlanetDots.set(`body:${bp.data.id}`, dot);
+                solarDeclutterCandidates[solarDeclutterCandidates.length - 1].fallbackPositions =
+                  computeOutwardLabelSpots({
+                    sun: sunGlowKeepOut,
+                    planet: dot,
+                    width: dims.width,
+                    height: dims.height,
+                    glowRadiusPx: sunGlowKeepOut.radius,
+                  });
+              }
             } else {
               pEl.style.opacity = '0';
               pEl.style.pointerEvents = 'none';
@@ -14954,7 +14989,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         syncUiKeepOutRects(false);
         const placements = declutterScreenLabels(solarDeclutterCandidates, {
           paddingPx: 4,
-          planetLabelClearancePx: 4,
+          planetLabelClearancePx: isPhoneViewportDims(cw, ch) ? PHONE_PLANET_LABEL_CLEARANCE_PX : 4,
+          keepOutCircles: sunGlowKeepOut ? [sunGlowKeepOut] : undefined,
           craftBodyClearancePx: 10,
           craftMoonClearancePx: 8,
           maxCraftLabels: curFocus && curFocus !== curSys.star.id ? 1 : undefined,
@@ -14968,6 +15004,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         placements.forEach((p, id) => {
           const target = solarDeclutterTargets.get(id);
           if (!target) return;
+          const leaderEl = target.el.querySelector<HTMLElement>('[data-leader-line]');
+          if (leaderEl) {
+            const dot = innerPlanetDots.get(id);
+            const line = dot && p.visible && p.box ? computeLabelLeaderLine(dot, p.box) : null;
+            leaderEl.style.display = line ? 'block' : 'none';
+            if (line) {
+              leaderEl.style.left = `${line.left.toFixed(1)}px`;
+              leaderEl.style.top = `${line.top.toFixed(1)}px`;
+              leaderEl.style.width = `${line.lengthPx.toFixed(1)}px`;
+              leaderEl.style.transform = `rotate(${line.angleDeg.toFixed(1)}deg)`;
+            }
+          }
           if (!p.visible) {
             target.el.style.opacity = '0';
             if (target.interactive) {
@@ -16330,6 +16378,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 style={{ backgroundColor: body.swatchColor }}
               />
               <span>{body.name}</span>
+              {INNER_PLANET_IDS.includes(body.id) && (
+                <span
+                  data-leader-line
+                  aria-hidden="true"
+                  className="pointer-events-none absolute hidden h-px origin-left bg-slate-300/60"
+                />
+              )}
               {matchTier && typeof esiVal === 'number' ? (
                 <span
                   className={`text-caption-2 font-mono-tabular ml-0.5 ${

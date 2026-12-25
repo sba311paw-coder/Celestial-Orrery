@@ -537,7 +537,7 @@ describe('prompt 26f15: Hubble tap & calm pace, sideways borderless row, card he
 
     const viewportSrc = readSrc('src/components/OrreryViewport.tsx');
     expect(viewportSrc).toContain('getPlanetLabelPriority(bp.data.id, curFocus === bp.data.id)');
-    expect(viewportSrc).toContain('planetLabelClearancePx: 4');
+    expect(viewportSrc).toContain('planetLabelClearancePx: isPhoneViewportDims(cw, ch) ? PHONE_PLANET_LABEL_CLEARANCE_PX : 4');
   });
 
   it('(h) keeps iPad and desktop layout branches intact', () => {

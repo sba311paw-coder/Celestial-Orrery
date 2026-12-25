@@ -18,6 +18,7 @@ import {
 } from '../../surface/surfaceTypes';
 import { isSurfaceWalkMovementCode } from '../../surface/surfaceWalkKeys';
 import { capTextureForDevice } from '../realSkySphere';
+import { isPhoneViewport } from '../../data/phoneLayout';
 
 const DEG_TO_RAD = Math.PI / 180;
 const EARTH_SUN_ANGULAR_DIAMETER_DEG = 0.533;
@@ -253,6 +254,35 @@ export function marsGroundHeightAt(x: number, z: number): number {
   }
 
   return h;
+}
+
+/**
+ * Phone landing view: a standing spot and look angles that put the whole rover in the middle of
+ * the screen, far enough back to fit its width (upright) or height (sideways).
+ */
+function computeMarsPhoneLandingView(
+  camera: THREE.PerspectiveCamera,
+  rover: THREE.Box3,
+  eyeHeightM: number
+): { x: number; z: number; yawRad: number; pitchRad: number } {
+  const center = rover.getCenter(new THREE.Vector3());
+  const size = rover.getSize(new THREE.Vector3());
+  // Unit vector from the rover toward the spawn point.
+  const toSpawnX = SPAWN_POS.x - center.x;
+  const toSpawnZ = SPAWN_POS.z - center.z;
+  const len = Math.hypot(toSpawnX, toSpawnZ);
+  const ux = toSpawnX / len;
+  const uz = toSpawnZ / len;
+  const across = size.x * Math.abs(uz) + size.z * Math.abs(ux);
+  const along = size.x * Math.abs(ux) + size.z * Math.abs(uz);
+  const tanV = Math.tan(camera.fov * 0.5 * DEG_TO_RAD);
+  const dist =
+    along / 2 +
+    Math.max(across / (2 * tanV * camera.aspect * 0.78), size.y / (2 * tanV * 0.42));
+  const x = center.x + ux * dist;
+  const z = center.z + uz * dist;
+  const eyeY = marsGroundHeightAt(x, z) + eyeHeightM;
+  return { x, z, yawRad: Math.atan2(ux, uz), pitchRad: Math.atan2(center.y - eyeY, dist) };
 }
 
 export interface MarsSurfaceExperienceOptions {
@@ -1251,6 +1281,13 @@ export function createMarsSurfaceExperience(
   rover.position.set(MARS_ROVER_POS.x, roverGroundY, MARS_ROVER_POS.z);
   rover.rotation.y = 0.58;
   scene.add(rover);
+  // Bounds of the rover itself, leaving out the long wheel tracks behind it.
+  rover.updateMatrixWorld(true);
+  const roverBounds = new THREE.Box3();
+  rover.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && !(mesh.material as THREE.Material).transparent) roverBounds.expandByObject(mesh, true);
+  });
 
   const heliGroundY = marsGroundHeightAt(MARS_HELI_POS.x, MARS_HELI_POS.z);
   const helicopter = buildIngenuityHelicopter(disposables);
@@ -1356,6 +1393,23 @@ export function createMarsSurfaceExperience(
   let lastAltitudeM = site.orbitAltitudeM;
   let lastVerticalSpeedMs = 0;
   let lastDescentProgress = 0;
+
+  // Phones only: the view is re-fitted on rotation until the user looks or walks away from it.
+  const isPhoneScreen = () =>
+    isPhoneViewport(options.domElement.clientWidth, options.domElement.clientHeight);
+  let landingView: ReturnType<typeof computeMarsPhoneLandingView> | null = null;
+  let landingViewAspect = 0;
+  const phoneLandingView = () =>
+    computeMarsPhoneLandingView(options.camera, roverBounds, site.eyeHeightM);
+  const applyLandingView = () => {
+    if (!isPhoneScreen()) return;
+    landingView = phoneLandingView();
+    landingViewAspect = options.camera.aspect;
+    astronaut.x = landingView.x;
+    astronaut.z = landingView.z;
+    astronaut.yawRad = landingView.yawRad;
+    astronaut.pitchRad = landingView.pitchRad;
+  };
 
   // Input state (matching Moon walk bindings: WASD/Arrows, Q/E turn, R/F look, Space hop, drag look, touch stick)
   const pressedCodes = new Set<string>();
@@ -1494,6 +1548,7 @@ export function createMarsSurfaceExperience(
         skyCrane.group.visible = false;
         skyCrane.dustRing.visible = false;
         rover.position.y = roverGroundY;
+        applyLandingView();
         emitTelemetry(true);
       }
     },
@@ -1586,8 +1641,19 @@ export function createMarsSurfaceExperience(
       );
 
       // Camera swoops down along approach track toward Jezero landing pad
-      const camX = SPAWN_POS.x + Math.sin(sample.progress * 1.4) * Math.min(sample.downrangeOffsetM * 0.02, 160);
-      const camZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.12, 850) + (1 - sample.progress) * 18;
+      let camX = SPAWN_POS.x + Math.sin(sample.progress * 1.4) * Math.min(sample.downrangeOffsetM * 0.02, 160);
+      let camZ = SPAWN_POS.z + Math.min(sample.downrangeOffsetM * 0.12, 850) + (1 - sample.progress) * 18;
+      let yawRad = 0.04;
+      let pitchRad = -sample.pitchDownRad;
+      if (isPhoneScreen()) {
+        // Ease onto the rover framing while the sky crane lowers it.
+        const view = phoneLandingView();
+        const ease = smoothstep(0.72, 0.99, sample.progress);
+        camX += (view.x - SPAWN_POS.x) * ease;
+        camZ += (view.z - SPAWN_POS.z) * ease;
+        yawRad += (view.yawRad - yawRad) * ease;
+        pitchRad += (view.pitchRad - pitchRad) * ease;
+      }
       const camY = marsGroundHeightAt(SPAWN_POS.x, SPAWN_POS.z) + site.eyeHeightM + Math.min(altM, 4200);
 
       options.camera.near = altM > 150 ? 1.5 : 0.15;
@@ -1598,7 +1664,7 @@ export function createMarsSurfaceExperience(
         xrRig.position.set(camX, camY - site.eyeHeightM, camZ);
       } else {
         options.camera.position.set(camX, camY, camZ);
-        _euler.set(-sample.pitchDownRad, 0.04, 0, 'YXZ');
+        _euler.set(pitchRad, yawRad, 0, 'YXZ');
         _lookQuat.setFromEuler(_euler);
         options.camera.quaternion.copy(_lookQuat);
       }
@@ -1660,6 +1726,7 @@ export function createMarsSurfaceExperience(
         skyCrane.group.visible = false;
         skyCrane.dustRing.visible = false;
         rover.position.y = roverGroundY;
+        applyLandingView();
         emitTelemetry(true);
       }
     } else if (phase === 'ascending') {
@@ -1709,6 +1776,17 @@ export function createMarsSurfaceExperience(
       skyCrane.group.visible = false;
       skyCrane.dustRing.visible = false;
       rover.position.y = roverGroundY;
+
+      if (
+        landingView &&
+        options.camera.aspect !== landingViewAspect &&
+        astronaut.x === landingView.x &&
+        astronaut.z === landingView.z &&
+        astronaut.yawRad === landingView.yawRad &&
+        astronaut.pitchRad === landingView.pitchRad
+      ) {
+        applyLandingView();
+      }
 
       // Keyboard turn (Q/E or Left/Right) & look (R/F)
       const turnInput =
