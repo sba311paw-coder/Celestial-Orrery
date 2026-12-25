@@ -706,3 +706,19 @@ export function getCachedLabelDimensions(
 
   return { width: fallbackWidth, height: fallbackHeight };
 }
+
+/** Hides a floating name. `instant` skips the CSS fade, so it cannot linger on a card. */
+export function hideLabel(el: { style: { opacity: string; transition: string } }, instant: boolean): void {
+  if (instant) el.style.transition = 'none';
+  el.style.opacity = '0';
+}
+
+/** True when a DOM change added or removed a card or sheet that names must avoid. */
+export function mutationsTouchKeepOut(records: readonly MutationRecord[], selector: string): boolean {
+  const touches = (node: Node) =>
+    node.nodeType === 1 &&
+    ((node as Element).matches(selector) || (node as Element).querySelector(selector) !== null);
+  return records.some(
+    (r) => Array.from(r.addedNodes).some(touches) || Array.from(r.removedNodes).some(touches)
+  );
+}

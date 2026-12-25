@@ -7262,6 +7262,7 @@ export default function App() {
                 ref={toolsMenuRef}
                 role="menu"
                 data-testid={isPhone ? 'phone-merged-menu' : undefined}
+                data-label-keepout={isPhone ? 'true' : undefined}
                 aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}
                 className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
                   isPhone ? 'hud-sheet-backing' : ''
@@ -9289,6 +9290,7 @@ export default function App() {
         searchDropdownRect && (
           <div
             ref={searchDropdownRef}
+            data-label-keepout={isPhone ? 'true' : undefined}
             id="celestial-search-results"
             role="listbox"
             aria-label="Search results"

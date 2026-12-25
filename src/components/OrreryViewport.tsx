@@ -289,6 +289,8 @@ import {
   computeLabelLeaderLine,
   isScreenYInBarZone,
   parseHudBarZonePx,
+  hideLabel,
+  mutationsTouchKeepOut,
   ScreenBox,
   ScreenKeepOutCircle,
 } from '../utils/labelDeclutter';
@@ -2200,15 +2202,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let cachedHudBottomPx = 68;
     let cachedUiKeepOutRects: ScreenBox[] = [];
     let lastKeepOutMeasureMs = -Infinity;
+    const KEEPOUT_SELECTOR =
+      '[data-label-keepout], [data-testid="hud-bottom-sheet"], [data-testid="phone-banner-pill-row"], [data-testid="phone-banner-expanded"], [data-hud-right-stack] aside, [data-hud-right-stack] section';
     const syncUiKeepOutRects = (force = false) => {
       if (typeof document === 'undefined' || typeof performance === 'undefined') return;
       const now = performance.now();
       if (!force && now - lastKeepOutMeasureMs < 120) return;
       lastKeepOutMeasureMs = now;
       const cRect = container.getBoundingClientRect();
-      const nodes = document.querySelectorAll<HTMLElement>(
-        '[data-label-keepout], [data-testid="hud-bottom-sheet"], [data-testid="phone-banner-pill-row"], [data-testid="phone-banner-expanded"], [data-hud-right-stack] aside, [data-hud-right-stack] section'
-      );
+      const nodes = document.querySelectorAll<HTMLElement>(KEEPOUT_SELECTOR);
       const next: ScreenBox[] = [];
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
@@ -2233,6 +2235,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     syncHudBarZones();
     window.addEventListener('orrery:hud-metrics', syncHudBarZones);
+    // A card that has just opened is measured on the next frame, not up to 120 ms later.
+    const keepOutObserver =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver((records) => {
+            if (mutationsTouchKeepOut(records, KEEPOUT_SELECTOR)) lastKeepOutMeasureMs = -Infinity;
+          });
+    keepOutObserver?.observe(document.body, { childList: true, subtree: true });
     renderer.setSize(lastResizeW, lastResizeH);
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType('local-floor');
@@ -15070,13 +15080,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
           if (!p.visible) {
-            target.el.style.opacity = '0';
+            hideLabel(target.el, isPhoneViewportDims(cw, ch));
             if (target.interactive) {
               target.el.style.pointerEvents = 'none';
             }
             target.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${target.translateAnchor}`;
             return;
           }
+          target.el.style.transition = '';
           target.el.style.opacity = target.opacity;
           if (target.zIndex) {
             target.el.style.zIndex = target.zIndex;
@@ -16182,6 +16193,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       vv?.removeEventListener('resize', handleViewportChange);
       window.removeEventListener('orrery:hud-metrics', scheduleOpeningRefit);
       window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
+      keepOutObserver?.disconnect();
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);
       controls.removeEventListener('end', handleControlEndForChase);

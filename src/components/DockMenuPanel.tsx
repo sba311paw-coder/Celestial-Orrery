@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { isTrueTapOutside } from '../utils/tapGesture';
 import { isLandscapePhone, isPhoneViewport } from '../data/phoneLayout';
+import { watchKeyboard } from '../data/keyboardSheet';
 import { SheetFoldContext } from './SheetFold';
 import { TealScrollTrack } from './TealScrollTrack';
 
@@ -70,6 +71,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [folded, setFolded] = useState(false);
+  const [keyboardStyle, setKeyboardStyle] = useState<React.CSSProperties | undefined>(undefined);
   const canFold = isMobileSheet;
   const isFolded = canFold && folded;
 
@@ -175,6 +177,16 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
       window.removeEventListener('scroll', updatePopoverPosition, true);
     };
   }, [open, updatePopoverPosition]);
+
+  // Phone sheets ride above the on-screen keyboard and drop back when it closes
+  useEffect(() => {
+    if (!open || !isMobileSheet) return;
+    const stop = watchKeyboard(window, setKeyboardStyle);
+    return () => {
+      stop();
+      setKeyboardStyle(undefined);
+    };
+  }, [open, isMobileSheet]);
 
   const getFocusableMenuItems = useCallback((): HTMLElement[] => {
     const root = internalPanelRef.current;
@@ -408,6 +420,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
                 top: 'var(--hud-top, 52px)',
                 bottom: isFolded ? undefined : 'var(--hud-ticker-height, 36px)',
                 paddingRight: 'env(safe-area-inset-right, 0px)',
+                ...keyboardStyle,
               }
             : isMobileSheet
               ? {
@@ -415,6 +428,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
                   ...(enableSheetDrag
                     ? { maxHeight: sheetExpanded ? '78dvh' : '52dvh' }
                     : {}),
+                  ...keyboardStyle,
                 }
               : popoverStyle
         }
