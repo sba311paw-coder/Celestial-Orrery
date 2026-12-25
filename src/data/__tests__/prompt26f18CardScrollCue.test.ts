@@ -106,8 +106,9 @@ describe('prompt 26f18: card scroll cues, custom scroll track, one-time peek, an
     expect(sheetSrc).toContain('data-testid="hud-sheet-scroll-fade-top"');
     expect(sheetSrc).toContain('data-testid="hud-sheet-scroll-fade-bottom"');
     expect(sheetSrc).toContain('height: `${SCROLL_CUE_FADE_HEIGHT_PX}px`');
+    expect(sheetSrc).toContain('SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX');
     expect(sheetSrc).toContain('linear-gradient(to bottom, rgba(10, 15, 28, 0.96), transparent)');
-    expect(sheetSrc).toContain('linear-gradient(to top, rgba(10, 15, 28, 0.96), transparent)');
+    expect(sheetSrc).toContain('linear-gradient(to top, rgba(10, 15, 28, 1) 0%, rgba(10, 15, 28, 0.96) 52%, transparent 100%)');
 
     // 44 px centred "More below" chevron button scrolling 80% of clientHeight, instant under Reduce Motion
     expect(sheetSrc).toContain('data-testid="hud-sheet-more-below"');
@@ -153,7 +154,8 @@ describe('prompt 26f18: card scroll cues, custom scroll track, one-time peek, an
     expect(sheetSrc).toContain('data-testid="hud-sheet-scroll-track"');
     expect(sheetSrc).toContain('data-testid="hud-sheet-scroll-thumb"');
     expect(sheetSrc).toContain('width: `${SCROLL_TRACK_WIDTH_PX}px`');
-    expect(sheetSrc).toContain('color-mix(in srgb, var(--text-muted, #94a3b8) 40%, transparent)');
+    expect(sheetSrc).toContain('backgroundColor: SCROLL_TRACK_COLOR');
+    expect(sheetSrc).toContain('backgroundColor: SCROLL_THUMB_COLOR');
     expect(sheetSrc).toContain('orrery-nav-scroll-hidden');
   });
 
@@ -208,7 +210,7 @@ describe('prompt 26f18: card scroll cues, custom scroll track, one-time peek, an
       /<div[^>]*data-testid="hud-bottom-sheet-region"[^>]*class="([^"]*)"/
     );
     expect(regionStyle).toContain('top:var(--hud-top, 44px)');
-    expect(regionStyle).toContain('bottom:env(safe-area-inset-bottom, 0px)');
+    expect(regionStyle).toContain('bottom:0px');
     expect(regionStyle).toContain(`width:${panelW}px`);
     expect(regionClass).toContain('justify-start');
 

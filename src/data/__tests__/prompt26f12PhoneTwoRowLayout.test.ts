@@ -187,7 +187,7 @@ describe('prompt 26f12: two-row phone layout redesign', () => {
     const sheet = readSrc('src/components/HudBottomSheet.tsx');
     expect(sheet).toContain("data-hud-sheet-layout=\"side-panel\"");
     expect(sheet).toContain("top: 'var(--hud-top, 44px)'");
-    expect(sheet).toContain("hudBottomPx <= 0 ? 'env(safe-area-inset-bottom, 0px)' : 'var(--hud-bottom, 44px)'");
+    expect(sheet).toContain("const bottomCss = reachesScreenBottom ? '0px' : 'var(--hud-bottom, 44px)';");
     expect(sheet).toContain('bottom: bottomCss,');
     expect(computeSidePanelWidthPx(812)).toBeLessThanOrEqual(360);
 

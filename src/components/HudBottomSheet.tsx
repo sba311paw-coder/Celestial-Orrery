@@ -12,10 +12,16 @@ import {
   HudSheetSnap,
   resolveNextSnapOnDrag,
   resolveNextSnapOnTitleTap,
+  SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX,
   SCROLL_CUE_FADE_HEIGHT_PX,
+  SCROLL_CUE_MORE_BOTTOM_OFFSET_PX,
+  SCROLL_CUE_MORE_BOTTOM_PAD_PX,
+  SCROLL_CUE_MORE_BUTTON_HEIGHT_PX,
   SCROLL_CUE_PEEK_DISTANCE_PX,
   SCROLL_CUE_PEEK_DURATION_MS,
   SCROLL_CUE_THRESHOLD_PX,
+  SCROLL_THUMB_COLOR,
+  SCROLL_TRACK_COLOR,
   SCROLL_TRACK_WIDTH_PX,
 } from '../data/hudLayout';
 import {
@@ -379,6 +385,18 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     [cancelScrollPeek, reducedMotion, syncScrollMetrics]
   );
 
+  const reachesScreenBottom = hudBottomPx <= 0;
+  const moreBelowBottomCss = reachesScreenBottom
+    ? `calc(${SCROLL_CUE_MORE_BOTTOM_OFFSET_PX}px + env(safe-area-inset-bottom, 0px))`
+    : `${SCROLL_CUE_MORE_BOTTOM_OFFSET_PX}px`;
+  const scrollBodyBottomPadCss = scrollCue.showMoreButton
+    ? reachesScreenBottom
+      ? `calc(${SCROLL_CUE_MORE_BOTTOM_PAD_PX}px + env(safe-area-inset-bottom, 0px))`
+      : `${SCROLL_CUE_MORE_BOTTOM_PAD_PX}px`
+    : reachesScreenBottom
+      ? 'env(safe-area-inset-bottom, 0px)'
+      : undefined;
+
   const renderScrollOverlays = (visible: boolean) => {
     if (!visible) return null;
     return (
@@ -400,25 +418,34 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             aria-hidden="true"
             className="pointer-events-none absolute bottom-0 inset-x-0 z-10"
             style={{
-              height: `${SCROLL_CUE_FADE_HEIGHT_PX}px`,
-              background: 'linear-gradient(to top, rgba(10, 15, 28, 0.96), transparent)',
+              height: reachesScreenBottom
+                ? `calc(${SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px))`
+                : `${SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX}px`,
+              background:
+                'linear-gradient(to top, rgba(10, 15, 28, 1) 0%, rgba(10, 15, 28, 0.96) 52%, transparent 100%)',
             }}
           />
         )}
         {scrollCue.showMoreButton && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center">
+          <div
+            data-testid="hud-sheet-more-below-wrap"
+            className="pointer-events-none absolute inset-x-0 z-20 flex justify-center"
+            style={{ bottom: moreBelowBottomCss }}
+          >
             <button
               type="button"
               data-testid="hud-sheet-more-below"
               onClick={handleMoreBelowClick}
               onPointerDown={(e) => e.stopPropagation()}
               aria-label="More below"
-              className="pointer-events-auto inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+              style={{
+                height: `${SCROLL_CUE_MORE_BUTTON_HEIGHT_PX}px`,
+                backgroundColor: '#0a0f1c',
+              }}
+              className="pointer-events-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-4 rounded-full border border-slate-700/90 text-[12px] font-medium text-slate-100 hover:text-white shadow-lg cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
             >
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-700/90 bg-[#0a0f1c]/95 text-[11px] font-medium text-slate-200 hover:text-white shadow-md">
-                <span>More below</span>
-                <ChevronDown className="w-3 h-3 text-cyan-300 shrink-0" aria-hidden="true" />
-              </span>
+              <span>More below</span>
+              <ChevronDown className="w-3.5 h-3.5 text-teal-400 shrink-0" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -426,10 +453,11 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           <div
             data-testid="hud-sheet-scroll-track"
             aria-hidden="true"
-            className="pointer-events-none absolute top-1 bottom-1 right-1 z-10 rounded-full overflow-hidden"
+            className="pointer-events-none absolute top-2 right-1 z-10 rounded-full overflow-hidden"
             style={{
+              bottom: reachesScreenBottom ? 'calc(8px + env(safe-area-inset-bottom, 0px))' : '8px',
               width: `${SCROLL_TRACK_WIDTH_PX}px`,
-              backgroundColor: 'rgba(15, 23, 42, 0.25)',
+              backgroundColor: SCROLL_TRACK_COLOR,
             }}
           >
             <div
@@ -438,7 +466,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               style={{
                 top: `${thumbMetrics.thumbTopPct.toFixed(2)}%`,
                 height: `${thumbMetrics.thumbHeightPct.toFixed(2)}%`,
-                backgroundColor: 'color-mix(in srgb, var(--text-muted, #94a3b8) 40%, transparent)',
+                backgroundColor: SCROLL_THUMB_COLOR,
               }}
             />
           </div>
@@ -536,8 +564,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   if (isSidePanel) {
     const isCollapsed = snap === 'collapsed';
     const toggleSidePanelSnap = () => onChangeSnap(isCollapsed ? 'full' : 'collapsed');
-    const bottomCss =
-      hudBottomPx <= 0 ? 'env(safe-area-inset-bottom, 0px)' : 'var(--hud-bottom, 44px)';
+    const bottomCss = reachesScreenBottom ? '0px' : 'var(--hud-bottom, 44px)';
     return (
       <div
         ref={sideRegionRef}
@@ -643,12 +670,16 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
 
           {/* Scrollable Body (chips live inside right under the title so nothing floats above) */}
           {!isCollapsed && (
-            <div className="relative w-full shrink-0" style={{ height: `${sidePanelBodyHeightPx}px` }}>
+            <div className="relative flex-1 min-h-0 w-full">
               <div
                 ref={scrollBodyRef}
                 data-hud-sheet-body="true"
                 onScroll={syncScrollMetrics}
-                style={{ height: `${sidePanelBodyHeightPx}px` }}
+                style={{
+                  height: `${sidePanelBodyHeightPx}px`,
+                  maxHeight: '100%',
+                  paddingBottom: scrollBodyBottomPadCss,
+                }}
                 className="w-full overflow-y-auto overflow-x-hidden orrery-nav-scroll-hidden"
               >
                 <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
@@ -823,12 +854,9 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
 
           {/* Scrollable Body */}
           <div
-            className={`relative w-full shrink-0 ${
+            className={`relative flex-1 min-h-0 w-full ${
               dragState.active ? '' : 'hud-sheet-height-anim'
             }`}
-            style={{
-              height: `${dragState.active ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX) : targetBodyHeight}px`,
-            }}
           >
             <div
               ref={scrollBodyRef}
@@ -838,6 +866,8 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               inert={snap === 'collapsed' ? true : undefined}
               style={{
                 height: `${dragState.active ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX) : targetBodyHeight}px`,
+                maxHeight: '100%',
+                paddingBottom: scrollBodyBottomPadCss,
               }}
               className={`w-full overflow-y-auto overflow-x-hidden orrery-nav-scroll-hidden ${
                 dragState.active ? '' : 'hud-sheet-height-anim'

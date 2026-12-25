@@ -218,10 +218,17 @@ export function formatFitDebugSheetLine(s: FitDebugSheetSnapshot): string {
 
 export const SCROLL_CUE_THRESHOLD_PX = 8;
 export const SCROLL_CUE_FADE_HEIGHT_PX = 24;
+export const SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX = 64;
+export const SCROLL_CUE_MORE_BUTTON_HEIGHT_PX = 44;
+export const SCROLL_CUE_MORE_BOTTOM_OFFSET_PX = 8;
+export const SCROLL_CUE_MORE_BOTTOM_PAD_PX =
+  SCROLL_CUE_MORE_BUTTON_HEIGHT_PX + SCROLL_CUE_MORE_BOTTOM_OFFSET_PX * 2;
 export const SCROLL_CUE_MORE_STEP_FRACTION = 0.8;
 export const SCROLL_CUE_PEEK_DISTANCE_PX = 24;
 export const SCROLL_CUE_PEEK_DURATION_MS = 600;
 export const SCROLL_TRACK_WIDTH_PX = 3;
+export const SCROLL_TRACK_COLOR = 'rgba(45, 212, 191, 0.15)';
+export const SCROLL_THUMB_COLOR = 'rgba(45, 212, 191, 0.8)';
 
 export interface ScrollCueInput {
   scrollTop: number;
