@@ -396,6 +396,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
         id={id}
         role={role}
         aria-label={ariaLabel}
+        data-label-keepout={isMobileSheet ? 'true' : undefined}
         data-sheet-mode={
           isLandscapeSideSheet ? 'side' : isMobileSheet ? 'bottom' : 'popover'
         }
