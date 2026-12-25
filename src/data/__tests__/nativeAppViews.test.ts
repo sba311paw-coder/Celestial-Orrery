@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { XrSetupGuideModal } from '../../components/XrSetupGuideModal';
 import { DEFAULT_WEBXR_STATUS } from '../../three/webXrController';
-import { NativeShareButton } from '../../native/NativeShareButton';
 import { NativeVrMenuItem } from '../../native/NativeVrMenuItem';
 import { isNativeApp, PUBLIC_SITE_URL, shareBaseHref } from '../../native/viewEvent';
 
@@ -49,24 +48,13 @@ describe('share links', () => {
 });
 
 describe('top bar Share button', () => {
-  const render = () => renderToStaticMarkup(createElement(NativeShareButton, { showLabel: true }));
-
-  it('renders in the app', () => {
-    inApp();
-    expect(render()).toContain('aria-label="Share this view"');
-  });
-
-  it('renders nothing on the website', () => {
-    onWeb();
-    expect(render()).toBe('');
-  });
-
-  it('sits right after the camera button', () => {
+  it('is main\'s share button: native share sheet in the app, QR window on the web', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
-    const camera = app.indexOf("visibleRow1Set.has('screenshot')");
-    const share = app.indexOf('<NativeShareButton');
-    expect(share).toBeGreaterThan(camera);
-    expect(share).toBeLessThan(app.indexOf("visibleRow1Set.has('shareQr')"));
+    expect(app).toMatch(/if \(isNativeApp\(\) && window\.__orreryShare\) \{\s+window\.__orreryShare\(\);/);
+    // Both bar buttons and both Tools entries go through it.
+    expect(app.match(/onClick=\{handleShareButton\}/g)).toHaveLength(2);
+    expect(app.match(/handleShareButton\(\);/g)).toHaveLength(2);
+    expect(app).not.toContain('onClick={() => setShareQrOpen(true)}');
   });
 });
 

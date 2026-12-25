@@ -7,6 +7,8 @@
 
 import {
   ActiveEclipseTelemetry,
+  computeEclipseContactWindow,
+  hasRealEclipseDimensions,
   OrbitalEvent,
   shortEventBodyName,
 } from './orbitalEvents';
@@ -169,7 +171,13 @@ export function evaluateTransitOrbitAlerts(
     const kind: TransitAlertKind = ae.kind;
     const key = `transit-alert:${system.id}:${kind}:${ae.planetId}:${ae.moonId}:${phase}`;
     const phaseWord =
-      ae.phase === 'total' ? 'Total' : ae.phase === 'partial' ? 'Partial' : 'Penumbral';
+      ae.phase === 'total'
+        ? 'Total'
+        : ae.phase === 'annular'
+          ? 'Annular'
+          : ae.phase === 'partial'
+            ? 'Partial'
+            : 'Penumbral';
     resultsByKey.set(key, {
       key,
       systemId: system.id,
@@ -197,15 +205,54 @@ export function evaluateTransitOrbitAlerts(
 
     const deltaDays = ev.simDays - simDays;
     const planet = planetById.get(ev.primaryBodyId);
-    const activeHalfWindow = planet
-      ? Math.max(0.015, Math.min(0.08, planet.orbitalPeriodDays * 0.012))
-      : 0.03;
+    const moon =
+      ev.moonId && planet?.moons
+        ? planet.moons.find((m) => m.id === ev.moonId)
+        : undefined;
+    const isRealMoonEclipse =
+      (kind === 'solar-eclipse' || kind === 'lunar-eclipse') &&
+      Boolean(planet && moon && hasRealEclipseDimensions(planet, moon));
 
     let phase: TransitAlertPhase | null = null;
-    if (Math.abs(deltaDays) <= activeHalfWindow) {
-      phase = 'in-transit';
-    } else if (settings.includeApproaching && deltaDays > activeHalfWindow && deltaDays <= leadDays) {
-      phase = 'imminent';
+    let alertDeltaDays = 0;
+    let alertRemainingDays: number | undefined;
+
+    if (isRealMoonEclipse && planet && moon && (kind === 'solar-eclipse' || kind === 'lunar-eclipse')) {
+      const win = computeEclipseContactWindow(
+        planet,
+        moon,
+        system.starMassSolar,
+        ev.simDays,
+        kind
+      );
+      if (simDays >= win.startSimDays && simDays <= win.endSimDays) {
+        phase = 'in-transit';
+        alertDeltaDays = 0;
+        alertRemainingDays = Math.max(0, Math.min(win.totalDurationDays, win.endSimDays - simDays));
+      } else if (settings.includeApproaching && simDays < win.startSimDays) {
+        const startsIn = win.startSimDays - simDays;
+        if (startsIn <= leadDays) {
+          phase = 'imminent';
+          alertDeltaDays = startsIn;
+        }
+      }
+    } else {
+      const activeHalfWindow = planet
+        ? Math.max(0.015, Math.min(0.08, planet.orbitalPeriodDays * 0.012))
+        : 0.03;
+
+      if (Math.abs(deltaDays) <= activeHalfWindow) {
+        phase = 'in-transit';
+        alertDeltaDays = 0;
+        alertRemainingDays = Math.max(0.005, activeHalfWindow + deltaDays);
+      } else if (
+        settings.includeApproaching &&
+        deltaDays > activeHalfWindow &&
+        deltaDays <= leadDays
+      ) {
+        phase = 'imminent';
+        alertDeltaDays = Math.max(0, deltaDays);
+      }
     }
     if (!phase) continue;
 
@@ -236,9 +283,8 @@ export function evaluateTransitOrbitAlerts(
       moonId: ev.moonId,
       accentHex: accentForTransitKind(kind),
       simDays: ev.simDays,
-      deltaDays: phase === 'in-transit' ? 0 : Math.max(0, deltaDays),
-      remainingDays:
-        phase === 'in-transit' ? Math.max(0.005, activeHalfWindow + deltaDays) : undefined,
+      deltaDays: alertDeltaDays,
+      remainingDays: alertRemainingDays,
       depthLabel,
     });
   }

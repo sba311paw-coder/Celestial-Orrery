@@ -46,7 +46,7 @@ import {
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
 import { isAppPhone } from '../native/appPhone';
 import { LazyGlbSlot, modelScreenState, viewportHeight } from './lazyGlbSlot';
-import { isLowMemoryOrMobileDevice } from './realSkySphere';
+import { capTextureForDevice, isLowMemoryOrMobileDevice } from './realSkySphere';
 import { createSelectionBracketMarker } from './selectionBracketMarker';
 
 export interface GalacticLayerFrameUpdate {
@@ -2902,6 +2902,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         tex.dispose();
         return;
       }
+      capTextureForDevice(tex);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;

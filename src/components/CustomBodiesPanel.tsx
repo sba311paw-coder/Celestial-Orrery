@@ -420,7 +420,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                   <Database className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
                   <span>JPL Small-Body Database</span>
                 </span>
-                <span className="font-mono-tabular text-[10px] text-slate-500">
+                <span className="font-mono-tabular text-caption-2 text-slate-400">
                   Live osculating elements
                 </span>
               </div>
@@ -444,7 +444,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                     placeholder="Apophis, 1P/Halley, 3I/ATLAS..."
                     aria-label="Search NASA JPL Small-Body Database"
                     maxLength={64}
-                    className="w-full pl-8 pr-2.5 py-1.5 rounded-md border border-slate-700/90 bg-[#050811] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                    className="w-full pl-8 pr-2.5 py-1.5 rounded-md border border-slate-700/90 bg-[#050811] text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400"
                   />
                 </div>
                 <button
@@ -467,7 +467,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                     type="button"
                     disabled={sbdbLoading}
                     onClick={() => void runSbdbLookup(example)}
-                    className="px-2 py-0.5 rounded border border-slate-800 bg-[#0a1020] hover:border-cyan-400/50 hover:text-cyan-100 disabled:opacity-50 text-[10.5px] font-mono-tabular text-slate-300 transition-colors cursor-pointer whitespace-nowrap"
+                    className="px-2 py-0.5 rounded border border-slate-800 bg-[#0a1020] hover:border-cyan-400/50 hover:text-cyan-100 disabled:opacity-50 text-caption-2 font-mono-tabular text-slate-300 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {example}
                   </button>
@@ -485,7 +485,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
 
               {sbdbCandidates.length > 0 && (
                 <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
-                  <div className="text-[10.5px] text-slate-400">
+                  <div className="text-caption-2 text-slate-400">
                     Multiple JPL matches — select designation:
                   </div>
                   <div className="flex flex-wrap gap-1">
@@ -494,7 +494,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                         key={c.pdes}
                         type="button"
                         onClick={() => void runSbdbLookup(c.pdes)}
-                        className="px-2 py-1 rounded border border-slate-700/80 bg-[#0a1020] hover:border-cyan-400/60 hover:text-cyan-100 text-[10.5px] font-mono-tabular text-slate-200 transition-colors cursor-pointer"
+                        className="px-2 py-1 rounded border border-slate-700/80 bg-[#0a1020] hover:border-cyan-400/60 hover:text-cyan-100 text-caption-2 font-mono-tabular text-slate-200 transition-colors cursor-pointer"
                       >
                         {c.name !== c.pdes ? `${c.name} (${c.pdes})` : c.pdes}
                       </button>
@@ -510,7 +510,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                       <div className="text-xs font-semibold text-white truncate">
                         {sbdbResult.fullName}
                       </div>
-                      <div className="text-[10.5px] text-slate-400 font-mono-tabular truncate">
+                      <div className="text-caption-2 text-slate-400 font-mono-tabular truncate">
                         <span>{sbdbResult.orbitClassName}</span>
                         {sbdbResult.pha ? (
                           <span className="text-rose-300"> · PHA</span>
@@ -520,7 +520,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                         {sbdbResult.isInterstellar && (
                           <span className="text-fuchsia-300"> · Interstellar</span>
                         )}
-                        {sbdbResult.cached && <span className="text-slate-500"> · Cached</span>}
+                        {sbdbResult.cached && <span className="text-slate-400"> · Cached</span>}
                       </div>
                     </div>
                     <a
@@ -528,35 +528,35 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Open official NASA/JPL SBDB record"
-                      className="inline-flex items-center gap-1 text-[10.5px] text-cyan-300 hover:text-cyan-200 shrink-0"
+                      className="inline-flex items-center gap-1 text-caption-2 text-cyan-300 hover:text-cyan-200 shrink-0"
                     >
                       <span>JPL</span>
                       <ExternalLink className="w-3 h-3" aria-hidden="true" />
                     </a>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] font-mono-tabular text-slate-300">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-caption-2 font-mono-tabular text-slate-300">
                     <span>q={sbdbResult.elements.perihelionAU.toFixed(3)} AU</span>
-                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span aria-hidden="true" className="text-slate-400">·</span>
                     <span>e={sbdbResult.elements.eccentricity.toFixed(4)}</span>
-                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span aria-hidden="true" className="text-slate-400">·</span>
                     <span>i={sbdbResult.elements.inclinationDeg.toFixed(2)}°</span>
                     {sbdbResult.diameterKm !== null && (
                       <>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
+                        <span aria-hidden="true" className="text-slate-400">·</span>
                         <span>Ø {sbdbResult.diameterKm.toFixed(2)} km</span>
                       </>
                     )}
                     {sbdbResult.hMag !== null && (
                       <>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
+                        <span aria-hidden="true" className="text-slate-400">·</span>
                         <span>H={sbdbResult.hMag.toFixed(1)}</span>
                       </>
                     )}
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span className="text-[10.5px] text-slate-400">
+                    <span className="text-caption-2 text-slate-400">
                       Elements populated below
                     </span>
                     <button
@@ -577,7 +577,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span>Quick-Load Presets ({system.shortLabel})</span>
-                <span className="text-slate-500">Live 3D preview</span>
+                <span className="text-slate-400">Live 3D preview</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {presets.map((preset) => (
@@ -605,7 +605,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                     onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
                     placeholder="e.g. 1P/Halley or C/2026 X1"
                     maxLength={40}
-                    className="w-full rounded-md border border-slate-700/90 bg-[#050811] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                    className="w-full rounded-md border border-slate-700/90 bg-[#050811] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400"
                   />
                 </label>
 
@@ -700,7 +700,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                     }}
                     className="w-16 rounded border border-slate-700/90 bg-[#050811] px-1.5 py-0.5 text-right font-mono-tabular text-[11px] text-slate-100 focus:outline-none focus:border-cyan-400"
                   />
-                  <span className="font-mono-tabular text-[10px] text-slate-500">km</span>
+                  <span className="font-mono-tabular text-caption-2 text-slate-400">km</span>
                 </label>
               </div>
             </div>
@@ -716,7 +716,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                     type="button"
                     onClick={() => handleSwitchRegime('elliptical')}
                     aria-pressed={!hyperbolic}
-                    className={`px-2 py-0.5 rounded text-[10.5px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer ${
                       !hyperbolic
                         ? 'bg-slate-800 text-cyan-200'
                         : 'text-slate-400 hover:text-slate-200'
@@ -728,7 +728,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                     type="button"
                     onClick={() => handleSwitchRegime('hyperbolic')}
                     aria-pressed={hyperbolic}
-                    className={`px-2 py-0.5 rounded text-[10.5px] font-medium transition-colors cursor-pointer ${
+                    className={`px-2 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer ${
                       hyperbolic
                         ? 'bg-violet-500/25 text-violet-200'
                         : 'text-slate-400 hover:text-slate-200'
@@ -765,7 +765,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                       }}
                       className="w-20 rounded border border-slate-700/90 bg-[#050811] px-2 py-0.5 text-right font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
                     />
-                    <span className="font-mono-tabular text-[10.5px] text-slate-500 w-6">AU</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400 w-6">AU</span>
                   </div>
                 </div>
                 <input
@@ -791,7 +791,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                   <label htmlFor="kepler-e" className="text-slate-300">
                     <span className="font-mono-tabular text-cyan-300 mr-1">e</span>
                     Eccentricity
-                    <span className="text-slate-500 ml-1.5">
+                    <span className="text-slate-400 ml-1.5">
                       · {hyperbolic ? 'Unbound flyby' : 'Bound ellipse'}
                     </span>
                   </label>
@@ -812,7 +812,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                       }}
                       className="w-20 rounded border border-slate-700/90 bg-[#050811] px-2 py-0.5 text-right font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
                     />
-                    <span className="font-mono-tabular text-[10.5px] text-slate-500 w-6" />
+                    <span className="font-mono-tabular text-caption-2 text-slate-400 w-6" />
                   </div>
                 </div>
                 <input
@@ -842,7 +842,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                   <label htmlFor="kepler-i" className="text-slate-300">
                     <span className="font-mono-tabular text-cyan-300 mr-1">i</span>
                     Inclination
-                    <span className="text-slate-500 ml-1.5">· {inclinationClass}</span>
+                    <span className="text-slate-400 ml-1.5">· {inclinationClass}</span>
                   </label>
                   <div className="flex items-center gap-1">
                     <input
@@ -861,7 +861,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                       }}
                       className="w-20 rounded border border-slate-700/90 bg-[#050811] px-2 py-0.5 text-right font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
                     />
-                    <span className="font-mono-tabular text-[10.5px] text-slate-500 w-6">deg</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400 w-6">deg</span>
                   </div>
                 </div>
                 <input
@@ -981,7 +981,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                           epochSimDays: currentSimDays,
                         }))
                       }
-                      className="text-[10.5px] text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
+                      className="text-caption-2 text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
                     >
                       Set Periapsis
                     </button>
@@ -1002,7 +1002,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                       }}
                       className="w-16 rounded border border-slate-700/90 bg-[#050811] px-1.5 py-0.5 text-right font-mono-tabular text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
                     />
-                    <span className="font-mono-tabular text-[10.5px] text-slate-500 w-6">deg</span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400 w-6">deg</span>
                   </div>
                 </div>
                 <input
@@ -1036,19 +1036,19 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
               </div>
               <div className="grid grid-cols-3 gap-2 font-mono-tabular text-xs">
                 <div>
-                  <div className="text-[10px] text-slate-500">Period (P)</div>
+                  <div className="text-caption-2 text-slate-400">Period (P)</div>
                   <div className="text-slate-100 font-medium">
                     {formatCustomOrbitalPeriod(derivedMetrics.orbitalPeriodDays)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-500">Periapsis (q)</div>
+                  <div className="text-caption-2 text-slate-400">Periapsis (q)</div>
                   <div className="text-slate-100 font-medium">
                     {formatCustomDistanceAU(derivedMetrics.periapsisAU)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-500">Apoapsis (Q)</div>
+                  <div className="text-caption-2 text-slate-400">Apoapsis (Q)</div>
                   <div className="text-slate-100 font-medium">
                     {formatCustomDistanceAU(derivedMetrics.apoapsisAU)}
                   </div>
@@ -1191,12 +1191,12 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                               {!body.visible && (
                                 <>
                                   <span aria-hidden="true"> · </span>
-                                  <span className="text-slate-500">Hidden</span>
+                                  <span className="text-slate-400">Hidden</span>
                                 </>
                               )}
                             </div>
                             {body.bodyType === 'asteroid' && (
-                              <div className="text-[10px] font-mono-tabular text-teal-200/90 mt-0.5 truncate">
+                              <div className="text-caption-2 font-mono-tabular text-teal-200/90 mt-0.5 truncate">
                                 <span>{formatAsteroidShapeLine(nasaShape)}</span>
                                 {nasaShape ? (
                                   <span className="text-slate-400">
@@ -1214,7 +1214,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                                 )}
                               </div>
                             )}
-                            <div className="text-[9.5px] text-slate-400/90 mt-0.5">
+                            <div className="text-caption-2 text-slate-400/90 mt-0.5">
                               Enlarged in scene for visibility · shrinks near planets
                             </div>
                           </button>
@@ -1268,26 +1268,26 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
                         {/* Live Telemetry & Keplerian Summary */}
                         <div className="grid grid-cols-3 gap-2 font-mono-tabular text-[11px]">
                           <div>
-                            <span className="text-slate-500">r </span>
+                            <span className="text-slate-400">r </span>
                             <span className="text-slate-200">
                               {formatCustomDistanceAU(live.distanceAU)}
                             </span>
                           </div>
                           <div>
-                            <span className="text-slate-500">v </span>
+                            <span className="text-slate-400">v </span>
                             <span className="text-slate-200">
                               {live.velocityKmS.toFixed(1)} km/s
                             </span>
                           </div>
                           <div>
-                            <span className="text-slate-500">ν </span>
+                            <span className="text-slate-400">ν </span>
                             <span className="text-slate-200">
                               {live.trueAnomalyDeg.toFixed(1)}°
                             </span>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between text-[10.5px] font-mono-tabular text-slate-400">
+                        <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400">
                           <span>
                             a={body.semiMajorAxisAU.toPrecision(3)} AU · e=
                             {body.eccentricity.toFixed(3)} · i={body.inclinationDeg.toFixed(1)}°

@@ -492,7 +492,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter planet or moon..."
                 aria-label="Filter planets or moons in notes"
-                className="w-36 sm:w-44 pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#060a14] text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
+                className="w-36 sm:w-44 pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-800 bg-[#060a14] text-xs text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400/60"
               />
             </div>
 
@@ -554,7 +554,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                     <h3 className="font-display text-xs sm:text-sm font-semibold text-white">
                       Live Scientific Context &amp; Real-Time Updates
                     </h3>
-                    <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded border border-cyan-500/35 bg-cyan-500/10 text-cyan-300 whitespace-nowrap">
+                    <span className="font-mono-tabular text-caption-2 px-1.5 py-0.5 rounded border border-cyan-500/35 bg-cyan-500/10 text-cyan-300 whitespace-nowrap">
                       Google Search Grounding
                     </span>
                   </div>
@@ -652,7 +652,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                       onChange={(e) => setCustomQuestionDraft(e.target.value)}
                       placeholder={`Ask live Google Search about ${groundingTarget.body?.name ?? groundingTarget.system.name}...`}
                       aria-label="Ask a live astronomy question"
-                      className="flex-1 min-w-0 px-2.5 py-1 rounded-md border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
+                      className="flex-1 min-w-0 px-2.5 py-1 rounded-md border border-slate-800 bg-[#0a0f1c] text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400/60"
                     />
                     <button
                       type="submit"
@@ -710,7 +710,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                               briefingData.topic}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 font-mono-tabular text-[10px] text-slate-500">
+                      <div className="flex items-center gap-2 font-mono-tabular text-caption-2 text-slate-400">
                         <span>Updated {formatFetchedTime(briefingData.fetchedAt)}</span>
                         {groundingTarget.body && (
                           <button
@@ -767,7 +767,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                       <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
                         {briefingData.sources.length > 0 && (
                           <div className="space-y-1.5">
-                            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-medium">
+                            <div className="text-caption-2 uppercase tracking-wider text-slate-400 font-medium">
                               Grounded Web Sources ({briefingData.sources.length})
                             </div>
                             <div className="flex flex-wrap gap-1.5">
@@ -791,7 +791,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                                     <span className="truncate max-w-[200px] sm:max-w-[260px]">
                                       {src.title}
                                     </span>
-                                    <span className="font-mono-tabular text-[10px] text-slate-500 shrink-0">
+                                    <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                                       {src.domain}
                                     </span>
                                     <ExternalLink className="w-3 h-3 text-cyan-400 shrink-0" />
@@ -802,7 +802,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                         )}
 
                         {briefingData.searchQueries.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                          <div className="flex flex-wrap items-center gap-1.5 text-caption-2 text-slate-400">
                             <span className="shrink-0">Google Search queries:</span>
                             {briefingData.searchQueries.map((query, i) => (
                               <span
@@ -978,13 +978,13 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                                 </td>
                                 <td className="py-2 px-2.5 text-slate-200 whitespace-nowrap">
                                   {p.semiMajorAxisAU.toFixed(4)} AU
-                                  <span className="text-slate-500 block text-[10px]">
+                                  <span className="text-slate-400 block text-caption-2">
                                     {formatDistanceMillionKm(p.semiMajorAxisAU)}
                                   </span>
                                 </td>
                                 <td className="py-2 px-2.5 text-cyan-300 whitespace-nowrap">
                                   {p.orbitalPeriodDays.toLocaleString('en-US', { maximumFractionDigits: 2 })} d
-                                  <span className="text-slate-500 block text-[10px]">
+                                  <span className="text-slate-400 block text-caption-2">
                                     {(p.orbitalPeriodDays / 365.256).toFixed(2)} yr
                                   </span>
                                 </td>
@@ -1113,7 +1113,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                           {/* Clickable Modeled Satellites on this planet */}
                           {body.moons && body.moons.length > 0 && (
                             <div className="pt-2 border-t border-slate-800/70 space-y-1.5">
-                              <div className="text-[10px] uppercase tracking-wider text-sky-300 font-medium">
+                              <div className="text-caption-2 uppercase tracking-wider text-sky-300 font-medium">
                                 Modeled Satellites ({body.moons.length})
                               </div>
                               <div className="space-y-1">
@@ -1131,7 +1131,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                                             style={{ backgroundColor: m.color }}
                                           />
                                           {md.name}
-                                          <span className="font-mono-tabular text-[10px] text-slate-400 font-normal">
+                                          <span className="font-mono-tabular text-caption-2 text-slate-400 font-normal">
                                             ({md.radiusKm} km · {Math.abs(m.orbitalPeriodDays).toFixed(2)} d)
                                           </span>
                                         </span>
@@ -1142,7 +1142,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                                               onFocusMoon(docSystem.id, body.id, m.id);
                                               onClose();
                                             }}
-                                            className="text-[10px] text-sky-300 hover:text-sky-200 underline underline-offset-2 cursor-pointer"
+                                            className="text-caption-2 text-sky-300 hover:text-sky-200 underline underline-offset-2 cursor-pointer"
                                           >
                                             Inspect {m.name}
                                           </button>
@@ -1164,7 +1164,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                               onChange={(e) => handleUpdateNote(body.id, e.target.value)}
                               placeholder={`Add your personal note for ${body.name}...`}
                               aria-label={`Personal note for ${body.name}`}
-                              className="w-full rounded border border-slate-800 bg-[#0a0f1c] px-2.5 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/60"
+                              className="w-full rounded border border-slate-800 bg-[#0a0f1c] px-2.5 py-1 text-[11px] text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400/60"
                             />
                           </div>
                         </article>
@@ -1189,7 +1189,15 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                 Image &amp; data credits
               </h3>
               <span className="text-[11px] text-slate-400">
-                Every visual is either a credited real photo/mosaic or clearly labelled as a simulation or model.
+                Every visual is either a credited real photo/mosaic or clearly labelled as a simulation or model.{' '}
+                <a
+                  href="/privacy.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2"
+                >
+                  Privacy
+                </a>
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -1201,7 +1209,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-semibold text-slate-100 leading-snug">{entry.title}</div>
                     <span
-                      className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                      className={`shrink-0 px-1.5 py-0.5 rounded text-caption-2 font-medium border ${
                         entry.category === 'Real Photo / Mosaic'
                           ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
                           : entry.category === 'Scientific Data'
@@ -1213,7 +1221,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-relaxed">{entry.description}</p>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] font-mono-tabular text-slate-400">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-caption-2 font-mono-tabular text-slate-400">
                     <span className="truncate">
                       <strong className="text-slate-300 font-medium">{entry.credit}</strong> ·{' '}
                       {entry.license}

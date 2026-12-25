@@ -66,6 +66,12 @@ export interface DeclutterOptions {
   paddingPx?: number;
   /** Optional extra clearance between two planet (`body:*`) labels so a far planet hides near a closer one */
   planetLabelClearancePx?: number;
+  /** Optional extra clearance between spacecraft (`nasa:*`) and star/planet (`body:*`) labels so craft labels yield cleanly */
+  craftBodyClearancePx?: number;
+  /** Optional extra clearance between spacecraft (`nasa:*`) and moon (`moon:*`) labels */
+  craftMoonClearancePx?: number;
+  /** Maximum number of visible non-pinned spacecraft (`nasa:*`) labels (undefined = no cap) */
+  maxCraftLabels?: number;
   /** Maximum number of visible non-pinned, non-bypassCap labels (undefined = no cap) */
   maxVisible?: number;
   /** Optional screen-space keep-out circles (e.g. black hole shadow disc) that no label may overlap */
@@ -146,6 +152,62 @@ export function boxOverlapsCircleWithPadding(
   return dx * dx + dy * dy < r * r;
 }
 
+export const LABEL_VIEWPORT_MARGIN_PX = 8;
+
+/**
+ * Clamps a projected label anchor so its rendered bounding box stays fully inside
+ * `[marginX, viewportWidth - marginX]` horizontally and `[marginY, viewportHeight - marginY]`
+ * vertically (e.g. prevents Saturn's label near the left edge from clipping to "urn").
+ */
+export function clampLabelAnchorToViewport({
+  x,
+  y,
+  width,
+  height,
+  anchorX = 0.5,
+  anchorY = 1.0,
+  viewportWidth,
+  viewportHeight,
+  marginX = LABEL_VIEWPORT_MARGIN_PX,
+  marginY = LABEL_VIEWPORT_MARGIN_PX,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  anchorX?: number;
+  anchorY?: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  marginX?: number;
+  marginY?: number;
+}): { x: number; y: number } {
+  let clampedX = x;
+  let clampedY = y;
+
+  if (Number.isFinite(viewportWidth) && viewportWidth > 0) {
+    const minX = marginX + width * anchorX;
+    const maxX = viewportWidth - marginX - width * (1 - anchorX);
+    if (minX <= maxX) {
+      clampedX = Math.max(minX, Math.min(maxX, x));
+    } else {
+      clampedX = viewportWidth * 0.5;
+    }
+  }
+
+  if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
+    const minY = marginY + height * anchorY;
+    const maxY = viewportHeight - marginY - height * (1 - anchorY);
+    if (minY <= maxY) {
+      clampedY = Math.max(minY, Math.min(maxY, y));
+    } else {
+      clampedY = viewportHeight * 0.5;
+    }
+  }
+
+  return { x: clampedX, y: clampedY };
+}
+
 function isBoxWithinViewport(
   box: ScreenBox,
   options: DeclutterOptions
@@ -153,7 +215,7 @@ function isBoxWithinViewport(
   const vw = options.viewportWidth;
   const vh = options.viewportHeight;
   if (typeof vw !== 'number' || typeof vh !== 'number') return true;
-  const mx = options.marginX ?? 8;
+  const mx = options.marginX ?? LABEL_VIEWPORT_MARGIN_PX;
   const mt = options.marginTop ?? 42;
   const mb = options.marginBottom ?? 48;
   return (
@@ -206,6 +268,27 @@ export function isScreenYInBarZone({
 }
 
 /**
+ * Opening-view label priority ordered by planet physical size:
+ * Jupiter, Saturn, Uranus, Neptune, Earth, Venus, Mars, Mercury.
+ * When inner planets crowd, they drop before outer gas/ice giants.
+ */
+export const PLANET_SIZE_LABEL_PRIORITY: Readonly<Record<string, number>> = {
+  jupiter: 790,
+  saturn: 785,
+  uranus: 780,
+  neptune: 775,
+  earth: 770,
+  venus: 765,
+  mars: 760,
+  mercury: 755,
+};
+
+export function getPlanetLabelPriority(bodyId: string, isFocused: boolean): number {
+  if (isFocused) return 1000;
+  return PLANET_SIZE_LABEL_PRIORITY[bodyId.toLowerCase()] ?? 750;
+}
+
+/**
  * Greedily places screen-space labels in group & priority order:
  * 1. Pinned labels (`pinned: true`) first, never capped and never counting toward `maxVisible`.
  * 2. Remaining labels by descending `priority`, then ascending `distance`.
@@ -237,13 +320,37 @@ export function declutterScreenLabels(
   const placedBoxes: ScreenBox[] = [];
   const placedIds: string[] = [];
   const planetClearance = Math.max(paddingPx, options.planetLabelClearancePx ?? 0);
+  const craftBodyClearance = Math.max(paddingPx, options.craftBodyClearancePx ?? 0);
+  const craftMoonClearance = Math.max(
+    paddingPx,
+    options.craftMoonClearancePx ?? options.craftBodyClearancePx ?? 0
+  );
   let nonBypassCount = 0;
+  let placedCraftCount = 0;
 
   for (let i = 0; i < sorted.length; i++) {
     const c = sorted[i];
     const ax = c.anchorX ?? 0.5;
     const ay = c.anchorY ?? 1.0;
     const skipsCap = Boolean(c.pinned || c.bypassCap);
+    const cIsCraftCap = c.id.startsWith('nasa:');
+
+    if (
+      cIsCraftCap &&
+      !c.pinned &&
+      typeof options.maxCraftLabels === 'number' &&
+      placedCraftCount >= options.maxCraftLabels
+    ) {
+      result.set(c.id, {
+        id: c.id,
+        visible: false,
+        x: c.x,
+        y: c.y,
+        offsetY: 0,
+        box: null,
+      });
+      continue;
+    }
 
     if (
       !skipsCap &&
@@ -261,8 +368,27 @@ export function declutterScreenLabels(
       continue;
     }
 
+    const shouldClampToViewport =
+      (c.id.startsWith('body:') || c.id.startsWith('nasa:')) &&
+      typeof options.viewportWidth === 'number' &&
+      typeof options.viewportHeight === 'number';
+    const clampedPrimary = shouldClampToViewport
+      ? clampLabelAnchorToViewport({
+          x: c.x,
+          y: c.y,
+          width: c.width,
+          height: c.height,
+          anchorX: ax,
+          anchorY: ay,
+          viewportWidth: options.viewportWidth!,
+          viewportHeight: options.viewportHeight!,
+          marginX: options.marginX ?? LABEL_VIEWPORT_MARGIN_PX,
+          marginY: LABEL_VIEWPORT_MARGIN_PX,
+        })
+      : { x: c.x, y: c.y };
+
     const spots: Array<{ x: number; y: number; offsetY: number; isFallback: boolean }> = [
-      { x: c.x, y: c.y, offsetY: 0, isFallback: false },
+      { x: clampedPrimary.x, y: clampedPrimary.y, offsetY: clampedPrimary.y - c.y, isFallback: false },
     ];
     if (c.fallbackOffsetY && c.fallbackOffsetY.length > 0) {
       for (let oi = 0; oi < c.fallbackOffsetY.length; oi++) {
@@ -321,11 +447,21 @@ export function declutterScreenLabels(
       }
       if (!collides) {
         const cIsPlanet = c.id.startsWith('body:');
+        const cIsMoon = c.id.startsWith('moon:');
+        const cIsCraft = c.id.startsWith('nasa:');
         for (let j = 0; j < placedBoxes.length; j++) {
+          const otherId = placedIds[j];
+          const otherIsPlanet = otherId.startsWith('body:');
+          const otherIsMoon = otherId.startsWith('moon:');
+          const otherIsCraft = otherId.startsWith('nasa:');
           const pad =
-            cIsPlanet && options.planetLabelClearancePx && placedIds[j].startsWith('body:')
+            cIsPlanet && options.planetLabelClearancePx && otherIsPlanet
               ? planetClearance
-              : paddingPx;
+              : (cIsCraft && otherIsPlanet) || (cIsPlanet && otherIsCraft)
+                ? craftBodyClearance
+                : (cIsCraft && otherIsMoon) || (cIsMoon && otherIsCraft)
+                  ? craftMoonClearance
+                  : paddingPx;
           if (boxesOverlapWithPadding(box, placedBoxes[j], pad)) {
             collides = true;
             break;
@@ -338,6 +474,9 @@ export function declutterScreenLabels(
         placedIds.push(c.id);
         if (!skipsCap) {
           nonBypassCount++;
+        }
+        if (cIsCraftCap) {
+          placedCraftCount++;
         }
         result.set(c.id, {
           id: c.id,

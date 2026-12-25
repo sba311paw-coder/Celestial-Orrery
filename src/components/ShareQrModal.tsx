@@ -191,7 +191,7 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
                     <div className="text-xs font-semibold text-slate-100 truncate">
                       Include Orbit Path, Epoch &amp; Colors
                     </div>
-                    <div className="text-[10px] text-slate-400 truncate">
+                    <div className="text-caption-2 text-slate-400 truncate">
                       Restores exact orbital epoch, layers, camera &amp; path palette
                     </div>
                   </div>
@@ -244,7 +244,7 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
                             style={{ backgroundColor: sw.hex }}
                           />
                         ))}
-                        <span className="font-mono-tabular text-[10px] text-slate-300 ml-0.5">
+                        <span className="font-mono-tabular text-caption-2 text-slate-300 ml-0.5">
                           ({customColorSwatches.length})
                         </span>
                       </div>

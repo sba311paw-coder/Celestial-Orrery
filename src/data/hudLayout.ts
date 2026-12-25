@@ -1,6 +1,6 @@
 export type HudLayoutMode = 'phone-sheet' | 'tablet-single' | 'desktop';
 
-export type HudSheetSnap = 'collapsed' | 'half' | 'full';
+export type HudSheetSnap = 'collapsed' | 'peek' | 'half' | 'full';
 
 export const HUD_PHONE_MAX_WIDTH = 639;
 export const HUD_SHORT_MAX_HEIGHT = 499;
@@ -8,6 +8,7 @@ export const HUD_TABLET_MAX_WIDTH = 1023;
 export const HUD_DESKTOP_MIN_WIDTH = 1024;
 
 export const HUD_SHEET_COLLAPSED_HEIGHT_PX = 46;
+export const HUD_SHEET_PEEK_EXTRA_HEIGHT_PX = 84;
 export const HUD_PANEL_TRANSITION_MS = 200;
 
 export interface HudLayoutRule {
@@ -64,6 +65,7 @@ export function getHudLayout(widthPx: number, heightPx?: number): HudLayoutRule 
 export interface HudSheetHeights {
   freeHeight: number;
   collapsed: number;
+  peek: number;
   half: number;
   full: number;
 }
@@ -79,13 +81,18 @@ export function computeHudSheetHeights(
   const minFree = safeViewport < 500 ? 96 : 140;
   const freeHeight = Math.max(minFree, Math.round(safeViewport - safeTop - safeBottom));
   const collapsed = Math.min(HUD_SHEET_COLLAPSED_HEIGHT_PX, freeHeight);
+  const peek = Math.min(
+    freeHeight,
+    Math.max(collapsed, collapsed + HUD_SHEET_PEEK_EXTRA_HEIGHT_PX)
+  );
   const half = Math.min(
     freeHeight,
-    Math.max(collapsed + (safeViewport < 500 ? 44 : 72), Math.round(freeHeight * 0.5))
+    Math.max(peek, collapsed + (safeViewport < 500 ? 44 : 72), Math.round(freeHeight * 0.5))
   );
   return {
     freeHeight,
     collapsed,
+    peek,
     half,
     full: freeHeight,
   };
@@ -95,6 +102,8 @@ export function getSnapHeightPx(snap: HudSheetSnap, heights: HudSheetHeights): n
   switch (snap) {
     case 'collapsed':
       return heights.collapsed;
+    case 'peek':
+      return heights.peek;
     case 'half':
       return heights.half;
     case 'full':
@@ -115,7 +124,7 @@ export function computeHudSheetTranslateYPx(
 }
 
 export function resolveNextSnapOnTitleTap(current: HudSheetSnap): HudSheetSnap {
-  if (current === 'collapsed') return 'half';
+  if (current === 'collapsed' || current === 'peek') return 'half';
   if (current === 'half') return 'full';
   return 'collapsed';
 }
@@ -134,6 +143,7 @@ export function resolveNextSnapOnDrag(
 
   const candidates: Array<{ snap: HudSheetSnap; height: number }> = [
     { snap: 'collapsed', height: heights.collapsed },
+    { snap: 'peek', height: heights.peek },
     { snap: 'half', height: heights.half },
     { snap: 'full', height: heights.full },
   ];
@@ -184,3 +194,134 @@ export function resolveNextActivePanelId(params: {
   if (openIds.includes('telemetry')) return 'telemetry';
   return openIds[0];
 }
+
+export interface FitDebugSheetSnapshot {
+  layout: string | null;
+  snap: string | null;
+  sheetHeightPx: number | null;
+  bodyHeightPx: number | null;
+  contentHeightPx: number | null;
+  hasTransform?: boolean;
+  hudTop: string;
+  hudBottom: string;
+}
+
+export function formatFitDebugSheetLine(s: FitDebugSheetSnapshot): string {
+  const px = (n: number | null) =>
+    n === null || !Number.isFinite(n) ? 'n/a' : `${Math.round(n)}px`;
+  const xform = s.hasTransform ? 'yes' : 'no';
+  const card = s.layout
+    ? `sheet: ${s.layout} snap=${s.snap ?? 'n/a'} h=${px(s.sheetHeightPx)} body=${px(s.bodyHeightPx)} content=${px(s.contentHeightPx)} xform=${xform}`
+    : 'sheet: none';
+  return `${card} hudTop=${s.hudTop || 'n/a'} hudBot=${s.hudBottom || 'n/a'}`;
+}
+
+export const SCROLL_CUE_THRESHOLD_PX = 8;
+export const SCROLL_CUE_FADE_HEIGHT_PX = 16;
+export const SCROLL_CUE_TOP_FADE_HEIGHT_PX = 16;
+export const SCROLL_CUE_TOP_PAD_PX = 16;
+export const SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX = 24;
+export const SCROLL_CUE_MORE_STEP_FRACTION = 0.8;
+export const SCROLL_CUE_PEEK_DISTANCE_PX = 24;
+export const SCROLL_CUE_PEEK_DURATION_MS = 600;
+export const SCROLL_TRACK_WIDTH_PX = 4;
+export const SCROLL_TRACK_RIGHT_OFFSET_PX = 4;
+export const SCROLL_TRACK_COLOR = 'rgba(45, 212, 191, 0.18)';
+export const SCROLL_THUMB_COLOR = 'rgba(45, 212, 191, 0.85)';
+
+/**
+ * Single source of truth for whether a phone sheet / side panel is open.
+ * Drives both the header arrow icon (v / ^) and the visible body height.
+ */
+export function isSheetExpanded(snap: HudSheetSnap): boolean {
+  return snap === 'half' || snap === 'full';
+}
+
+export interface ScrollCueInput {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}
+
+export interface ScrollCueState {
+  showBottomFade: boolean;
+  showTopFade: boolean;
+}
+
+/**
+ * Pure scroll cue calculator for phone sheets and sideways side panels.
+ * - Bottom fade shows whenever > 8 px of content sits below the visible viewport.
+ * - Top fade shows once scrolled > 8 px past the top.
+ */
+export function getScrollCue({
+  scrollTop,
+  clientHeight,
+  scrollHeight,
+}: ScrollCueInput): ScrollCueState {
+  const safeClient = Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0;
+  const safeScroll = Number.isFinite(scrollHeight) ? Math.max(0, scrollHeight) : 0;
+  const safeTop = Number.isFinite(scrollTop) ? Math.max(0, scrollTop) : 0;
+
+  if (safeClient <= 0 || safeScroll <= safeClient + 1) {
+    return {
+      showBottomFade: false,
+      showTopFade: false,
+    };
+  }
+
+  const hiddenBelow = safeScroll - safeClient - safeTop;
+  return {
+    showBottomFade: hiddenBelow > SCROLL_CUE_THRESHOLD_PX,
+    showTopFade: safeTop > SCROLL_CUE_THRESHOLD_PX,
+  };
+}
+
+export interface ScrollThumbMetrics {
+  visible: boolean;
+  thumbHeightPct: number;
+  thumbTopPct: number;
+}
+
+/**
+ * Computes proportional height and vertical position (%) for the always-visible
+ * 3 px custom scroll track drawn on overflowing phone card bodies.
+ */
+export function computeScrollThumbMetrics({
+  scrollTop,
+  clientHeight,
+  scrollHeight,
+}: ScrollCueInput): ScrollThumbMetrics {
+  const safeClient = Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0;
+  const safeScroll = Number.isFinite(scrollHeight) ? Math.max(0, scrollHeight) : 0;
+  const safeTop = Number.isFinite(scrollTop) ? Math.max(0, scrollTop) : 0;
+
+  if (safeClient <= 0 || safeScroll <= safeClient + 1) {
+    return {
+      visible: false,
+      thumbHeightPct: 100,
+      thumbTopPct: 0,
+    };
+  }
+
+  const rawHeightPct = (safeClient / safeScroll) * 100;
+  const thumbHeightPct = Math.max(12, Math.min(100, rawHeightPct));
+  const maxScroll = Math.max(1, safeScroll - safeClient);
+  const progress = Math.max(0, Math.min(1, safeTop / maxScroll));
+  const thumbTopPct = progress * (100 - thumbHeightPct);
+
+  return {
+    visible: true,
+    thumbHeightPct,
+    thumbTopPct,
+  };
+}
+
+export function computeScrollStepPx(
+  clientHeight: number,
+  fraction = SCROLL_CUE_MORE_STEP_FRACTION
+): number {
+  const safeClient = Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0;
+  const safeFraction = Number.isFinite(fraction) ? Math.max(0.1, Math.min(1, fraction)) : 0.8;
+  return Math.max(44, Math.round(safeClient * safeFraction));
+}
+

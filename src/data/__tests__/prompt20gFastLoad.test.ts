@@ -203,9 +203,12 @@ describe('Prompt 20g: fast first load, code splitting & on-demand assets', () =>
     expect(html).toContain("onload=\"this.media='all'\"");
   });
 
-  it('vite.config.ts precaches only core entry assets from dist/index.html (not all lazy chunks)', () => {
+  it('vite.config.ts precaches only the small app shell (not JS/CSS bundles or lazy chunks)', () => {
     const viteCfg = readProjectFile('vite.config.ts');
-    expect(viteCfg).toContain('coreAssetPattern');
+    expect(viteCfg).toContain("'/offline.html'");
+    expect(viteCfg).toContain("'/manifest.webmanifest'");
+    expect(viteCfg).not.toContain("'/favicon.ico'");
+    expect(viteCfg).not.toContain('coreAssetPattern');
     expect(viteCfg).not.toContain('fs.readdirSync(assetsDir');
   });
 

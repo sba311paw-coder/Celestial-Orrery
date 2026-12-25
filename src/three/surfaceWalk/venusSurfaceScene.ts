@@ -15,6 +15,7 @@ import {
   SurfaceWalkTelemetry,
 } from '../../surface/surfaceTypes';
 import { isSurfaceWalkMovementCode } from '../../surface/surfaceWalkKeys';
+import { capTextureForDevice } from '../realSkySphere';
 
 const VENUS_LANDER_POS = { x: 0, z: 2.2, exclusionRadiusM: 1.85 };
 const SPAWN_POS = { x: 0, z: 8.8 };
@@ -618,7 +619,9 @@ export function createVenusSurfaceExperience(
   // Orbital proxy Venus globe textured with existing public/nasa/maps/venus.jpg
   let venusOrbitalTex: THREE.Texture;
   if (typeof document !== 'undefined') {
-    venusOrbitalTex = new THREE.TextureLoader().load(site.globalMapUrl);
+    venusOrbitalTex = new THREE.TextureLoader().load(site.globalMapUrl, (loaded) => {
+      capTextureForDevice(loaded);
+    });
   } else {
     venusOrbitalTex = new THREE.DataTexture(new Uint8Array([212, 168, 102, 255]), 1, 1);
     venusOrbitalTex.needsUpdate = true;

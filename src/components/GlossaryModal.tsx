@@ -112,7 +112,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search terminology, symbols, or concepts (e.g. Lagrange, ESI, parsec, Schwarzschild)…"
                 aria-label="Search glossary terms"
-                className="bg-transparent text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none w-full"
+                className="bg-transparent text-xs sm:text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none w-full"
               />
               {searchQuery && (
                 <button
@@ -198,7 +198,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
                       {entry.symbolOrUnit && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono-tabular text-slate-500 truncate">
+                          <span className="font-mono-tabular text-slate-400 truncate">
                             {entry.symbolOrUnit}
                           </span>
                         </>

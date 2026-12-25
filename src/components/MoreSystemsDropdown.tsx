@@ -194,6 +194,9 @@ export interface MoreSystemsDropdownProps {
   overflowActions?: TopBarOverflowItem[];
   initialOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  triggerLabelOverride?: string;
+  compactTriggerClassName?: string;
+  listboxId?: string;
 }
 
 export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
@@ -209,6 +212,9 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
   overflowActions = [],
   initialOpen = false,
   onOpenChange,
+  triggerLabelOverride,
+  compactTriggerClassName,
+  listboxId = 'more-systems-listbox',
 }) => {
   const [open, setOpen] = useState(initialOpen);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -372,7 +378,9 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
     : 'text-cyan-300';
   const activeMatches = activeSystem ? discoveryMatchCounts.get(activeSystem.id) ?? 0 : 0;
 
-  const triggerLabel = isActiveInMenu && activeSystem ? activeSystem.shortLabel : 'More systems';
+  const triggerLabel =
+    triggerLabelOverride ??
+    (isActiveInMenu && activeSystem ? activeSystem.shortLabel : 'More systems');
   const hasSearchFilter = searchQuery.trim().length > 0;
   const hasActiveOverflow = overflowActions.some((item) => Boolean(item.active));
 
@@ -389,7 +397,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
   const menuElement = open ? (
     <div
       ref={menuRef}
-      id="more-systems-listbox"
+      id={listboxId}
       role="listbox"
       aria-label="More star systems"
       onKeyDown={handleKeyDown}
@@ -406,7 +414,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
     >
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800/90 bg-[#070b14]">
         <span className="text-[11px] font-medium text-slate-300">Exoplanet &amp; Archive Systems</span>
-        <span className="font-mono-tabular text-[10px] text-slate-400">
+        <span className="font-mono-tabular text-caption-2 text-slate-400">
           {systems.length} {systems.length === 1 ? 'system' : 'systems'}
         </span>
       </div>
@@ -421,7 +429,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
             aria-label="Additional navigation views"
             className="mb-1.5 pb-1.5 border-b border-slate-800/90 space-y-0.5"
           >
-            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="px-2.5 py-1 text-caption-2 font-semibold uppercase tracking-wider text-slate-400">
               Views &amp; Navigation
             </div>
             {overflowActions.map((item) => (
@@ -448,7 +456,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   {item.badge && (
-                    <span className="font-mono-tabular text-[10px] text-slate-400">
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">
                       {item.badge}
                     </span>
                   )}
@@ -495,12 +503,12 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-xs font-medium truncate">{sys.shortLabel}</span>
                     {importedSystemIds?.has(sys.id) && (
-                      <span className="font-mono-tabular text-[9px] uppercase tracking-wider px-1 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-300 shrink-0">
+                      <span className="font-mono-tabular text-caption-2 uppercase tracking-wider px-1 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/12 text-cyan-300 shrink-0">
                         Archive
                       </span>
                     )}
                   </div>
-                  <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                  <div className="text-caption-2 text-slate-400 truncate mt-0.5">
                     {sys.star.spectralOrClass}
                   </div>
                 </div>
@@ -508,8 +516,8 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   {discoveryMode && (
                     <span
-                      className={`font-mono-tabular text-[10px] ${
-                        hasMatches ? 'text-emerald-300' : 'text-slate-500'
+                      className={`font-mono-tabular text-caption-2 ${
+                        hasMatches ? 'text-emerald-300' : 'text-slate-400'
                       }`}
                     >
                       · {matchCount}
@@ -543,7 +551,7 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls="more-systems-listbox"
+        aria-controls={listboxId}
         onClick={() => {
           if (open) {
             setOpen(false);
@@ -557,19 +565,30 @@ export const MoreSystemsDropdown: React.FC<MoreSystemsDropdownProps> = ({
             ? `${activeSystem.name} · ${activeSystem.star.spectralOrClass} — click to switch star system`
             : 'Switch to TRAPPIST-1, exoplanet systems, and imported archive systems'
         }
-        className={`hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${triggerClass}`}
+        className={
+          compactTriggerClassName ??
+          `hud-touch-target flex items-center gap-1 px-1.5 xl:px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer hud-btn-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${triggerClass}`
+        }
       >
-        <span className="max-w-[94px] sm:max-w-[128px] truncate">{triggerLabel}</span>
-        {isActiveInMenu && activeSpectralCode ? (
+        <span
+          className={
+            triggerLabelOverride
+              ? 'whitespace-nowrap'
+              : 'max-w-[94px] sm:max-w-[128px] truncate'
+          }
+        >
+          {triggerLabel}
+        </span>
+        {!triggerLabelOverride && isActiveInMenu && activeSpectralCode ? (
           <span
-            className={`font-mono-tabular text-[10px] font-normal ${
+            className={`font-mono-tabular text-caption-2 font-normal ${
               isActiveInMenu ? 'text-cyan-300/90' : activeSpectralClass
             }`}
           >
             {activeSpectralCode}
           </span>
-        ) : hasSearchFilter ? (
-          <span className="font-mono-tabular text-[10px] text-cyan-300">{systems.length}</span>
+        ) : !triggerLabelOverride && hasSearchFilter ? (
+          <span className="font-mono-tabular text-caption-2 text-cyan-300">{systems.length}</span>
         ) : null}
         <ChevronDown
           className={`w-3 h-3 shrink-0 transition-transform ${

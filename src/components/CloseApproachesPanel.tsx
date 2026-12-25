@@ -304,7 +304,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
             aria-label="Sort close approaches"
             className="inline-flex items-center gap-1 text-[11px]"
           >
-            <span className="text-slate-500">Sort:</span>
+            <span className="text-slate-400">Sort:</span>
             <button
               type="button"
               aria-pressed={sortBy === 'date'}
@@ -333,7 +333,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
         </div>
 
         {/* Calm Sentry explanation toggle */}
-        <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+        <div className="flex items-center justify-between gap-2 text-caption-2 text-slate-400">
           <span>
             {dataset
               ? `${visibleApproaches.length} object${visibleApproaches.length === 1 ? '' : 's'} within 0.05 au`
@@ -357,7 +357,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
               usually means more observations are needed to narrow the orbit, not a predicted
               impact.
             </p>
-            <div className="flex items-center gap-3 pt-0.5 text-[10.5px]">
+            <div className="flex items-center gap-3 pt-0.5 text-caption-2">
               <a
                 href={dataset?.sources.cad ?? 'https://cneos.jpl.nasa.gov/ca/'}
                 target="_blank"
@@ -393,7 +393,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
             <p className="text-xs text-slate-300">
               Close approach data isn&apos;t available right now.
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-400">
               All Solar System orbits and tools continue working normally.
             </p>
           </div>
@@ -402,7 +402,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
             <p className="text-xs text-slate-300">
               No close approaches recorded in this time window.
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-slate-400">
               Try switching to &ldquo;Next 60 days&rdquo; or &ldquo;Past 7 days&rdquo;.
             </p>
           </div>
@@ -436,7 +436,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
                     <div className="text-[11.5px] font-mono-tabular font-medium text-teal-200">
                       {ldLabel}
                     </div>
-                    <div className="text-[10.5px] font-mono-tabular text-slate-400">
+                    <div className="text-caption-2 font-mono-tabular text-slate-400">
                       ({kmLabel})
                     </div>
                   </div>
@@ -446,7 +446,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
                   <span className="font-mono-tabular text-cyan-200">
                     {row.relativeVelocityKmS.toFixed(1)} km/s
                   </span>
-                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-400">·</span>
                   <span>{sizeLabel}</span>
                 </div>
 
@@ -455,17 +455,17 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
                     className="rounded-md border border-sky-500/35 bg-sky-950/30 px-2 py-1.5 space-y-0.5"
                     title="Sentry listing usually means more observations are needed to refine the orbit, not a predicted impact."
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <div className="flex items-center justify-between gap-2 text-caption-2">
                       <span className="inline-flex items-center gap-1 font-medium text-sky-200">
                         <ShieldCheck className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
                         <span>On NASA&apos;s Sentry watch list</span>
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-slate-300">
+                      <span className="font-mono-tabular text-caption-2 text-slate-300">
                         Palermo {row.sentry.palermoCumulative.toFixed(2)}
                         {row.sentry.torinoMax !== null ? ` · Torino ${row.sentry.torinoMax}` : ''}
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-400 leading-snug">
+                    <p className="text-caption-2 text-slate-400 leading-snug">
                       Usually means further telescope observations are needed to refine the orbit,
                       not a predicted impact.
                     </p>
@@ -498,7 +498,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
                 </div>
 
                 {rowError && (
-                  <p role="status" className="text-[10.5px] text-amber-300/95 leading-snug">
+                  <p role="status" className="text-caption-2 text-amber-300/95 leading-snug">
                     {rowError}
                   </p>
                 )}
@@ -509,12 +509,12 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
       </div>
 
       {/* Footer attribution */}
-      <div className="px-3.5 py-2 border-t border-slate-800/90 bg-[#060a14] space-y-0.5 text-[10px] text-slate-400 shrink-0">
+      <div className="px-3.5 py-2 border-t border-slate-800/90 bg-[#060a14] space-y-0.5 text-caption-2 text-slate-400 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <span>Data: NASA/JPL CNEOS (CAD &amp; Sentry)</span>
           <span>Times in your local timezone</span>
         </div>
-        <div className="text-[9.5px] text-slate-500">
+        <div className="text-caption-2 text-slate-400">
           3D rock sizes are enlarged for visibility and shrink smoothly near Earth.
         </div>
       </div>

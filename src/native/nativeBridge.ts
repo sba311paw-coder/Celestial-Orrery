@@ -118,7 +118,7 @@ export function initNativeBridge(deps: NativeBridgeDeps = defaultDeps()): void {
     true
   );
 
-  // Called by the top bar Share button (NativeShareButton).
+  // Called by the top bar Share button (App.tsx handleShareButton).
   win.__orreryShare = () => {
     const url = toPublicShareUrl(view?.shareUrl ?? win.location.href);
     deps.share.share({ title: 'Celestial Orrery', url }).catch(ignore);

@@ -151,7 +151,7 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
       {/* Minimal Top-Left Epistemic Title Plate (No backdrop-filter over WebGL) */}
       <div className="pointer-events-none fixed top-[calc(0.75rem+env(safe-area-inset-top,0px))] left-[calc(0.75rem+env(safe-area-inset-left,0px))] z-20 max-w-[calc(100vw-11rem)] sm:max-w-md">
         <div className="pointer-events-auto rounded-xl border border-violet-400/25 bg-[#070a14]/95 px-3.5 py-2.5 shadow-xl hud-shimmer-panel hud-shimmer-violet">
-          <div className="flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-amber-300">
+          <div className="flex items-center gap-2 text-caption-2 font-mono-tabular uppercase tracking-widest text-amber-300">
             <AlertTriangle className="w-3 h-3 shrink-0" />
             <span className="truncate">Unverified Theoretical 3D Visualization · 10D / 11D</span>
           </div>
@@ -260,7 +260,7 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
               {/* Sliders */}
               <div className="md:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-mono-tabular">
+                  <div className="flex items-center justify-between text-caption-2 font-mono-tabular">
                     <span className="text-slate-400 uppercase">Harmonic Mode</span>
                     <span className="text-cyan-300">n = {sceneState.harmonicMode}</span>
                   </div>
@@ -281,7 +281,7 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
                 </label>
 
                 <label className="space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-mono-tabular">
+                  <div className="flex items-center justify-between text-caption-2 font-mono-tabular">
                     <span className="text-slate-400 uppercase">Oscillation</span>
                     <span className="text-violet-300">
                       {sceneState.oscillationSpeed.toFixed(1)}×
@@ -304,7 +304,7 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
                 </label>
 
                 <label className="space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-mono-tabular">
+                  <div className="flex items-center justify-between text-caption-2 font-mono-tabular">
                     <span className="text-slate-400 uppercase">Calabi–Yau Scale</span>
                     <span className="text-fuchsia-300">
                       {sceneState.compactificationScale.toFixed(1)}×
@@ -329,7 +329,7 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
 
               {/* Layer Toggles */}
               <div className="md:col-span-5 flex flex-wrap items-center justify-start md:justify-end gap-1.5">
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono-tabular uppercase text-slate-500 mr-1">
+                <span className="inline-flex items-center gap-1 text-caption-2 font-mono-tabular uppercase text-slate-400 mr-1">
                   <Layers className="w-3 h-3" />
                   Layers
                 </span>
@@ -349,7 +349,7 @@ export const StringTheoryView: React.FC<StringTheoryViewProps> = ({
                       onClick={() =>
                         setSceneState((prev) => ({ ...prev, [key]: !prev[key] }))
                       }
-                      className={`rounded border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                      className={`rounded border px-2 py-0.5 text-caption-2 font-medium transition-colors ${
                         active
                           ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200'
                           : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'

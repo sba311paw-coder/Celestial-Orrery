@@ -11,9 +11,8 @@
  */
 
 import * as THREE from 'three';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { ResolvedNasaAssetUrls } from '../data/nasa3dResources';
 import { APP_MAX_GLB_TEXTURE_PX, cappedTextureSize } from '../native/appMemory';
 import { isAppPhone } from '../native/appPhone';
@@ -42,13 +41,33 @@ export interface NormalizedGlbOptions {
 
 export type AssetUrlInput = string | ResolvedNasaAssetUrls;
 
-const dracoLoader = new DRACOLoader();
-dracoLoader.setDecoderPath('/nasa/draco/');
+let gltfLoaderPromise: Promise<GLTFLoader> | null = null;
+let stlLoaderPromise: Promise<STLLoader> | null = null;
 
-const gltfLoader = new GLTFLoader();
-gltfLoader.setDRACOLoader(dracoLoader);
+function getGltfLoader(): Promise<GLTFLoader> {
+  if (!gltfLoaderPromise) {
+    gltfLoaderPromise = Promise.all([
+      import('three/addons/loaders/DRACOLoader.js'),
+      import('three/addons/loaders/GLTFLoader.js'),
+    ]).then(([{ DRACOLoader }, { GLTFLoader: GltfLoaderCtor }]) => {
+      const dracoLoader = new DRACOLoader();
+      dracoLoader.setDecoderPath('/nasa/draco/');
+      const loader = new GltfLoaderCtor();
+      loader.setDRACOLoader(dracoLoader);
+      return loader;
+    });
+  }
+  return gltfLoaderPromise;
+}
 
-const stlLoader = new STLLoader();
+function getStlLoader(): Promise<STLLoader> {
+  if (!stlLoaderPromise) {
+    stlLoaderPromise = import('three/addons/loaders/STLLoader.js').then(
+      ({ STLLoader: StlLoaderCtor }) => new StlLoaderCtor()
+    );
+  }
+  return stlLoaderPromise;
+}
 
 const glbTemplateCache = new Map<string, Promise<THREE.Group | null>>();
 
@@ -134,7 +153,14 @@ function normalizeUrlInput(input: AssetUrlInput): { primaryUrl: string; fallback
   return { primaryUrl: input.primaryUrl, fallbackUrl: input.fallbackUrl ?? null };
 }
 
-function loadSingleGlb(url: string): Promise<THREE.Group | null> {
+async function loadSingleGlb(url: string): Promise<THREE.Group | null> {
+  let gltfLoader: GLTFLoader;
+  try {
+    gltfLoader = await getGltfLoader();
+  } catch (err) {
+    console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
+    return null;
+  }
   return new Promise<THREE.Group | null>((resolve) => {
     let bytes = 0;
     const fail = (err: unknown) => {
@@ -368,7 +394,14 @@ export function releaseNormalizedGlbModel(wrapper: THREE.Object3D): void {
   crumbModelDispose({ name: live.name, url: live.url, glbs: liveGlbs.size });
 }
 
-function loadSingleStl(url: string): Promise<THREE.BufferGeometry | null> {
+async function loadSingleStl(url: string): Promise<THREE.BufferGeometry | null> {
+  let stlLoader: STLLoader;
+  try {
+    stlLoader = await getStlLoader();
+  } catch (err) {
+    console.warn(`[NASA 3D] Failed to load STL (${url}): ${formatErrorReason(err)}`);
+    return null;
+  }
   return new Promise<THREE.BufferGeometry | null>((resolve) => {
     try {
       stlLoader.load(

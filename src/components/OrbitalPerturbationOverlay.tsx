@@ -351,7 +351,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
             <h2 className="font-display text-xs font-semibold text-white truncate">
               Orbital Perturbations
             </h2>
-            <p className="text-[10px] text-slate-400 truncate">
+            <p className="text-caption-2 text-slate-400 truncate">
               N-Body · J₂ · 1PN GR vs. Pure Keplerian
             </p>
           </div>
@@ -424,7 +424,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                   type="button"
                   onClick={() => setWindowOrbits(opt)}
                   aria-pressed={windowOrbits === opt}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-1.5 py-0.5 rounded text-caption-2 font-mono-tabular transition-colors cursor-pointer whitespace-nowrap ${
                     windowOrbits === opt
                       ? 'bg-cyan-500/20 text-cyan-200 font-semibold'
                       : 'text-slate-400 hover:text-slate-200'
@@ -443,10 +443,10 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                 type="button"
                 onClick={() => toggleTerm('includeNBody')}
                 aria-pressed={config.includeNBody}
-                className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                   config.includeNBody
                     ? 'bg-cyan-500/18 border-cyan-400/50 text-cyan-200'
-                    : 'bg-slate-900/60 border-slate-800 text-slate-500 hover:text-slate-300'
+                    : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-300'
                 }`}
               >
                 N-Body
@@ -455,10 +455,10 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                 type="button"
                 onClick={() => toggleTerm('includeJ2')}
                 aria-pressed={config.includeJ2}
-                className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                   config.includeJ2
                     ? 'bg-amber-500/18 border-amber-400/50 text-amber-200'
-                    : 'bg-slate-900/60 border-slate-800 text-slate-500 hover:text-slate-300'
+                    : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-300'
                 }`}
               >
                 J₂
@@ -467,10 +467,10 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                 type="button"
                 onClick={() => toggleTerm('includeGR')}
                 aria-pressed={config.includeGR}
-                className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                   config.includeGR
                     ? 'bg-violet-500/18 border-violet-400/50 text-violet-200'
-                    : 'bg-slate-900/60 border-slate-800 text-slate-500 hover:text-slate-300'
+                    : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-300'
                 }`}
               >
                 1PN GR
@@ -495,7 +495,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                   role="tab"
                   aria-selected={chartMode === tab.id}
                   onClick={() => setChartMode(tab.id)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     chartMode === tab.id
                       ? 'bg-slate-800 text-white'
                       : 'text-slate-400 hover:text-slate-200'
@@ -509,7 +509,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
 
           {/* Real-time SVG Line Chart */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[10px] text-slate-400">
+            <div className="flex items-center justify-between text-caption-2 text-slate-400">
               <div className="flex items-center gap-2.5">
                 {chartMode === 'variance' && (
                   <>
@@ -571,7 +571,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                   Live
                 </button>
               ) : (
-                <span className="font-mono-tabular text-slate-500">
+                <span className="font-mono-tabular text-slate-400">
                   {chartMode === 'accel' ? 'm/s²' : 'vs. Keplerian'}
                 </span>
               )}
@@ -616,7 +616,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                         y={y + 3}
                         textAnchor="end"
                         fill={isZero ? '#94a3b8' : '#64748b'}
-                        fontSize="9"
+                        fontSize="11"
                         fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
                         {chartGeometry.formatTick(tickVal)}
@@ -630,7 +630,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                   x={PAD_L + 4}
                   y={Math.max(PAD_T + 10, chartGeometry.zeroY - 4)}
                   fill="#64748b"
-                  fontSize="8.5"
+                  fontSize="11"
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 >
                   Pure Keplerian (0)
@@ -692,7 +692,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                   y={CHART_H - 6}
                   textAnchor="start"
                   fill="#64748b"
-                  fontSize="9"
+                  fontSize="11"
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 >
                   −{windowOrbits.toFixed(windowOrbits < 1 ? 1 : 0)} orb
@@ -702,7 +702,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                   y={CHART_H - 6}
                   textAnchor="middle"
                   fill="#64748b"
-                  fontSize="9"
+                  fontSize="11"
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 >
                   −{(windowOrbits * 0.5).toFixed(2).replace(/\.00$/, '')} orb
@@ -712,7 +712,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                   y={CHART_H - 6}
                   textAnchor="end"
                   fill="#94a3b8"
-                  fontSize="9"
+                  fontSize="11"
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                 >
                   Live
@@ -727,7 +727,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
             </div>
 
             {/* Active crosshair probe readout (unboxed tabular metadata) */}
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono-tabular text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-caption-2 font-mono-tabular text-slate-300">
               <span>
                 {activeIdx === lastIdx
                   ? 'Live epoch'
@@ -748,29 +748,29 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
           {/* 3-Column Unboxed Summary Metrics separated by hairline dividers */}
           <div className="grid grid-cols-3 divide-x divide-slate-800/90 border-t border-b border-slate-800/90 py-2">
             <div className="pr-2">
-              <div className="text-[10px] text-slate-400">Live Variance</div>
+              <div className="text-caption-2 text-slate-400">Live Variance</div>
               <div className="font-mono-tabular text-xs font-semibold text-cyan-200 mt-0.5">
                 {formatDeviationKm(liveSample.totalDeviationKm)}
               </div>
-              <div className="font-mono-tabular text-[9.5px] text-slate-500">
+              <div className="font-mono-tabular text-caption-2 text-slate-400">
                 a {formatAccelMS2(liveSample.accelTotalMS2)}
               </div>
             </div>
             <div className="px-2.5">
-              <div className="text-[10px] text-slate-400">Window RMS</div>
+              <div className="text-caption-2 text-slate-400">Window RMS</div>
               <div className="font-mono-tabular text-xs font-semibold text-slate-100 mt-0.5">
                 {formatDeviationKm(series.rmsDeviationKm)}
               </div>
-              <div className="font-mono-tabular text-[9.5px] text-slate-500">
+              <div className="font-mono-tabular text-caption-2 text-slate-400">
                 Peak {formatDeviationKm(series.maxTotalDeviationKm)}
               </div>
             </div>
             <div className="pl-2.5">
-              <div className="text-[10px] text-slate-400">Apsidal Drift</div>
+              <div className="text-caption-2 text-slate-400">Apsidal Drift</div>
               <div className="font-mono-tabular text-xs font-semibold text-violet-200 mt-0.5">
                 GR {formatPrecessionRate(series.grPrecessionArcsecPerCentury)}
               </div>
-              <div className="font-mono-tabular text-[9.5px] text-amber-300/80">
+              <div className="font-mono-tabular text-caption-2 text-amber-300/80">
                 J₂ {formatPrecessionRate(series.j2PrecessionArcsecPerCentury)}
               </div>
             </div>
@@ -779,16 +779,16 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
           {/* Dominant Perturbation Contributors Breakdown */}
           {topContributors.length > 0 && (
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] text-slate-400">
+              <div className="flex items-center justify-between text-caption-2 text-slate-400">
                 <span>Dominant Perturbing Forces</span>
-                <span className="font-mono-tabular text-slate-500">Mean |a_p| · Share</span>
+                <span className="font-mono-tabular text-slate-400">Mean |a_p| · Share</span>
               </div>
               <div className="space-y-1.5">
                 {topContributors.map((c) => {
                   const isPlanet = c.kind === 'planet';
                   const rowBody = (
                     <>
-                      <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                      <div className="flex items-center justify-between gap-2 text-caption-2">
                         <span className="flex items-center gap-1.5 min-w-0 truncate text-slate-200">
                           <span
                             className="w-2 h-2 rounded-sm shrink-0"
@@ -797,7 +797,7 @@ export const OrbitalPerturbationOverlay: React.FC<OrbitalPerturbationOverlayProp
                           />
                           <span className="truncate">{c.name}</span>
                         </span>
-                        <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                        <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                           {formatAccelMS2(c.meanAccelMS2)} ·{' '}
                           <span className="text-slate-200">{c.sharePct.toFixed(1)}%</span>
                         </span>

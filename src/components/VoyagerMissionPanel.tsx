@@ -58,7 +58,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
       aria-label="NASA Voyager 1 and 2 Interstellar Tracker"
       className={
         inSheet
-          ? '@container pointer-events-auto w-full flex flex-col text-slate-100'
+          ? '@container hud-sheet-backing pointer-events-auto w-full flex flex-col text-slate-100'
           : '@container pointer-events-auto w-[min(340px,100%)] sm:w-[372px] max-w-full max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-amber-400/45 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel hud-shimmer-amber'
       }
     >
@@ -72,7 +72,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
                 Voyager 1 &amp; 2 Live Travel
               </h2>
             </div>
-            <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
+            <div className="text-[11px] leading-snug text-slate-300 mt-0.5 font-mono-tabular break-words">
               <span>NASA / JPL Horizons</span>
               <span aria-hidden="true"> · </span>
               <span className="text-amber-300 font-medium">{activeSnapshot.epochIso} UTC</span>
@@ -110,15 +110,17 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
               {effectiveCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
             </button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Voyager Tracker"
-            title="Hide Voyager 1 & 2 Trajectories"
-            className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!inSheet && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Voyager Tracker"
+              title="Hide Voyager 1 & 2 Trajectories"
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -171,10 +173,10 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
                   <div className="mt-1.5 font-mono-tabular text-sm font-semibold text-white">
                     {snap.sunDistanceAU.toFixed(2)} AU
                   </div>
-                  <div className="font-mono-tabular text-[10px] text-slate-400">
+                  <div className="font-mono-tabular text-caption-2 text-slate-400">
                     {snap.oneWayLightTimeLabel} 1-way
                   </div>
-                  <div className="mt-1 font-mono-tabular text-[10px] text-slate-400 truncate">
+                  <div className="mt-1 font-mono-tabular text-caption-2 text-slate-400 truncate">
                     {snap.mission.eclipticLatDeg >= 0 ? '+' : ''}
                     {snap.mission.eclipticLatDeg.toFixed(0)}° · {snap.mission.constellation}
                   </div>
@@ -189,12 +191,12 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                   <span>{activeSnapshot.mission.name}</span>
-                  <span className="font-mono-tabular text-[10px] text-slate-400 font-normal">
+                  <span className="font-mono-tabular text-caption-2 text-slate-400 font-normal">
                     {activeSnapshot.mission.cosparId}
                   </span>
                 </div>
                 <div
-                  className={`text-[10px] font-mono-tabular mt-0.5 ${
+                  className={`text-caption-2 font-mono-tabular mt-0.5 ${
                     activeSnapshot.beyondOneLightDay ? 'text-amber-300 font-medium' : 'text-cyan-300'
                   }`}
                 >
@@ -205,7 +207,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onFocusVoyager(activeSnapshot.mission.id)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-medium text-amber-100 transition-colors cursor-pointer shrink-0"
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-caption-2 font-medium text-amber-100 transition-colors cursor-pointer shrink-0"
                 >
                   <Crosshair className="w-3 h-3" aria-hidden="true" />
                   <span>Focus 3D</span>
@@ -215,38 +217,38 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
 
             <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
               <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                <div className="text-[9px] text-slate-500">From Sun</div>
+                <div className="text-caption-2 text-slate-400">From Sun</div>
                 <div className="text-amber-200 font-medium">
                   {activeSnapshot.sunDistanceAU.toFixed(2)} AU
                 </div>
-                <div className="text-[9px] text-slate-400">
+                <div className="text-caption-2 text-slate-400">
                   {activeSnapshot.sunDistanceBillionKm.toFixed(2)}B km
                 </div>
               </div>
               <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                <div className="text-[9px] text-slate-500">From Earth</div>
+                <div className="text-caption-2 text-slate-400">From Earth</div>
                 <div className="text-sky-200 font-medium">
                   {activeSnapshot.earthDistanceAU.toFixed(2)} AU
                 </div>
-                <div className="text-[9px] text-slate-400">
+                <div className="text-caption-2 text-slate-400">
                   {activeSnapshot.earthDistanceBillionKm.toFixed(2)}B km
                 </div>
               </div>
               <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                <div className="text-[9px] text-slate-500">1-Way Radio Light-Time</div>
+                <div className="text-caption-2 text-slate-400">1-Way Radio Light-Time</div>
                 <div className="text-emerald-200 font-medium">
                   {activeSnapshot.oneWayLightTimeLabel}
                 </div>
-                <div className="text-[9px] text-slate-400">
+                <div className="text-caption-2 text-slate-400">
                   Round-trip {activeSnapshot.roundTripLightTimeLabel}
                 </div>
               </div>
               <div className="px-2 py-1.5 rounded bg-[#0c1324] border border-slate-800/80">
-                <div className="text-[9px] text-slate-500">Heliocentric Speed</div>
+                <div className="text-caption-2 text-slate-400">Heliocentric Speed</div>
                 <div className="text-violet-200 font-medium">
                   {activeSnapshot.speedKmS.toFixed(2)} km/s
                 </div>
-                <div className="text-[9px] text-slate-400">
+                <div className="text-caption-2 text-slate-400">
                   {activeSnapshot.beyondHeliopauseAU >= 0
                     ? `+${activeSnapshot.beyondHeliopauseAU.toFixed(1)} AU past HP`
                     : `${Math.abs(activeSnapshot.beyondHeliopauseAU).toFixed(1)} AU inside HP`}
@@ -255,9 +257,9 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
             </div>
 
             {/* Active Science Instruments & DSN */}
-            <div className="space-y-1 text-[10px] border-t border-slate-800/80 pt-2">
+            <div className="space-y-1 text-caption-2 border-t border-slate-800/80 pt-2">
               <div className="flex items-start justify-between gap-2">
-                <span className="text-slate-500 shrink-0">Active Science</span>
+                <span className="text-slate-400 shrink-0">Active Science</span>
                 <span className="font-mono-tabular text-emerald-300 text-right">
                   {activeSnapshot.mission.activeInstruments.join(' · ')}
                 </span>
@@ -274,14 +276,14 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
 
             {/* Milestones */}
             <div className="border-t border-slate-800/80 pt-2 space-y-1">
-              <div className="text-[10px] font-medium text-slate-400">Mission Milestones</div>
-              <div className="space-y-0.5 font-mono-tabular text-[10px]">
+              <div className="text-caption-2 font-medium text-slate-400">Mission Milestones</div>
+              <div className="space-y-0.5 font-mono-tabular text-caption-2">
                 {activeSnapshot.mission.milestones.map((ms) => (
                   <div
                     key={ms.dateIso + ms.label}
                     className="flex items-center justify-between gap-2 text-slate-300"
                   >
-                    <span className="text-slate-500 shrink-0">{ms.dateIso}</span>
+                    <span className="text-slate-400 shrink-0">{ms.dateIso}</span>
                     <span className="truncate flex-1 text-slate-200">{ms.label}</span>
                     <span className="text-amber-300/90 shrink-0">{ms.distanceAU.toFixed(1)} AU</span>
                   </div>
@@ -303,14 +305,14 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
               }`}
             >
               <span>Show Heliopause Boundary (~122 AU)</span>
-              <span className="font-mono-tabular text-[10px]">
+              <span className="font-mono-tabular text-caption-2">
                 {showHeliopause ? 'Visible' : 'Off'}
               </span>
             </button>
           )}
 
           {/* Public Domain Provenance */}
-          <div className="flex items-start gap-1.5 pt-1.5 border-t border-slate-800/70 text-[10px] text-slate-500 leading-snug">
+          <div className="flex items-start gap-1.5 pt-1.5 border-t border-slate-800/70 text-caption-2 text-slate-400 leading-snug">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400/80 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{VOYAGER_PUBLIC_DOMAIN_ATTRIBUTION}</span>
           </div>

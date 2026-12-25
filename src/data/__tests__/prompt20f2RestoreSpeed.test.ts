@@ -341,6 +341,7 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
       hosts,
       visible: true,
       selectedId: null,
+      cameraDistanceEarthRadii: 80,
       simSpeedDaysPerSec: 5.0,
       dtSec: 1 / 60,
     });
@@ -349,8 +350,8 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
     const world0 = new THREE.Vector3();
     expect(overlay.getSpacecraftFrameState('hubble', host0, rel0, world0)).toBe(true);
 
-    // Next frame (1/60s later at 5 d/s): in raw orbit Hubble would jump >1.26 full laps;
-    // in calm mode its angular step is gentle (~(1/60)/24 * 2pi ≈ 0.00436 rad)
+    // Next frame (1/60s later at 5 d/s, far from Earth): in raw orbit Hubble would jump >1.26 full laps;
+    // in far-view calm mode its angular step is gentle (~(1/60)/24 * 2pi ≈ 0.00436 rad; closer than 40 R_E uses 60 s per 26f16)
     overlay.update({
       simDays: 100 + 5.0 / 60,
       elapsedSec: 1 / 60,
@@ -358,6 +359,7 @@ describe('Prompt 20f2: Restore speed stops blur, falls back to parent planet, an
       hosts,
       visible: true,
       selectedId: null,
+      cameraDistanceEarthRadii: 80,
       simSpeedDaysPerSec: 5.0,
       dtSec: 1 / 60,
     });

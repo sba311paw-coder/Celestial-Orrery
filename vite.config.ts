@@ -56,28 +56,17 @@ export default defineConfig(({ command }) => {
             '/index.html',
             '/offline.html',
             '/manifest.webmanifest',
-            '/favicon.ico',
             '/apple-touch-icon.png',
             '/icons/icon-192.png',
             '/icons/icon-512.png',
             '/icons/icon-512-maskable.png',
           ];
+          precacheUrls.sort();
           const indexPath = path.join(distDir, 'index.html');
           const indexHtml = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : '';
-          // Only precache the core entry JS/CSS referenced directly by dist/index.html.
-          // Optional lazy-loaded chunks are runtime-cached on first use by public/sw.js.
-          const coreAssetPattern = /(?:src|href)=["'](\/assets\/[^"']+\.(?:js|css))["']/gi;
-          const seenCoreAssets = new Set<string>(precacheUrls);
-          let assetMatch: RegExpExecArray | null = coreAssetPattern.exec(indexHtml);
-          while (assetMatch !== null) {
-            const url = assetMatch[1];
-            if (!seenCoreAssets.has(url)) {
-              seenCoreAssets.add(url);
-              precacheUrls.push(url);
-            }
-            assetMatch = coreAssetPattern.exec(indexHtml);
-          }
-          precacheUrls.sort();
+          // Hash index.html (which embeds every hashed /assets/* entry URL), offline.html,
+          // and the small shell list so CACHE_NAME changes on every deploy without
+          // precaching multi-MB bundles or the 734 KB favicon.ico.
           const hasher = crypto.createHash('sha256');
           if (indexHtml.length > 0) {
             hasher.update(indexHtml);
@@ -109,6 +98,11 @@ export default defineConfig(({ command }) => {
                 name: 'vendor-three',
                 test: /[\\/]node_modules[\\/]three[\\/]build[\\/]/,
                 priority: 20,
+              },
+              {
+                name: 'vendor-three-addons',
+                test: /[\\/]node_modules[\\/]three[\\/]examples[\\/]jsm[\\/](?:controls[\\/]OrbitControls|environments[\\/]RoomEnvironment|postprocessing[\\/])/,
+                priority: 18,
               },
               {
                 name: 'vendor-react',

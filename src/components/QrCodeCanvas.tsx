@@ -75,7 +75,7 @@ export const QrCodeCanvas: React.FC<QrCodeCanvasProps> = ({
         ) : error ? (
           <span className="text-[11px] text-slate-700 text-center px-2">{error}</span>
         ) : (
-          <span className="text-[11px] text-slate-600 font-mono-tabular">Generating QR…</span>
+          <span className="text-[11px] text-slate-400 font-mono-tabular">Generating QR…</span>
         )}
       </div>
 

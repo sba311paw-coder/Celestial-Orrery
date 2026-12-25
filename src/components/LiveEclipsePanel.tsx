@@ -1,9 +1,16 @@
 import React, { useMemo } from 'react';
 import { ArrowRight, Eclipse, ScrollText, Timer, X } from 'lucide-react';
-import { ActiveEclipseTelemetry, OrbitalEvent } from '../data/orbitalEvents';
+import {
+  ActiveEclipseTelemetry,
+  computeEclipseContactWindow,
+  hasRealEclipseDimensions,
+  OrbitalEvent,
+} from '../data/orbitalEvents';
+import { StarSystemData } from '../data/systems';
 import { useHudContainer } from './HudContainerContext';
 
 interface LiveEclipsePanelProps {
+  system?: StarSystemData;
   systemLabel: string;
   activeEclipses: ActiveEclipseTelemetry[];
   upcomingEvents: OrbitalEvent[];
@@ -21,6 +28,8 @@ function formatEclipsePhase(phase: ActiveEclipseTelemetry['phase']): string {
   switch (phase) {
     case 'total':
       return 'Total';
+    case 'annular':
+      return 'Annular';
     case 'partial':
       return 'Partial';
     case 'penumbral':
@@ -36,7 +45,17 @@ function formatCountdown(deltaDays: number): string {
   return `T-${Math.round(safe)}d`;
 }
 
+function formatRemaining(days: number): string {
+  const safe = Math.max(0, days);
+  const mins = Math.round(safe * 1440);
+  if (mins < 60) return `${Math.max(1, mins)}m left`;
+  const hrs = safe * 24;
+  if (hrs < 24) return `${hrs.toFixed(1)}h left`;
+  return `${safe.toFixed(1)}d left`;
+}
+
 export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
+  system,
   systemLabel,
   activeEclipses,
   upcomingEvents,
@@ -89,7 +108,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
             <h2 className="font-display text-xs font-semibold text-white truncate">
               Live Eclipse Data
             </h2>
-            <p className="text-[10px] text-slate-400 truncate">
+            <p className="text-caption-2 text-slate-400 truncate">
               {systemLabel} · {liveEclipses.length} active · {imminentEclipses.length} imminent
             </p>
           </div>
@@ -107,7 +126,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
       {/* Live & Imminent Eclipses */}
       <div className={`${inSheet ? '' : 'flex-1 min-h-0 overflow-y-auto orrery-scroll'} divide-y divide-slate-800/80`}>
         <div className="p-3 space-y-2">
-          <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="flex items-center justify-between text-caption-2 font-medium uppercase tracking-wider text-slate-400">
             <span>Active Now</span>
             <span className="font-mono-tabular text-amber-300">
               {liveEclipses.length + imminentEclipses.length}
@@ -124,6 +143,14 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
               {[...liveEclipses, ...imminentEclipses].map((eclipse) => {
                 const isSolar = eclipse.kind === 'solar-eclipse';
                 const isImminent = eclipse.status === 'imminent';
+                const totalD = Math.max(1e-5, eclipse.totalDurationDays);
+                const remD = Math.max(0, Math.min(totalD, eclipse.endSimDays - currentSimDays));
+                const startsInD = Math.max(0, eclipse.startSimDays - currentSimDays);
+                const statusText = isImminent
+                  ? startsInD > 0
+                    ? `Imminent · ${formatCountdown(startsInD)}`
+                    : 'Imminent'
+                  : `Live · ${formatRemaining(remD)}`;
                 return (
                   <button
                     key={`${eclipse.kind}:${eclipse.planetId}:${eclipse.moonId}`}
@@ -144,22 +171,22 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
                         >
                           {eclipse.label}
                         </span>
-                        <span className="text-slate-600" aria-hidden="true">
+                        <span className="text-slate-400" aria-hidden="true">
                           ·
                         </span>
-                        <span className="font-mono-tabular text-[10px] text-slate-300 shrink-0">
-                          {isImminent ? 'Imminent' : 'Live'}
+                        <span className="font-mono-tabular text-caption-2 text-slate-300 shrink-0">
+                          {statusText}
                         </span>
                       </div>
                       <div className="text-xs font-medium text-white truncate mt-0.5">
                         {eclipse.planetName} · {eclipse.moonName}
                       </div>
-                      <div className="font-mono-tabular text-[10px] text-slate-400 mt-0.5">
+                      <div className="font-mono-tabular text-caption-2 text-slate-400 mt-0.5">
                         {formatEclipsePhase(eclipse.phase)} · b={eclipse.impactParam.toFixed(2)}
                       </div>
                     </div>
                     <ArrowRight
-                      className="w-3.5 h-3.5 text-slate-500 group-hover:text-white transition-colors shrink-0"
+                      className="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition-colors shrink-0"
                       aria-hidden="true"
                     />
                   </button>
@@ -172,14 +199,42 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
         {/* Upcoming Predicted Eclipses */}
         {upcomingEclipses.length > 0 && (
           <div className="p-3 space-y-1.5 bg-[#070c17]/75">
-            <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
+            <div className="flex items-center justify-between text-caption-2 font-medium uppercase tracking-wider text-slate-400">
               <span>Upcoming Eclipses</span>
-              <span className="font-mono-tabular text-slate-500">{upcomingEclipses.length}</span>
+              <span className="font-mono-tabular text-slate-400">{upcomingEclipses.length}</span>
             </div>
             <div className="space-y-1">
               {upcomingEclipses.map((ev) => {
-                const deltaDays = ev.simDays - currentSimDays;
                 const isSolar = ev.category === 'solar-eclipse';
+                let countdownLabel = formatCountdown(ev.simDays - currentSimDays);
+                if (
+                  system &&
+                  ev.moonId &&
+                  (ev.category === 'solar-eclipse' || ev.category === 'lunar-eclipse')
+                ) {
+                  const planet = system.planets.find((p) => p.id === ev.primaryBodyId);
+                  const moon = planet?.moons?.find((m) => m.id === ev.moonId);
+                  if (planet && moon && hasRealEclipseDimensions(planet, moon)) {
+                    const win = computeEclipseContactWindow(
+                      planet,
+                      moon,
+                      system.starMassSolar,
+                      ev.simDays,
+                      ev.category
+                    );
+                    if (currentSimDays >= win.startSimDays && currentSimDays <= win.endSimDays) {
+                      const rem = Math.max(
+                        0,
+                        Math.min(win.totalDurationDays, win.endSimDays - currentSimDays)
+                      );
+                      countdownLabel = formatRemaining(rem);
+                    } else if (currentSimDays < win.startSimDays) {
+                      countdownLabel = formatCountdown(win.startSimDays - currentSimDays);
+                    } else {
+                      countdownLabel = 'Ended';
+                    }
+                  }
+                }
                 return (
                   <button
                     key={ev.id}
@@ -197,18 +252,18 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
                         >
                           {ev.label}
                         </span>
-                        <span className="text-slate-600" aria-hidden="true">
+                        <span className="text-slate-400" aria-hidden="true">
                           ·
                         </span>
                         <span className="text-slate-200 truncate">{ev.title}</span>
                       </div>
-                      <div className="font-mono-tabular text-[10px] text-slate-500">
+                      <div className="font-mono-tabular text-caption-2 text-slate-400">
                         {formatEpochDate(ev.simDays)}
                         {ev.detail ? ` · ${ev.detail}` : ''}
                       </div>
                     </div>
-                    <span className="font-mono-tabular text-[10px] text-cyan-300 shrink-0">
-                      {formatCountdown(deltaDays)}
+                    <span className="font-mono-tabular text-caption-2 text-cyan-300 shrink-0">
+                      {countdownLabel}
                     </span>
                   </button>
                 );
@@ -225,7 +280,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
           role="switch"
           aria-checked={eclipseAutoSlow}
           onClick={onToggleEclipseAutoSlow}
-          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-caption-2 font-medium transition-colors cursor-pointer ${
             eclipseAutoSlow
               ? 'border-amber-400/55 bg-amber-500/18 text-amber-100'
               : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
@@ -238,7 +293,7 @@ export const LiveEclipsePanel: React.FC<LiveEclipsePanelProps> = ({
         <button
           type="button"
           onClick={onOpenTransitLog}
-          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer"
         >
           <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
           <span>Full Event Log</span>

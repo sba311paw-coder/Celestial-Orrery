@@ -183,7 +183,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
             <h2 className="font-display text-sm font-semibold text-white truncate">
               Period Histogram
             </h2>
-            <span className="font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap">
+            <span className="font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap">
               · {entries.length} {entries.length === 1 ? 'body' : 'bodies'}
             </span>
           </div>
@@ -204,7 +204,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
               onClick={() => setScaleMode('log')}
               aria-pressed={scaleMode === 'log'}
               title="Logarithmic scale — equal vertical steps represent equal harmonic period ratios"
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`px-1.5 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer ${
                 scaleMode === 'log'
                   ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/50'
                   : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -217,7 +217,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
               onClick={() => setScaleMode('linear')}
               aria-pressed={scaleMode === 'linear'}
               title="Linear orbital period scale"
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`px-1.5 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer ${
                 scaleMode === 'linear'
                   ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
                   : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -235,7 +235,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
               }
               aria-pressed={effectiveScope === 'all-bodies'}
               title="Include planetary moons to inspect satellite Laplace harmonics (e.g. Io–Europa–Ganymede 1:2:4)"
-              className={`px-1.5 py-1 rounded-md text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-1.5 py-1 rounded-md text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                 effectiveScope === 'all-bodies'
                   ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
                   : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -318,7 +318,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                             y={3}
                             textAnchor="end"
                             fill="#94a3b8"
-                            fontSize={9}
+                            fontSize={11}
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                           >
                             {tickVal === 0 ? '0' : formatPeriodCompact(tickVal)}
@@ -346,7 +346,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                             textAnchor="start"
                             fill={line.cssHex}
                             fillOpacity={line.isReference ? 0.95 : 0.78}
-                            fontSize={8.5}
+                            fontSize={11}
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                           >
                             {line.label}
@@ -456,7 +456,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                                     ? '#94a3b8'
                                     : '#cbd5e1'
                               }
-                              fontSize={8.5}
+                              fontSize={11}
                               fontWeight={isFocused ? 600 : 400}
                             >
                               {entry.shortName}
@@ -467,7 +467,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                               y={innerHeight + 14}
                               textAnchor="middle"
                               fill={isFocused || isHovered ? '#f8fafc' : '#cbd5e1'}
-                              fontSize={9.5}
+                              fontSize={11}
                               fontWeight={isFocused ? 600 : 500}
                             >
                               {entry.shortName}
@@ -493,7 +493,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                             y={innerHeight + 29}
                             textAnchor="middle"
                             fill={isHarmonic ? entry.adjacentHarmonicColor ?? '#34d399' : '#64748b'}
-                            fontSize={8}
+                            fontSize={11}
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                             fontWeight={isHarmonic ? 600 : 400}
                           >
@@ -549,7 +549,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                             textAnchor="middle"
                             fill={link.cssHex}
                             fillOpacity={isDimmed ? 0.3 : 1}
-                            fontSize={8}
+                            fontSize={11}
                             fontWeight={600}
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                           >
@@ -593,7 +593,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                         {inspectedEntry.name}
                       </span>
                       {inspectedEntry.parentName && (
-                        <span className="text-[10px] text-slate-400 truncate">
+                        <span className="text-caption-2 text-slate-400 truncate">
                           ({inspectedEntry.parentName}
                           {inspectedEntry.isRetrograde ? ' · Retrograde' : ''})
                         </span>
@@ -613,14 +613,14 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
 
               {/* Detected Harmonic Ratios Ledger */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>Detected Harmonics (≤2.5% tolerance)</span>
-                  <span className="font-mono-tabular text-slate-500">
+                  <span className="font-mono-tabular text-slate-400">
                     Ref: {referenceEntry?.shortName ?? '—'}
                   </span>
                 </div>
                 {harmonicLinks.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-400">
                     No tight low-order mean-motion ratios detected in this view. Hover any bar to
                     compare harmonic reference multiples.
                   </p>
@@ -637,7 +637,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
                           onMouseLeave={() => setHoveredLinkId(null)}
                           onClick={() => outerEntry && handleSelectEntry(outerEntry)}
                           title={`${link.innerName} to ${link.outerName}: actual ratio ${link.actualRatio.toFixed(3)}× (${link.deviationPct.toFixed(2)}% from ${link.ratioLabel})`}
-                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono-tabular transition-colors cursor-pointer ${
+                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-caption-2 font-mono-tabular transition-colors cursor-pointer ${
                             isActive
                               ? 'bg-slate-800 border-slate-500 text-white'
                               : 'bg-slate-900/70 border-slate-800/90 text-slate-300 hover:border-slate-700 hover:text-white'

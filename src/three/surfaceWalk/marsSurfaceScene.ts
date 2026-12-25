@@ -17,6 +17,7 @@ import {
   SurfaceWalkTelemetry,
 } from '../../surface/surfaceTypes';
 import { isSurfaceWalkMovementCode } from '../../surface/surfaceWalkKeys';
+import { capTextureForDevice } from '../realSkySphere';
 
 const DEG_TO_RAD = Math.PI / 180;
 const EARTH_SUN_ANGULAR_DIAMETER_DEG = 0.533;
@@ -1009,7 +1010,9 @@ export function createMarsSurfaceExperience(
   let marsOrbitalTex: THREE.Texture;
   if (typeof document !== 'undefined') {
     const texLoader = new THREE.TextureLoader();
-    marsOrbitalTex = texLoader.load(site.globalMapUrl);
+    marsOrbitalTex = texLoader.load(site.globalMapUrl, (loaded) => {
+      capTextureForDevice(loaded);
+    });
   } else {
     marsOrbitalTex = new THREE.DataTexture(new Uint8Array([186, 102, 68, 255]), 1, 1);
     marsOrbitalTex.needsUpdate = true;

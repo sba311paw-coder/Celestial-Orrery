@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import {
   Activity,
@@ -11,8 +11,12 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { computeSpectralStarGlowPalette } from '../data/starGlow';
-import { TransitSnrOverlay } from './TransitSnrOverlay';
+import { LazyOverlayFallback } from './ui/LazyOverlayFallback';
 import { ModalFrame } from './ui/ModalFrame';
+
+const TransitSnrOverlay = lazy(() =>
+  import('./TransitSnrOverlay').then((m) => ({ default: m.TransitSnrOverlay }))
+);
 import { CelestialBodyData, StarSystemData } from '../data/systems';
 import {
   buildD3TransitLightCurveGeometry,
@@ -860,7 +864,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                       y={t.y + 3.5}
                       textAnchor="end"
                       fill="#94a3b8"
-                      fontSize={10}
+                      fontSize={11}
                       className="font-mono-tabular"
                     >
                       {t.label}
@@ -874,7 +878,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                   y={(tsChart.innerTop + tsChart.innerBottom) / 2}
                   textAnchor="middle"
                   fill="#64748b"
-                  fontSize={10}
+                  fontSize={11}
                   transform={`rotate(-90 14 ${(tsChart.innerTop + tsChart.innerBottom) / 2})`}
                 >
                   Relative Flux (F / F₀)
@@ -896,7 +900,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                       y={tsChart.innerBottom + 16}
                       textAnchor="middle"
                       fill="#94a3b8"
-                      fontSize={10}
+                      fontSize={11}
                       className="font-mono-tabular"
                     >
                       {t.label}
@@ -1075,7 +1079,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                         y={t.y + 3.5}
                         textAnchor="end"
                         fill="#94a3b8"
-                        fontSize={10}
+                        fontSize={11}
                         className="font-mono-tabular"
                       >
                         {t.label}
@@ -1106,7 +1110,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                         y={FOLDED_MARGIN.top - 5}
                         textAnchor="middle"
                         fill={c.label === 'Mid' ? '#38bdf8' : '#94a3b8'}
-                        fontSize={9.5}
+                        fontSize={11}
                         className="font-mono-tabular"
                       >
                         {c.label}
@@ -1160,7 +1164,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                       y={FOLDED_HEIGHT - FOLDED_MARGIN.bottom + 17}
                       textAnchor="middle"
                       fill="#94a3b8"
-                      fontSize={10}
+                      fontSize={11}
                       className="font-mono-tabular"
                     >
                       {t.label}
@@ -1312,7 +1316,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                             className={`p-1 rounded transition-colors cursor-pointer ${
                               isVisible
                                 ? 'text-cyan-300 hover:bg-slate-800'
-                                : 'text-slate-600 hover:text-slate-400'
+                                : 'text-slate-400 hover:text-slate-400'
                             }`}
                           >
                             {isVisible ? (
@@ -1331,7 +1335,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                             />
                             <span className={!isVisible ? 'opacity-50' : ''}>{st.planet.name}</span>
                             {st.isTransiting && (
-                              <span className="font-mono-tabular text-[10px] text-cyan-300">
+                              <span className="font-mono-tabular text-caption-2 text-cyan-300">
                                 · In Transit
                               </span>
                             )}
@@ -1366,7 +1370,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
                                   <span className={`font-semibold ${pVis.textClass}`}>
                                     {pProb.score}/100
                                   </span>
-                                  <span className="text-[10px] text-slate-400">
+                                  <span className="text-caption-2 text-slate-400">
                                     {formatProbabilityPct(pProb.geometricProbPct)}
                                   </span>
                                 </div>
@@ -1430,19 +1434,21 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
       </ModalFrame>
 
       {/* Signal-to-Noise Ratio (SNR) & Detectability Calculator Overlay */}
-      {selectedPlanet && (
-        <TransitSnrOverlay
-          isOpen={snrOverlayOpen}
-          system={system}
-          selectedPlanet={selectedPlanet}
-          instrument={instrument}
-          onChangeInstrument={setInstrument}
-          onSelectPlanet={(planetId) => {
-            setSelectedPlanetId(planetId);
-            setHoverFoldedHours(null);
-          }}
-          onClose={() => setSnrOverlayOpen(false)}
-        />
+      {snrOverlayOpen && selectedPlanet && (
+        <Suspense fallback={<LazyOverlayFallback label="Loading SNR calculator…" />}>
+          <TransitSnrOverlay
+            isOpen={snrOverlayOpen}
+            system={system}
+            selectedPlanet={selectedPlanet}
+            instrument={instrument}
+            onChangeInstrument={setInstrument}
+            onSelectPlanet={(planetId) => {
+              setSelectedPlanetId(planetId);
+              setHoverFoldedHours(null);
+            }}
+            onClose={() => setSnrOverlayOpen(false)}
+          />
+        </Suspense>
       )}
     </>
   );

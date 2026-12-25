@@ -104,7 +104,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
             <div className="text-[11px] font-semibold text-slate-100 group-hover:text-white truncate">
               Spectral &amp; Luminosity
             </div>
-            <div className="text-[10px] text-slate-500 font-mono-tabular truncate">
+            <div className="text-caption-2 text-slate-400 font-mono-tabular truncate">
               {originSystemName} · {dataset.nodes.length} stars
             </div>
           </div>
@@ -125,7 +125,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
               type="button"
               aria-pressed={mode === 'hr'}
               onClick={() => setMode('hr')}
-              className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer ${
                 mode === 'hr'
                   ? 'bg-indigo-500/25 text-indigo-100 border border-indigo-400/50'
                   : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -137,7 +137,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
               type="button"
               aria-pressed={mode === 'pack'}
               onClick={() => setMode('pack')}
-              className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer ${
                 mode === 'pack'
                   ? 'bg-indigo-500/25 text-indigo-100 border border-indigo-400/50'
                   : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -187,7 +187,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                           y={CHART_HEIGHT - 8}
                           textAnchor="middle"
                           fill={hasStars ? SPECTRAL_CLASS_META[key].colorHex : '#475569'}
-                          fontSize={10}
+                          fontSize={11}
                           fontWeight={hasStars ? 600 : 400}
                           className="font-mono-tabular"
                         >
@@ -218,7 +218,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                         y={tick.y + 3}
                         textAnchor="end"
                         fill={Math.abs(tick.value - 1) < 1e-6 ? '#7dd3fc' : '#64748b'}
-                        fontSize={8.5}
+                        fontSize={11}
                         className="font-mono-tabular"
                       >
                         {tick.label}
@@ -231,7 +231,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                     x={6}
                     y={10}
                     fill="#64748b"
-                    fontSize={8}
+                    fontSize={11}
                     className="font-mono-tabular"
                   >
                     L/L☉
@@ -241,7 +241,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                     y={10}
                     textAnchor="end"
                     fill="#475569"
-                    fontSize={7.5}
+                    fontSize={11}
                     className="font-mono-tabular"
                   >
                     Hot → Cool
@@ -306,7 +306,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                             y={-b.r - 5}
                             textAnchor="middle"
                             fill="#7dd3fc"
-                            fontSize={7.5}
+                            fontSize={11}
                             fontWeight={600}
                             className="font-mono-tabular pointer-events-none"
                           >
@@ -340,7 +340,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                           textAnchor="middle"
                           fill={cluster.colorHex}
                           fillOpacity={0.85}
-                          fontSize={8.5}
+                          fontSize={11}
                           fontWeight={600}
                           className="font-mono-tabular pointer-events-none"
                         >
@@ -405,7 +405,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                             y={3}
                             textAnchor="middle"
                             fill="#040711"
-                            fontSize={7.5}
+                            fontSize={11}
                             fontWeight={700}
                             className="font-mono-tabular pointer-events-none"
                           >
@@ -422,7 +422,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
 
           {/* Live Inspected Bubble Readout */}
           {inspectedNode && (
-            <div className="rounded-md border border-slate-800/85 bg-[#0a0f1c] px-2.5 py-1.5 text-[10px] font-mono-tabular">
+            <div className="rounded-md border border-slate-800/85 bg-[#0a0f1c] px-2.5 py-1.5 text-caption-2 font-mono-tabular">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
@@ -433,7 +433,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                     {inspectedNode.star.name}
                   </span>
                   {inspectedNode.isCurrentOrigin && (
-                    <span className="text-[9px] text-sky-300 font-semibold uppercase tracking-wide shrink-0">
+                    <span className="text-caption-2 text-sky-300 font-semibold uppercase tracking-wide shrink-0">
                       Origin
                     </span>
                   )}
@@ -473,11 +473,11 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                   type="button"
                   onClick={() => handleClassClick(bucket.spectralClass)}
                   title={`${bucket.meta.label} (${bucket.meta.tempHint}): ${bucket.count} star${bucket.count === 1 ? '' : 's'}${bucket.count > 0 ? `, ΣL = ${formatSolarLuminosity(bucket.totalLuminositySolar)}` : ''}`}
-                  className={`flex flex-col items-center py-1 rounded border text-[10px] font-mono-tabular transition-colors cursor-pointer ${
+                  className={`flex flex-col items-center py-1 rounded border text-caption-2 font-mono-tabular transition-colors cursor-pointer ${
                     isGroupActive
                       ? 'border-indigo-400/60 bg-indigo-500/20 text-white'
                       : isEmpty
-                        ? 'border-slate-800/50 bg-[#050811] text-slate-600 hover:text-slate-400'
+                        ? 'border-slate-800/50 bg-[#050811] text-slate-400 hover:text-slate-400'
                         : 'border-slate-800/80 bg-[#0a0f1c] text-slate-300 hover:border-slate-700'
                   }`}
                 >
@@ -487,7 +487,7 @@ export const StarClusterBubbleChart: React.FC<StarClusterBubbleChartProps> = ({
                   >
                     {bucket.spectralClass}
                   </span>
-                  <span className="text-[9px] leading-tight mt-0.5">{bucket.count}</span>
+                  <span className="text-caption-2 leading-tight mt-0.5">{bucket.count}</span>
                 </button>
               );
             })}

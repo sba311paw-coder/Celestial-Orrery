@@ -182,13 +182,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   {telemetry?.coordinatesLabel ?? '0.674°N, 23.473°E'}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
                 {isDescending && showLightOverride && (
                   <button
                     type="button"
                     aria-pressed={Boolean(telemetry?.apollo11LightActive)}
                     onClick={blurAndCall(onToggleApollo11Light)}
-                    className={`hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    className={`hud-touch-target inline-flex items-center gap-1 px-2 py-1 sm:gap-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       telemetry?.apollo11LightActive
                         ? 'border-amber-300/80 bg-amber-500/25 text-amber-100'
                         : isNightMode
@@ -204,7 +204,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   <button
                     type="button"
                     onClick={blurAndCall(onSkipToSurface)}
-                    className="hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-xs font-semibold text-amber-100 transition-colors cursor-pointer"
+                    className="hud-touch-target inline-flex items-center gap-1 px-2 py-1 sm:gap-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-xs font-semibold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <FastForward className="w-3.5 h-3.5 text-amber-300" />
                     <span>Skip to surface</span>
@@ -213,7 +213,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 <button
                   type="button"
                   onClick={blurAndCall(onBackToOrbit)}
-                  className="hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-400/55 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-semibold text-sky-100 transition-colors cursor-pointer"
+                  className="hud-touch-target inline-flex items-center gap-1 px-2 py-1 sm:gap-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-sky-400/55 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-semibold text-sky-100 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>Back to orbit</span>
                 </button>
@@ -221,7 +221,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   type="button"
                   aria-expanded={moreOpen}
                   onClick={() => setMoreOpen((v) => !v)}
-                  className="surface-compact-only hud-touch-target items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:border-slate-500 text-xs font-medium text-slate-200 cursor-pointer"
+                  className="surface-compact-only hud-touch-target items-center gap-1 px-2 py-1 sm:py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:border-slate-500 text-xs font-medium text-slate-200 cursor-pointer whitespace-nowrap"
                 >
                   <span>More</span>
                   {moreOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -255,7 +255,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   {formatSpeedLabel(telemetry?.verticalSpeedMs ?? 0)}
                 </span>
                 {isDescending && (
-                  <span className="ml-1.5 text-[10px] text-slate-400">(time sped up)</span>
+                  <span className="ml-1.5 text-caption-2 text-slate-400">(time sped up)</span>
                 )}
               </div>
               <div className="col-span-2 sm:col-span-1 flex items-center gap-2">
@@ -295,7 +295,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   ({telemetry?.coordinatesLabel ?? '0.674°N, 23.473°E'})
                 </span>
               </span>
-              <span className="text-slate-600">·</span>
+              <span className="text-slate-400">·</span>
               <span className="text-slate-200">
                 {isAtmospheric ? `${hardwareLabel}:` : 'Lander:'}{' '}
                 <span className="text-white font-semibold">
@@ -306,17 +306,17 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 data-expanded={moreOpen ? 'true' : 'false'}
                 className="surface-compact-extra contents"
               >
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="text-amber-200">
                   {telemetry?.landingDateLabel ?? (telemetry?.apollo11LightActive ? '20 July 1969' : 'Live sky')}
                 </span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="text-slate-200">
                   Walked <span className="text-white font-semibold">{(telemetry?.distanceWalkedM ?? 0).toFixed(1)} m</span>
                 </span>
                 {showSunElevation ? (
                   <>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="text-slate-200">
                       Sun{' '}
                       <span className="text-white font-semibold">
@@ -330,13 +330,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   </>
                 ) : (
                   <>
-                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">·</span>
                     <span className="text-amber-200/85">Overcast · no Sun visible</span>
                   </>
                 )}
                 {showEarthPhase && (
                   <>
-                    <span className="hidden md:inline text-slate-600">·</span>
+                    <span className="hidden md:inline text-slate-400">·</span>
                     <span className="hidden md:inline text-sky-200">
                       Earth {Math.round((telemetry?.earthLitFraction ?? 0.5) * 100)}% lit
                     </span>
@@ -345,13 +345,13 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
               {showLightOverride && (
                 <button
                   type="button"
                   aria-pressed={Boolean(telemetry?.apollo11LightActive)}
                   onClick={blurAndCall(onToggleApollo11Light)}
-                  className={`hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  className={`hud-touch-target inline-flex items-center gap-1 px-2 py-1 sm:gap-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     telemetry?.apollo11LightActive
                       ? 'border-amber-300/80 bg-amber-500/25 text-amber-100'
                       : isNightMode
@@ -368,7 +368,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                   type="button"
                   aria-pressed={Boolean(telemetry?.starsVisible)}
                   onClick={blurAndCall(onToggleStars)}
-                  className={`hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  className={`hud-touch-target inline-flex items-center gap-1 px-2 py-1 sm:gap-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     telemetry?.starsVisible
                       ? 'border-amber-300/70 bg-amber-500/20 text-amber-100'
                       : 'border-slate-700 bg-slate-900/90 hover:border-slate-500 text-slate-200'
@@ -381,7 +381,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
               <button
                 type="button"
                 onClick={blurAndCall(onBackToOrbit)}
-                className="hud-touch-target inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-400/60 bg-sky-500/18 hover:bg-sky-500/28 text-xs font-semibold text-sky-100 transition-colors cursor-pointer"
+                className="hud-touch-target inline-flex items-center gap-1 px-2 py-1 sm:gap-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-sky-400/60 bg-sky-500/18 hover:bg-sky-500/28 text-xs font-semibold text-sky-100 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span>Back to orbit</span>
               </button>
@@ -389,7 +389,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 type="button"
                 aria-expanded={moreOpen}
                 onClick={() => setMoreOpen((v) => !v)}
-                className="surface-compact-only hud-touch-target items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:border-slate-500 text-xs font-medium text-slate-200 cursor-pointer"
+                className="surface-compact-only hud-touch-target items-center gap-1 px-2 py-1 sm:py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:border-slate-500 text-xs font-medium text-slate-200 cursor-pointer whitespace-nowrap"
               >
                 <span>More</span>
                 {moreOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -422,7 +422,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
       <div className="flex flex-col gap-2">
         {phase === 'surface' && (
           <div className="flex items-end justify-between gap-4">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <div
                 ref={stickRef}
                 role="application"
@@ -450,7 +450,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                     resetStick();
                   }
                 }}
-                className="pointer-events-auto surface-thumbstick relative w-24 h-24 rounded-full border border-slate-500/70 bg-[#070d1b]/80 touch-none items-center justify-center shadow-lg"
+                className="pointer-events-auto surface-thumbstick relative w-24 h-24 shrink-0 rounded-full border border-slate-500/70 bg-[#070d1b]/80 touch-none items-center justify-center shadow-lg"
               >
                 <div
                   className="w-9 h-9 rounded-full border border-sky-300/80 bg-sky-400/35 pointer-events-none"
@@ -460,16 +460,16 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 />
               </div>
 
-              <div className="hud-fine-pointer-only hud-hint-flex items-center gap-2 rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
-                <span>WASD / Up-Down walk</span>
-                <span className="text-slate-600">·</span>
-                <span>Q E / Left-Right turn</span>
-                <span className="text-slate-600">·</span>
-                <span>Drag / R-F look</span>
-                <span className="text-slate-600">·</span>
-                <span>Space bounce</span>
-                <span className="text-slate-600">·</span>
-                <span>Esc orbit</span>
+              <div className="hud-fine-pointer-only hud-hint-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 max-w-full rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
+                <span className="whitespace-nowrap">WASD / Up-Down walk</span>
+                <span className="text-slate-400">·</span>
+                <span className="whitespace-nowrap">Q E / Left-Right turn</span>
+                <span className="text-slate-400">·</span>
+                <span className="whitespace-nowrap">Drag / R-F look</span>
+                <span className="text-slate-400">·</span>
+                <span className="whitespace-nowrap">Space bounce</span>
+                <span className="text-slate-400">·</span>
+                <span className="whitespace-nowrap">Esc orbit</span>
               </div>
             </div>
 
@@ -477,7 +477,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
               type="button"
               onClick={blurAndCall(onBounce)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto hud-touch-target inline-flex items-center gap-1.5 px-4 py-2.5 sm:px-3.5 sm:py-2 rounded-xl border border-amber-400/70 bg-[#070d1b]/92 hover:bg-amber-500/25 active:scale-95 text-xs sm:text-sm font-semibold text-amber-100 shadow-xl transition cursor-pointer"
+              className="pointer-events-auto shrink-0 hud-touch-target inline-flex items-center gap-1.5 px-4 py-2.5 sm:px-3.5 sm:py-2 rounded-xl border border-amber-400/70 bg-[#070d1b]/92 hover:bg-amber-500/25 active:scale-95 text-xs sm:text-sm font-semibold text-amber-100 shadow-xl transition cursor-pointer"
             >
               <ArrowUp className="w-4 h-4 text-amber-300" />
               <span>Bounce</span>
@@ -490,7 +490,7 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
           data-expanded={moreOpen ? 'true' : 'false'}
           className="surface-compact-extra flex justify-center"
         >
-          <p className="pointer-events-auto rounded-lg border border-slate-800/80 bg-[#050811]/90 px-3 py-1 text-[10px] sm:text-[11px] text-slate-300 text-center leading-snug">
+          <p className="pointer-events-auto rounded-lg border border-slate-800/80 bg-[#050811]/90 px-3 py-1 text-caption-2 sm:text-[11px] text-slate-300 text-center leading-snug">
             {isNightMode ? (
               <span className="text-sky-200 mr-1.5">
                 Lunar night here: lit by Earthshine — press Apollo 11 light for morning sun.

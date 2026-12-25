@@ -9,8 +9,9 @@ import {
   Filter,
   Pause,
   Play,
-  ScrollText, X } from 'lucide-react';
-import { isAppPhone } from '../native/appPhone';
+  ScrollText,
+  X,
+} from 'lucide-react';
 import {
   ActiveEclipseTelemetry,
   OrbitalEvent,
@@ -23,6 +24,9 @@ import {
 } from '../data/transitOrbitAlerts';
 import type { ActiveResonanceNotification } from '../data/resonanceNotifications';
 import type { ActiveLagrangeNotification } from '../data/lagrangeNotifications';
+import { fitPhoneNextEvent } from '../utils/fitPhoneNextEvent';
+
+export { fitPhoneNextEvent };
 
 interface OrbitalEventTickerProps {
   systemLabel: string;
@@ -56,10 +60,10 @@ interface OrbitalEventTickerProps {
   onAlertsPopoverOpenChange?: (open: boolean) => void;
   onFilterMenuOpenChange?: (open: boolean) => void;
   tickerMeasureRef?: React.RefObject<HTMLElement | null>;
-  /** iPhone app only: simulation play/pause and the event list opened from Tools. */
-  onTogglePlay?: () => void;
-  eventList?: 'all' | 'transits-eclipses' | null;
-  onCloseEventList?: () => void;
+  isPhone?: boolean;
+  phoneEventsOpen?: boolean;
+  onClosePhoneEvents?: () => void;
+  onPhoneNextEventChange?: (text: string | null) => void;
 }
 
 type TickerFilter = 'all' | 'transits-eclipses';
@@ -76,10 +80,21 @@ function formatCountdown(deltaDays: number): string {
   return `T-${Math.round(safe)}d`;
 }
 
+function formatPhoneCountdown(deltaDays: number): string {
+  const safe = Math.max(0, deltaDays);
+  if (safe < 0.02) return 'now';
+  const totalMinutes = safe * 24 * 60;
+  if (totalMinutes < 60) return `in ${Math.max(1, Math.round(totalMinutes))} m`;
+  if (safe < 1) return `in ${Math.max(1, Math.round(safe * 24))} h`;
+  return `in ${Math.max(1, Math.round(safe))} d`;
+}
+
 function formatEclipsePhaseLabel(phase: ActiveEclipseTelemetry['phase']): string {
   switch (phase) {
     case 'total':
       return 'Total';
+    case 'annular':
+      return 'Annular';
     case 'partial':
       return 'Partial';
     case 'penumbral':
@@ -148,13 +163,11 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   onAlertsPopoverOpenChange,
   onFilterMenuOpenChange,
   tickerMeasureRef,
-  onTogglePlay,
-  eventList = null,
-  onCloseEventList,
+  isPhone = false,
+  phoneEventsOpen = false,
+  onClosePhoneEvents,
+  onPhoneNextEventChange,
 }) => {
-  // The iPhone app keeps only Pause and Alerts here; the rest is opened from Tools.
-  const appPhone = isAppPhone();
-  const listedFilter = appPhone ? eventList : null;
   const displayedAlertCount = activeAlertCount ?? activeTransitAlertCount;
   const combinedRecentCount =
     recentTransitAlerts.length +
@@ -167,6 +180,29 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   const [filterMenuOpen, setFilterMenuOpen] = useState<boolean>(false);
   const alertsContainerRef = useRef<HTMLDivElement | null>(null);
   const filterContainerRef = useRef<HTMLDivElement | null>(null);
+  const phoneTrackRef = useRef<HTMLDivElement | null>(null);
+  const [phoneMaxChars, setPhoneMaxChars] = useState<number>(28);
+
+  useEffect(() => {
+    const el = phoneTrackRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const measure = () => {
+      const widthPx = el.clientWidth;
+      if (widthPx > 0) {
+        // Reserve ~16px horizontal padding; ~6.2px average glyph width at 11px font-medium
+        const nextChars = Math.max(12, Math.floor((widthPx - 16) / 6.2));
+        setPhoneMaxChars((prev) => (prev === nextChars ? prev : nextChars));
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     onAlertsPopoverOpenChange?.(alertsPopoverOpen);
@@ -185,7 +221,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
   useEffect(() => {
     if (!alertsPopoverOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (alertsContainerRef.current && !alertsContainerRef.current.contains(e.target as Node)) {
         setAlertsPopoverOpen(false);
       }
@@ -193,17 +229,17 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setAlertsPopoverOpen(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [alertsPopoverOpen]);
 
   useEffect(() => {
     if (!filterMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (filterContainerRef.current && !filterContainerRef.current.contains(e.target as Node)) {
         setFilterMenuOpen(false);
       }
@@ -211,10 +247,10 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setFilterMenuOpen(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [filterMenuOpen]);
@@ -402,6 +438,55 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
   const primaryEclipse = latchedEclipseState.primary;
   const displayedEvents = filter === 'transits-eclipses' ? transitEclipseEvents : events;
 
+  const phoneNextEvent = useMemo(() => {
+    if (displayedEvents.length === 0) return null;
+    const sorted = [...displayedEvents].sort((a, b) => {
+      const da = a.simDays - displaySimDays;
+      const db = b.simDays - displaySimDays;
+      const aUpcoming = da >= -0.02 ? 0 : 1;
+      const bUpcoming = db >= -0.02 ? 0 : 1;
+      if (aUpcoming !== bUpcoming) return aUpcoming - bUpcoming;
+      return Math.abs(da) - Math.abs(db);
+    });
+    const next = sorted[0];
+    if (!next) return null;
+    const deltaDays = next.simDays - displaySimDays;
+    const timing = formatPhoneCountdown(deltaDays);
+    const labelText = next.title || next.label;
+    const kindText = next.label && !labelText.toLowerCase().includes(next.label.toLowerCase())
+      ? ` ${next.label.toLowerCase()}`
+      : '';
+    const fullLine = `Next: ${labelText}${kindText} ${timing}`.replace(/\s+/g, ' ').trim();
+    const shortText = fitPhoneNextEvent(
+      { title: next.title, label: next.label, countdown: timing },
+      phoneMaxChars
+    );
+    const dateLabel = formatEpochDate(next.simDays);
+    const fullText = [
+      fullLine,
+      next.detail ? `(${next.detail})` : '',
+      dateLabel ? `on ${dateLabel}` : '',
+      '— Tap to open all alerts',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return { event: next, shortText, fullText, isLive: Math.abs(deltaDays) < 0.02 };
+  }, [displayedEvents, displaySimDays, formatEpochDate, phoneMaxChars]);
+
+  useEffect(() => {
+    if (!isPhone || !onPhoneNextEventChange) return;
+    onPhoneNextEventChange(phoneNextEvent?.shortText ?? null);
+  }, [isPhone, phoneNextEvent?.shortText, onPhoneNextEventChange]);
+
+  useEffect(() => {
+    if (!isPhone || !phoneEventsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClosePhoneEvents?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPhone, phoneEventsOpen, onClosePhoneEvents]);
+
   // Dynamic relaxed scroll duration (~38-45 px/s) regardless of how many events are queued
   const tickerDurationSec = Math.max(85, Math.round(displayedEvents.length * 8.5));
 
@@ -425,12 +510,12 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         className="flex items-center gap-2 px-3.5 h-9 border-r border-slate-800/75 text-xs whitespace-nowrap shrink-0 hover:bg-slate-800/55 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cyan-400 transition-colors cursor-pointer"
       >
         <span className={`font-medium ${getCategoryColorClass(ev.category)}`}>{ev.label}</span>
-        <span className="text-slate-600" aria-hidden="true">
+        <span className="text-slate-400" aria-hidden="true">
           ·
         </span>
         <span className="font-medium text-slate-100">{ev.title}</span>
         {ev.detail && (
-          <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300">
+          <span className="font-mono-tabular text-caption-2 px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800 text-slate-300">
             {ev.detail}
           </span>
         )}
@@ -446,7 +531,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           {isCurrentlyLive ? 'Live' : formatCountdown(deltaDays)}
         </span>
         {dateLabel && (
-          <span className="font-mono-tabular text-[11px] text-slate-500">
+          <span className="font-mono-tabular text-[11px] text-slate-400">
             {dateLabel}
           </span>
         )}
@@ -454,50 +539,320 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     );
   };
 
+  if (isPhone) {
+    if (!phoneEventsOpen) return null;
+    return (
+      <div
+        role="dialog"
+        aria-label="Events"
+        data-testid="phone-events-panel"
+        data-label-keepout="true"
+        style={{
+          bottom: 'calc(var(--hud-bottom, 54px) + 6px)',
+          right: 'max(12px, env(safe-area-inset-right, 0px))',
+          left: 'max(12px, env(safe-area-inset-left, 0px))',
+          maxHeight: 'calc(100dvh - var(--hud-top, 44px) - var(--hud-bottom, 54px) - 16px)',
+        }}
+        className="pointer-events-auto hud-sheet-backing glass-panel fixed z-50 mx-auto max-w-md flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
+      >
+        <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 bg-[#070b14]/98">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bell className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+            <h2 className="font-display text-sm font-semibold text-white">Events</h2>
+            {displayedAlertCount > 0 && (
+              <span className="font-mono-tabular text-[11px] font-medium text-amber-300">
+                · {displayedAlertCount}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onClosePhoneEvents?.()}
+            aria-label="Close Events panel"
+            className="hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll divide-y divide-slate-800/80">
+          {/* Next upcoming event */}
+          <div className="px-3.5 py-2.5">
+            <div className="text-[11px] font-medium text-slate-400 mb-1">Next event</div>
+            {phoneNextEvent ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onJumpToEvent(phoneNextEvent.event);
+                  onClosePhoneEvents?.();
+                }}
+                className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-slate-700/80 bg-slate-900/70 text-left text-xs text-slate-100 hover:border-cyan-400/60 transition-colors cursor-pointer"
+              >
+                <span className="leading-snug min-w-0 flex-1">{phoneNextEvent.shortText}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+              </button>
+            ) : (
+              <div className="text-xs text-slate-400">
+                {filter === 'transits-eclipses' ? 'No upcoming eclipses' : 'No upcoming events'}
+              </div>
+            )}
+          </div>
+
+          {/* Filter, Log, Fast Forward */}
+          <div className="px-3.5 py-2.5 space-y-2">
+            <div role="group" aria-label="Filter orbital events" className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFilter('all')}
+                aria-pressed={filter === 'all'}
+                className={`hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  filter === 'all'
+                    ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                    : 'border-slate-700/80 bg-[#070b14] text-slate-300 hover:text-white'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>All ({events.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter('transits-eclipses')}
+                aria-pressed={filter === 'transits-eclipses'}
+                className={`hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  filter === 'transits-eclipses'
+                    ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100'
+                    : 'border-slate-700/80 bg-[#070b14] text-slate-300 hover:text-white'
+                }`}
+              >
+                <span>Eclipses ({transitEclipseEvents.length})</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {onOpenTransitLog && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenTransitLog();
+                    onClosePhoneEvents?.();
+                  }}
+                  className="hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-medium text-cyan-100 transition-colors cursor-pointer"
+                >
+                  <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Log{observedTransitCount > 0 ? ` · ${observedTransitCount}` : ''}</span>
+                </button>
+              )}
+              {onToggleFastForwardPanel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleFastForwardPanel();
+                    onClosePhoneEvents?.();
+                  }}
+                  aria-pressed={fastForwardOpen || fastForwardActive}
+                  className={`hud-touch-target min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    fastForwardOpen || fastForwardActive
+                      ? 'border-cyan-400/70 bg-cyan-500/24 text-cyan-100'
+                      : 'border-indigo-400/45 bg-indigo-500/14 hover:bg-indigo-500/25 text-indigo-100'
+                  }`}
+                >
+                  <FastForward className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Alerts controls & recent feed */}
+          {transitAlertSettings && onUpdateTransitAlertSettings && (
+            <div className="px-3.5 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-white">Alerts</div>
+                  <div className="text-[11px] text-slate-400">{systemLabel} · Live &amp; approaching</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={transitAlertSettings.enabled}
+                  onClick={() =>
+                    onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
+                  }
+                  className={`hud-touch-target min-h-[44px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    transitAlertSettings.enabled
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                  }`}
+                >
+                  {transitAlertSettings.enabled ? 'On' : 'Muted'}
+                </button>
+              </div>
+
+              {(
+                [
+                  { key: 'includeApproaching', label: 'Approaching Warnings' },
+                  { key: 'includeSecondaryEclipses', label: 'Secondary Eclipses' },
+                ] as const
+              ).map((row) => {
+                const checked = transitAlertSettings[row.key];
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    role="switch"
+                    aria-checked={checked}
+                    onClick={() => onUpdateTransitAlertSettings({ [row.key]: !checked })}
+                    className={`hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer ${
+                      checked
+                        ? 'border-slate-700/90 bg-slate-900/75 text-slate-100'
+                        : 'border-slate-800/80 bg-[#070b14] text-slate-400'
+                    }`}
+                  >
+                    <span>{row.label}</span>
+                    <span className="font-mono-tabular text-[11px] font-semibold">
+                      {checked ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {onToggleShowAlertPopups && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showAlertPopups}
+                  data-testid="toggle-show-alert-popups"
+                  onClick={() => onToggleShowAlertPopups(!showAlertPopups)}
+                  className={`hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border text-xs text-left transition-colors cursor-pointer ${
+                    showAlertPopups
+                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-100'
+                      : 'border-slate-800/80 bg-[#070b14] text-slate-300'
+                  }`}
+                >
+                  <span>Show alert pop-ups</span>
+                  <span className="font-mono-tabular text-[11px] font-semibold">
+                    {showAlertPopups ? 'On' : 'Off'}
+                  </span>
+                </button>
+              )}
+
+              {combinedRecentCount === 0 ? (
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  Monitoring orbits for transits, eclipses, resonances, and Lagrange crossings.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  {recentTransitAlerts.slice(0, 4).map((alert) => (
+                    <button
+                      key={alert.toastId}
+                      type="button"
+                      onClick={() => {
+                        onSelectTransitAlert?.(alert);
+                        onClosePhoneEvents?.();
+                      }}
+                      className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left text-xs text-slate-200 cursor-pointer"
+                    >
+                      <span className="truncate">
+                        <span style={{ color: alert.accentHex }} className="font-semibold">
+                          {alert.badgeLabel}
+                        </span>{' '}
+                        · {alert.title}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {formatTransitAlertTiming(alert)}
+                      </span>
+                    </button>
+                  ))}
+                  {recentResonanceAlerts.slice(0, 4).map((res) => (
+                    <button
+                      key={res.toastId}
+                      type="button"
+                      onClick={() => {
+                        onSelectResonanceAlert?.(res);
+                        onClosePhoneEvents?.();
+                      }}
+                      className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left text-xs text-slate-200 cursor-pointer"
+                    >
+                      <span className="truncate">
+                        <span style={{ color: res.accentHex }} className="font-semibold">
+                          {res.ratioLabel}
+                        </span>{' '}
+                        · {res.bodies.map((b) => b.shortName).join(' · ')}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {res.phase === 'exact' ? 'Exact' : 'Approach'}
+                      </span>
+                    </button>
+                  ))}
+                  {recentLagrangeAlerts.slice(0, 4).map((lag) => (
+                    <button
+                      key={lag.toastId}
+                      type="button"
+                      onClick={() => {
+                        onSelectLagrangeAlert?.(lag);
+                        onClosePhoneEvents?.();
+                      }}
+                      className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2 px-2.5 rounded-lg border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left text-xs text-slate-200 cursor-pointer"
+                    >
+                      <span className="truncate">
+                        <span style={{ color: lag.accentHex }} className="font-semibold">
+                          {lag.pointId}
+                        </span>{' '}
+                        · {lag.entityName}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {lag.phase === 'captured' ? 'Captured' : 'Crossing'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {onJumpToNextTransit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onJumpToNextTransit();
+                    onClosePhoneEvents?.();
+                  }}
+                  className="hud-touch-target min-h-[44px] w-full flex items-center justify-center gap-1.5 px-3 rounded-lg border border-cyan-500/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-medium text-cyan-100 cursor-pointer"
+                >
+                  <span>Jump to Next Transit</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <aside
       ref={tickerMeasureRef}
       aria-label="Upcoming orbital events timeline"
       style={{
         paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-        paddingLeft: 'env(safe-area-inset-left, 0px)',
-        paddingRight: 'env(safe-area-inset-right, 0px)',
+        paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
       }}
       className="pointer-events-auto fixed bottom-0 left-0 right-0 z-40 min-h-9 max-w-full overflow-x-clip flex items-center border-t border-slate-800/90 bg-[#070b14]/96 text-slate-200 select-none hud-mount-ticker hud-shimmer-panel"
     >
       {/* Left Label Anchor & Transit/Eclipse Geometry Filter */}
-      <div
-        className={
-          appPhone
-            ? 'flex items-center justify-center gap-3 px-3 min-h-11 bg-[#0a0f1c] flex-1 min-w-0'
-            : 'flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full'
-        }
-      >
-        {appPhone && onTogglePlay && (
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-            className="hud-touch-target inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-slate-700 bg-[#060a14] text-xs font-medium text-slate-100 cursor-pointer"
-          >
-            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{isPlaying ? 'Pause' : 'Play'}</span>
-          </button>
-        )}
-        {!appPhone && (
-          <>
+      <div className="relative z-10 flex items-center gap-1 sm:gap-2 px-1.5 sm:px-4 min-h-9 border-r border-slate-800/90 bg-[#0a0f1c] shrink-0 max-w-full">
         <span className="hidden sm:inline hud-short-hide text-[11px] font-medium text-slate-300 whitespace-nowrap">
           Upcoming Events
         </span>
-        <span className="hidden sm:inline hud-short-hide text-slate-600" aria-hidden="true">
+        <span className="hidden sm:inline hud-short-hide text-slate-400" aria-hidden="true">
           ·
         </span>
         <span className="hidden sm:inline hud-short-hide text-[11px] text-cyan-300 font-medium whitespace-nowrap">
           {systemLabel}
         </span>
 
-        {/* Compact Phone Filter Button & Menu (< 640 px) */}
-        <div ref={filterContainerRef} className="relative sm:hidden shrink-0">
+        {/* Compact Phone Filter Button & Menu (phone viewport: short side < 500 px) */}
+        <div ref={filterContainerRef} className="relative sm:hidden shrink-0 phone:block!">
           <button
             type="button"
             onClick={() => {
@@ -582,17 +937,17 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           )}
         </div>
 
-        {/* Tablet & Desktop Filter Pill Group (>= 640 px) */}
+        {/* Tablet & Desktop Filter Pill Group (>= 640 px & >= 500 px tall) */}
         <div
           role="group"
           aria-label="Filter orbital events"
-          className="hidden sm:flex items-center gap-0.5 sm:ml-1 p-0.5 rounded-md border border-slate-800 bg-[#060a14]"
+          className="hidden sm:flex items-center gap-0.5 sm:ml-1 p-0.5 rounded-md border border-slate-800 bg-[#060a14] phone:hidden!"
         >
           <button
             type="button"
             onClick={() => setFilter('all')}
             aria-pressed={filter === 'all'}
-            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
               filter === 'all'
                 ? 'bg-slate-800 text-slate-100'
                 : 'text-slate-400 hover:text-slate-200'
@@ -604,7 +959,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             type="button"
             onClick={() => setFilter('transits-eclipses')}
             aria-pressed={filter === 'transits-eclipses'}
-            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`hud-touch-target px-1.5 py-0.5 rounded-md text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
               filter === 'transits-eclipses'
                 ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
                 : 'text-slate-400 border border-transparent hover:text-slate-200'
@@ -615,38 +970,35 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </button>
         </div>
 
-          </>
-        )}
-
-        {!appPhone && onToggleFastForwardPanel && (
+        {onToggleFastForwardPanel && (
           <button
             type="button"
             onClick={onToggleFastForwardPanel}
             aria-pressed={fastForwardOpen || fastForwardActive}
             aria-label={fastForwardActive ? 'Warping to orbital event' : 'Fast forward orbital events'}
             title="Fast forward smoothly to the next transit, eclipse, conjunction, opposition, or periapsis"
-            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               fastForwardOpen || fastForwardActive
                 ? 'border-cyan-400/70 bg-cyan-500/24 text-cyan-100'
                 : 'border-indigo-400/45 bg-indigo-500/14 hover:bg-indigo-500/25 text-indigo-100'
             }`}
           >
             <FastForward className="w-3 h-3 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
+            <span className="hidden sm:inline phone:hidden!">{fastForwardActive ? 'Warping' : 'Fast Forward'}</span>
           </button>
         )}
 
-        {!appPhone && onOpenTransitLog && (
+        {onOpenTransitLog && (
           <button
             type="button"
             onClick={onOpenTransitLog}
             title="Open full Transit & Eclipse Event Log (predicted ephemerides, live detections & CSV/PDF export)"
-            className="hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[11px] sm:text-[10px] font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border border-cyan-500/40 bg-cyan-500/12 hover:bg-cyan-500/22 text-[11px] sm:text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ScrollText className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>Log</span>
             {observedTransitCount > 0 && (
-              <span className="font-mono-tabular text-[11px] sm:text-[9.5px] text-emerald-300">
+              <span className="font-mono-tabular text-[11px] sm:text-caption-2 phone:text-[11px]! text-emerald-300">
                 · {observedTransitCount}
               </span>
             )}
@@ -666,26 +1018,24 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               title={
                 transitAlertSettings.enabled
                   ? 'Transit Orbit Alerts active — click to configure approaching and live transit alerts'
-                  : 'Transit Orbit Alerts muted — click to enable'
+                  : 'Alerts are off, tap to turn on'
               }
-              className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hud-touch-target inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border text-[11px] sm:text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 transitAlertSettings.enabled
                   ? displayedAlertCount > 0 || alertsPopoverOpen
-                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
-                    : 'border-amber-500/40 bg-amber-500/12 hover:bg-amber-500/22 text-amber-200'
-                  : displayedAlertCount > 0
-                    ? 'border-amber-500/50 bg-amber-500/12 text-amber-200'
-                    : 'border-slate-700/80 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                    ? 'border-amber-400/85 bg-amber-950/95 text-amber-100 hover:bg-amber-900/90'
+                    : 'border-amber-400/70 bg-amber-950/95 text-amber-100 hover:bg-amber-900/85'
+                  : 'border-slate-400/90 bg-slate-900/95 text-slate-100 hover:bg-slate-800 hover:text-white'
               }`}
             >
               {transitAlertSettings.enabled ? (
                 <Bell className="w-3 h-3 shrink-0" aria-hidden="true" />
               ) : (
-                <BellOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <BellOff className="w-3 h-3 shrink-0 text-slate-200" aria-hidden="true" />
               )}
-              <span>Alerts</span>
-              {displayedAlertCount > 0 && (
-                <span className="font-mono-tabular text-[11px] sm:text-[9.5px] text-amber-300">
+              <span>{transitAlertSettings.enabled ? 'Alerts' : 'Alerts off'}</span>
+              {transitAlertSettings.enabled && displayedAlertCount > 0 && (
+                <span className="font-mono-tabular text-[11px] sm:text-caption-2 phone:text-[11px]! text-amber-300">
                   · {displayedAlertCount}
                 </span>
               )}
@@ -702,25 +1052,36 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                     <div className="text-xs font-semibold text-white truncate">
                       Transit Orbit Alerts
                     </div>
-                    <div className="text-[10px] text-slate-400 truncate">
+                    <div className="text-caption-2 text-slate-400 truncate">
                       {systemLabel} · Live &amp; approaching occultations
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={transitAlertSettings.enabled}
-                    onClick={() =>
-                      onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
-                    }
-                    className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
-                      transitAlertSettings.enabled
-                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {transitAlertSettings.enabled ? 'On' : 'Muted'}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={transitAlertSettings.enabled}
+                      onClick={() =>
+                        onUpdateTransitAlertSettings({ enabled: !transitAlertSettings.enabled })
+                      }
+                      className={`px-2 py-0.5 rounded-md border text-caption-2 font-semibold transition-colors cursor-pointer shrink-0 ${
+                        transitAlertSettings.enabled
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {transitAlertSettings.enabled ? 'On' : 'Muted'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAlertsPopoverOpen(false)}
+                      aria-label="Close alerts"
+                      title="Close alerts"
+                      className="hud-touch-target inline-flex items-center justify-center p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="p-2.5 space-y-1.5">
@@ -754,7 +1115,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                       >
                         <div className="min-w-0">
                           <div className="text-[11px] font-medium leading-tight">{row.label}</div>
-                          <div className="text-[10px] text-slate-400 leading-snug">{row.desc}</div>
+                          <div className="text-caption-2 text-slate-400 leading-snug">{row.desc}</div>
                         </div>
                         <span
                           aria-hidden="true"
@@ -790,14 +1151,14 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                         <div className="text-[11px] font-medium leading-tight">
                           Show alert pop-ups
                         </div>
-                        <div className="text-[10px] text-slate-400 leading-snug">
+                        <div className="text-caption-2 text-slate-400 leading-snug">
                           {showAlertPopups
                             ? 'On · Pop-ups show for new alerts'
                             : 'Off · Focused body only (quiet)'}
                         </div>
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1.5 shrink-0 text-[10px] font-semibold ${
+                        className={`inline-flex items-center gap-1.5 shrink-0 text-caption-2 font-semibold ${
                           showAlertPopups ? 'text-amber-200' : 'text-slate-400'
                         }`}
                       >
@@ -823,9 +1184,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
 
                 {/* Recent Alerts Feed */}
                 <div className="px-3 py-2 border-t border-slate-800/80 bg-[#080d19] space-y-1.5">
-                  <div className="text-[10px] font-medium text-slate-400">Recent Alerts</div>
+                  <div className="text-caption-2 font-medium text-slate-400">Recent Alerts</div>
                   {combinedRecentCount === 0 ? (
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-caption-2 text-slate-400">
                       Monitoring orbits for transits, eclipses, resonances, and Lagrange crossings.
                     </p>
                   ) : (
@@ -840,13 +1201,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                           }}
                           className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
                         >
-                          <span className="text-[10px] text-slate-200 truncate">
+                          <span className="text-caption-2 text-slate-200 truncate">
                             <span style={{ color: alert.accentHex }} className="font-semibold">
                               {alert.badgeLabel}
                             </span>{' '}
                             · {alert.title}
                           </span>
-                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                             {formatTransitAlertTiming(alert)}
                           </span>
                         </button>
@@ -861,13 +1222,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                           }}
                           className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
                         >
-                          <span className="text-[10px] text-slate-200 truncate">
+                          <span className="text-caption-2 text-slate-200 truncate">
                             <span style={{ color: res.accentHex }} className="font-semibold">
                               {res.ratioLabel}
                             </span>{' '}
                             · {res.bodies.map((b) => b.shortName).join(' · ')}
                           </span>
-                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                             {res.phase === 'exact' ? 'Exact' : 'Approach'}
                           </span>
                         </button>
@@ -882,13 +1243,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
                           }}
                           className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded border border-slate-800/90 bg-[#070b14] hover:border-cyan-500/45 text-left transition-colors cursor-pointer"
                         >
-                          <span className="text-[10px] text-slate-200 truncate">
+                          <span className="text-caption-2 text-slate-200 truncate">
                             <span style={{ color: lag.accentHex }} className="font-semibold">
                               {lag.pointId}
                             </span>{' '}
                             · {lag.entityName}
                           </span>
-                          <span className="font-mono-tabular text-[9.5px] text-slate-400 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-400 shrink-0">
                             {lag.phase === 'captured' ? 'Captured' : 'Crossing'}
                           </span>
                         </button>
@@ -917,22 +1278,20 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </div>
         )}
 
-        {!appPhone && (
         <button
           type="button"
           onClick={() => setTickerPaused((p) => !p)}
           aria-pressed={tickerPaused}
-          aria-label={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll'}
-          title={tickerPaused ? 'Resume events ticker scroll' : 'Pause events ticker scroll to read'}
-          className={`hud-touch-target p-1.5 sm:p-1 rounded-md border transition-colors cursor-pointer shrink-0 ${
+          aria-label={tickerPaused ? 'Play events' : 'Pause events'}
+          title={tickerPaused ? 'Play events ticker' : 'Pause events ticker'}
+          className={`hud-touch-target phone:hidden! inline-flex items-center justify-center min-h-[28px] min-w-[28px] p-1.5 sm:p-1 rounded-md border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
             tickerPaused
-              ? 'border-cyan-400/50 bg-cyan-500/18 text-cyan-200'
-              : 'border-slate-800 bg-[#060a14] text-slate-400 hover:text-slate-200'
+              ? 'border-cyan-300/80 bg-cyan-500/32 text-cyan-50 hover:bg-cyan-500/40'
+              : 'border-cyan-400/55 bg-cyan-500/18 text-cyan-200 hover:bg-cyan-500/26 hover:text-cyan-100'
           }`}
         >
-          {tickerPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+          {tickerPaused ? <Play className="w-3.5 h-3.5" aria-hidden="true" /> : <Pause className="w-3.5 h-3.5" aria-hidden="true" />}
         </button>
-        )}
       </div>
 
       {/* Live Telemetry Eclipse Detector Alert (shown when Live Eclipse tool is enabled) */}
@@ -964,7 +1323,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               }`}
             />
             <span
-              className={`font-mono-tabular text-[10px] font-semibold uppercase tracking-wider px-1 py-0.5 rounded border ${
+              className={`font-mono-tabular text-caption-2 font-semibold uppercase tracking-wider px-1 py-0.5 rounded border ${
                 primaryEclipse.kind === 'solar-eclipse'
                   ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
                   : 'bg-rose-500/20 border-rose-400/45 text-rose-200'
@@ -979,18 +1338,18 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             >
               {primaryEclipse.label}
             </span>
-            <span className="text-slate-500" aria-hidden="true">
+            <span className="text-slate-400" aria-hidden="true">
               ·
             </span>
             <span className="font-medium text-slate-100 truncate">
               {primaryEclipse.shortPlanetName} · {primaryEclipse.moonName}
             </span>
-            <span className="hidden md:inline font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-slate-950/75 border border-slate-800 text-slate-200">
+            <span className="hidden md:inline font-mono-tabular text-caption-2 px-1.5 py-0.5 rounded bg-slate-950/75 border border-slate-800 text-slate-200">
               {formatEclipsePhaseLabel(primaryEclipse.phase)} · b=
               {primaryEclipse.impactParam.toFixed(2)}
             </span>
             {latchedEclipseState.extraCount > 0 && (
-              <span className="font-mono-tabular text-[10px] px-1 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-slate-200">
+              <span className="font-mono-tabular text-caption-2 px-1 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-slate-200">
                 +{latchedEclipseState.extraCount}
               </span>
             )}
@@ -998,66 +1357,65 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         )}
       </div>
 
-      {listedFilter && (
+      {/* Continuous Timeline Ticker Track (relaxed speed; pauses on hover/focus/toggle) */}
+      <div className="orrery-ticker-wrap flex-1 min-w-0 h-full overflow-hidden motion-reduce:overflow-x-auto orrery-scroll">
+        {/* Phone single-line next event summary (portrait & landscape phones) — whole words + countdown, full text in aria-label & Alerts on tap */}
         <div
-          role="dialog"
-          aria-label="Upcoming events"
-          className="pointer-events-auto fixed inset-x-2 bottom-[calc(var(--hud-ticker-height,40px)+8px)] max-h-[50dvh] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c] text-slate-100 shadow-2xl z-50"
+          ref={phoneTrackRef}
+          className="flex sm:hidden items-center h-full min-w-0 w-full overflow-hidden phone:flex!"
         >
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800/90">
-            <span className="text-xs font-semibold">
-              Upcoming Events · {listedFilter === 'all' ? 'All' : 'Transits & Eclipses'}
-            </span>
+          {phoneNextEvent ? (
             <button
               type="button"
-              onClick={onCloseEventList}
-              aria-label="Close upcoming events"
-              className="hud-touch-target p-1 rounded-md text-slate-300 cursor-pointer"
+              onClick={() => {
+                setFilterMenuOpen(false);
+                if (transitAlertSettings && onUpdateTransitAlertSettings) {
+                  setAlertsPopoverOpen((prev) => !prev);
+                } else {
+                  onJumpToEvent(phoneNextEvent.event);
+                }
+              }}
+              aria-label={phoneNextEvent.fullText}
+              title={phoneNextEvent.fullText}
+              className="w-full h-full min-w-0 px-2 flex items-center text-left text-[11px] font-medium text-slate-100 hover:bg-slate-800/55 transition-colors cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-cyan-400"
             >
-              <X className="w-4 h-4" />
+              <span className="block min-w-0 whitespace-nowrap">{phoneNextEvent.shortText}</span>
             </button>
-          </div>
-          {/* Rows keep their one-line form and scroll sideways if long. */}
-          <div
-            className="overflow-auto orrery-scroll flex flex-col items-stretch [&_button]:h-auto [&_button]:min-h-9 [&_button]:flex-wrap [&_button]:whitespace-normal [&_button]:py-1.5 [&_button]:text-left"
-            onClick={(e) => {
-              if ((e.target as Element).closest('button')) onCloseEventList?.();
-            }}
-          >
-            {(listedFilter === 'all' ? events : transitEclipseEvents).map((ev) =>
-              renderEventItem(ev, 'list')
-            )}
-          </div>
+          ) : (
+            <span className="px-2 text-[11px] text-slate-400 truncate min-w-0 flex-1">
+              {filter === 'transits-eclipses'
+                ? 'No upcoming eclipses'
+                : 'No upcoming events'}
+            </span>
+          )}
         </div>
-      )}
 
-      {/* Continuous Timeline Ticker Track (relaxed speed; pauses on hover/focus/toggle) */}
-      {!appPhone && (
-      <div className="orrery-ticker-wrap flex-1 min-w-0 h-full overflow-hidden motion-reduce:overflow-x-auto orrery-scroll">
-        {displayedEvents.length === 0 ? (
-          <div className="flex items-center h-full px-4 text-xs text-slate-500 whitespace-nowrap">
-            {filter === 'transits-eclipses'
-              ? 'No solar transits or eclipses predicted in current lookahead window'
-              : 'No upcoming orbital alignments in lookahead window'}
-          </div>
-        ) : (
-          <div
-            className={`orrery-ticker-track h-full${tickerPaused ? ' orrery-ticker-paused' : ''}`}
-            style={{ animationDuration: `${tickerDurationSec}s` }}
-          >
-            <div className="flex items-center h-full shrink-0">
-              {displayedEvents.map((ev) => renderEventItem(ev, 'a'))}
+        {/* Tablet & Desktop Continuous Marquee Track (>= 640 px & >= 500 px tall) */}
+        <div className="hidden sm:block h-full overflow-hidden phone:hidden!">
+          {displayedEvents.length === 0 ? (
+            <div className="flex items-center h-full px-4 text-xs text-slate-400 whitespace-nowrap">
+              {filter === 'transits-eclipses'
+                ? 'No solar transits or eclipses predicted in current lookahead window'
+                : 'No upcoming orbital alignments in lookahead window'}
             </div>
+          ) : (
             <div
-              aria-hidden="true"
-              className="flex items-center h-full shrink-0 motion-reduce:hidden"
+              className={`orrery-ticker-track h-full${tickerPaused ? ' orrery-ticker-paused' : ''}`}
+              style={{ animationDuration: `${tickerDurationSec}s` }}
             >
-              {displayedEvents.map((ev) => renderEventItem(ev, 'b'))}
+              <div className="flex items-center h-full shrink-0">
+                {displayedEvents.map((ev) => renderEventItem(ev, 'a'))}
+              </div>
+              <div
+                aria-hidden="true"
+                className="flex items-center h-full shrink-0 motion-reduce:hidden"
+              >
+                {displayedEvents.map((ev) => renderEventItem(ev, 'b'))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
-      )}
     </aside>
   );
 };

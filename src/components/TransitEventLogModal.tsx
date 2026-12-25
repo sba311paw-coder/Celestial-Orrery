@@ -306,13 +306,13 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
       <div className={isCompact ? 'px-3 py-2.5' : 'flex-1 min-h-0 overflow-y-auto orrery-scroll'}>
         {filteredEntries.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-14 px-6 text-center space-y-2">
-            <Eclipse className="w-7 h-7 text-slate-600" aria-hidden="true" />
+            <Eclipse className="w-7 h-7 text-slate-400" aria-hidden="true" />
             <p className="text-sm font-medium text-slate-300">
               {activeTab === 'observed'
                 ? 'No live eclipses captured yet in this system'
                 : 'No transit or eclipse events match this filter'}
             </p>
-            <p className="text-xs text-slate-500 max-w-md">
+            <p className="text-xs text-slate-400 max-w-md">
               {activeTab === 'observed'
                 ? 'Let the simulation play or jump to any predicted eclipse below — live detections are automatically recorded here with their minimum impact parameter.'
                 : 'Try switching to All events or selecting All Worlds.'}
@@ -341,13 +341,13 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {entry.source === 'observed' && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-emerald-500/45 bg-emerald-500/14 text-[10px] font-medium text-emerald-200">
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-emerald-500/45 bg-emerald-500/14 text-caption-2 font-medium text-emerald-200">
                           <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
                           Live
                         </span>
                       )}
                       <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-medium ${getCategoryBadgeClasses(
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded border text-caption-2 font-medium ${getCategoryBadgeClasses(
                           entry.category
                         )}`}
                       >
@@ -372,7 +372,7 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
           </div>
         ) : (
           <table className="w-full text-left border-collapse">
-            <thead className="sticky top-0 z-10 bg-[#070b14] border-b border-slate-800/90 text-[10px] uppercase tracking-wider text-slate-400">
+            <thead className="sticky top-0 z-10 bg-[#070b14] border-b border-slate-800/90 text-caption-2 uppercase tracking-wider text-slate-400">
               <tr>
                 <th className="py-2.5 pl-4 pr-2 font-medium">Source</th>
                 <th className="py-2.5 px-2 font-medium">Event</th>
@@ -395,12 +395,12 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
                   >
                     <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
                       {entry.source === 'observed' ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/45 bg-emerald-500/14 text-[10px] font-medium text-emerald-200">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/45 bg-emerald-500/14 text-caption-2 font-medium text-emerald-200">
                           <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
                           Observed
                         </span>
                       ) : (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-[10px] font-medium text-slate-300">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-caption-2 font-medium text-slate-300">
                           Predicted
                         </span>
                       )}
@@ -419,7 +419,7 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
                     </td>
                     <td className="py-2.5 px-2 font-mono-tabular whitespace-nowrap">
                       <div className="text-slate-200">{epochLabel}</div>
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-caption-2 text-slate-400">
                         {formatDeltaCountdown(deltaDays)}
                       </div>
                     </td>

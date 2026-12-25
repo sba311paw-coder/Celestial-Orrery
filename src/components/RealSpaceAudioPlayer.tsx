@@ -151,7 +151,7 @@ export const RealSpaceAudioPlayer: React.FC<RealSpaceAudioPlayerProps> = ({ reco
               <Radio className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
             )}
             <span
-              className={`text-[10px] font-semibold uppercase tracking-wider ${
+              className={`text-caption-2 font-semibold uppercase tracking-wider ${
                 isAcoustic ? 'text-emerald-300' : 'text-cyan-300'
               }`}
             >
@@ -199,9 +199,9 @@ export const RealSpaceAudioPlayer: React.FC<RealSpaceAudioPlayerProps> = ({ reco
               className="orrery-slider w-full disabled:opacity-50"
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-400">
+          <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400">
             <span>{formatAudioClock(currentTime)}</span>
-            <span className="text-slate-500">
+            <span className="text-slate-400">
               {duration > 0 ? formatAudioClock(duration) : isLoading ? 'Loading…' : 'Ready'}
             </span>
           </div>
@@ -266,7 +266,7 @@ export const RealSpaceAudioPlayer: React.FC<RealSpaceAudioPlayerProps> = ({ reco
       {/* Scientific Context & Official Mission Attribution */}
       <p className="text-[11px] text-slate-300 leading-relaxed">{recording.summary}</p>
 
-      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/70 text-[10px] text-slate-400">
+      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/70 text-caption-2 text-slate-400">
         <span className="truncate" title={`${recording.mission} · ${recording.instrument}`}>
           {recording.mission} · {recording.recordedDate}
         </span>

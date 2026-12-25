@@ -12,7 +12,20 @@ import {
   SscTextureKey,
 } from '../data/solarSystemScopeTextures';
 import { getMarsGeography } from './planetaryGeography';
-import { getMaxPlanetTextureWidth } from './realSkySphere';
+import {
+  capImageForDevice,
+  getMaxPlanetTextureWidth,
+  isLowMemoryOrMobileDevice,
+  releaseImageElement,
+} from './realSkySphere';
+import {
+  estimateTextureBundleMemoryBytes,
+  estimateTextureBytesFromTexture,
+  estimateTextureMemoryBytes,
+  PHONE_BASE_MOON_WIDTH,
+  PHONE_BASE_PLANET_WIDTH,
+  planPhoneTextureBudgetEvictions,
+} from './phoneTextureBudget';
 import { SERIAL_PHOTO_GAP_MS, pickNextPhotoLoad, resolveEarthBlueMarbleUrl } from '../native/appMemory';
 import { isNativeApp } from '../native/viewEvent';
 import { crumb } from '../native/crashBreadcrumbs';
@@ -223,8 +236,19 @@ function buildBlueMarbleTextureBundle(
   bCtx.putImageData(bumpImg, 0, 0);
   rCtx.putImageData(roughImg, 0, 0);
 
+  // Release temporary sample canvas buffer immediately after extracting bump/roughness maps.
+  sampleCanvas.width = 0;
+  sampleCanvas.height = 0;
+
+  // On phones/low-memory devices cap the 5400x2700 Blue Marble image to <= 2048px wide before GPU upload.
+  const cappedSource = capImageForDevice(img);
+  const map =
+    cappedSource !== img
+      ? configureAlbedoTexture(new THREE.CanvasTexture(cappedSource as HTMLCanvasElement), maxAnisotropy, true)
+      : configureAlbedoTexture(new THREE.Texture(img), maxAnisotropy, true);
+
   return {
-    map: configureAlbedoTexture(new THREE.Texture(img), maxAnisotropy, true),
+    map,
     bumpMap: configureAlbedoTexture(
       new THREE.CanvasTexture(bumpCanvas),
       maxAnisotropy,
@@ -321,12 +345,14 @@ function processEquirectangularPhotoToMaps(
   roughnessMap: THREE.CanvasTexture;
 } | null {
   const isEarth = bodyId === 'earth';
+  const isPhone = isLowMemoryOrMobileDevice();
   const maxWidth = getMaxPlanetTextureWidth();
   const naturalW = img.naturalWidth || img.width || 1024;
-  // Allow Earth to process at up to 2048px on desktop so close-up views near Hubble stay crisp
-  const w = isEarth
-    ? Math.max(512, Math.min(maxWidth, 2048))
-    : Math.max(512, Math.min(maxWidth, naturalW));
+  // Allow Earth to process at up to 2048px on desktop; keep native width (1440px) on phones
+  const w =
+    isEarth && !isPhone
+      ? Math.max(512, Math.min(maxWidth, 2048))
+      : Math.max(512, Math.min(maxWidth, naturalW));
   const h = Math.max(256, Math.round(w / 2));
   const colorCanvas = makeCanvas(w, h);
   const bumpCanvas = makeCanvas(w, h);
@@ -548,8 +574,15 @@ function synthesizeCalibratedAlbedoMaps(
     bodyId === 'titania' ||
     bodyId === 'triton';
 
-  const w = isMoon ? 512 : 1024;
-  const h = isMoon ? 256 : 512;
+  const isPhone = isLowMemoryOrMobileDevice();
+  const w = isMoon
+    ? isPhone
+      ? PHONE_BASE_MOON_WIDTH
+      : 512
+    : isPhone
+      ? PHONE_BASE_PLANET_WIDTH
+      : 1024;
+  const h = Math.round(w / 2);
 
   const colorCanvas = makeCanvas(w, h);
   const bumpCanvas = makeCanvas(w, h);
@@ -974,6 +1007,8 @@ function downscaleTextureToCap(
 
 export interface PlanetaryAlbedoTextureManagerOptions {
   deferPhotoDownloads?: boolean;
+  /** Enables single-focused-body eviction & 192 MB budget enforcement (defaults to `isLowMemoryOrMobileDevice()`). */
+  phoneBudgetMode?: boolean;
 }
 
 export class PlanetaryAlbedoTextureManager {
@@ -989,7 +1024,12 @@ export class PlanetaryAlbedoTextureManager {
   private serialActive: string | null = null;
   private serialQueue: Array<{ bodyId: string; start: () => void }> = [];
   private priorityBodyId: string | null = null;
+  private highResBodyIds = new Set<string>();
+  private bodyLastFocusedAt = new Map<string, number>();
+  private focusTick = 0;
+  private activeFocusedBodyId: string | null = null;
   private deferPhotoDownloads: boolean;
+  private phoneBudgetMode: boolean;
   private deferredPhotoQueue = new Map<
     string,
     { descriptor: PlanetaryAlbedoDescriptor; callbacks: Set<() => void> }
@@ -1010,6 +1050,7 @@ export class PlanetaryAlbedoTextureManager {
     const safeMax = Number.isFinite(maxAnisotropy) ? maxAnisotropy : 1;
     this.deviceAnisotropyCap8 = Math.max(1, Math.min(Math.floor(safeMax), 8));
     this.deferPhotoDownloads = Boolean(options?.deferPhotoDownloads);
+    this.phoneBudgetMode = options?.phoneBudgetMode ?? isLowMemoryOrMobileDevice();
   }
 
   public getDeviceAnisotropyCap8(): number {
@@ -1248,10 +1289,14 @@ export class PlanetaryAlbedoTextureManager {
       img.onload = () => {
         this.finishPhotoLoad(bodyId);
         this.loadingIds.delete(bodyId);
-        if (this.disposed) return;
+        if (this.disposed) {
+          releaseImageElement(img);
+          return;
+        }
 
         crumb('texture-load-start', { body: bodyId, source: 'photo', w: img.naturalWidth, h: img.naturalHeight });
         const processed = processEquirectangularPhotoToMaps(img, bodyId, this.maxAnisotropy);
+        releaseImageElement(img);
         if (!processed) return;
         crumbTexture(bodyId, 'photo', processed.map);
 
@@ -1275,11 +1320,13 @@ export class PlanetaryAlbedoTextureManager {
           });
         }
 
+        this.highResBodyIds.add(bodyId);
         this.version += 1;
         onPhotographicReady?.();
       };
 
       img.onerror = () => {
+        releaseImageElement(img);
         if (fallbackUrl && fallbackUrl !== url && !this.disposed) {
           attemptLoad(fallbackUrl, null);
           return;
@@ -1318,8 +1365,25 @@ export class PlanetaryAlbedoTextureManager {
     img.decoding = 'async';
 
     img.onload = () => {
-      if (this.disposed) return;
-      const tex = new THREE.Texture(img);
+      if (this.disposed) {
+        releaseImageElement(img);
+        return;
+      }
+      const source = capImageForDevice(img);
+      const tex =
+        source !== img
+          ? new THREE.CanvasTexture(source as HTMLCanvasElement)
+          : new THREE.Texture(img);
+      if (source !== img) {
+        releaseImageElement(img);
+      } else if (isLowMemoryOrMobileDevice()) {
+        const prevOnUpdate = tex.onUpdate;
+        tex.onUpdate = (t) => {
+          tex.onUpdate = prevOnUpdate;
+          if (typeof prevOnUpdate === 'function') prevOnUpdate(t);
+          releaseImageElement(img);
+        };
+      }
       tex.colorSpace = meta.isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.wrapS = key === 'saturnRing' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -1335,6 +1399,7 @@ export class PlanetaryAlbedoTextureManager {
     };
 
     img.onerror = () => {
+      releaseImageElement(img);
       // Missing local texture: leave unset so procedural fallback continues seamlessly.
     };
 
@@ -1376,13 +1441,17 @@ export class PlanetaryAlbedoTextureManager {
     img.decoding = 'async';
 
     img.onload = () => {
-      if (this.disposed) return;
+      if (this.disposed) {
+        releaseImageElement(img);
+        return;
+      }
       crumb('texture-load-start', { body: bodyId, source: 'ssc-2k', w: img.naturalWidth, h: img.naturalHeight });
       const processed = processEquirectangularPhotoToMaps(
         img,
         bodyId,
         this.deviceAnisotropyCap8
       );
+      releaseImageElement(img);
       if (!processed) return;
       crumbTexture(bodyId, 'ssc-2k', processed.map);
 
@@ -1442,11 +1511,13 @@ export class PlanetaryAlbedoTextureManager {
       }
 
       this.sscPlanetUpgradedIds.add(bodyId);
+      this.highResBodyIds.add(bodyId);
       this.version += 1;
       onReady?.();
     };
 
     img.onerror = () => {
+      releaseImageElement(img);
       // Optional local 2K file not present: keep the NASA map cleanly with zero retries.
     };
 
@@ -1455,11 +1526,164 @@ export class PlanetaryAlbedoTextureManager {
   }
 
   /**
+   * Loads a single body's photographic equirectangular map on demand (used when a user
+   * focuses/searches a body on phones while bulk deferred downloads stay paused).
+   */
+  public requestBodyPhoto(bodyId: string, onPhotographicReady?: () => void): boolean {
+    if (this.disposed) return false;
+    const descriptor = getPlanetaryAlbedoDescriptor(bodyId);
+    if (!descriptor?.assetUrl || typeof Image === 'undefined') return false;
+    const bundle = this.bundles.get(bodyId);
+    if (bundle?.isPhotographicLoaded && this.highResBodyIds.has(bodyId)) return false;
+    if (this.loadingIds.has(bodyId)) return false;
+    this.deferredPhotoQueue.delete(bodyId);
+    this.loadPhotographicAsset(bodyId, descriptor, onPhotographicReady);
+    return true;
+  }
+
+  /**
+   * Enforces the phone texture budget when the focused body changes:
+   * - Keeps at most ONE high-resolution body bundle (the active focused body).
+   * - Disposes and downgrades left-behind high-res bundles back to lightweight base maps.
+   * - Releases Earth-only 2K cloud/night maps when leaving Earth on phones.
+   * - Triggers loading only the newly focused body's photographic map (never all 19 bodies).
+   * No-op on desktop (`!phoneBudgetMode`).
+   */
+  public setFocusedBodyForBudget(
+    bodyId: string | null,
+    onPhotographicReady?: () => void,
+    extraTextureBytes = 0
+  ): string[] {
+    if (this.disposed) return [];
+    const prevFocused = this.activeFocusedBodyId;
+    this.activeFocusedBodyId = bodyId;
+    if (bodyId) {
+      this.focusTick += 1;
+      this.bodyLastFocusedAt.set(bodyId, this.focusTick);
+    }
+    if (!this.phoneBudgetMode) return [];
+
+    // Release Earth-only 2K clouds/night textures when navigating away from Earth on phones
+    if (prevFocused === 'earth' && bodyId !== 'earth') {
+      for (const auxKey of ['earthClouds', 'earthNight'] as const) {
+        const tex = this.sscAuxTextures.get(auxKey);
+        if (tex) {
+          tex.dispose();
+          this.sscAuxTextures.delete(auxKey);
+          this.version += 1;
+        }
+        this.sscAuxRequested.delete(auxKey);
+      }
+    }
+
+    const entries = Array.from(this.bundles.entries()).map(([id, bundle]) => {
+      const isMoon = bundle.descriptor.category === 'moon';
+      const baseW = isMoon ? PHONE_BASE_MOON_WIDTH : PHONE_BASE_PLANET_WIDTH;
+      const baseBytes = estimateTextureMemoryBytes(baseW, Math.round(baseW / 2), true) * 3;
+      return {
+        bodyId: id,
+        isHighRes: this.highResBodyIds.has(id),
+        bytes: estimateTextureBundleMemoryBytes(bundle),
+        lastFocusedAt: this.bodyLastFocusedAt.get(id) ?? 0,
+        baseBytes,
+      };
+    });
+
+    const auxBytes = this.getAuxTextureBytes();
+    const plan = planPhoneTextureBudgetEvictions({
+      entries,
+      focusedBodyId: bodyId,
+      extraTextureBytes: auxBytes + Math.max(0, extraTextureBytes),
+    });
+
+    const evicted: string[] = [];
+    for (const evictId of plan.evictHighResIds) {
+      const bundle = this.bundles.get(evictId);
+      if (!bundle) continue;
+      const backup = this.fullResBackups.get(evictId);
+      if (backup) {
+        if (bundle.map !== backup.map) backup.map.dispose();
+        if (bundle.bumpMap !== backup.bumpMap) backup.bumpMap.dispose();
+        if (bundle.roughnessMap !== backup.roughnessMap) backup.roughnessMap.dispose();
+        this.fullResBackups.delete(evictId);
+      }
+      bundle.map.dispose();
+      bundle.bumpMap.dispose();
+      bundle.roughnessMap.dispose();
+
+      const synth = synthesizeCalibratedAlbedoMaps(evictId, this.maxAnisotropy);
+      bundle.map = synth.map;
+      bundle.bumpMap = synth.bumpMap;
+      bundle.roughnessMap = synth.roughnessMap;
+      bundle.isPhotographicLoaded = false;
+
+      this.highResBodyIds.delete(evictId);
+      this.sscPlanetUpgradedIds.delete(evictId);
+      this.sscPlanetUpgradeAttempted.delete(evictId);
+      evicted.push(evictId);
+    }
+
+    if (evicted.length > 0) {
+      this.version += 1;
+    }
+
+    if (bodyId) {
+      this.requestBodyPhoto(bodyId, onPhotographicReady);
+    }
+
+    return evicted;
+  }
+
+  private getAuxTextureBytes(): number {
+    let bytes = 0;
+    for (const tex of this.sscAuxTextures.values()) {
+      bytes += estimateTextureBytesFromTexture(tex);
+    }
+    return bytes;
+  }
+
+  public getEstimatedTextureMemory(): {
+    textureCount: number;
+    bytes: number;
+    mb: number;
+    highResBodyIds: string[];
+  } {
+    let textureCount = 0;
+    let bytes = 0;
+    for (const bundle of this.bundles.values()) {
+      textureCount += 3;
+      bytes += estimateTextureBundleMemoryBytes(bundle);
+    }
+    for (const backup of this.fullResBackups.values()) {
+      textureCount += 3;
+      bytes += estimateTextureBundleMemoryBytes(backup);
+    }
+    for (const tex of this.sscAuxTextures.values()) {
+      textureCount += 1;
+      bytes += estimateTextureBytesFromTexture(tex);
+    }
+    return {
+      textureCount,
+      bytes,
+      mb: Math.round((bytes / (1024 * 1024)) * 10) / 10,
+      highResBodyIds: Array.from(this.highResBodyIds),
+    };
+  }
+
+  public getHighResBodyIds(): string[] {
+    return Array.from(this.highResBodyIds);
+  }
+
+  /**
    * Loads the full-resolution true-colour NASA Blue Marble map (5400x2700) strictly
    * on demand when the camera approaches Earth or a near-Earth spacecraft is selected.
+   * Never requested on phones/low-memory devices (decoding alone takes ~56 MB before downscaling).
    * Never requested on first load; falls back seamlessly to `earth.jpg` if absent.
    */
   public requestEarthBlueMarbleMap(onReady?: () => void): boolean {
+    if (isLowMemoryOrMobileDevice()) {
+      return false;
+    }
     if (this.disposed || this.earthBlueMarbleLoaded || this.earthBlueMarbleAttempted) {
       return false;
     }
@@ -1474,10 +1698,26 @@ export class PlanetaryAlbedoTextureManager {
     img.decoding = 'async';
 
     img.onload = () => {
-      if (this.disposed) return;
+      if (this.disposed) {
+        releaseImageElement(img);
+        return;
+      }
       crumb('texture-load-start', { body: 'earth', source: 'blue-marble', w: img.naturalWidth, h: img.naturalHeight });
       const processed = buildBlueMarbleTextureBundle(img, this.maxAnisotropy);
-      if (!processed) return;
+      if (!processed) {
+        releaseImageElement(img);
+        return;
+      }
+      if (processed.map.image !== img) {
+        releaseImageElement(img);
+      } else {
+        const prevOnUpdate = processed.map.onUpdate;
+        processed.map.onUpdate = (t) => {
+          processed.map.onUpdate = prevOnUpdate;
+          if (typeof prevOnUpdate === 'function') prevOnUpdate(t);
+          releaseImageElement(img);
+        };
+      }
       crumbTexture('earth', 'blue-marble', processed.map);
 
       const prev = this.bundles.get('earth');
@@ -1506,6 +1746,7 @@ export class PlanetaryAlbedoTextureManager {
     };
 
     img.onerror = () => {
+      releaseImageElement(img);
       // Optional 5400px Blue Marble file not present: keep earth.jpg silently with zero retries.
     };
 
@@ -1538,18 +1779,22 @@ export class PlanetaryAlbedoTextureManager {
   public releaseGpuExcept(keep: ReadonlySet<string>): number {
     crumb('map-release', { keep: [...keep].join(','), bodies: this.bundles.size });
     let released = 0;
+    // On phones a used <img> is emptied after its first upload (releaseImageElement). Such a map
+    // cannot be uploaded again, so its GPU copy stays.
+    const release = (texture: THREE.Texture): boolean => {
+      const source = texture.image as { getAttribute?: (name: string) => string | null } | undefined;
+      if (source?.getAttribute?.('src') === '') return false;
+      texture.dispose();
+      return true;
+    };
     for (const [bodyId, bundle] of this.bundles.entries()) {
       if (keep.has(bodyId)) continue;
-      bundle.map.dispose();
-      bundle.bumpMap.dispose();
-      bundle.roughnessMap.dispose();
-      released += 1;
+      const freed = [bundle.map, bundle.bumpMap, bundle.roughnessMap].map(release);
+      if (freed.some(Boolean)) released += 1;
     }
     for (const [bodyId, backup] of this.fullResBackups.entries()) {
       if (keep.has(bodyId)) continue;
-      backup.map.dispose();
-      backup.bumpMap.dispose();
-      backup.roughnessMap.dispose();
+      [backup.map, backup.bumpMap, backup.roughnessMap].forEach(release);
     }
     return released;
   }
@@ -1557,6 +1802,9 @@ export class PlanetaryAlbedoTextureManager {
   public dispose(): void {
     this.disposed = true;
     this.loadingIds.clear();
+    this.highResBodyIds.clear();
+    this.bodyLastFocusedAt.clear();
+    this.activeFocusedBodyId = null;
     this.deferredPhotoQueue.clear();
     this.sscAuxRequested.clear();
     this.sscPlanetUpgradeAttempted.clear();

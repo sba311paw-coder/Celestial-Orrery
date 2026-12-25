@@ -1,6 +1,30 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant phone {
+  @media (max-width: 639px), (max-height: 499px) {
+    @slot;
+  }
+}
+@custom-variant not-phone {
+  @media (min-width: 640px) and (min-height: 500px) {
+    @slot;
+  }
+}
+
+@theme {
+  /* Apple HIG text scale in rem so labels grow with iOS/iPadOS Dynamic Type */
+  --text-caption-2: 0.6875rem; /* 11px */
+  --text-caption-2--line-height: 1.35;
+  --text-caption: 0.75rem; /* 12px */
+  --text-caption--line-height: 1.33;
+  --text-footnote: 0.8125rem; /* 13px */
+  --text-footnote--line-height: 1.38;
+  --text-subhead: 0.9375rem; /* 15px */
+  --text-subhead--line-height: 1.35;
+  --text-body: 1.0625rem; /* 17px */
+  --text-body--line-height: 1.4;
+}
 
 @layer base {
   :root {
@@ -9,11 +33,47 @@
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     --hud-top: 128px;
     --hud-bottom: 68px;
+    --glass-alpha: 0.9;
+    --glass-blur: 14px;
+    --glass-text-alpha: 0.92;
+    --text-muted: #94a3b8;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root {
+      --glass-alpha: 0.98;
+      --glass-blur: 0px;
+      --glass-text-alpha: 0.98;
+    }
+  }
+
+  @media (max-width: 639px), (max-height: 499px) {
+    :root {
+      --glass-blur: 8px;
+    }
+    :root[data-glass-mode='clear'] {
+      --glass-blur: 6px;
+    }
+    :root[data-glass-mode='solid'] {
+      --glass-blur: 0px;
+    }
   }
 
   @media (min-width: 1420px) {
     :root {
       --hud-top: 94px;
+    }
+  }
+
+  html {
+    font-size: 16px;
+  }
+
+  /* Follow iPhone/iPad Text Size (Dynamic Type), clamped to 100%–135% (16–21.6px) via pre-paint script */
+  @supports (-webkit-touch-callout: none) {
+    html {
+      font: -apple-system-body;
+      font-family: var(--font-sans);
     }
   }
 
@@ -125,6 +185,28 @@ input[type='range'].orrery-slider::-moz-range-thumb {
 
 .orrery-nav-scroll-hidden::-webkit-scrollbar {
   display: none;
+}
+
+/* Always-visible thin horizontal scrollbar for dock rows on touch & desktop */
+.orrery-scroll-visible {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(94, 234, 212, 0.72) rgba(15, 23, 42, 0.48);
+  -webkit-overflow-scrolling: touch;
+}
+
+.orrery-scroll-visible::-webkit-scrollbar {
+  height: 4px;
+  display: block;
+}
+
+.orrery-scroll-visible::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.48);
+  border-radius: 9999px;
+}
+
+.orrery-scroll-visible::-webkit-scrollbar-thumb {
+  background: rgba(94, 234, 212, 0.72);
+  border-radius: 9999px;
 }
 
 /* Dark theme styling for Epoch date-picker input */
@@ -403,6 +485,9 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   --tc-tx: 0px;
   --tc-scale: 1;
   background-color: rgba(10, 15, 28, 0.97);
+  background-color: rgba(10, 15, 28, var(--glass-alpha, 0.9));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
   transform: translate3d(0, 0, 0) scale(1);
   box-shadow:
     0 24px 48px -12px rgba(2, 6, 23, 0.78),
@@ -418,6 +503,9 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   --tc-tx: -4px;
   --tc-scale: 0.99;
   background-color: rgba(10, 15, 28, 0.96);
+  background-color: rgba(10, 15, 28, var(--glass-alpha, 0.9));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
   transform: translate3d(-4px, 0, 0) scale(0.99);
   box-shadow:
     0 10px 24px -8px rgba(2, 6, 23, 0.55),
@@ -853,6 +941,35 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   animation: hud-popover-up-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes hud-sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hud-sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hud-sheet-enter {
+  will-change: opacity, transform;
+  animation: hud-sheet-slide-up 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hud-scrim-enter {
+  animation: hud-sheet-fade-in 180ms ease-out both;
+}
+
 .hud-modal-backdrop-enter {
   animation: hud-modal-backdrop-in 160ms ease-out both;
 }
@@ -1058,13 +1175,17 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
 
 /* Phone Bottom Sheet & Single-Panel Chip Swap Transitions (200 ms, compositor-only) */
 .hud-sheet-surface {
-  will-change: transform, opacity;
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hud-sheet-height-anim {
   transition:
-    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    height 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    top 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .hud-sheet-surface-dragging {
+  will-change: transform, opacity;
   transition: none !important;
 }
 
@@ -1100,11 +1221,49 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   }
 }
 
-/* Touch screens get >= 40 px tall tap targets in top & bottom bars */
+/* Touch screens get >= 44 x 44 pt tap targets and >= 8 px spacing (Apple HIG Accessibility) */
 @media (pointer: coarse) {
   .hud-touch-target,
-  #bottom-control-dock-panel button {
-    min-height: 40px;
+  #bottom-control-dock-panel button,
+  button[role='menuitem'],
+  a[role='menuitem'],
+  button[role='menuitemcheckbox'],
+  a[role='menuitemcheckbox'],
+  button[role='menuitemradio'],
+  a[role='menuitemradio'],
+  header button,
+  nav[aria-label='Star Systems'] button,
+  button[aria-label='Close camera spring physics panel'],
+  button[aria-label='Close lighting fine-tune panel'],
+  button[aria-label='Close Fast Travel menu'],
+  button[aria-label='Clear planet filter'],
+  button[aria-label='Close orbital path color picker'],
+  button[aria-label='Close orbit speed presets'],
+  button[aria-label='Clear search query'] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  button[aria-label='Close camera spring physics panel'],
+  button[aria-label='Close lighting fine-tune panel'],
+  button[aria-label='Close Fast Travel menu'],
+  button[aria-label='Clear planet filter'],
+  button[aria-label='Close orbital path color picker'],
+  button[aria-label='Close orbit speed presets'],
+  button[aria-label='Clear search query'] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  header .gap-1\.5,
+  nav[aria-label='Star Systems'] .gap-0\.5,
+  nav[aria-label='Star Systems'] .gap-1,
+  nav[aria-label='Star Systems'] .gap-1\.5,
+  #bottom-control-dock-panel .gap-0\.5,
+  #bottom-control-dock-panel .gap-1,
+  #bottom-control-dock-panel .gap-1\.5 {
+    gap: 0.5rem;
   }
 }
 
@@ -1183,12 +1342,29 @@ button.hud-touch-target:active {
   }
 }
 
-/* Phones held sideways (< 500 px tall): keep bottom dock in compact phone layout & surface thumbstick visible */
+/* Phones held sideways (< 500 px tall): keep the one-line bar always unclipped; cap/scroll only content below it */
 @media (max-height: 499px) {
   #bottom-control-dock-panel {
-    max-height: min(44dvh, calc(100dvh - var(--hud-top, 96px) - var(--hud-ticker-height, 36px) - 2.5rem)) !important;
-    overflow-y: auto !important;
-    padding: 0.5rem 0.625rem !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0.25rem 0.5rem !important;
+  }
+
+  #bottom-control-dock-scroll-area {
+    max-height: min(30dvh, calc(45dvh - var(--hud-top, 52px) - var(--hud-ticker-height, 36px))) !important;
+    overflow-y: scroll !important;
+    scrollbar-width: thin !important;
+    scrollbar-color: rgba(94, 234, 212, 0.78) rgba(15, 23, 42, 0.45) !important;
+  }
+
+  #bottom-control-dock-scroll-area::-webkit-scrollbar {
+    width: 5px !important;
+    height: 5px !important;
+  }
+
+  #bottom-control-dock-scroll-area::-webkit-scrollbar-thumb {
+    background: rgba(94, 234, 212, 0.78) !important;
+    border-radius: 9999px !important;
   }
 
   .hud-short-dock-strip {
@@ -1270,12 +1446,21 @@ button.hud-touch-target:active {
     opacity: 0 !important;
   }
 
+  .hud-sheet-enter {
+    animation: hud-sheet-fade-in 160ms ease-out both !important;
+  }
+
+  .hud-scrim-enter {
+    animation: hud-sheet-fade-in 120ms ease-out both !important;
+  }
+
   .zen-hud-layer,
   .zen-hud-visible,
   .zen-hud-hidden,
   .hud-presence-panel,
   .hud-presence-grid,
   .hud-sheet-surface,
+  .hud-sheet-height-anim,
   .hud-panel-chip,
   .hud-sheet-chip-row,
   .telemetry-card-shell,
@@ -1288,12 +1473,16 @@ button.hud-touch-target:active {
   .telemetry-share-drawer,
   .hud-modal-about-drawer,
   .hud-modal-about-chevron,
-  .hud-dock-spring,
   .hud-btn-interactive {
     transition-duration: 0ms !important;
     transition-delay: 0ms !important;
     transform: none !important;
     filter: none !important;
+  }
+
+  .hud-dock-spring {
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
   }
 
   .orrery-label-fade {
@@ -1302,9 +1491,145 @@ button.hud-touch-target:active {
   }
 }
 
+/* Shared Liquid Glass surfaces driven by --glass-alpha / --glass-blur / --glass-text-alpha */
+.glass-panel {
+  background-color: rgba(10, 15, 28, var(--glass-alpha, 0.9));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+}
+
+/* Open phone cards always keep a readable dark backing behind text across Clear, Tinted & Solid Glass modes */
+.hud-sheet-backing {
+  background-color: rgba(10, 15, 28, 0.96);
+}
+
+.glass-chip {
+  background-color: rgba(7, 11, 20, var(--glass-text-alpha, 0.92));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+}
+
+.glass-btn {
+  background-color: rgba(15, 23, 42, var(--glass-text-alpha, 0.92));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px));
+  backdrop-filter: blur(var(--glass-blur, 14px));
+}
+
+/* Floating glass-panel text readability scrim in Clear mode */
+:root[data-glass-mode='clear'] .glass-panel-text {
+  background-color: rgba(7, 11, 20, var(--glass-text-alpha, 0.86));
+}
+
+/* Remove GPU backdrop-filter layer completely in Solid mode or reduced transparency */
+:root[data-glass-mode='solid'] .glass-panel,
+:root[data-glass-mode='solid'] .glass-chip,
+:root[data-glass-mode='solid'] .glass-btn,
+:root[data-glass-mode='solid'] .telemetry-card-expanded,
+:root[data-glass-mode='solid'] .telemetry-card-collapsed {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-panel,
+  .glass-chip,
+  .glass-btn,
+  .telemetry-card-expanded,
+  .telemetry-card-collapsed {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Floating 3D scene labels stay readable over the bright Sun or Milky Way */
 .orrery-label-fade {
+  background-color: rgba(7, 11, 20, 0.88);
+  text-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.92),
+    0 0 8px rgba(0, 0, 0, 0.78);
   transition-property: color, background-color, border-color, opacity;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Narrow phone guard (< 360 px): dock menu buttons show icons only with accessible aria-label */
+@media (max-width: 359px) {
+  .dock-bar-label-narrow-hide {
+    display: none !important;
+  }
+}
+
+/* Prompt 26f13: Phone two-row fold/unfold transitions (<= 250 ms; fade only with Reduce Motion) */
+.controls-fold-row-top,
+.controls-fold-row-bottom,
+.controls-fold-capsule-top,
+.controls-fold-capsule-bottom {
+  transition-property: transform, opacity;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.controls-fold-row-top[data-controls-folded='true'] {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.94);
+  pointer-events: none;
+}
+
+.controls-fold-row-bottom[data-controls-folded='true'] {
+  opacity: 0;
+  transform: translateY(10px) scale(0.94);
+  pointer-events: none;
+}
+
+.controls-fold-capsule-top[data-controls-folded='false'] {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.92);
+  pointer-events: none;
+}
+
+.controls-fold-capsule-bottom[data-controls-folded='false'] {
+  opacity: 0;
+  transform: translateY(6px) scale(0.92);
+  pointer-events: none;
+}
+
+.controls-fold-capsule-top[data-controls-folded='true'],
+.controls-fold-capsule-bottom[data-controls-folded='true'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls-fold-row-top,
+  .controls-fold-row-bottom,
+  .controls-fold-capsule-top,
+  .controls-fold-capsule-bottom {
+    transition-property: opacity;
+    transition-duration: 180ms;
+    transition-timing-function: ease;
+    transform: none !important;
+  }
+}
+
+/* Explicit sRGB hex (no trailing oklch so Lightning CSS cannot strip it) for iOS Safari / WKWebView text safety */
+@layer utilities {
+  .text-amber-50 {
+    color: #fffbeb;
+  }
+  .text-amber-100 {
+    color: #fef3c7;
+  }
+  .text-amber-200 {
+    color: #fde68a;
+  }
+  .text-orange-50 {
+    color: #fff7ed;
+  }
+  .text-orange-100 {
+    color: #ffedd5;
+  }
+  .text-orange-200 {
+    color: #fed7aa;
+  }
+}

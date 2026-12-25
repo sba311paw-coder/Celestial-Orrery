@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   APP_MAX_TEXTURE_PX,
   EARTH_BLUE_MARBLE_2048_URL,
@@ -17,7 +17,7 @@ import {
   type KeyValueStore,
 } from '../../native/crashRecovery';
 import { RENDER_RESUME_EVENT, isRenderPaused, setRenderPaused } from '../../native/renderPause';
-import { appSheetHeights } from '../../native/appPhone';
+import { isAppPhone } from '../../native/appPhone';
 import { PlanetaryAlbedoTextureManager } from '../../three/planetaryAlbedoTextures';
 import * as THREE from 'three';
 import fs from 'node:fs';
@@ -78,11 +78,18 @@ describe('app memory limits', () => {
     mgr.dispose();
   });
 
-  it('opens the first card as the 30% peek, shorter than the expanded card', () => {
-    const h = appSheetHeights(812, 96, 36);
-    expect(h.half).toBe(Math.round(812 * 0.3));
-    expect(h.half).toBeLessThan(h.full);
-    expect(h.collapsed).toBeLessThan(h.half);
+  it('does not release a map whose source image was already emptied (it could not upload again)', () => {
+    const mgr = new PlanetaryAlbedoTextureManager(4);
+    const earth = mgr.getBundle('earth')!;
+    const mars = mgr.getBundle('mars')!;
+    // Phone builds empty the <img> after the first upload (releaseImageElement sets src = '').
+    earth.map.image = { getAttribute: (name: string) => (name === 'src' ? '' : null) } as unknown as HTMLImageElement;
+    const disposed: string[] = [];
+    earth.map.addEventListener('dispose', () => disposed.push('earth'));
+    mars.map.addEventListener('dispose', () => disposed.push('mars'));
+    mgr.releaseGpuExcept(new Set());
+    expect(disposed).toEqual(['mars']);
+    mgr.dispose();
   });
 
   it('hides VR on the iPhone only', () => {
@@ -155,5 +162,22 @@ describe('startup', () => {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     expect(html).toContain('html.native-app #boot-loader:not([data-boot-state="error"])');
     expect(html).toContain("console.time('orrery startup')");
+  });
+});
+
+describe('app phone check', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const on = (href: string, width: number, height: number) =>
+    vi.stubGlobal('window', { location: { href, protocol: new URL(href).protocol }, screen: { width, height } });
+
+  it('is true only for the app on a phone-size screen, in either orientation', () => {
+    on('capacitor://localhost/', 393, 852);
+    expect(isAppPhone()).toBe(true);
+    on('capacitor://localhost/', 852, 393);
+    expect(isAppPhone()).toBe(true);
+    on('capacitor://localhost/', 820, 1180);
+    expect(isAppPhone()).toBe(false);
+    on('https://example.test/', 393, 852);
+    expect(isAppPhone()).toBe(false);
   });
 });

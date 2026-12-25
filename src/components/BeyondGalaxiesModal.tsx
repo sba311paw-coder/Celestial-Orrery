@@ -74,10 +74,10 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
       headerClassName="px-5 py-3.5 border-b border-white/[0.08] bg-[#0a0f1d]"
       title={
         <div className="space-y-0.5 min-w-0">
-          <div className="hidden sm:flex flex-wrap items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-violet-300">
+          <div className="hidden sm:flex flex-wrap items-center gap-2 text-caption-2 font-mono-tabular uppercase tracking-widest text-violet-300">
             <Compass className="w-3.5 h-3.5" />
             <span>Deep Cosmology Horizon · 2025–2026 Frontier</span>
-            <span className="text-slate-600 hidden sm:inline">·</span>
+            <span className="text-slate-400 hidden sm:inline">·</span>
             <span className="text-slate-400 hidden sm:inline">
               Observable Diameter ~{BEYOND_GALAXIES_INTRO.observableDiameterGly} Gly
             </span>
@@ -103,7 +103,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
               : 'border-b border-white/[0.07] bg-[#070b15] px-5 py-3 space-y-2.5 shrink-0'
           }
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-400">
             <span className="uppercase tracking-wider text-slate-300">
               Outward Distance Shell ({shell.order} / {BEYOND_GALAXIES_SHELLS.length})
             </span>
@@ -136,8 +136,8 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
                       : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200 hover:border-white/15'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono-tabular">
-                    <span className={active ? 'text-violet-300' : 'text-slate-500'}>
+                  <div className="flex items-center justify-between gap-1 text-caption-2 font-mono-tabular">
+                    <span className={active ? 'text-violet-300' : 'text-slate-400'}>
                       0{item.order}
                     </span>
                     <span className="truncate opacity-80">{item.redshiftRange}</span>
@@ -164,7 +164,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
             <div className="lg:col-span-7 space-y-3.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-mono-tabular uppercase tracking-wider ${
+                  className={`inline-flex items-center rounded border px-2 py-0.5 text-caption-2 font-mono-tabular uppercase tracking-wider ${
                     STATUS_BADGE[shell.scientificStatus]
                   }`}
                 >
@@ -173,7 +173,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
                 <span className="text-[11px] font-mono-tabular text-cyan-300">
                   {shell.distanceScale}
                 </span>
-                <span className="text-slate-600">·</span>
+                <span className="text-slate-400">·</span>
                 <span className="text-[11px] font-mono-tabular text-slate-400">
                   {shell.lookbackOrEpoch}
                 </span>
@@ -212,7 +212,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
 
               {/* Latest 2025–2026 Frontier Discovery */}
               <div className="rounded-lg border border-violet-400/25 bg-violet-500/[0.06] p-3 space-y-1">
-                <div className="flex items-center gap-1.5 text-[10.5px] font-mono-tabular uppercase tracking-wider text-violet-300">
+                <div className="flex items-center gap-1.5 text-caption-2 font-mono-tabular uppercase tracking-wider text-violet-300">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Latest 2024–2026 Scientific Frontier</span>
                 </div>
@@ -231,7 +231,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
               />
 
               <div className="rounded-lg border border-white/[0.08] bg-white/[0.02] p-3 space-y-2">
-                <div className="flex items-center gap-1.5 text-[10.5px] font-mono-tabular uppercase tracking-wider text-slate-300">
+                <div className="flex items-center gap-1.5 text-caption-2 font-mono-tabular uppercase tracking-wider text-slate-300">
                   <Layers className="w-3.5 h-3.5 text-violet-300" />
                   <span>Key Observational Facts</span>
                 </div>
@@ -251,7 +251,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
 
           {/* Authoritative References Footer */}
           <div className="border-t border-white/[0.07] pt-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-500">
+            <span className="text-caption-2 font-mono-tabular uppercase tracking-wider text-slate-400">
               Primary Missions & Catalogs
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -261,7 +261,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
                   href={ref.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.03] px-2 py-1 text-[10.5px] text-slate-300 hover:border-violet-400/40 hover:text-violet-200 transition-colors"
+                  className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.03] px-2 py-1 text-caption-2 text-slate-300 hover:border-violet-400/40 hover:text-violet-200 transition-colors"
                 >
                   <span>{ref.institution}</span>
                   <ExternalLink className="w-2.5 h-2.5" />

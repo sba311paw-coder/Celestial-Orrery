@@ -20,6 +20,7 @@ import {
   ScaleComparisonBody,
 } from '../data/scaleComparison';
 import { STAR_SYSTEMS } from '../data/systems';
+import { formatGravityG } from '../data/telemetryFormatters';
 
 interface ScaleComparisonOverlayProps {
   isOpen: boolean;
@@ -1155,7 +1156,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
               </span>
               <span className="font-mono-tabular text-slate-400">
                 {hoveredBody
-                  ? `${hoveredBody.body.name}: ${hoveredBody.body.massEarth.toFixed(2)} M⊕ · ${hoveredBody.body.gravityG.toFixed(2)} g · ${hoveredBody.body.meanTempK} K · ESI ${hoveredBody.esi.toFixed(2)}`
+                  ? `${hoveredBody.body.name}: ${hoveredBody.body.massEarth.toFixed(2)} M⊕ · ${formatGravityG(hoveredBody.body.gravityG)} g · ${hoveredBody.body.meanTempK} K · ESI ${hoveredBody.esi.toFixed(2)}`
                   : 'Click a silhouette to inspect in 3D'}
               </span>
             </div>
@@ -1174,7 +1175,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
               <span className="text-slate-400 font-medium">
                 Orbital Semi-Major Axis, Eccentricity Range &amp; Host Habitable Zone
               </span>
-              <span className="font-mono-tabular text-slate-500">
+              <span className="font-mono-tabular text-slate-400">
                 {orbitScaleMode === 'log' ? 'Logarithmic AU scale' : 'Linear AU scale'} · Green band = Host HZ
               </span>
             </div>
@@ -1191,41 +1192,41 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
           <div className="px-3.5 py-2.5 space-y-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">Diameter Ratio (B / A)</div>
+                <div className="text-caption-2 text-slate-400">Diameter Ratio (B / A)</div>
                 <div className="font-mono-tabular text-sm font-semibold text-white">
                   {formatScaleMultiplier(metrics.radiusRatioBtoA)}
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   {leftBody.radiusEarth.toFixed(2)} vs {rightBody.radiusEarth.toFixed(2)} R⊕
                 </div>
               </div>
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">Volume &amp; Mass (B / A)</div>
+                <div className="text-caption-2 text-slate-400">Volume &amp; Mass (B / A)</div>
                 <div className="font-mono-tabular text-sm font-semibold text-white">
                   {formatScaleMultiplier(metrics.volumeRatioBtoA)} vol
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   {formatScaleMultiplier(metrics.massRatioBtoA)} mass
                 </div>
               </div>
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">Orbital Distance (B / A)</div>
+                <div className="text-caption-2 text-slate-400">Orbital Distance (B / A)</div>
                 <div className="font-mono-tabular text-sm font-semibold text-amber-300">
                   {formatScaleMultiplier(metrics.orbitRatioBtoA)}
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   {formatScaleMultiplier(metrics.periodRatioBtoA)} period
                 </div>
               </div>
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">Gravity &amp; Temp Δ</div>
+                <div className="text-caption-2 text-slate-400">Gravity &amp; Temp Δ</div>
                 <div className="font-mono-tabular text-sm font-semibold text-cyan-300">
                   {formatScaleMultiplier(metrics.gravityRatioBtoA)} g
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   {formatSignedDeltaK(metrics.tempDeltaK)} · ESI {leftBody.esi.toFixed(2)} vs {rightBody.esi.toFixed(2)}
                 </div>
               </div>

@@ -273,7 +273,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
             <h2 className="font-display text-xs font-semibold text-white truncate">
               Atmospheric Bio-Signatures
             </h2>
-            <p className="text-[10px] text-slate-400 truncate">
+            <p className="text-caption-2 text-slate-400 truncate">
               CH₄ / O₂ Disequilibrium · Habitability-Derived
             </p>
           </div>
@@ -354,7 +354,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                     role="tab"
                     aria-selected={activeTab === tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-2 py-0.5 rounded text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       activeTab === tab.id
                         ? 'bg-emerald-500/20 text-emerald-100 font-semibold'
                         : 'text-slate-400 hover:text-slate-200'
@@ -367,7 +367,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
             </div>
 
             {/* Clean unboxed Habitability Metadata line (Zero-Pill discipline) */}
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] font-mono-tabular text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption-2 font-mono-tabular text-slate-400">
               <span className="text-slate-200 font-medium">
                 ESI {activeProfile.habitability.esi.toFixed(2)}
               </span>
@@ -385,24 +385,24 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
           {/* 3-Column Unboxed Summary Metrics separated by hairline dividers */}
           <div className="grid grid-cols-3 divide-x divide-slate-800/90 border-t border-b border-slate-800/90 py-2">
             <div className="pr-2">
-              <div className="text-[10px] text-slate-400">CH₄ / O₂ Ratio</div>
+              <div className="text-caption-2 text-slate-400">CH₄ / O₂ Ratio</div>
               <div className="font-mono-tabular text-xs font-semibold text-emerald-200 mt-0.5 truncate">
                 {formatRatioCompact(activeProfile.ch4ToO2Ratio)}
               </div>
-              <div className="font-mono-tabular text-[9.5px] text-slate-500">
+              <div className="font-mono-tabular text-caption-2 text-slate-400">
                 log₁₀ {activeProfile.log10Ch4ToO2 >= 0 ? '+' : ''}
                 {activeProfile.log10Ch4ToO2.toFixed(1)}
               </div>
             </div>
             <div className="px-2.5">
-              <div className="text-[10px] text-slate-400">Disequilibrium</div>
+              <div className="text-caption-2 text-slate-400">Disequilibrium</div>
               <div className={`font-mono-tabular text-xs font-semibold mt-0.5 ${tone.textClass}`}>
                 {activeProfile.disequilibriumIndex} / 100
               </div>
-              <div className="text-[9.5px] text-slate-400 truncate">{tone.shortTag}</div>
+              <div className="text-caption-2 text-slate-400 truncate">{tone.shortTag}</div>
             </div>
             <div className="pl-2.5">
-              <div className="text-[10px] text-slate-400">False-Positive</div>
+              <div className="text-caption-2 text-slate-400">False-Positive</div>
               <div
                 className={`font-mono-tabular text-xs font-semibold mt-0.5 ${
                   activeProfile.abioticFalsePositivePct >= 55
@@ -414,7 +414,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
               >
                 {activeProfile.abioticFalsePositivePct}%
               </div>
-              <div className="font-mono-tabular text-[9.5px] text-slate-500">
+              <div className="font-mono-tabular text-caption-2 text-slate-400">
                 Retain {activeProfile.retentionPct}%
               </div>
             </div>
@@ -425,9 +425,9 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
             <div className="space-y-3">
               {/* Log-Log O2 vs CH4 Thermodynamic Disequilibrium Phase Plot */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>O₂ vs. CH₄ Disequilibrium Space (ppm)</span>
-                  <span className="font-mono-tabular text-slate-500">
+                  <span className="font-mono-tabular text-slate-400">
                     Click point to inspect
                   </span>
                 </div>
@@ -456,7 +456,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                       y={bioBoxY1 + 10}
                       textAnchor="end"
                       fill="#6ee7b7"
-                      fontSize="8.5"
+                      fontSize="11"
                       fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                     >
                       Biogenic O₂+CH₄ Zone
@@ -480,7 +480,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                             y={MAP_H - 8}
                             textAnchor="middle"
                             fill="#64748b"
-                            fontSize="8.5"
+                            fontSize="11"
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                           >
                             10^{exp}
@@ -506,7 +506,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                             y={y + 3}
                             textAnchor="end"
                             fill="#64748b"
-                            fontSize="8.5"
+                            fontSize="11"
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                           >
                             10^{exp}
@@ -520,7 +520,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                       x={MAP_PAD_L + 2}
                       y={MAP_PAD_T + 9}
                       fill="#64748b"
-                      fontSize="8"
+                      fontSize="11"
                       fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                     >
                       CH₄
@@ -530,7 +530,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                       y={MAP_PAD_T + MAP_PLOT_H - 4}
                       textAnchor="end"
                       fill="#64748b"
-                      fontSize="8"
+                      fontSize="11"
                       fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                     >
                       O₂ (ppm)
@@ -559,7 +559,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                         y={earthY + 11}
                         textAnchor="end"
                         fill="#7dd3fc"
-                        fontSize="8"
+                        fontSize="11"
                         fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
                         Earth⊕
@@ -578,7 +578,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                         x={archeanX + 5}
                         y={archeanY + 3}
                         fill="#67e8f9"
-                        fontSize="8"
+                        fontSize="11"
                         fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
                         Archean
@@ -625,7 +625,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                 </div>
 
                 {/* Live Probe Readout under Phase Map */}
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-300">
+                <div className="flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-300">
                   <span className="truncate font-medium text-white">
                     {mapReadoutProfile.planet.name}
                   </span>
@@ -639,9 +639,9 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
 
               {/* Atmospheric Species Mixing Ratios */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>Atmospheric Species (Log Abundance)</span>
-                  <span className="font-mono-tabular text-slate-500">Tick = Earth⊕</span>
+                  <span className="font-mono-tabular text-slate-400">Tick = Earth⊕</span>
                 </div>
                 <div className="space-y-1.5">
                   {activeProfile.gases.map((gas) => {
@@ -659,7 +659,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                     );
                     return (
                       <div key={gas.id} className="space-y-0.5">
-                        <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                        <div className="flex items-center justify-between gap-2 text-caption-2">
                           <span className="flex items-center gap-1.5 min-w-0 truncate">
                             <span
                               className="font-mono-tabular font-semibold w-7 shrink-0"
@@ -667,11 +667,11 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                             >
                               {gas.formula}
                             </span>
-                            <span className="text-slate-300 truncate text-[10px]">
+                            <span className="text-slate-300 truncate text-caption-2">
                               {gas.name}
                             </span>
                           </span>
-                          <span className="font-mono-tabular text-[10px] text-slate-200 shrink-0">
+                          <span className="font-mono-tabular text-caption-2 text-slate-200 shrink-0">
                             {formatPpm(gas.mixingRatioPpm)}
                           </span>
                         </div>
@@ -697,19 +697,19 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
               </div>
 
               {/* Empirical Astrobiological Note */}
-              <div className="pt-2 border-t border-slate-800/80 space-y-1 text-[10.5px]">
-                <div className="flex items-center justify-between text-[10px]">
+              <div className="pt-2 border-t border-slate-800/80 space-y-1 text-caption-2">
+                <div className="flex items-center justify-between text-caption-2">
                   <span className={`font-medium ${tone.textClass}`}>
                     {activeProfile.regimeLabel}
                   </span>
-                  <span className="font-mono-tabular text-slate-500">
+                  <span className="font-mono-tabular text-slate-400">
                     CH₄ τ ×{activeProfile.ch4LifetimeFactor.toFixed(1)}
                   </span>
                 </div>
-                <p className="text-slate-300 leading-snug text-[10.5px]">
+                <p className="text-slate-300 leading-snug text-caption-2">
                   {activeProfile.interpretation}
                 </p>
-                <div className="text-[9.5px] text-slate-500">
+                <div className="text-caption-2 text-slate-400">
                   False-positive driver: {activeProfile.falsePositiveDriver}
                 </div>
               </div>
@@ -720,9 +720,9 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
           {activeTab === 'spectrum' && spectrumGeometry && (
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>Transmission Absorption (0.6 – 12.0 μm)</span>
-                  <span className="font-mono-tabular text-slate-500">
+                  <span className="font-mono-tabular text-slate-400">
                     Peak ~{activeProfile.peakTransitSignalPpm.toFixed(1)} ppm
                   </span>
                 </div>
@@ -762,7 +762,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                             y={SPEC_PAD_T - 4}
                             textAnchor="middle"
                             fill={band.colorHex}
-                            fontSize="8"
+                            fontSize="11"
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                           >
                             {band.formula}
@@ -789,7 +789,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                             y={y + 3}
                             textAnchor="end"
                             fill="#64748b"
-                            fontSize="8.5"
+                            fontSize="11"
                             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                           >
                             {val >= 100 ? val.toFixed(0) : val.toFixed(1)}
@@ -842,7 +842,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                         y={SPEC_H - 7}
                         textAnchor="middle"
                         fill="#64748b"
-                        fontSize="8.5"
+                        fontSize="11"
                         fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                       >
                         {wl}μm
@@ -852,7 +852,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                 </div>
 
                 {/* Spectrum Crosshair Readout */}
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-300">
+                <div className="flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-300">
                   {activeSpecPt ? (
                     <>
                       <span>
@@ -872,14 +872,14 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                   ) : (
                     <>
                       <span>Hover spectrum to inspect absorption bands</span>
-                      <span className="text-slate-500">NIRSpec · MIRI range</span>
+                      <span className="text-slate-400">NIRSpec · MIRI range</span>
                     </>
                   )}
                 </div>
               </div>
 
               {/* Atmospheric Scale Height & Detectability Context */}
-              <div className="grid grid-cols-3 divide-x divide-slate-800/90 border-t border-slate-800/90 pt-2.5 text-[10px]">
+              <div className="grid grid-cols-3 divide-x divide-slate-800/90 border-t border-slate-800/90 pt-2.5 text-caption-2">
                 <div className="pr-2">
                   <div className="text-slate-400">Scale Height H</div>
                   <div className="font-mono-tabular text-xs font-semibold text-slate-100 mt-0.5">
@@ -906,7 +906,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
           {activeTab === 'compare' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] text-slate-400">
+                <span className="text-caption-2 text-slate-400">
                   Ranked by O₂/CH₄ Thermodynamic Disequilibrium
                 </span>
                 <div
@@ -918,7 +918,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                     type="button"
                     onClick={() => setCompareScope('system')}
                     aria-pressed={compareScope === 'system'}
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-medium cursor-pointer transition-colors ${
+                    className={`px-1.5 py-0.5 rounded text-caption-2 font-medium cursor-pointer transition-colors ${
                       compareScope === 'system'
                         ? 'bg-emerald-500/20 text-emerald-200'
                         : 'text-slate-400 hover:text-slate-200'
@@ -930,7 +930,7 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                     type="button"
                     onClick={() => setCompareScope('catalog')}
                     aria-pressed={compareScope === 'catalog'}
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-medium cursor-pointer transition-colors ${
+                    className={`px-1.5 py-0.5 rounded text-caption-2 font-medium cursor-pointer transition-colors ${
                       compareScope === 'catalog'
                         ? 'bg-emerald-500/20 text-emerald-200'
                         : 'text-slate-400 hover:text-slate-200'
@@ -974,21 +974,21 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
                             {row.planet.name}
                           </span>
                           {compareScope === 'catalog' && (
-                            <span className="text-[9.5px] text-slate-500 shrink-0">
+                            <span className="text-caption-2 text-slate-400 shrink-0">
                               {row.systemShortLabel}
                             </span>
                           )}
                         </span>
-                        <span className={`font-mono-tabular text-[10.5px] font-semibold shrink-0 ${rowTone.textClass}`}>
+                        <span className={`font-mono-tabular text-caption-2 font-semibold shrink-0 ${rowTone.textClass}`}>
                           {row.disequilibriumIndex}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono-tabular text-slate-400 mt-0.5">
+                      <div className="flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-400 mt-0.5">
                         <span>
                           CH₄/O₂ {formatRatioCompact(row.ch4ToO2Ratio)} · ESI{' '}
                           {row.habitability.esi.toFixed(2)}
                         </span>
-                        <span className="text-slate-500 truncate">{rowTone.shortTag}</span>
+                        <span className="text-slate-400 truncate">{rowTone.shortTag}</span>
                       </div>
                       <div className="h-1 w-full rounded-full bg-slate-900 overflow-hidden mt-1">
                         <div

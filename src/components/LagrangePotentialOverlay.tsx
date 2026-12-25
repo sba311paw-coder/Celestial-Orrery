@@ -1202,7 +1202,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
               {onChangeCrossingGlowIntensity && (
                 <label
                   htmlFor="potential-overlay-crossing-glow-slider"
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-900/80 text-[10px] text-slate-300 whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-800/90 bg-slate-900/80 text-caption-2 text-slate-300 whitespace-nowrap shrink-0"
                   title="Customize Lagrange crossing pulse glow intensity"
                 >
                   <span className="text-slate-400">Pulse Glow</span>
@@ -1223,7 +1223,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                       onChangeCrossingGlowIntensity(DEFAULT_LAGRANGE_GLOW_INTENSITY)
                     }
                     title="Double-click to reset pulse glow to 100%"
-                    className="font-mono-tabular text-[10px] font-semibold text-amber-300 w-8 text-right cursor-pointer hover:underline"
+                    className="font-mono-tabular text-caption-2 font-semibold text-amber-300 w-8 text-right cursor-pointer hover:underline"
                   >
                     {Math.round(clampedGlow * 100)}%
                   </button>
@@ -1240,7 +1240,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                       setPitchDeg(DEFAULT_PITCH_DEG);
                     }}
                     title="Reset 3D surface camera angle"
-                    className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/80 bg-slate-900 text-[10px] text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/80 bg-slate-900 text-caption-2 text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
                     <span>Reset Angle</span>
@@ -1299,7 +1299,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                         : `crossing ${crossing.pointId} potential threshold`}
                     </span>
                   </div>
-                  <div className="font-mono-tabular text-[10px] text-slate-300 whitespace-nowrap">
+                  <div className="font-mono-tabular text-caption-2 text-slate-300 whitespace-nowrap">
                     Depth {crossing.potentialCrossingPct}% · {formatLagrangeDistanceKm(crossing.distanceKm)}
                   </div>
                 </React.Fragment>
@@ -1330,12 +1330,12 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
             />
 
             {/* Top-left floating coordinate & probe telemetry readout */}
-            <div className="pointer-events-none absolute top-2.5 left-3 flex flex-col gap-0.5 text-[10px] font-mono-tabular">
+            <div className="pointer-events-none absolute top-2.5 left-3 flex flex-col gap-0.5 text-caption-2 font-mono-tabular">
               <div className="flex items-center gap-1.5 text-slate-200">
                 <span className={`font-semibold ${stabilityColorClass}`}>
                   {stabilityGlyph} {surfaceData.stabilityLabel}
                 </span>
-                <span className="text-slate-600" aria-hidden="true">
+                <span className="text-slate-400" aria-hidden="true">
                   ·
                 </span>
                 <span className="text-slate-400">
@@ -1359,7 +1359,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
             </div>
 
             {/* Calibrated Color Ramp Legend Bar */}
-            <div className="flex items-center justify-between gap-3 px-3.5 py-1.5 bg-[#070b15] border-t border-slate-800/80 text-[10px] font-mono-tabular text-slate-400">
+            <div className="flex items-center justify-between gap-3 px-3.5 py-1.5 bg-[#070b15] border-t border-slate-800/80 text-caption-2 font-mono-tabular text-slate-400">
               <span className="whitespace-nowrap text-sky-300">
                 Deep Gravity Well (−δU)
               </span>
@@ -1371,7 +1371,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
                       'linear-gradient(90deg, #090e26 0%, #172b6e 22%, #0284c7 40%, #14b8a6 50%, #f59e0b 78%, #fef08a 100%)',
                   }}
                 />
-                <div className="flex items-center justify-between text-[9px] text-slate-500">
+                <div className="flex items-center justify-between text-caption-2 text-slate-400">
                   <span>{formatPotentialDeltaV(-surfaceData.wellDepthDeltaVKmS)}</span>
                   <span className="text-slate-300">{surfaceData.pointId} (δU = 0)</span>
                   <span>+{formatPotentialDeltaV(surfaceData.wellDepthDeltaVKmS)}</span>
@@ -1385,10 +1385,10 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
 
           {/* Companion D3 Cross-Section Profile (Radial vs Tangential Slice through L_k) */}
           <div className="border-b border-slate-800/85">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 bg-slate-950/70 border-b border-slate-800/70 text-[10px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 bg-slate-950/70 border-b border-slate-800/70 text-caption-2">
               <div className="flex items-center gap-2 font-medium text-slate-200">
                 <span>Principal Cross-Section Profile through {surfaceData.pointId}</span>
-                <span className="text-slate-600" aria-hidden="true">
+                <span className="text-slate-400" aria-hidden="true">
                   ·
                 </span>
                 <span className="font-mono-tabular text-sky-300">— Radial (Δξ)</span>
@@ -1425,41 +1425,41 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           <div className="px-3.5 py-2.5 space-y-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">Stability Topology</div>
+                <div className="text-caption-2 text-slate-400">Stability Topology</div>
                 <div className={`font-mono-tabular text-sm font-semibold ${stabilityColorClass}`}>
                   {stabilityGlyph} {surfaceData.stabilityLabel}
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   μ / μ_Routh = {(surfaceData.routhRatio * 100).toFixed(2)}%
                 </div>
               </div>
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">Potential Well Depth</div>
+                <div className="text-caption-2 text-slate-400">Potential Well Depth</div>
                 <div className="font-mono-tabular text-sm font-semibold text-cyan-300">
                   {formatPotentialDeltaV(surfaceData.wellDepthDeltaVKmS)}
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   ΔCⱼ {formatPotentialScientific(surfaceData.wellDepthDeltaCJ)}
                 </div>
               </div>
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">Jacobi Constant (Cⱼ)</div>
+                <div className="text-caption-2 text-slate-400">Jacobi Constant (Cⱼ)</div>
                 <div className="font-mono-tabular text-sm font-semibold text-white">
                   {surfaceData.centerJacobiC.toFixed(5)}
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   Hill r_H {formatLagrangeDistanceKm(surfaceData.hillRadiusKm)}
                 </div>
               </div>
 
               <div className="rounded-lg border border-slate-800/90 bg-slate-950/70 px-2.5 py-1.5">
-                <div className="text-[10px] text-slate-400">{surfaceData.timescaleLabel}</div>
+                <div className="text-caption-2 text-slate-400">{surfaceData.timescaleLabel}</div>
                 <div className="font-mono-tabular text-sm font-semibold text-amber-300">
                   {formatTimescaleDays(surfaceData.timescaleDays)}
                 </div>
-                <div className="font-mono-tabular text-[10px] text-slate-400 truncate">
+                <div className="font-mono-tabular text-caption-2 text-slate-400 truncate">
                   κ_ξ {surfaceData.curvatureRadial.toFixed(2)} · κ_η{' '}
                   {surfaceData.curvatureTangential.toFixed(2)}
                 </div>

@@ -42,14 +42,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <Download className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
             <span>{isIOS ? 'Install Orrery on iOS' : 'Install App'}</span>
           </span>
-          <span className="font-mono-tabular text-[10px] text-teal-300">PWA</span>
+          <span className="font-mono-tabular text-caption-2 text-teal-300">PWA</span>
         </button>
       ) : (
         <button
           type="button"
           onClick={handleClick}
           title={isIOS ? 'Add Celestial Orrery to Home Screen' : 'Install Celestial Orrery'}
-          className="hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-400/45 bg-teal-500/15 text-xs font-medium text-teal-100 hover:bg-teal-500/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-400/45 bg-teal-500/15 text-xs font-medium text-teal-100 hover:bg-teal-500/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />
           {!compact && <span className="hidden sm:inline">Install App</span>}

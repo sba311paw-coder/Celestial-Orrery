@@ -65,17 +65,17 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose 
 
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2 px-3.5 py-2.5 text-xs">
         <div>
-          <dt className="text-[10px] uppercase tracking-wider text-slate-500">Constellation</dt>
+          <dt className="text-caption-2 uppercase tracking-wider text-slate-400">Constellation</dt>
           <dd className="text-slate-200 font-medium mt-0.5 truncate">
             {star.constellationName ?? '—'}
           </dd>
         </div>
         <div>
-          <dt className="text-[10px] uppercase tracking-wider text-slate-500">Distance</dt>
+          <dt className="text-caption-2 uppercase tracking-wider text-slate-400">Distance</dt>
           <dd className="text-slate-200 font-medium mt-0.5 truncate">{star.distanceLabel}</dd>
         </div>
         <div>
-          <dt className="text-[10px] uppercase tracking-wider text-slate-500">
+          <dt className="text-caption-2 uppercase tracking-wider text-slate-400">
             Apparent magnitude
           </dt>
           <dd className="text-slate-200 font-medium mt-0.5 font-mono">
@@ -83,14 +83,14 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose 
           </dd>
         </div>
         <div>
-          <dt className="text-[10px] uppercase tracking-wider text-slate-500">Spectral type</dt>
+          <dt className="text-caption-2 uppercase tracking-wider text-slate-400">Spectral type</dt>
           <dd className="text-slate-200 font-medium mt-0.5 font-mono truncate">
             {star.spectralType ?? 'Unknown'}
           </dd>
         </div>
       </dl>
 
-      <div className="flex items-center justify-between px-3.5 py-1.5 border-t border-slate-800/80 text-[10px] text-slate-500">
+      <div className="flex items-center justify-between px-3.5 py-1.5 border-t border-slate-800/80 text-caption-2 text-slate-400">
         <span className="inline-flex items-center gap-1">
           <Sparkles className="w-3 h-3 text-indigo-400" />
           HYG v4.4 real star catalogue

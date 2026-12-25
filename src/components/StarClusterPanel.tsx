@@ -162,14 +162,14 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                 onChange={(e) => onChangeFilters({ ...filters, query: e.target.value })}
                 placeholder="Search star, HIP/GJ ID, constellation..."
                 aria-label="Search neighboring star catalogue"
-                className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400/65"
+                className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-800 bg-[#070b14] text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400/65"
               />
               {filters.query && (
                 <button
                   type="button"
                   onClick={() => onChangeFilters({ ...filters, query: '' })}
                   aria-label="Clear star search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -229,7 +229,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                 })}
               </div>
 
-              <span className="font-mono-tabular text-[10px] text-slate-500 whitespace-nowrap">
+              <span className="font-mono-tabular text-caption-2 text-slate-400 whitespace-nowrap">
                 Gaia / HIP
               </span>
             </div>
@@ -250,10 +250,10 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onChangeLayerOptions({ [opt.key]: !active })}
-                    className={`flex-1 px-2 py-1 rounded-md text-[10px] font-medium border whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`flex-1 px-2 py-1 rounded-md text-caption-2 font-medium border whitespace-nowrap transition-colors cursor-pointer ${
                       active
                         ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
-                        : 'bg-slate-900/60 border-slate-800/80 text-slate-500 hover:text-slate-300'
+                        : 'bg-slate-900/60 border-slate-800/80 text-slate-400 hover:text-slate-300'
                     }`}
                   >
                     {opt.label}
@@ -303,7 +303,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                   onClick={() => onSelectStar(null)}
                   title="Clear locked bearing"
                   aria-label="Clear locked bearing"
-                  className="p-1 text-slate-500 hover:text-slate-200 rounded cursor-pointer shrink-0"
+                  className="p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -311,7 +311,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
 
               <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] font-mono-tabular">
                 <div>
-                  <div className="text-[10px] text-slate-500 font-sans">Distance</div>
+                  <div className="text-caption-2 text-slate-400 font-sans">Distance</div>
                   <div className="text-sky-300 font-semibold">
                     {formatLightYears(selectedNode.distanceFromOriginLy)}
                     <span className="text-slate-400 font-normal ml-1">
@@ -320,7 +320,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-500 font-sans">Bearing (Az / El)</div>
+                  <div className="text-caption-2 text-slate-400 font-sans">Bearing (Az / El)</div>
                   <div className="text-slate-200">
                     {selectedNode.azimuthDeg.toFixed(1)}° /{' '}
                     {selectedNode.elevationDeg >= 0
@@ -329,14 +329,14 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-500 font-sans">J2000 RA / Dec</div>
+                  <div className="text-caption-2 text-slate-400 font-sans">J2000 RA / Dec</div>
                   <div className="text-slate-200">
                     {formatRightAscension(selectedNode.star.raHours)} ·{' '}
                     {formatDeclination(selectedNode.star.decDeg)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-500 font-sans">Spectral / Temp</div>
+                  <div className="text-caption-2 text-slate-400 font-sans">Spectral / Temp</div>
                   <div className="text-slate-200">
                     {selectedNode.star.spectralType} ·{' '}
                     {selectedNode.star.tempK.toLocaleString('en-US')} K
@@ -390,7 +390,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
           <div className="p-3.5 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span>Neighboring Star Catalogue</span>
-              <span className="font-mono-tabular text-[10px] text-slate-500">
+              <span className="font-mono-tabular text-caption-2 text-slate-400">
                 Sorted by 3D distance
               </span>
             </div>
@@ -436,7 +436,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                             {node.star.name}
                           </span>
                           {node.star.linkedSystemId && (
-                            <span className="text-[10px] font-medium text-emerald-300 whitespace-nowrap shrink-0">
+                            <span className="text-caption-2 font-medium text-emerald-300 whitespace-nowrap shrink-0">
                               Sim
                             </span>
                           )}
@@ -446,7 +446,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 mt-0.5 text-[10px] text-slate-400 font-mono-tabular">
+                      <div className="flex items-center justify-between gap-2 mt-0.5 text-caption-2 text-slate-400 font-mono-tabular">
                         <span className="truncate">
                           {node.star.spectralType}
                           <span aria-hidden="true"> · </span>
@@ -467,12 +467,12 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
           </div>
 
           {/* Legend Footer */}
-          <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-t border-slate-800/80 bg-[#070b14]/80 text-[10px] text-slate-400 shrink-0">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-t border-slate-800/80 bg-[#070b14]/80 text-caption-2 text-slate-400 shrink-0">
             <span className="flex items-center gap-1.5">
               <Compass className="w-3 h-3 text-indigo-300 shrink-0" aria-hidden="true" />
               <span>Rings: 10 / 25 / 50 / 100 ly</span>
             </span>
-            <span className="font-mono-tabular text-slate-500">Click star to lock</span>
+            <span className="font-mono-tabular text-slate-400">Click star to lock</span>
           </div>
         </div>
       )}

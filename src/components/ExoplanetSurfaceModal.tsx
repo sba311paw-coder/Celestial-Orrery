@@ -1073,12 +1073,12 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                     <span className="text-teal-300 font-medium">
                       NASA 3D STL Scan
                     </span>
-                    <span className="text-slate-600" aria-hidden="true">
+                    <span className="text-slate-400" aria-hidden="true">
                       |
                     </span>
                     <span>{activeNasaScan.name}</span>
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
+                  <div className="text-caption-2 text-slate-400 mt-0.5">
                     {activeNasaScan.instrument} · {activeNasaScan.coordinatesLabel}
                   </div>
                 </>
@@ -1088,13 +1088,13 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                     <span className="text-cyan-300 font-medium">
                       Sector #{seedOffset + 1}
                     </span>
-                    <span className="text-slate-600" aria-hidden="true">
+                    <span className="text-slate-400" aria-hidden="true">
                       |
                     </span>
                     <span>
                       Center {formatLatLon(heightmap.centerLatDeg, heightmap.centerLonDeg)}
                     </span>
-                    <span className="text-slate-600" aria-hidden="true">
+                    <span className="text-slate-400" aria-hidden="true">
                       |
                     </span>
                     <span>
@@ -1103,7 +1103,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                         : `Global Relief · R = ${Math.round(planetRadiusKm).toLocaleString()} km`}
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
+                  <div className="text-caption-2 text-slate-400 mt-0.5">
                     Drag to rotate · Scroll to zoom · Right-drag to pan · Hover surface to probe elevation
                   </div>
                 </>
@@ -1142,7 +1142,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                     <span className="font-medium text-white truncate">
                       {readoutLabel}
                     </span>
-                    <span className="text-slate-500" aria-hidden="true">
+                    <span className="text-slate-400" aria-hidden="true">
                       ·
                     </span>
                     <span className="text-cyan-300 truncate">{readoutUnit}</span>
@@ -1170,7 +1170,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                   <h3 className="text-[11px] font-medium uppercase tracking-wider text-teal-300">
                     NASA 3D Elevation Scans
                   </h3>
-                  <span className="text-[10px] font-mono-tabular text-slate-500">
+                  <span className="text-caption-2 font-mono-tabular text-slate-400">
                     4 Real STL Meshes
                   </span>
                 </div>
@@ -1192,11 +1192,11 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                           <span className="text-xs font-medium text-white truncate">
                             {scan.name}
                           </span>
-                          <span className="text-[10px] font-mono-tabular text-teal-300 shrink-0">
+                          <span className="text-caption-2 font-mono-tabular text-teal-300 shrink-0">
                             {scan.approxSizeMB.toFixed(1)} MB
                           </span>
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                        <div className="text-caption-2 text-slate-400 mt-0.5 truncate">
                           {scan.instrument}
                         </div>
                       </button>
@@ -1212,7 +1212,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                 <h3 className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
                   Surface Shading
                 </h3>
-                <span className="text-[11px] text-slate-500 font-mono-tabular">
+                <span className="text-[11px] text-slate-400 font-mono-tabular">
                   {geometryMode === 'nasa-scan' ? 'NASA STL Mesh' : `${heightmap.gridSize}² DEM`}
                 </span>
               </div>
@@ -1251,7 +1251,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                   className="h-2 w-full rounded-sm border border-slate-800"
                   style={{ background: scaleGradient }}
                 />
-                <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-400">
+                <div className="flex items-center justify-between text-caption-2 font-mono-tabular text-slate-400">
                   {colorMode === 'slope' ? (
                     <>
                       <span>0° Flat</span>
@@ -1383,25 +1383,25 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
               </h3>
               <div className="grid grid-cols-2 gap-px bg-slate-800/80 border border-slate-800 rounded-md overflow-hidden">
                 <div className="bg-[#0b1120] p-2.5">
-                  <div className="text-[10px] text-slate-400">Total Relief</div>
+                  <div className="text-caption-2 text-slate-400">Total Relief</div>
                   <div className="text-xs font-mono-tabular font-semibold text-white mt-0.5">
                     {heightmap.reliefKm.toFixed(2)} km
                   </div>
                 </div>
                 <div className="bg-[#0b1120] p-2.5">
-                  <div className="text-[10px] text-slate-400">Surface Gravity</div>
+                  <div className="text-caption-2 text-slate-400">Surface Gravity</div>
                   <div className="text-xs font-mono-tabular font-semibold text-white mt-0.5">
                     {surfaceGravityG.toFixed(2)} g
                   </div>
                 </div>
                 <div className="bg-[#0b1120] p-2.5">
-                  <div className="text-[10px] text-slate-400">Max / Mean Slope</div>
+                  <div className="text-caption-2 text-slate-400">Max / Mean Slope</div>
                   <div className="text-xs font-mono-tabular font-semibold text-amber-300 mt-0.5">
                     {heightmap.maxSlopeDeg.toFixed(1)}° / {heightmap.meanSlopeDeg.toFixed(1)}°
                   </div>
                 </div>
                 <div className="bg-[#0b1120] p-2.5">
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-caption-2 text-slate-400">
                     {heightmap.datumNorm !== null
                       ? `${heightmap.datumLabel} Cover`
                       : 'Mean Elevation'}
@@ -1421,7 +1421,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                 <h3 className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
                   Hypsometric Distribution
                 </h3>
-                <span className="text-[10px] font-mono-tabular text-slate-500">
+                <span className="text-caption-2 font-mono-tabular text-slate-400">
                   Basin → Peak
                 </span>
               </div>
@@ -1501,7 +1501,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
                           {formatSignedKm(lm.elevationKm)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 mt-0.5 font-mono-tabular">
+                      <div className="flex items-center justify-between gap-2 text-caption-2 text-slate-400 mt-0.5 font-mono-tabular">
                         <span className="truncate font-sans">{lm.classification}</span>
                         <span className="shrink-0">
                           {lm.slopeDeg.toFixed(1)}° · {formatLatLon(lm.latDeg, lm.lonDeg)}

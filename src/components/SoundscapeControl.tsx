@@ -86,9 +86,9 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
             ) : (
               <VolumeX className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
             )}
-            <span>Soundscape</span>
+            <span>{isAudible ? 'Sound: On' : 'Sound: Off'}</span>
           </span>
-          <span className="font-mono-tabular text-[10px] text-teal-300/90">
+          <span className="font-mono-tabular text-caption-2 text-teal-300/90">
             {isAudible ? `${activeLayerCount}/${SOUNDSCAPE_LAYERS.length}` : 'Muted'}
           </span>
         </button>
@@ -108,7 +108,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
               ? `Natural Space Soundscape On (${activeLayerCount}/${SOUNDSCAPE_LAYERS.length} real recordings · ${volumePercent}%)`
               : 'Natural Space Soundscape Muted — Authentic NASA & ESA recordings only'
           }
-          className={`hud-touch-target flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
+          className={`hud-touch-target flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
             isAudible
               ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 hover:bg-teal-500/30'
               : open
@@ -123,7 +123,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
           )}
           {!compact && <span className="hidden 2xl:inline whitespace-nowrap">Soundscape</span>}
           {isAudible && (
-            <span className="font-mono-tabular text-[10px] text-teal-200/95">
+            <span className="font-mono-tabular text-caption-2 text-teal-200/95">
               {activeLayerCount}/{SOUNDSCAPE_LAYERS.length}
             </span>
           )}
@@ -148,7 +148,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
                 <div className="text-xs font-semibold text-white tracking-tight truncate">
                   Natural Space Soundscape
                 </div>
-                <div className="text-[10px] text-slate-400 truncate">
+                <div className="text-caption-2 text-slate-400 truncate">
                   Real NASA &amp; ESA spacecraft recordings only
                 </div>
               </div>
@@ -239,7 +239,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
                         {layer.label}
                       </span>
                     </div>
-                    <div className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                    <div className="text-caption-2 text-slate-400 leading-snug mt-0.5">
                       {resolved.mission} · {resolved.captureLabel}
                     </div>
                   </div>
@@ -282,7 +282,7 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
                 Mute
               </button>
             </div>
-            <span className="text-[10px] text-slate-500 truncate">No synthetic audio</span>
+            <span className="text-caption-2 text-slate-400 truncate">No synthetic audio</span>
           </div>
         </div>
       )}

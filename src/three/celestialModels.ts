@@ -381,6 +381,7 @@ export interface BuiltMoon {
   mesh: THREE.Mesh;
   focusRing: THREE.Mesh;
   rayProxy: THREE.Mesh;
+  smoothBandMesh: THREE.Mesh;
   trail: OrbitalTrail;
   shadowUniforms: MoonShadowUniforms;
   rotationOverlay: BuiltMoonRotationOverlay;
@@ -802,6 +803,133 @@ export function applyStarSurfaceTexture(
     star.photosphereMaterial.uniforms.uUseSurfaceMap.value = 0.0;
     star.appliedAlbedoVersion = -1;
   }
+}
+
+function smoothstep01(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Builds a deterministic low-poly procedural triaxial "potato" geometry for
+ * Mars's tidally locked moons Phobos (27 x 22 x 18 km) and Deimos (15 x 12 x 11 km).
+ * Local +X points away from Mars (-X faces Mars), +Y is orbit normal (shortest axis),
+ * and -Z is the leading orbital direction (intermediate axis).
+ * Scaled so the mean vertex radius equals `radiusScene`.
+ */
+export function buildMartianMoonGeometry(
+  moonId: 'phobos' | 'deimos',
+  radiusScene: number
+): THREE.BufferGeometry {
+  const isPhobos = moonId === 'phobos';
+  const geo = new THREE.IcosahedronGeometry(1, 4);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  // Real triaxial proportions: X (Mars radial, longest), Z (along-track, mid), Y (polar, shortest)
+  const scaleX = isPhobos ? 27 / 22 : 15 / 12;
+  const scaleY = isPhobos ? 18 / 22 : 11 / 12;
+  const scaleZ = 1.0;
+
+  // Deterministic shallow crater list (unit direction, angular radius rad, depth, rim height)
+  const craters: Array<[number, number, number, number, number, number]> = isPhobos
+    ? [
+        // Stickney: ~9 km wide (~1/3 length) on leading side (-Z), ~50° round from Mars-facing end (-X)
+        [
+          -Math.cos(THREE.MathUtils.degToRad(50)),
+          0.08,
+          -Math.sin(THREE.MathUtils.degToRad(50)),
+          0.44,
+          0.165,
+          0.028,
+        ],
+        [0.82, 0.34, 0.46, 0.22, 0.052, 0.011],
+        [0.35, 0.78, -0.52, 0.20, 0.045, 0.010],
+        [-0.22, -0.74, 0.63, 0.24, 0.048, 0.010],
+        [0.64, -0.45, -0.62, 0.19, 0.040, 0.008],
+        [-0.76, -0.30, 0.57, 0.18, 0.036, 0.008],
+        [0.12, 0.48, 0.87, 0.21, 0.042, 0.009],
+        [-0.45, 0.62, -0.64, 0.16, 0.032, 0.007],
+      ]
+    : [
+        // Deimos: fewer, softer dust-filled shallow craters
+        [0.62, 0.38, -0.68, 0.28, 0.032, 0.005],
+        [-0.54, 0.52, 0.66, 0.25, 0.026, 0.004],
+        [0.24, -0.76, 0.60, 0.30, 0.028, 0.004],
+        [-0.78, -0.28, -0.56, 0.22, 0.020, 0.003],
+      ];
+
+  const normalizedCraters = craters.map(([cx, cy, cz, rad, depth, rim]) => {
+    const len = Math.hypot(cx, cy, cz) || 1;
+    return { x: cx / len, y: cy / len, z: cz / len, rad, depth, rim };
+  });
+
+  let sumR = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const nx = pos.getX(i);
+    const ny = pos.getY(i);
+    const nz = pos.getZ(i);
+
+    // Seeded low-frequency irregular lumps
+    let r = 1.0;
+    if (isPhobos) {
+      r +=
+        0.034 * Math.sin(nx * 2.7 + 0.4) * Math.cos(nz * 2.3 - 0.8) +
+        0.026 * Math.sin(ny * 3.1 - nx * 1.9 + 1.1) +
+        0.018 * Math.cos(nz * 4.2 + ny * 2.6 - 0.3) +
+        0.012 * Math.sin(nx * 5.8 + nz * 4.7 + 0.9);
+    } else {
+      // Smoother regolith-blanketed Deimos
+      r +=
+        0.026 * Math.sin(nx * 2.4 - 0.6) * Math.cos(nz * 2.1 + 0.5) +
+        0.018 * Math.cos(ny * 2.9 + nx * 1.7 - 0.4) +
+        0.010 * Math.sin(nz * 3.6 - ny * 2.2 + 0.7);
+    }
+
+    // Shallow craters (and Stickney on Phobos)
+    for (let c = 0; c < normalizedCraters.length; c++) {
+      const cr = normalizedCraters[c];
+      const dot = Math.max(-1, Math.min(1, nx * cr.x + ny * cr.y + nz * cr.z));
+      const ang = Math.acos(dot);
+      if (ang < cr.rad * 1.38) {
+        const u = ang / cr.rad;
+        if (u < 1.0) {
+          const bowl = (1 - u * u) * (1 - 0.15 * u);
+          r -= cr.depth * bowl;
+        }
+        // Gentle raised rim around u = 1.0
+        const rimBand = 1 - Math.abs(u - 1.02) / 0.36;
+        if (rimBand > 0) {
+          r += cr.rim * smoothstep01(rimBand);
+        }
+      }
+    }
+
+    // Faint parallel tidal-stress grooves on Phobos
+    if (isPhobos) {
+      const groovePhase = nx * 24.0 + ny * 8.5 + nz * 5.5;
+      const groove =
+        Math.sin(groovePhase) * 0.6 + Math.sin(groovePhase * 1.7 + 1.2) * 0.4;
+      r += 0.012 * groove;
+    }
+
+    const vx = nx * scaleX * r;
+    const vy = ny * scaleY * r;
+    const vz = nz * scaleZ * r;
+    pos.setXYZ(i, vx, vy, vz);
+    sumR += Math.hypot(vx, vy, vz);
+  }
+
+  const meanR = sumR / Math.max(1, pos.count);
+  const normScale = meanR > 1e-6 ? radiusScene / meanR : radiusScene;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXYZ(i, pos.getX(i) * normScale, pos.getY(i) * normScale, pos.getZ(i) * normScale);
+  }
+
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 export function buildPlanetGroup(
@@ -1388,10 +1516,11 @@ export function buildPlanetGroup(
       mMat.customProgramCacheKey = () => 'moon-ray-shadow';
 
       applyPlanetStencilWrite(mMat);
-      const mMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(mSpec.radiusScene, 28, 22),
-        mMat
-      );
+      const mGeo =
+        mSpec.id === 'phobos' || mSpec.id === 'deimos'
+          ? buildMartianMoonGeometry(mSpec.id, mSpec.radiusScene)
+          : new THREE.SphereGeometry(mSpec.radiusScene, 28, 22);
+      const mMesh = new THREE.Mesh(mGeo, mMat);
       mMesh.renderOrder = PLANET_SURFACE_RENDER_ORDER;
       mMesh.castShadow = !isSoftwareGl;
       mMesh.receiveShadow = !isSoftwareGl;
@@ -1436,6 +1565,25 @@ export function buildPlanetGroup(
       );
       mPivot.add(mLine);
 
+      // Soft glowing band shown when a moon moves faster than 30 deg/frame
+      const smoothBandGeo = new THREE.TorusGeometry(
+        mSpec.orbitRadiusScene,
+        Math.max(mSpec.radiusScene * 0.55, 0.045),
+        8,
+        72
+      );
+      smoothBandGeo.rotateX(Math.PI / 2);
+      const smoothBandMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(mSpec.color),
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const smoothBandMesh = new THREE.Mesh(smoothBandGeo, smoothBandMat);
+      smoothBandMesh.visible = false;
+      mPivot.add(smoothBandMesh);
+
       const mRotOverlay = buildMoonRotationOverlay(mSpec);
       mRotOverlay.terminatorGroup.position.x = mSpec.orbitRadiusScene;
       mPivot.add(mRotOverlay.terminatorGroup);
@@ -1449,6 +1597,7 @@ export function buildPlanetGroup(
         mesh: mMesh,
         focusRing: mFocusRing,
         rayProxy: mRayProxy,
+        smoothBandMesh,
         trail: moonTrail,
         shadowUniforms: mShadowUniforms,
         rotationOverlay: mRotOverlay,
@@ -1774,10 +1923,21 @@ export function applyPlanetSurfaceMaterial(
     }
   };
 
+  const skipStateHost = (planet.root?.userData ?? planet) as { appliedSkipEarthExtra?: boolean };
+  const prevSkipEarthExtra = Boolean(skipStateHost.appliedSkipEarthExtra);
+  if (planet.data.id === 'earth' && skipEarthExtra && !prevSkipEarthExtra) {
+    restoreProceduralAuxiliaryLayers();
+    if (planet.cloudMesh) {
+      restoreProceduralCloudLayer(planet.baseCloudOpacity);
+      planet.cloudMesh.visible = false;
+    }
+  }
+
   if (
     planet.appliedSurfaceMode === colorMode &&
     planet.appliedMaterialSource === materialSource &&
     planet.appliedVenusMagellanSurface === venusShowMagellan &&
+    prevSkipEarthExtra === skipEarthExtra &&
     (!wantsRealAlbedo || planet.appliedAlbedoVersion === managerVersion)
   ) {
     return;
@@ -1786,6 +1946,7 @@ export function applyPlanetSurfaceMaterial(
   planet.appliedSurfaceMode = colorMode;
   planet.appliedMaterialSource = materialSource;
   planet.appliedVenusMagellanSurface = venusShowMagellan;
+  skipStateHost.appliedSkipEarthExtra = skipEarthExtra;
 
   const mat = planet.surfaceMesh.material as THREE.MeshStandardMaterial;
   const isFalse = colorMode === 'false-albedo';

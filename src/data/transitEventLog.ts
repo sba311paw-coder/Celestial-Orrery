@@ -7,11 +7,14 @@
 
 import {
   ActiveEclipseTelemetry,
+  computeEclipseContactWindow,
   computeUpcomingOrbitalEvents,
+  evaluateSolarEclipsePhaseAndObscuration,
+  hasRealEclipseDimensions,
   OrbitalEvent,
   OrbitalEventCategory,
 } from './orbitalEvents';
-import { CelestialBodyData, StarSystemData } from './systems';
+import { CelestialBodyData, computeKeplerianState, StarSystemData } from './systems';
 
 export type TransitLogSource = 'predicted' | 'observed';
 
@@ -114,11 +117,41 @@ function mapOrbitalEventToLogEntry(
     }
   } else if (ev.category === 'solar-eclipse' || ev.category === 'lunar-eclipse') {
     const b = ev.impactParam ?? 0.5;
-    depthOrPhase = b <= 0.45 ? 'Total' : b <= 0.85 ? 'Partial' : 'Penumbral';
     const moon = primaryPlanet?.moons?.find((m) => m.id === ev.moonId);
-    if (moon) {
-      const approxHours = Math.max(0.4, Math.min(6.5, Math.abs(moon.orbitalPeriodDays) * 0.18));
-      durationLabel = formatDurationHours(approxHours);
+    if (ev.category === 'solar-eclipse' && primaryPlanet && moon) {
+      const k = computeKeplerianState(primaryPlanet, ev.simDays, system.starMassSolar);
+      const { phase } = evaluateSolarEclipsePhaseAndObscuration(
+        b,
+        primaryPlanet,
+        moon,
+        system.star.radiusKm,
+        k.distanceAU
+      );
+      depthOrPhase =
+        phase === 'total'
+          ? 'Total'
+          : phase === 'annular'
+            ? 'Annular'
+            : phase === 'partial'
+              ? 'Partial'
+              : 'Penumbral';
+    } else {
+      depthOrPhase = b <= 0.45 ? 'Total' : b <= 0.85 ? 'Partial' : 'Penumbral';
+    }
+    if (primaryPlanet && moon) {
+      if (hasRealEclipseDimensions(primaryPlanet, moon)) {
+        const win = computeEclipseContactWindow(
+          primaryPlanet,
+          moon,
+          system.starMassSolar,
+          ev.simDays,
+          ev.category
+        );
+        durationLabel = formatDurationHours(win.totalDurationDays * 24);
+      } else {
+        const approxHours = Math.max(0.4, Math.min(6.5, Math.abs(moon.orbitalPeriodDays) * 0.18));
+        durationLabel = formatDurationHours(approxHours);
+      }
     }
   } else if (ev.category === 'planetary-eclipse') {
     depthOrPhase = 'Mutual Shadow';
@@ -174,9 +207,11 @@ export function createObservedTransitEntry(
   const phaseLabel =
     eclipse.phase === 'total'
       ? 'Total'
-      : eclipse.phase === 'partial'
-        ? 'Partial'
-        : 'Penumbral';
+      : eclipse.phase === 'annular'
+        ? 'Annular'
+        : eclipse.phase === 'partial'
+          ? 'Partial'
+          : 'Penumbral';
 
   return {
     id: `obs:${system.id}:${eclipse.kind}:${eclipse.planetId}:${eclipse.moonId}:${Math.round(eclipse.simDays * 10)}`,

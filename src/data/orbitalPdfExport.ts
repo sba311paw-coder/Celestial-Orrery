@@ -1,6 +1,11 @@
 import { jsPDF } from 'jspdf';
-import { ExportBodyScope, OrbitalSystemExportPayload } from './orbitalExport';
+import {
+  buildOrbitalPdfFilename,
+  OrbitalSystemExportPayload,
+} from './orbitalExport';
 import { TransitLogEntry } from './transitEventLog';
+
+export { buildOrbitalPdfFilename };
 
 export interface OrbitalPdfExportOptions {
   /** Optional PNG data URL captured from the 3D viewport (including projected 3D labels) */
@@ -61,20 +66,6 @@ export function pdfSafeText(input: string | number | null | undefined): string {
     .trim();
 }
 
-export function buildOrbitalPdfFilename(
-  systemId: string,
-  epochLabel: string,
-  focusedBodyId?: string | null,
-  scope: ExportBodyScope = 'system'
-): string {
-  const safeSys = systemId.replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase();
-  const safeEpoch = (epochLabel || 'snapshot').replace(/[^0-9A-Za-z_-]/g, '-');
-  if (scope === 'focused' && focusedBodyId) {
-    const safeBody = focusedBodyId.replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase();
-    return `celestial-orrery-${safeSys}-${safeBody}-report-${safeEpoch}.pdf`;
-  }
-  return `celestial-orrery-${safeSys}-report-${safeEpoch}.pdf`;
-}
 
 export function buildTransitLogPdfFilename(systemId: string, epochLabel?: string): string {
   const safeSys = systemId.replace(/[^a-zA-Z0-9_-]/g, '-').toLowerCase();

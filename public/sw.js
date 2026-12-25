@@ -5,12 +5,13 @@ const SPACE_IMAGE_CACHE_NAME = 'orrery-space-images-v1';
 const SPACE_IMAGE_CACHE_MAX_ENTRIES = 60;
 const NASA_MEDIA_CACHE_NAME = 'orrery-nasa-media-v1';
 const NASA_MEDIA_CACHE_MAX_ENTRIES = 40;
+const CACHE_PREFIX = 'celestial-orrery-';
+const NAVIGATION_TIMEOUT_MS = 5000;
 const PRECACHE_URLS = /*__ORRERY_PRECACHE_URLS__*/ [
   '/',
   '/index.html',
   '/offline.html',
   '/manifest.webmanifest',
-  '/favicon.ico',
   '/apple-touch-icon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -45,6 +46,7 @@ self.addEventListener('activate', (event) => {
           keys
             .filter(
               (key) =>
+                key.startsWith(CACHE_PREFIX) &&
                 key !== CACHE_NAME &&
                 key !== SPACE_IMAGE_CACHE_NAME &&
                 key !== NASA_MEDIA_CACHE_NAME
@@ -91,7 +93,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
 
   // Cache-first runtime caching (max 40 entries, never precached) for self-hosted
-  // NASA 3D models, planet maps, Draco decoders, and optional planetary textures.
+  // NASA 3D models, planet maps, Draco decoders, optional planetary textures, and
+  // the local ESO Milky Way sky maps (/textures/eso-milky-way-2048.jpg & -4096.jpg).
   if (url.pathname.startsWith('/nasa/') || url.pathname.startsWith('/textures/')) {
     event.respondWith(
       caches.open(NASA_MEDIA_CACHE_NAME).then((cache) =>
@@ -112,23 +115,43 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigations so fresh deploys are picked up immediately;
-  // fall back to the cached page, then to /offline.html, when offline.
+  // Network-first for HTML navigations with a 5-second timeout so fresh deploys
+  // are picked up immediately; fall back to the cached page only if it exists,
+  // otherwise to /offline.html.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return response;
-        })
-        .catch(() =>
-          caches
-            .match(request)
-            .then((cached) => cached || caches.match('/offline.html'))
-        )
+      (() => {
+        const controller =
+          typeof AbortController !== 'undefined' ? new AbortController() : null;
+        let timedOut = false;
+        const timer = setTimeout(() => {
+          timedOut = true;
+          if (controller) controller.abort();
+        }, NAVIGATION_TIMEOUT_MS);
+
+        const fetchPromise = controller
+          ? fetch(request, { signal: controller.signal, cache: 'no-cache' })
+          : fetch(request, { cache: 'no-cache' });
+
+        return fetchPromise
+          .then((response) => {
+            clearTimeout(timer);
+            if (timedOut) {
+              throw new Error('Navigation request timed out');
+            }
+            if (response && response.status === 200 && response.type === 'basic') {
+              const clone = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            }
+            return response;
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            return caches
+              .match(request)
+              .then((cached) => cached || caches.match('/offline.html'));
+          });
+      })()
     );
     return;
   }

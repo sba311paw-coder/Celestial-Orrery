@@ -11,7 +11,6 @@ import {
 } from '../../native/crashBreadcrumbs';
 import { RUNNING_KEY, previousRunWasCutOff, type KeyValueStore } from '../../native/crashRecovery';
 import { RECENT_BODIES_ON_GPU, bodiesToKeepOnGpu, pushRecentBody } from '../../native/appMemory';
-import { appSheetHeights, appSheetLiveHeight } from '../../native/appPhone';
 
 function memoryStore(): KeyValueStore {
   const data = new Map<string, string>();
@@ -132,37 +131,25 @@ describe('GPU maps kept on tap', () => {
   });
 });
 
-describe('first card on the iPhone', () => {
-  const heights = appSheetHeights(932, 120, 36);
-
-  it('is exactly the peek height at rest and is never taller than the 30% peek', () => {
-    expect(appSheetLiveHeight(heights.half, 0, heights)).toBe(heights.half);
-    expect(heights.half).toBe(Math.round(932 * 0.3));
-    expect(heights.half).toBeLessThan(heights.full);
-  });
-
-  it('follows a swipe up and down and stays between the header and the expanded card', () => {
-    expect(appSheetLiveHeight(heights.half, -100, heights)).toBe(heights.half + 100);
-    expect(appSheetLiveHeight(heights.half, 80, heights)).toBe(heights.half - 80);
-    expect(appSheetLiveHeight(heights.half, 5000, heights)).toBe(heights.collapsed);
-    expect(appSheetLiveHeight(heights.half, -5000, heights)).toBe(heights.full);
-  });
-
-  it('is sized by height, not by sliding a full-height card with a transform', () => {
-    const sheet = readFileSync('src/components/HudBottomSheet.tsx', 'utf8');
-    expect(sheet).toContain('appSheetLiveHeight(');
-    expect(sheet).toMatch(/appPortrait\s*\?\s*0\s*:\s*computeHudSheetTranslateYPx/);
-    expect(sheet).toContain('appPortrait ? appLiveHeight : heights.full');
-  });
-});
-
 describe('Tools menu setup guide', () => {
   it('hides the VR, AR & visionOS Setup Guide entry on iPhone only', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
     const at = app.indexOf('<span>VR, AR &amp; visionOS Setup Guide</span>');
     expect(at).toBeGreaterThan(0);
     const before = app.slice(Math.max(0, at - 900), at);
-    expect(before).toContain('{!appPhone && (');
+    expect(before).toContain('{!isAppPhone() && (');
     expect(before).toContain('setXrGuideOpen(true)');
+  });
+});
+
+describe('VR controls on the iPhone', () => {
+  it('hides the dock VR button, the guide window and the guide shortcuts', () => {
+    const dock = readFileSync('src/components/DockMenuBar.tsx', 'utf8');
+    const at = dock.indexOf('>VR Mode</div>');
+    expect(at).toBeGreaterThan(0);
+    expect(dock.slice(Math.max(0, at - 2000), at)).toContain('{!isAppPhone() && (');
+    const app = readFileSync('src/App.tsx', 'utf8');
+    expect(app).toContain('{xrGuideOpen && !isAppPhone() && (');
+    expect(app).toContain('onOpenXrGuide={isAppPhone() ? undefined :');
   });
 });

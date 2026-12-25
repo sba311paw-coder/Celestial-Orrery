@@ -19,7 +19,7 @@ export function NativeVrMenuItem({ onSelect }: { onSelect: () => void }) {
         <Glasses className="w-3.5 h-3.5 text-violet-400" />
         <span>VR Mode</span>
       </span>
-      <span className="font-mono-tabular text-[10px] text-slate-500">Safari</span>
+      <span className="font-mono-tabular text-caption-2 text-slate-400">Safari</span>
     </button>
   );
 }

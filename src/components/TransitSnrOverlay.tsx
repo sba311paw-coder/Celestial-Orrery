@@ -492,7 +492,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   onChange={(e) => setStarMag(parseFloat(e.target.value))}
                   className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-slate-500">
+                <div className="flex justify-between text-caption-2 font-mono-tabular text-slate-400">
                   <span>4.0 (Bright)</span>
                   <span>
                     {(snr.starElectronsPerSec >= 1e6
@@ -505,7 +505,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   <span>20.0 (Faint)</span>
                 </div>
                 {defaultMagInfo.note && (
-                  <p className="text-[10px] text-slate-400 leading-snug pt-0.5">
+                  <p className="text-caption-2 text-slate-400 leading-snug pt-0.5">
                     {defaultMagInfo.note}
                   </p>
                 )}
@@ -531,7 +531,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   onChange={(e) => setStarRadiusSolar(parseFloat(e.target.value))}
                   className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-slate-500">
+                <div className="flex justify-between text-caption-2 font-mono-tabular text-slate-400">
                   <span>0.08 R☉</span>
                   <span>
                     P_geom {formatProbabilityPct(transitProb.geometricProbPct)}
@@ -560,7 +560,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   onChange={(e) => setInclinationDeg(parseFloat(e.target.value))}
                   className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-slate-500">
+                <div className="flex justify-between text-caption-2 font-mono-tabular text-slate-400">
                   <span>0° (Coplanar)</span>
                   <span>
                     θ_crit {transitProb.criticalInclinationDeg.toFixed(2)}° ·{' '}
@@ -590,7 +590,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   onChange={(e) => setPlanetRadiusEarth(parseFloat(e.target.value))}
                   className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-slate-500">
+                <div className="flex justify-between text-caption-2 font-mono-tabular text-slate-400">
                   <span>0.3 R⊕</span>
                   <span>
                     Depth {formatTransitDepth(snr.depthFraction)} · Rₚ/R★ {snr.radiusRatio.toFixed(4)}
@@ -621,7 +621,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   }
                   className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-slate-500">
+                <div className="flex justify-between text-caption-2 font-mono-tabular text-slate-400">
                   <span>1</span>
                   <span>
                     √N gain = ×{Math.sqrt(instrument.numTransits).toFixed(2)} · T₁₄{' '}
@@ -665,7 +665,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   }
                   className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-slate-500">
+                <div className="flex justify-between text-caption-2 font-mono-tabular text-slate-400">
                   <span>0.10 m</span>
                   <span>
                     Area {(Math.PI * (instrument.apertureM / 2) ** 2).toFixed(2)} m²
@@ -720,7 +720,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   }
                   className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
                 />
-                <div className="flex justify-between text-[10px] font-mono-tabular text-slate-500">
+                <div className="flex justify-between text-caption-2 font-mono-tabular text-slate-400">
                   <span>10 s</span>
                   <span>{Math.round(snr.exposuresPerTransit)} frames / transit</span>
                   <span>1800 s</span>
@@ -887,7 +887,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   <span className="text-slate-400">Geometric (R★/a)</span>
                   <span className="font-mono-tabular text-slate-200">
                     {formatProbabilityPct(transitProb.geometricProbPct)}{' '}
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-caption-2 text-slate-400">
                       (θ_crit {transitProb.criticalInclinationDeg.toFixed(1)}°)
                     </span>
                   </span>
@@ -896,7 +896,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   <span className="text-slate-400">Inclination Align</span>
                   <span className="font-mono-tabular text-slate-200">
                     {Math.round(transitProb.inclinationFactor * 100)}%{' '}
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-caption-2 text-slate-400">
                       (i = {inclinationDeg.toFixed(1)}°)
                     </span>
                   </span>
@@ -905,7 +905,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   <span className="text-slate-400">Noise Recovery</span>
                   <span className="font-mono-tabular text-slate-200">
                     {Math.round(transitProb.detectionCompletenessPct)}%{' '}
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-caption-2 text-slate-400">
                       ({instrument.systematicFloorPpm} ppm)
                     </span>
                   </span>
@@ -921,7 +921,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   <h4 className="text-xs font-semibold text-slate-200">
                     Simulated Transit Observation
                   </h4>
-                  <span className="text-[10px] font-mono-tabular text-slate-400">
+                  <span className="text-caption-2 font-mono-tabular text-slate-400">
                     {instrument.numTransits}× folded · ±1σ scatter
                   </span>
                 </div>
@@ -957,7 +957,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                         y={t.y + 3}
                         textAnchor="end"
                         fill="#94a3b8"
-                        fontSize={9}
+                        fontSize={11}
                         className="font-mono-tabular"
                       >
                         {t.label}
@@ -1005,7 +1005,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                       y={simChart.innerBottom + 14}
                       textAnchor="middle"
                       fill="#94a3b8"
-                      fontSize={9}
+                      fontSize={11}
                       className="font-mono-tabular"
                     >
                       {tick.label}
@@ -1020,7 +1020,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                   <h4 className="text-xs font-semibold text-slate-200">
                     SNR vs. Star Magnitude
                   </h4>
-                  <span className="text-[10px] font-mono-tabular text-slate-400">
+                  <span className="text-caption-2 font-mono-tabular text-slate-400">
                     Kepler 7.1σ threshold
                   </span>
                 </div>
@@ -1047,7 +1047,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                         y={t.y + 3}
                         textAnchor="end"
                         fill={t.val === 7.1 ? '#67e8f9' : '#94a3b8'}
-                        fontSize={9}
+                        fontSize={11}
                         className="font-mono-tabular"
                       >
                         {t.label}
@@ -1109,7 +1109,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                       y={magChart.innerBottom + 14}
                       textAnchor="middle"
                       fill="#94a3b8"
-                      fontSize={9}
+                      fontSize={11}
                       className="font-mono-tabular"
                     >
                       {m}m
@@ -1186,7 +1186,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-slate-800/80 text-[10px] text-slate-400">
+                    <tr className="border-b border-slate-800/80 text-caption-2 text-slate-400">
                       <th className="py-1.5 pl-3.5 pr-2">Planet</th>
                       <th className="py-1.5 px-2 text-right">Incl.</th>
                       <th className="py-1.5 px-2 text-right">Depth</th>
@@ -1229,7 +1229,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
                             <span className={`font-semibold ${pVis.textClass}`}>
                               {prob.score}/100
                             </span>
-                            <span className="text-[10px] text-slate-400 ml-1">
+                            <span className="text-caption-2 text-slate-400 ml-1">
                               ({formatProbabilityPct(prob.geometricProbPct)})
                             </span>
                           </td>

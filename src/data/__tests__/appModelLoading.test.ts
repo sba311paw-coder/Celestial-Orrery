@@ -307,6 +307,7 @@ describe('staggered body photos after a crash reload', () => {
       private _src = '';
       set src(v: string) {
         this._src = v;
+        if (!v) return; // releaseImageElement empties a used <img>; that is not a new download
         started.push({ src: v, fail: () => this.onload?.() });
       }
       get src() {
@@ -358,13 +359,3 @@ describe('staggered body photos after a crash reload', () => {
 });
 
 // ---------------------------------------------------------------- step 4: hidden UI
-describe('top of screen on the app phone', () => {
-  it('hides the Orbital Phasing card and the Albedo Maps chip on the phone only', () => {
-    const vp = read('src/components/OrreryViewport.tsx');
-    expect(vp).toContain('{!isAppPhone() && (orbitPhaseHud.draggingBodyId !== null');
-    expect(vp).toContain("{!isAppPhone() && (surfaceMaterialSource === 'albedo-map' ||");
-    // Orbital Phasing text and the Albedo Maps chip are still in the file for iPad, Vision Pro and the web.
-    expect(vp).toContain('Orbital Phasing');
-    expect(vp).toContain("'Albedo Maps'");
-  });
-});

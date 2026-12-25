@@ -16,6 +16,27 @@ export const ESO_MILKY_WAY_SOURCE_PAGE =
 
 export const REAL_SKY_SPHERE_RADIUS = 450;
 
+export const LOCAL_SKY_IMAGE_2048_FILE = 'textures/eso-milky-way-2048.jpg';
+export const LOCAL_SKY_IMAGE_4096_FILE = 'textures/eso-milky-way-4096.jpg';
+
+/**
+ * Picks the bundled local ESO Milky Way sky image URL using `import.meta.env.BASE_URL`
+ * (no `/api/` proxy, no absolute `https://` URL) so it loads cleanly on web and inside
+ * the Capacitor iOS app bundle.
+ */
+export function pickSkyImageUrl(maxWidthPx: number): string {
+  const rawBase =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env &&
+    typeof import.meta.env.BASE_URL === 'string'
+      ? import.meta.env.BASE_URL
+      : '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const file =
+    maxWidthPx <= 2048 ? LOCAL_SKY_IMAGE_2048_FILE : LOCAL_SKY_IMAGE_4096_FILE;
+  return `${base}${file}`;
+}
+
 /**
  * Builds the safe same-origin proxy URL for an allowlisted external space image.
  */
@@ -58,12 +79,97 @@ export function getXrMaxTextureWidthCap(): number | null {
   return xrMaxTextureWidthOverride;
 }
 
+export const PHONE_MAX_TEXTURE_PX = 2048;
+
+/**
+ * Releases a decoded `HTMLImageElement`'s backing bitmap after canvas/GPU upload
+ * so Safari's WebContent process does not retain multi-megabyte raw image buffers.
+ */
+export function releaseImageElement(img: HTMLImageElement | null | undefined): void {
+  if (!img) return;
+  try {
+    img.onload = null;
+    img.onerror = null;
+    img.src = '';
+  } catch {
+    // Ignore detached or mock image errors
+  }
+}
+
+/**
+ * Caps an `HTMLImageElement` to at most `maxPx` on its longest side on phones and
+ * low-memory devices (or whenever an explicit `maxPx` smaller than the image is given).
+ * Draws into a downscaled `<canvas>` and returns the original image untouched on desktop.
+ */
+export function capImageForDevice(
+  img: HTMLImageElement,
+  maxPx?: number
+): HTMLCanvasElement | HTMLImageElement {
+  const naturalW = img.naturalWidth || img.width || 0;
+  const naturalH = img.naturalHeight || img.height || 0;
+  const limit =
+    typeof maxPx === 'number' && Number.isFinite(maxPx) && maxPx > 0
+      ? Math.round(maxPx)
+      : isLowMemoryOrMobileDevice()
+        ? PHONE_MAX_TEXTURE_PX
+        : Number.POSITIVE_INFINITY;
+
+  const longest = Math.max(naturalW, naturalH);
+  if (longest <= limit || longest <= 0 || typeof document === 'undefined') {
+    return img;
+  }
+
+  const scale = limit / longest;
+  const targetW = Math.max(1, Math.round(naturalW * scale));
+  const targetH = Math.max(1, Math.round(naturalH * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+  return canvas;
+}
+
+/**
+ * Ensures a loaded `THREE.Texture` (e.g. from `THREE.TextureLoader`) does not exceed
+ * `maxPx` on phones/low-memory devices, replacing its image with a capped canvas and
+ * releasing the decoded source `HTMLImageElement`.
+ */
+export function capTextureForDevice(
+  texture: THREE.Texture,
+  maxPx?: number
+): THREE.Texture {
+  const rawImg = texture.image as HTMLImageElement | undefined;
+  if (!rawImg) return texture;
+  const isImgElement =
+    typeof HTMLImageElement !== 'undefined' && rawImg instanceof HTMLImageElement;
+  const capped = capImageForDevice(rawImg, maxPx);
+  if (capped !== rawImg) {
+    texture.image = capped;
+    texture.needsUpdate = true;
+    if (isImgElement) {
+      releaseImageElement(rawImg);
+    }
+  } else if (isImgElement && isLowMemoryOrMobileDevice()) {
+    const prevOnUpdate = texture.onUpdate;
+    texture.onUpdate = (tex) => {
+      texture.onUpdate = prevOnUpdate;
+      if (typeof prevOnUpdate === 'function') prevOnUpdate(tex);
+      releaseImageElement(rawImg);
+    };
+  }
+  return texture;
+}
+
 /**
  * Maximum equirectangular texture width for planetary maps & sky panoramas:
  * 2048 px on phones/low-memory devices or XR Smooth mode, 4096 px on desktop.
  */
 export function getMaxPlanetTextureWidth(maxWebGlTextureSize = 4096): number {
-  const baseCap = isLowMemoryOrMobileDevice() ? 2048 : 4096;
+  const baseCap = isLowMemoryOrMobileDevice() ? PHONE_MAX_TEXTURE_PX : 4096;
   const effectiveCap =
     xrMaxTextureWidthOverride !== null
       ? Math.min(baseCap, xrMaxTextureWidthOverride)
@@ -122,29 +228,9 @@ function createBoundedSkyTexture(
     typeof explicitMaxWidth === 'number'
       ? Math.min(explicitMaxWidth, getMaxPlanetTextureWidth(maxWebGlTextureSize))
       : getMaxPlanetTextureWidth(maxWebGlTextureSize);
-  const naturalW = img.naturalWidth || img.width || 2048;
-  const naturalH = img.naturalHeight || img.height || 1024;
-
-  let texture: THREE.Texture;
-  if (naturalW > maxWidth && typeof document !== 'undefined') {
-    const scale = maxWidth / naturalW;
-    const targetW = Math.max(512, Math.round(naturalW * scale));
-    const targetH = Math.max(256, Math.round(naturalH * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-      texture = new THREE.CanvasTexture(canvas);
-    } else {
-      texture = new THREE.Texture(img);
-    }
-  } else {
-    texture = new THREE.Texture(img);
-  }
+  const capped = capImageForDevice(img, maxWidth);
+  const texture =
+    capped !== img ? new THREE.CanvasTexture(capped as HTMLCanvasElement) : new THREE.Texture(img);
 
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
@@ -164,7 +250,8 @@ export const RealSkySphereShader = {
 
 /**
  * Builds the real ESO Milky Way equirectangular sky sphere (`eso0932a`).
- * Loads lazily after initial paint through `/api/space-image` while the procedural
+ * Loads lazily after initial paint from the bundled local `/textures/eso-milky-way-*.jpg`
+ * panorama (falling back to `/api/space-image` if unavailable) while the procedural
  * `buildStarfield` provides instant stars at frame 0 and offline fallback.
  */
 export function buildRealSkySphere(
@@ -258,14 +345,38 @@ export function buildRealSkySphere(
     if (loadRequested || loadFailed || disposed || typeof Image === 'undefined') return;
     loadRequested = true;
 
-    const loadImageUrl = (rawUrl: string, onFail?: () => void) => {
+    const loadImageUrl = (
+      srcUrl: string,
+      useCrossOrigin: boolean,
+      onFail?: () => void
+    ) => {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      if (useCrossOrigin) {
+        img.crossOrigin = 'anonymous';
+      }
       img.decoding = 'async';
       img.onload = () => {
-        if (disposed) return;
-        loadedSourceImage = img;
+        if (disposed) {
+          releaseImageElement(img);
+          return;
+        }
         const tex = createBoundedSkyTexture(img, maxAnisotropy, maxWebGlTextureSize);
+        if (isLowMemoryOrMobileDevice()) {
+          // On phones the sky texture is already capped at 2048px; release raw bitmap immediately.
+          loadedSourceImage = null;
+          if (tex.image !== img) {
+            releaseImageElement(img);
+          } else {
+            const prevOnUpdate = tex.onUpdate;
+            tex.onUpdate = (t) => {
+              tex.onUpdate = prevOnUpdate;
+              if (typeof prevOnUpdate === 'function') prevOnUpdate(t);
+              releaseImageElement(img);
+            };
+          }
+        } else {
+          loadedSourceImage = img;
+        }
         if (loadedTexture) loadedTexture.dispose();
         if (cappedTexture) {
           cappedTexture.dispose();
@@ -275,20 +386,30 @@ export function buildRealSkySphere(
         applyActiveSkyTexture();
       };
       img.onerror = () => {
+        releaseImageElement(img);
         if (disposed) return;
         if (onFail) {
           onFail();
         } else {
           loadFailed = true;
+          console.warn(
+            '[Sky] Could not load ESO Milky Way panorama from local bundle or fallback sources; keeping procedural stars.'
+          );
         }
       };
-      img.src = buildSpaceImageProxyUrl(rawUrl);
+      img.src = srcUrl;
     };
 
-    // Always use the publication JPEG (6000x3000) and downscale to 2048px on mobile
-    // before GPU upload; fall back to screen JPEG if publication JPEG fails.
-    loadImageUrl(ESO_MILKY_WAY_PUB_URL, () => {
-      loadImageUrl(ESO_MILKY_WAY_SCREEN_URL);
+    const localUrl = pickSkyImageUrl(getMaxPlanetTextureWidth(maxWebGlTextureSize));
+    const proxiedPubUrl = buildSpaceImageProxyUrl(ESO_MILKY_WAY_PUB_URL);
+    const proxiedScreenUrl = buildSpaceImageProxyUrl(ESO_MILKY_WAY_SCREEN_URL);
+
+    // Load bundled local sky first (same-origin on web, bundled in iOS Capacitor
+    // with no CORS requirement), then fall back to proxied ESO publication & screen JPEGs.
+    loadImageUrl(localUrl, false, () => {
+      loadImageUrl(proxiedPubUrl, true, () => {
+        loadImageUrl(proxiedScreenUrl, true);
+      });
     });
   };
 
@@ -352,6 +473,7 @@ export function buildRealSkySphere(
       cappedTexture.dispose();
       cappedTexture = null;
     }
+    releaseImageElement(loadedSourceImage);
     loadedSourceImage = null;
   };
 

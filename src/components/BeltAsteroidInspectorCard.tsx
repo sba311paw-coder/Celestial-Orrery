@@ -82,13 +82,13 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
           </div>
           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
             <span
-              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-tabular font-medium ${SPECTRAL_BADGE_STYLES[asteroid.spectralType]}`}
+              className={`px-1.5 py-0.5 rounded border text-caption-2 font-mono-tabular font-medium ${SPECTRAL_BADGE_STYLES[asteroid.spectralType]}`}
             >
               {asteroid.spectralType}
             </span>
             <span
               title={asteroid.nasaShapeModel?.sourceLabel ?? 'Procedural rocky asteroid shape'}
-              className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono-tabular font-medium ${
+              className={`px-1.5 py-0.5 rounded border text-caption-2 font-mono-tabular font-medium ${
                 asteroid.nasaShapeModel
                   ? 'border-teal-400/50 bg-teal-500/15 text-teal-200'
                   : 'border-slate-700/80 bg-slate-800/50 text-slate-300'
@@ -96,7 +96,7 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
             >
               {formatAsteroidShapeLine(asteroid.nasaShapeModel)}
             </span>
-            <span className="text-[10.5px] text-slate-400 font-mono-tabular truncate">
+            <span className="text-caption-2 text-slate-400 font-mono-tabular truncate">
               {asteroid.regionLabel}
             </span>
           </div>
@@ -143,7 +143,7 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
         {/* Physical & Orbital Telemetry Grid */}
         <div className="grid grid-cols-2 gap-1.5 font-mono-tabular text-[11px]">
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
-            <div className="text-[9.5px] text-slate-500">
+            <div className="text-caption-2 text-slate-400">
               {asteroid.nasaShapeModel ? 'Real Size' : 'Diameter'}
             </div>
             <div className="text-white font-medium">
@@ -153,32 +153,32 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
                   ? `${asteroid.diameterKm.toFixed(0)} km`
                   : `${asteroid.diameterKm.toFixed(2)} km`}
             </div>
-            <div className="text-[9px] text-slate-400 mt-0.5">
+            <div className="text-caption-2 text-slate-400 mt-0.5">
               Enlarged in scene for visibility
             </div>
           </div>
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
-            <div className="text-[9.5px] text-slate-500">Semi-Major Axis</div>
+            <div className="text-caption-2 text-slate-400">Semi-Major Axis</div>
             <div className="text-cyan-200 font-medium">{asteroid.semiMajorAxisAu.toFixed(3)} AU</div>
           </div>
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
-            <div className="text-[9.5px] text-slate-500">Orbital Period</div>
+            <div className="text-caption-2 text-slate-400">Orbital Period</div>
             <div className="text-sky-200 font-medium">{asteroid.orbitalPeriodYr.toFixed(2)} yr</div>
           </div>
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
-            <div className="text-[9.5px] text-slate-500">Orbital Velocity</div>
+            <div className="text-caption-2 text-slate-400">Orbital Velocity</div>
             <div className="text-emerald-200 font-medium">
               {asteroid.orbitalVelocityKmS.toFixed(2)} km/s
             </div>
           </div>
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
-            <div className="text-[9.5px] text-slate-500">Rotation / Albedo</div>
+            <div className="text-caption-2 text-slate-400">Rotation / Albedo</div>
             <div className="text-amber-200 font-medium">
               {asteroid.rotationPeriodHr.toFixed(1)} h · {(asteroid.albedo * 100).toFixed(0)}%
             </div>
           </div>
           <div className="px-2.5 py-1.5 rounded-lg bg-[#070b14] border border-slate-800/85">
-            <div className="text-[9.5px] text-slate-500">Bulk Density</div>
+            <div className="text-caption-2 text-slate-400">Bulk Density</div>
             <div className="text-violet-200 font-medium">
               {asteroid.densityGcm3.toFixed(2)} g/cm³
             </div>
@@ -187,7 +187,7 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
 
         {/* Scientific Summary & Classification */}
         <div className="rounded-lg border border-slate-800/85 bg-[#070b14]/90 p-2.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-cyan-200">
+          <div className="flex items-center gap-1.5 text-caption-2 font-medium text-cyan-200">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
             <span>{asteroid.spectralLabel}</span>
           </div>
@@ -196,13 +196,13 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
             {asteroid.composition.map((item) => (
               <span
                 key={item}
-                className="px-1.5 py-0.5 rounded bg-[#0c1425] border border-slate-800 text-[9.5px] font-mono-tabular text-slate-300"
+                className="px-1.5 py-0.5 rounded bg-[#0c1425] border border-slate-800 text-caption-2 font-mono-tabular text-slate-300"
               >
                 {item}
               </span>
             ))}
           </div>
-          <div className="pt-1 text-[9.5px] font-mono-tabular text-slate-500 flex items-center gap-1">
+          <div className="pt-1 text-caption-2 font-mono-tabular text-slate-400 flex items-center gap-1">
             <Orbit className="w-3 h-3 text-slate-500 shrink-0" aria-hidden="true" />
             <span className="truncate">{asteroid.missionOrDiscovery}</span>
           </div>
@@ -280,12 +280,12 @@ export const BeltAsteroidInspectorCard: React.FC<BeltAsteroidInspectorCardProps>
                               {idx + 1}. {layer.name}
                             </span>
                           </span>
-                          <span className="text-[9.5px] font-mono-tabular text-cyan-300/90 shrink-0">
+                          <span className="text-caption-2 font-mono-tabular text-cyan-300/90 shrink-0">
                             {layer.scaleLabel}
                           </span>
                         </div>
                         {isActive && (
-                          <div className="mt-1 pt-1 border-t border-slate-800/70 space-y-0.5 text-[10px]">
+                          <div className="mt-1 pt-1 border-t border-slate-800/70 space-y-0.5 text-caption-2">
                             <div className="text-amber-200/90 font-mono-tabular">
                               Thermal State: {layer.temperatureOrEnergy}
                             </div>

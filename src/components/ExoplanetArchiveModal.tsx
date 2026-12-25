@@ -193,7 +193,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
           {confirmedCount !== null && (
             <>
               <span aria-hidden="true"> · </span>
-              <span className={countIsLive ? 'text-emerald-300' : 'text-slate-500'}>
+              <span className={countIsLive ? 'text-emerald-300' : 'text-slate-400'}>
                 {countIsLive ? 'Live catalog' : 'Baseline count'}
               </span>
             </>
@@ -243,7 +243,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
                 placeholder="Search host star (e.g. Proxima Cen, TOI-700, K2-18, Kepler-90)..."
                 aria-label="Search NASA Exoplanet Archive host star"
                 maxLength={48}
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-700/90 bg-[#050811] text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-700/90 bg-[#050811] text-xs sm:text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-400"
               />
             </div>
             <button
@@ -269,7 +269,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
                 : 'flex flex-wrap items-center gap-1.5'
             }
           >
-            <span className="text-[11px] text-slate-500 mr-0.5 shrink-0">Featured:</span>
+            <span className="text-[11px] text-slate-400 mr-0.5 shrink-0">Featured:</span>
             {FEATURED_ARCHIVE_STARS.map((star) => (
               <button
                 key={star}
@@ -308,7 +308,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
                 <span className="font-medium text-slate-300">
                   Imported NASA Systems ({importedSystems.length})
                 </span>
-                <span className="font-mono-tabular text-slate-500">Saved locally</span>
+                <span className="font-mono-tabular text-slate-400">Saved locally</span>
               </div>
               <div className="divide-y divide-slate-800/80 rounded-lg border border-slate-800/90 bg-[#070b14]">
                 {importedSystems.map((sys) => (
@@ -369,7 +369,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
                   {results.length} matching planetary{' '}
                   {results.length === 1 ? 'system' : 'systems'} for &ldquo;{lastQuery}&rdquo;
                 </span>
-                {cachedResponse && <span className="font-mono-tabular text-slate-500">Cached</span>}
+                {cachedResponse && <span className="font-mono-tabular text-slate-400">Cached</span>}
               </div>
 
               <div className="space-y-3">
@@ -453,7 +453,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
                         <div className="overflow-x-auto border-t border-slate-800/80 pt-2">
                           <table className="w-full text-left font-mono-tabular text-[11px]">
                             <thead>
-                              <tr className="text-[10px] text-slate-500 border-b border-slate-800/70">
+                              <tr className="text-caption-2 text-slate-400 border-b border-slate-800/70">
                                 <th className="py-1 pr-2 font-medium">Planet</th>
                                 <th className="py-1 px-2 font-medium text-right">Period</th>
                                 <th className="py-1 px-2 font-medium text-right">a (AU)</th>

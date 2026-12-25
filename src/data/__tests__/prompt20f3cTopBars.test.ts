@@ -23,11 +23,13 @@ describe('Prompt 20f3c: Top bar declutter, Tools menu items, and non-clipping le
 
     // Top-right bar Zone 3 section ends right before Tools popover menu
     const zone3Start = appSrc.indexOf('ref={topRightZoneRef}');
-    const toolsMenuStart = appSrc.indexOf('aria-label="Observatory tools and utilities"');
-    const navStart = appSrc.indexOf('aria-label="Star Systems"');
+    const toolsMenuStart = appSrc.indexOf(
+      "aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}"
+    );
+    const toolsMenuEnd = appSrc.indexOf('</header>', toolsMenuStart);
     expect(zone3Start).toBeGreaterThan(-1);
     expect(toolsMenuStart).toBeGreaterThan(zone3Start);
-    expect(navStart).toBeGreaterThan(toolsMenuStart);
+    expect(toolsMenuEnd).toBeGreaterThan(toolsMenuStart);
 
     const topRightBarSrc = appSrc.slice(zone3Start, toolsMenuStart);
     expect(topRightBarSrc).not.toContain('Star Cluster');
@@ -35,7 +37,7 @@ describe('Prompt 20f3c: Top bar declutter, Tools menu items, and non-clipping le
     expect(topRightBarSrc).not.toContain('String Theory');
     expect(topRightBarSrc).not.toContain('String 3D');
 
-    const toolsMenuSrc = appSrc.slice(toolsMenuStart, navStart);
+    const toolsMenuSrc = appSrc.slice(toolsMenuStart, toolsMenuEnd);
     const starClusterPos = toolsMenuSrc.indexOf('<span>Star Cluster</span>');
     const stringTheoryPos = toolsMenuSrc.indexOf('<span>String Theory</span>');
     expect(starClusterPos).toBeGreaterThan(-1);

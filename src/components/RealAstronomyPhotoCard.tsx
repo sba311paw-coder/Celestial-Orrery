@@ -114,11 +114,11 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-white/[0.06] bg-white/[0.02]">
           <div className="flex items-center gap-1.5 min-w-0">
             <Camera className={`w-3 h-3 shrink-0 ${ACCENT_LABEL[accent]}`} />
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300 truncate">
+            <span className="text-caption-2 font-semibold uppercase tracking-wider text-slate-300 truncate">
               Real Observatory Photo
             </span>
           </div>
-          <span className="text-[9.5px] font-mono-tabular text-slate-500 shrink-0">
+          <span className="text-caption-2 font-mono-tabular text-slate-400 shrink-0">
             {resolvedImage.nasaId}
           </span>
         </div>
@@ -143,7 +143,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-slate-950 text-slate-400 px-3 text-center">
               <Camera className="w-4 h-4 text-slate-500" />
-              <span className="text-[10px]">
+              <span className="text-caption-2">
                 NASA archive image unavailable offline
               </span>
             </div>
@@ -151,7 +151,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
 
           {/* Subtle vignette + expand overlay */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-          <div className="absolute top-2 right-2 flex items-center gap-1 rounded border border-white/20 bg-black/75 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-200 transition-colors group-hover:border-cyan-300/60 group-hover:text-cyan-200">
+          <div className="absolute top-2 right-2 flex items-center gap-1 rounded border border-white/20 bg-black/75 px-1.5 py-0.5 text-caption-2 font-medium text-slate-200 transition-colors group-hover:border-cyan-300/60 group-hover:text-cyan-200">
             <Maximize2 className="w-2.5 h-2.5" />
             <span>Immerse</span>
           </div>
@@ -159,14 +159,14 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
             <div className="text-[11px] font-semibold text-white leading-tight line-clamp-1">
               {resolvedImage.title}
             </div>
-            <div className="text-[9.5px] font-mono-tabular text-slate-300/90 leading-tight truncate mt-0.5">
+            <div className="text-caption-2 font-mono-tabular text-slate-300/90 leading-tight truncate mt-0.5">
               {resolvedImage.telescope}
             </div>
           </div>
         </button>
 
         <div className="px-2.5 py-2 space-y-1">
-          <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono-tabular text-slate-400">
+          <div className="flex items-center justify-between gap-2 text-caption-2 font-mono-tabular text-slate-400">
             <span className="truncate">{resolvedImage.wavelength}</span>
             <a
               href={resolvedImage.nasaArchiveUrl}
@@ -180,7 +180,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
             </a>
           </div>
           {!compact && (
-            <p className="text-[10.5px] leading-relaxed text-slate-400 line-clamp-2">
+            <p className="text-caption-2 leading-relaxed text-slate-400 line-clamp-2">
               {resolvedImage.caption}
             </p>
           )}
@@ -202,9 +202,9 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
             {/* Top Observatory Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-[#060911]">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[10px] font-mono-tabular uppercase tracking-widest text-cyan-300">
+                <div className="flex items-center gap-2 text-caption-2 font-mono-tabular uppercase tracking-widest text-cyan-300">
                   <span>Immersive Observatory Plate</span>
-                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-400">·</span>
                   <span className="text-slate-400">{resolvedImage.nasaId}</span>
                 </div>
                 <h2 className="text-sm sm:text-base font-semibold text-white truncate">

@@ -22,6 +22,99 @@ export const MIN_FOLLOWABLE_LAP_SECONDS = 10;
  */
 export const CALM_FAST_CRAFT_LAP_SECONDS = 24;
 
+/** Calm visual orbit lap time (seconds) for Earth orbiters when Earth is focused or the camera is close. */
+export const EARTH_ORBITER_CALM_LAP_SECONDS = 60;
+
+/** Distance from Earth (in Earth radii) within which Earth orbiters stay at a calm >= 60 s lap even without focus. */
+export const EARTH_CLOSE_CAMERA_RADIUS_MULTIPLIER = 40;
+
+/** Touch hit radius (CSS px) for fast Earth orbiters (e.g. Hubble, TESS) so they are easy to tap on phones. */
+export const FAST_EARTH_ORBITER_TOUCH_HIT_RADIUS_PX = 56;
+
+/** Touch-hold freeze capture radius (CSS px) around a moving fast spacecraft. */
+export const FAST_CRAFT_TOUCH_HOLD_FREEZE_RADIUS_PX = 60;
+
+/** Returns true for planet-orbiting Earth spacecraft whose orbital motion can be fast on screen (Hubble, TESS). */
+export function isFastEarthOrbiter(craftId: NasaSpacecraftId): boolean {
+  const asset = NASA_SPACECRAFT_ASSETS[craftId];
+  return Boolean(
+    asset &&
+      asset.hostType === 'planet' &&
+      asset.hostId === 'earth' &&
+      typeof asset.orbitalPeriodDays === 'number' &&
+      asset.orbitalPeriodDays <= 14
+  );
+}
+
+/** Returns the touch/desktop hit radius in CSS pixels for a given spacecraft. */
+export function getSpacecraftTouchHitRadiusPx(
+  craftId: NasaSpacecraftId,
+  isTouch: boolean
+): number {
+  if (!isTouch) return 28;
+  return isFastEarthOrbiter(craftId) ? FAST_EARTH_ORBITER_TOUCH_HIT_RADIUS_PX : 44;
+}
+
+export interface EarthOrbiterDisplayLapParams {
+  simSpeedDaysPerSec: number;
+  orbitalPeriodDays: number | undefined;
+  earthFocused: boolean;
+  cameraDistanceEarthRadii: number;
+  reducedMotion?: boolean;
+  minLapSec?: number;
+  closeCameraRadiiThreshold?: number;
+}
+
+/**
+ * Pure display lap-time helper for Earth orbiters.
+ * - Returns `Infinity` when paused or Reduce Motion is enabled (craft stays still).
+ * - Whenever Earth is focused OR the camera is within `40` Earth radii of Earth,
+ *   clamps any real lap faster than `60 s` to at least `60 s`.
+ * - Otherwise returns the real orbital lap time in seconds.
+ */
+export function earthOrbiterDisplayLapSec(
+  params: EarthOrbiterDisplayLapParams
+): number {
+  const {
+    simSpeedDaysPerSec,
+    orbitalPeriodDays,
+    earthFocused,
+    cameraDistanceEarthRadii,
+    reducedMotion = false,
+    minLapSec = EARTH_ORBITER_CALM_LAP_SECONDS,
+    closeCameraRadiiThreshold = EARTH_CLOSE_CAMERA_RADIUS_MULTIPLIER,
+  } = params;
+
+  if (reducedMotion || !orbitalPeriodDays || orbitalPeriodDays <= 0) return Infinity;
+  const absSpeed = Math.abs(simSpeedDaysPerSec);
+  if (!Number.isFinite(absSpeed) || absSpeed <= 1e-6) return Infinity;
+
+  const realLapSec = orbitalPeriodDays / absSpeed;
+  const isNearEarth =
+    earthFocused ||
+    (Number.isFinite(cameraDistanceEarthRadii) &&
+      cameraDistanceEarthRadii <= closeCameraRadiiThreshold);
+  if (isNearEarth && realLapSec < minLapSec) {
+    return minLapSec;
+  }
+  return realLapSec;
+}
+
+/** Formats the short plain-language line shown on a spacecraft card when its display lap is slowed. */
+export function formatShownSlowedNote(orbitalPeriodDays: number | undefined): string {
+  if (!orbitalPeriodDays || !Number.isFinite(orbitalPeriodDays) || orbitalPeriodDays <= 0) {
+    return 'Shown slowed for easier viewing';
+  }
+  if (orbitalPeriodDays < 1) {
+    const mins = Math.max(1, Math.round(orbitalPeriodDays * 1440));
+    return `Shown slowed: real orbit about ${mins} minutes`;
+  }
+  const rounded = Number.isInteger(orbitalPeriodDays)
+    ? String(orbitalPeriodDays)
+    : Number(orbitalPeriodDays.toFixed(1)).toString();
+  return `Shown slowed: real orbit about ${rounded} days`;
+}
+
 /** Smooth ease duration (seconds) when transitioning into or returning to the spacecraft chase camera. */
 export const CHASE_CAMERA_EASE_DURATION_SEC = 1.5;
 
@@ -648,6 +741,8 @@ export interface SpacecraftScreenPickHit {
   distancePx: number;
   cameraDistance: number;
   viaMeshRay: boolean;
+  /** True when the pointer lies inside a planet's projected disk and this craft is strictly in front of that planet. */
+  inFrontOfPlanet?: boolean;
 }
 
 export interface SpacecraftWorldRayPickParams {
@@ -827,10 +922,13 @@ const _craftCircle: ProjectedScreenCircle = {
  * Picks the best spacecraft at a 2D screen pointer coordinate.
  *
  * Rules:
- * - If the pointer lies inside any visible planet's projected disk, returns `null`
- *   so clicking a planet always selects the planet rather than a nearby orbiter.
- * - Otherwise picks the closest spacecraft within the screen-space hit radius
- *   (28 px desktop, 40 px touch, expanded by the craft's own screen radius when zoomed in)
+ * - If the pointer lies inside a visible planet's projected disk, a spacecraft is
+ *   still selectable when it is strictly in front of that planet (closer to the
+ *   camera than the planet's near surface along the sightline). Any craft behind
+ *   the planet is blocked, and a tap inside the disk away from any unblocked craft
+ *   returns `null` so the planet wins.
+ * - Picks the closest unblocked spacecraft within the screen-space hit radius
+ *   (28 px desktop, 44 px touch, expanded by the craft's own screen radius when zoomed in)
  *   and also checks direct mesh raycasts when a craft model is large on screen.
  */
 export function pickSpacecraftAtScreenPoint(
@@ -845,7 +943,7 @@ export function pickSpacecraftAtScreenPoint(
     candidates,
     planetOccluders,
     isTouch = false,
-    hitRadiusPx = isTouch ? 44 : 28,
+    hitRadiusPx,
     enableMeshRaycast = true,
   } = params;
 
@@ -853,7 +951,22 @@ export function pickSpacecraftAtScreenPoint(
     return null;
   }
 
-  // Planet disk precedence: if the pointer is inside any planet's visible disk, planet wins.
+  let best: SpacecraftScreenPickHit | null = null;
+  let rayPrepared = false;
+  const ensureRay = () => {
+    if (!rayPrepared) {
+      _pointerNdc.set(
+        (pointerX / viewportWidth) * 2 - 1,
+        -(pointerY / viewportHeight) * 2 + 1
+      );
+      _raycaster.setFromCamera(_pointerNdc, camera);
+      rayPrepared = true;
+    }
+  };
+
+  // Precompute planets whose projected disk contains the pointer and their near-surface distance.
+  let pointerInsideAnyPlanet = false;
+  let closestPlanetNearDist = Infinity;
   if (planetOccluders && planetOccluders.length > 0) {
     for (let i = 0; i < planetOccluders.length; i += 1) {
       const planet = planetOccluders[i];
@@ -872,13 +985,19 @@ export function pickSpacecraftAtScreenPoint(
         pointerY - _planetCircle.screenY
       );
       if (distToPlanetCenterPx <= _planetCircle.radiusPx) {
-        return null;
+        pointerInsideAnyPlanet = true;
+        ensureRay();
+        _planetSphere.center.copy(planet.worldPos);
+        _planetSphere.radius = planet.radiusScene;
+        const nearDist = _raycaster.ray.intersectSphere(_planetSphere, _hitPoint)
+          ? _raycaster.ray.origin.distanceTo(_hitPoint)
+          : Math.max(0, _planetCircle.cameraDistance - planet.radiusScene);
+        if (nearDist < closestPlanetNearDist) {
+          closestPlanetNearDist = nearDist;
+        }
       }
     }
   }
-
-  let best: SpacecraftScreenPickHit | null = null;
-  let rayPrepared = false;
 
   for (let i = 0; i < candidates.length; i += 1) {
     const craft = candidates[i];
@@ -892,11 +1011,23 @@ export function pickSpacecraftAtScreenPoint(
     );
     if (!_craftCircle.visible) continue;
 
+    // When the tap lies inside a planet's visible disk, block crafts at or behind its near surface.
+    const inFrontOfPlanet = pointerInsideAnyPlanet
+      ? _craftCircle.cameraDistance < closestPlanetNearDist
+      : false;
+    if (pointerInsideAnyPlanet && !inFrontOfPlanet) {
+      continue;
+    }
+
     const distPx = Math.hypot(
       pointerX - _craftCircle.screenX,
       pointerY - _craftCircle.screenY
     );
-    const effectiveRadiusPx = Math.max(hitRadiusPx, _craftCircle.radiusPx * 1.15);
+    const candidateBaseRadiusPx =
+      typeof hitRadiusPx === 'number'
+        ? hitRadiusPx
+        : getSpacecraftTouchHitRadiusPx(craft.id, isTouch);
+    const effectiveRadiusPx = Math.max(candidateBaseRadiusPx, _craftCircle.radiusPx * 1.15);
 
     let viaMeshRay = false;
     let isHit = distPx <= effectiveRadiusPx;
@@ -910,14 +1041,7 @@ export function pickSpacecraftAtScreenPoint(
       _craftCircle.radiusPx >= 12 &&
       distPx <= Math.max(effectiveRadiusPx * 1.8, _craftCircle.radiusPx * 2.2)
     ) {
-      if (!rayPrepared) {
-        _pointerNdc.set(
-          (pointerX / viewportWidth) * 2 - 1,
-          -(pointerY / viewportHeight) * 2 + 1
-        );
-        _raycaster.setFromCamera(_pointerNdc, camera);
-        rayPrepared = true;
-      }
+      ensureRay();
       _rayHits.length = 0;
       _raycaster.intersectObject(craft.meshRoot, true, _rayHits);
       if (_rayHits.length > 0) {
@@ -934,6 +1058,7 @@ export function pickSpacecraftAtScreenPoint(
         distancePx: viaMeshRay ? Math.min(distPx, 1) : distPx,
         cameraDistance: _craftCircle.cameraDistance,
         viaMeshRay,
+        inFrontOfPlanet,
       };
       continue;
     }
@@ -948,6 +1073,7 @@ export function pickSpacecraftAtScreenPoint(
       best.distancePx = candidateScorePx;
       best.cameraDistance = _craftCircle.cameraDistance;
       best.viaMeshRay = viaMeshRay;
+      best.inFrontOfPlanet = inFrontOfPlanet;
     }
   }
 
@@ -1168,6 +1294,181 @@ export function pickSpacecraftOrbitLineAtScreenPoint(
   }
 
   return best;
+}
+
+export const PLANET_TOUCH_MIN_RADIUS_PX = 22;
+
+export interface TapScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface PlanetTapTarget {
+  id: string;
+  screenX: number;
+  screenY: number;
+  /** Projected visible disk radius in CSS pixels */
+  radiusPx: number;
+  /** Optional projected label button bounding box in the same coordinate space */
+  labelRect?: TapScreenRect | null;
+}
+
+export interface SpacecraftTapTarget {
+  id: NasaSpacecraftId;
+  screenX: number;
+  screenY: number;
+  /** Effective hit radius in CSS pixels */
+  hitRadiusPx: number;
+  /** True when the tap directly intersects the craft's rendered mesh */
+  isOnMesh?: boolean;
+  /** Optional screen distance from pointer to craft centre */
+  distancePx?: number;
+  /** True when the craft is strictly closer to the camera than the planet disk under the pointer */
+  inFrontOfPlanet?: boolean;
+}
+
+export interface OrbitLineTapTarget {
+  id: NasaSpacecraftId;
+  distancePx: number;
+  cameraDistance?: number;
+}
+
+export type ResolvedPlanetVsSpacecraftTap =
+  | { kind: 'planet'; id: string; viaLabel: boolean }
+  | { kind: 'craft'; id: NasaSpacecraftId }
+  | { kind: 'orbit'; id: NasaSpacecraftId }
+  | null;
+
+function isPointInRect(x: number, y: number, r: TapScreenRect): boolean {
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
+/**
+ * Pure tap-priority resolver between planets, spacecraft, and spacecraft orbit lines.
+ *
+ * - On touch (`isTouch: true`): a planet wins over every spacecraft and orbit line
+ *   whenever the tap lies within the planet's touch radius (`max(22 px, radiusPx)`)
+ *   OR inside the planet's visible label box. A spacecraft (or its orbit line) wins
+ *   only when clearly hit AND outside every planet's touch radius and label box.
+ * - On desktop (`isTouch: false`): a planet wins when inside its visible projected disk
+ *   (`radiusPx`); otherwise a craft hit wins, then an orbit-line hit.
+ */
+export function resolvePlanetVsSpacecraftTap(params: {
+  pointerX: number;
+  pointerY: number;
+  isTouch: boolean;
+  planets: readonly PlanetTapTarget[];
+  crafts: readonly SpacecraftTapTarget[];
+  orbitLineHits?: readonly OrbitLineTapTarget[];
+  minPlanetTouchRadiusPx?: number;
+}): ResolvedPlanetVsSpacecraftTap {
+  const {
+    pointerX,
+    pointerY,
+    isTouch,
+    planets,
+    crafts,
+    orbitLineHits,
+    minPlanetTouchRadiusPx = PLANET_TOUCH_MIN_RADIUS_PX,
+  } = params;
+
+  // 1. Check planet precedence first (disk on desktop; max(22px, disk) or label box on touch)
+  let bestPlanet: { id: string; distPx: number; viaLabel: boolean } | null = null;
+  for (let i = 0; i < planets.length; i += 1) {
+    const p = planets[i];
+    const distPx = Math.hypot(pointerX - p.screenX, pointerY - p.screenY);
+    const effectiveRadius = isTouch
+      ? Math.max(minPlanetTouchRadiusPx, p.radiusPx)
+      : p.radiusPx;
+    const inRadius = effectiveRadius > 0 && distPx <= effectiveRadius;
+    const inLabel =
+      isTouch && Boolean(p.labelRect) && isPointInRect(pointerX, pointerY, p.labelRect!);
+
+    if (inRadius || inLabel) {
+      if (
+        !bestPlanet ||
+        (inRadius && !bestPlanet.viaLabel && distPx < bestPlanet.distPx) ||
+        (inRadius && bestPlanet.viaLabel) ||
+        (!inRadius && bestPlanet.viaLabel && distPx < bestPlanet.distPx)
+      ) {
+        bestPlanet = { id: p.id, distPx, viaLabel: !inRadius && inLabel };
+      }
+    }
+  }
+  if (bestPlanet) {
+    // Allow a craft explicitly in front of the planet disk to win unless the user tapped the planet's label box.
+    if (!bestPlanet.viaLabel) {
+      let bestFrontCraft: { id: NasaSpacecraftId; distPx: number; isOnMesh: boolean } | null = null;
+      for (let i = 0; i < crafts.length; i += 1) {
+        const c = crafts[i];
+        if (!c.inFrontOfPlanet) continue;
+        const distPx =
+          typeof c.distancePx === 'number' && Number.isFinite(c.distancePx)
+            ? c.distancePx
+            : Math.hypot(pointerX - c.screenX, pointerY - c.screenY);
+        const isOnMesh = Boolean(c.isOnMesh);
+        const isHit = isOnMesh || (c.hitRadiusPx > 0 && distPx <= c.hitRadiusPx);
+        if (!isHit) continue;
+        if (
+          !bestFrontCraft ||
+          (isOnMesh && !bestFrontCraft.isOnMesh) ||
+          (isOnMesh === bestFrontCraft.isOnMesh && distPx < bestFrontCraft.distPx)
+        ) {
+          bestFrontCraft = { id: c.id, distPx, isOnMesh };
+        }
+      }
+      if (bestFrontCraft) {
+        return { kind: 'craft', id: bestFrontCraft.id };
+      }
+    }
+    return { kind: 'planet', id: bestPlanet.id, viaLabel: bestPlanet.viaLabel };
+  }
+
+  // 2. Otherwise pick the closest spacecraft hit (clearly outside every planet's zone)
+  let bestCraft: { id: NasaSpacecraftId; distPx: number; isOnMesh: boolean } | null = null;
+  for (let i = 0; i < crafts.length; i += 1) {
+    const c = crafts[i];
+    const distPx =
+      typeof c.distancePx === 'number' && Number.isFinite(c.distancePx)
+        ? c.distancePx
+        : Math.hypot(pointerX - c.screenX, pointerY - c.screenY);
+    const isOnMesh = Boolean(c.isOnMesh);
+    const isHit = isOnMesh || (c.hitRadiusPx > 0 && distPx <= c.hitRadiusPx);
+    if (!isHit) continue;
+    if (
+      !bestCraft ||
+      (isOnMesh && !bestCraft.isOnMesh) ||
+      (isOnMesh === bestCraft.isOnMesh && distPx < bestCraft.distPx)
+    ) {
+      bestCraft = { id: c.id, distPx, isOnMesh };
+    }
+  }
+  if (bestCraft) {
+    return { kind: 'craft', id: bestCraft.id };
+  }
+
+  // 3. Fallback to spacecraft orbit line hit (also only outside every planet's zone)
+  if (orbitLineHits && orbitLineHits.length > 0) {
+    let bestOrbit: OrbitLineTapTarget | null = null;
+    for (let i = 0; i < orbitLineHits.length; i += 1) {
+      const o = orbitLineHits[i];
+      if (
+        !bestOrbit ||
+        o.distancePx < bestOrbit.distancePx - 1.5 ||
+        (Math.abs(o.distancePx - bestOrbit.distancePx) <= 1.5 &&
+          (o.cameraDistance ?? Infinity) < (bestOrbit.cameraDistance ?? Infinity))
+      ) {
+        bestOrbit = o;
+      }
+    }
+    if (bestOrbit) {
+      return { kind: 'orbit', id: bestOrbit.id };
+    }
+  }
+
+  return null;
 }
 
 /**

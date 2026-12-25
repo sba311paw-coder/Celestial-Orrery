@@ -83,9 +83,19 @@ describe('Prompt 20f3a: No single-frame dark flashes, clean follow brackets, pos
       expect(computeEffectiveCanvasDpr(true, 2)).toBe(1);
     });
 
-    it('removes CSS backdrop-filter overlays over the WebGL canvas to avoid CoreAnimation/Metal tile flashes', () => {
+    it('forbids hardcoded CSS backdrop-filter overlays (allowing only Glass-mode var(--glass-blur) and none) to avoid tile flashes', () => {
       const css = fs.readFileSync(path.join(ROOT_DIR, 'src/index.css'), 'utf8');
-      expect(css).not.toMatch(/(?:-webkit-)?backdrop-filter\s*:/i);
+      const matches = [...css.matchAll(/(?:-webkit-)?backdrop-filter\s*:\s*([^;]+);/gi)].map((m) =>
+        m[1].trim()
+      );
+      for (const value of matches) {
+        expect(
+          value === 'none' || /^blur\(var\(--glass-blur,\s*\d+px\)\)$/.test(value),
+          `Unexpected hardcoded backdrop-filter value: ${value}`
+        ).toBe(true);
+      }
+      expect(css).toContain(":root[data-glass-mode='solid']");
+      expect(css).toContain('prefers-reduced-transparency: reduce');
       const closeApproaches = fs.readFileSync(
         path.join(ROOT_DIR, 'src/components/CloseApproachesPanel.tsx'),
         'utf8'

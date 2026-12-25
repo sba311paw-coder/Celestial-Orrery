@@ -6,7 +6,7 @@ export const PUBLIC_SITE_URL = 'https://celestial-orrery.pages.dev';
 
 /** True inside the iOS app. Readable before the native bridge has loaded. */
 export function isNativeApp(): boolean {
-  return typeof window !== 'undefined' && window.location.protocol === 'capacitor:';
+  return typeof window !== 'undefined' && window.location?.protocol === 'capacitor:';
 }
 
 /**

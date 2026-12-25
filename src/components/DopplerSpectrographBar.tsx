@@ -61,7 +61,7 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
           </span>
           {featured && (
             <>
-              <span className="text-slate-600" aria-hidden="true">
+              <span className="text-slate-400" aria-hidden="true">
                 ·
               </span>
               <span className="text-[11px] font-medium text-cyan-200 truncate">
@@ -95,7 +95,7 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
             style={{ left: `${linePosPct.toFixed(1)}%` }}
           />
         </div>
-        <div className="flex items-center justify-between text-[9.5px] text-slate-400 mt-1">
+        <div className="flex items-center justify-between text-caption-2 text-slate-400 mt-1">
           <span className="text-sky-300 font-medium">Blueshift (-v_r)</span>
           <span className="font-mono-tabular text-slate-400">H-α {H_ALPHA_REST_NM} nm</span>
           <span className="text-rose-300 font-medium">Redshift (+v_r)</span>
@@ -104,7 +104,7 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
 
       {/* Live Telemetry Metrics */}
       {featured ? (
-        <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-1 text-[10.5px]">
+        <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-1 text-caption-2">
           <div className="flex items-center justify-between gap-2">
             <span className={`font-medium ${directionColorClass}`}>{directionLabel}</span>
             <span className="font-mono-tabular font-semibold text-white">
@@ -123,7 +123,7 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
           </div>
         </div>
       ) : (
-        <p className="mt-2 text-[10.5px] text-slate-400">
+        <p className="mt-2 text-caption-2 text-slate-400">
           Rotate camera to observe live line-of-sight blueshift and redshift.
         </p>
       )}

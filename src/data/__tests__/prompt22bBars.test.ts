@@ -176,8 +176,9 @@ describe('Prompt 22b: Responsive top bars, bottom dock, event ticker, touch hint
 
     const dockSrc = readProjectFile('src/components/BottomControlDock.tsx');
     expect(dockSrc).toContain('var(--hud-ticker-height, calc(36px + env(safe-area-inset-bottom, 0px)))');
-    expect(dockSrc).toContain('const DockScrollRow');
-    expect(dockSrc).toContain('maskImage');
+    expect(dockSrc).not.toContain('const DockScrollRow');
+    const lookPanelSrc = readProjectFile('src/components/LookMenuPanel.tsx');
+    expect(lookPanelSrc).toContain('orrery-scroll-visible');
 
     const sampleNotification = {
       toastId: 't1',
@@ -237,7 +238,7 @@ describe('Prompt 22b: Responsive top bars, bottom dock, event ticker, touch hint
     expect(cssSrc).toContain('.hud-fine-pointer-only');
     expect(cssSrc).toContain('.hud-coarse-pointer-only');
     expect(cssSrc).toContain('@media (pointer: coarse)');
-    expect(cssSrc).toContain('min-height: 40px');
+    expect(cssSrc).toContain('min-height: 44px');
 
     const earth = STAR_SYSTEMS[0].planets.find((p) => p.id === 'earth') ?? STAR_SYSTEMS[0].planets[0];
     const interiorHtml = renderToStaticMarkup(
