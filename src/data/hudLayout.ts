@@ -221,46 +221,42 @@ export const SCROLL_CUE_FADE_HEIGHT_PX = 16;
 export const SCROLL_CUE_TOP_FADE_HEIGHT_PX = 16;
 export const SCROLL_CUE_TOP_PAD_PX = 16;
 export const SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX = 24;
-export const SCROLL_CUE_MORE_BUTTON_HEIGHT_PX = 44;
-export const SCROLL_CUE_MORE_BOTTOM_OFFSET_PX = 8;
-export const SCROLL_TRACK_WIDTH_PX = 3;
-export const SCROLL_TRACK_RIGHT_OFFSET_PX = 4;
-export const SCROLL_CUE_MORE_TRACK_GAP_PX = 12;
-export const SCROLL_CUE_MORE_RIGHT_OFFSET_PX =
-  SCROLL_TRACK_RIGHT_OFFSET_PX + SCROLL_TRACK_WIDTH_PX + SCROLL_CUE_MORE_TRACK_GAP_PX;
-export const SCROLL_CUE_MORE_BOTTOM_PAD_PX =
-  SCROLL_CUE_MORE_BUTTON_HEIGHT_PX + SCROLL_CUE_MORE_BOTTOM_OFFSET_PX;
 export const SCROLL_CUE_MORE_STEP_FRACTION = 0.8;
 export const SCROLL_CUE_PEEK_DISTANCE_PX = 24;
 export const SCROLL_CUE_PEEK_DURATION_MS = 600;
-export const SCROLL_TRACK_COLOR = 'rgba(45, 212, 191, 0.15)';
-export const SCROLL_THUMB_COLOR = 'rgba(45, 212, 191, 0.8)';
+export const SCROLL_TRACK_WIDTH_PX = 4;
+export const SCROLL_TRACK_RIGHT_OFFSET_PX = 4;
+export const SCROLL_TRACK_COLOR = 'rgba(45, 212, 191, 0.18)';
+export const SCROLL_THUMB_COLOR = 'rgba(45, 212, 191, 0.85)';
+
+/**
+ * Single source of truth for whether a phone sheet / side panel is open.
+ * Drives both the header arrow icon (v / ^) and the visible body height.
+ */
+export function isSheetExpanded(snap: HudSheetSnap): boolean {
+  return snap === 'half' || snap === 'full';
+}
 
 export interface ScrollCueInput {
   scrollTop: number;
   clientHeight: number;
   scrollHeight: number;
-  /** When true, the user has scrolled this card at least once so the corner "More below" button hides. */
-  hasUserScrolled?: boolean;
 }
 
 export interface ScrollCueState {
   showBottomFade: boolean;
   showTopFade: boolean;
-  showMoreButton: boolean;
 }
 
 /**
  * Pure scroll cue calculator for phone sheets and sideways side panels.
  * - Bottom fade shows whenever > 8 px of content sits below the visible viewport.
- * - "More below" corner button shows until the user scrolls the current card at least once.
  * - Top fade shows once scrolled > 8 px past the top.
  */
 export function getScrollCue({
   scrollTop,
   clientHeight,
   scrollHeight,
-  hasUserScrolled = false,
 }: ScrollCueInput): ScrollCueState {
   const safeClient = Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0;
   const safeScroll = Number.isFinite(scrollHeight) ? Math.max(0, scrollHeight) : 0;
@@ -270,16 +266,13 @@ export function getScrollCue({
     return {
       showBottomFade: false,
       showTopFade: false,
-      showMoreButton: false,
     };
   }
 
   const hiddenBelow = safeScroll - safeClient - safeTop;
-  const hasMoreBelow = hiddenBelow > SCROLL_CUE_THRESHOLD_PX;
   return {
-    showBottomFade: hasMoreBelow,
+    showBottomFade: hiddenBelow > SCROLL_CUE_THRESHOLD_PX,
     showTopFade: safeTop > SCROLL_CUE_THRESHOLD_PX,
-    showMoreButton: hasMoreBelow && !hasUserScrolled,
   };
 }
 

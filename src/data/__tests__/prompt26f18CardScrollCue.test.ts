@@ -39,59 +39,51 @@ describe('prompt 26f18: card scroll cues, custom scroll track, one-time peek, an
     expect(getScrollCue({ scrollTop: 0, clientHeight: 300, scrollHeight: 300 })).toEqual({
       showBottomFade: false,
       showTopFade: false,
-      showMoreButton: false,
     });
     expect(getScrollCue({ scrollTop: 0, clientHeight: 300, scrollHeight: 240 })).toEqual({
       showBottomFade: false,
       showTopFade: false,
-      showMoreButton: false,
     });
     expect(getScrollCue({ scrollTop: 0, clientHeight: 0, scrollHeight: 500 })).toEqual({
       showBottomFade: false,
       showTopFade: false,
-      showMoreButton: false,
     });
 
-    // Overflow at top -> bottom fade + More below, no top fade
+    // Overflow at top -> bottom fade only, no top fade
     expect(getScrollCue({ scrollTop: 0, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: true,
       showTopFade: false,
-      showMoreButton: true,
     });
 
     // Exactly 8 px scrolled -> top fade still false; > 8 px -> true
     expect(getScrollCue({ scrollTop: 8, clientHeight: 200, scrollHeight: 600 }).showTopFade).toBe(false);
     expect(getScrollCue({ scrollTop: 9, clientHeight: 200, scrollHeight: 600 }).showTopFade).toBe(true);
 
-    // Middle -> all three cues shown
+    // Middle -> both fades shown
     expect(getScrollCue({ scrollTop: 150, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: true,
       showTopFade: true,
-      showMoreButton: true,
     });
 
-    // Exactly 8 px hidden below -> bottom fade & More below hidden
+    // Exactly 8 px hidden below -> bottom fade hidden
     expect(getScrollCue({ scrollTop: 392, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: false,
       showTopFade: true,
-      showMoreButton: false,
     });
 
-    // 9 px hidden below -> bottom fade & More below still shown
+    // 9 px hidden below -> bottom fade still shown
     expect(getScrollCue({ scrollTop: 391, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: true,
       showTopFade: true,
-      showMoreButton: true,
     });
 
     // End of scroll -> only top fade shown
     expect(getScrollCue({ scrollTop: 400, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: false,
       showTopFade: true,
-      showMoreButton: false,
     });
 
-    // Scroll step is 80% of clientHeight
+    // Scroll step helper remains 80% of clientHeight
     expect(SCROLL_CUE_MORE_STEP_FRACTION).toBe(0.8);
     expect(computeScrollStepPx(250)).toBe(200);
     expect(computeScrollStepPx(175)).toBe(140);
@@ -110,21 +102,17 @@ describe('prompt 26f18: card scroll cues, custom scroll track, one-time peek, an
     expect(sheetSrc).toContain('linear-gradient(to bottom, rgba(10, 15, 28, 0.72), transparent)');
     expect(sheetSrc).toContain('linear-gradient(to top, rgba(10, 15, 28, 0.72), transparent)');
 
-    // 44 x 44 px corner "More below" chevron button scrolling 80% of clientHeight, instant under Reduce Motion
-    expect(sheetSrc).toContain('data-testid="hud-sheet-more-below"');
-    expect(sheetSrc).toContain('aria-label="More below"');
-    expect(sheetSrc).toContain('min-h-[44px] min-w-[44px]');
-    expect(sheetSrc).toContain('right: `${SCROLL_CUE_MORE_RIGHT_OFFSET_PX}px`');
-    expect(sheetSrc).toContain('computeScrollStepPx(el.clientHeight)');
-    expect(sheetSrc).toContain("behavior: reducedMotion ? 'auto' : 'smooth'");
+    // Round More below button was removed in 26f21; scroll cues are fades + 4 px teal track + one-time peek
+    expect(sheetSrc).not.toContain('data-testid="hud-sheet-more-below"');
+    expect(sheetSrc).not.toContain('aria-label="More below"');
 
     // Render overlays helper is wired for both sideways side panel and upright bottom sheet
     expect(sheetSrc).toContain('renderScrollOverlays(true)');
-    expect(sheetSrc).toContain("renderScrollOverlays(snap !== 'collapsed')");
+    expect(sheetSrc).toContain('renderScrollOverlays(!isFolded)');
   });
 
-  it('(c) always-visible 3 px custom scroll track follows scroll proportion and position using --text-muted at 40%', () => {
-    expect(SCROLL_TRACK_WIDTH_PX).toBe(3);
+  it('(c) always-visible 4 px custom scroll track follows scroll proportion and position in teal', () => {
+    expect(SCROLL_TRACK_WIDTH_PX).toBe(4);
 
     expect(computeScrollThumbMetrics({ scrollTop: 0, clientHeight: 300, scrollHeight: 300 }).visible).toBe(false);
 

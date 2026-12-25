@@ -156,7 +156,7 @@ describe('Prompt 26c2: Phone breathing room (<= 2 top rows, 35% clear 3D view, s
 
     // Empty default telemetry sheet is hidden on phone-sheet when nothing is selected
     const appSrc = readProjectFile('src/App.tsx');
-    expect(appSrc).toContain('if (!hasPhoneBodySelection && onlyDefaultTelemetryOpen)');
+    expect(appSrc).toContain('if (!hasPhoneBodySelection && !overviewChipExpanded && onlyDefaultTelemetryOpen)');
     expect(appSrc).toContain('menuBarOnly={collapseDockToMenuBarOnly}');
   });
 

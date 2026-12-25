@@ -13,11 +13,6 @@ import {
   resolveNextSnapOnTitleTap,
   SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX,
   SCROLL_CUE_FADE_HEIGHT_PX,
-  SCROLL_CUE_MORE_BOTTOM_OFFSET_PX,
-  SCROLL_CUE_MORE_BOTTOM_PAD_PX,
-  SCROLL_CUE_MORE_BUTTON_HEIGHT_PX,
-  SCROLL_CUE_MORE_RIGHT_OFFSET_PX,
-  SCROLL_CUE_MORE_TRACK_GAP_PX,
   SCROLL_CUE_TOP_FADE_HEIGHT_PX,
   SCROLL_CUE_TOP_PAD_PX,
   SCROLL_THUMB_COLOR,
@@ -32,58 +27,24 @@ const ROOT = path.resolve(__dirname, '../../..');
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('prompt 26f20: corner More below button, inside chips, label keep-outs, fades, bright craft controls, min/s label, and header fold arrow', () => {
-  it('(a) places a 44x44 round chevron-only More below button at bottom-right (8px bottom, 12px left of teal track) that hides once user scrolls that card', () => {
-    expect(SCROLL_CUE_MORE_BUTTON_HEIGHT_PX).toBe(44);
-    expect(SCROLL_CUE_MORE_BOTTOM_OFFSET_PX).toBe(8);
-    expect(SCROLL_CUE_MORE_TRACK_GAP_PX).toBe(12);
-    expect(SCROLL_TRACK_WIDTH_PX).toBe(3);
+  it('(a) removed the round More below button in 26f21 in favor of the 4 px teal track and fades', () => {
+    expect(SCROLL_TRACK_WIDTH_PX).toBe(4);
     expect(SCROLL_TRACK_RIGHT_OFFSET_PX).toBe(4);
-    expect(SCROLL_CUE_MORE_RIGHT_OFFSET_PX).toBe(
-      SCROLL_TRACK_RIGHT_OFFSET_PX + SCROLL_TRACK_WIDTH_PX + 12
-    );
-    expect(SCROLL_CUE_MORE_BOTTOM_PAD_PX).toBe(52);
-    expect(SCROLL_CUE_MORE_BOTTOM_PAD_PX).toBeLessThan(60);
-    expect(SCROLL_CUE_MORE_BOTTOM_PAD_PX).toBeGreaterThanOrEqual(
-      SCROLL_CUE_MORE_BUTTON_HEIGHT_PX + SCROLL_CUE_MORE_BOTTOM_OFFSET_PX
-    );
-    expect(SCROLL_THUMB_COLOR).toBe('rgba(45, 212, 191, 0.8)');
-    expect(SCROLL_TRACK_COLOR).toBe('rgba(45, 212, 191, 0.15)');
+    expect(SCROLL_THUMB_COLOR).toBe('rgba(45, 212, 191, 0.85)');
+    expect(SCROLL_TRACK_COLOR).toBe('rgba(45, 212, 191, 0.18)');
 
-    // Shows when overflowing and not yet scrolled; hides once hasUserScrolled is true
-    expect(
-      getScrollCue({ scrollTop: 0, clientHeight: 200, scrollHeight: 600, hasUserScrolled: false })
-    ).toEqual({
+    expect(getScrollCue({ scrollTop: 0, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: true,
       showTopFade: false,
-      showMoreButton: true,
     });
-    expect(
-      getScrollCue({ scrollTop: 40, clientHeight: 200, scrollHeight: 600, hasUserScrolled: true })
-    ).toEqual({
+    expect(getScrollCue({ scrollTop: 40, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: true,
       showTopFade: true,
-      showMoreButton: false,
-    });
-    // Back to top on same card still keeps it hidden once scrolled once
-    expect(
-      getScrollCue({ scrollTop: 0, clientHeight: 200, scrollHeight: 600, hasUserScrolled: true })
-    ).toEqual({
-      showBottomFade: true,
-      showTopFade: false,
-      showMoreButton: false,
     });
 
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
-    expect(sheetSrc).toContain('data-testid="hud-sheet-more-below"');
-    expect(sheetSrc).toContain('aria-label="More below"');
-    expect(sheetSrc).toContain('w-[44px] h-[44px] min-h-[44px] min-w-[44px] rounded-full');
-    expect(sheetSrc).toContain('right: `${SCROLL_CUE_MORE_RIGHT_OFFSET_PX}px`');
-    expect(sheetSrc).not.toContain('<span>More below</span>');
-    expect(sheetSrc).not.toContain('inset-x-0 z-20 flex justify-center');
-    // Resets dismissal on card change (title) and guards against auto-peek firing dismissal
-    expect(sheetSrc).toContain('setHasUserScrolled(false);');
-    expect(sheetSrc).toContain('if (el && !isPeekingRef.current && el.scrollTop > 1)');
-    expect(sheetSrc).toContain('getScrollCue({ ...scrollMetrics, hasUserScrolled })');
+    expect(sheetSrc).not.toContain('data-testid="hud-sheet-more-below"');
+    expect(sheetSrc).not.toContain('aria-label="More below"');
   });
 
   it('(b) keeps the card chip row inside the card under the title in both upright and sideways orientations', () => {
@@ -229,7 +190,7 @@ describe('prompt 26f20: corner More below button, inside chips, label keep-outs,
     expect(botFadeIdx).toBeGreaterThan(-1);
     expect(sheetSrc.slice(topFadeIdx, topFadeIdx + 220)).toContain('pointer-events-none');
     expect(sheetSrc.slice(botFadeIdx, botFadeIdx + 220)).toContain('pointer-events-none');
-    expect(sheetSrc).toContain('paddingTop: `${SCROLL_CUE_TOP_PAD_PX}px`');
+    expect(sheetSrc).toContain('paddingTop: isFolded ? undefined : `${SCROLL_CUE_TOP_PAD_PX}px`');
     expect(sheetSrc).not.toContain('rgba(10, 15, 28, 1) 0%');
   });
 
@@ -335,8 +296,8 @@ describe('prompt 26f20: corner More below button, inside chips, label keep-outs,
     expect(resolveNextSnapOnTitleTap('full')).toBe('collapsed');
 
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
-    expect(sheetSrc).toContain("onChangeSnap(snap === 'half' || snap === 'full' ? 'collapsed' : 'half')");
-    expect(sheetSrc).toContain("aria-label={snap === 'half' || snap === 'full' ? 'Fold card' : 'Open card'}");
+    expect(sheetSrc).toContain("onChangeSnap(expanded ? 'collapsed' : 'half')");
+    expect(sheetSrc).toContain("aria-label={expanded ? 'Fold card' : 'Open card'}");
   });
 
   it('(h) leaves iPad and desktop layouts unchanged and keeps main entry chunk under 1.4 MB', () => {

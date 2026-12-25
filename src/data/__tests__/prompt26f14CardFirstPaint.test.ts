@@ -63,10 +63,10 @@ describe('prompt 26f14: card first paint, height-based sheet, label declutter, c
     expect(uprightHtml).not.toMatch(/style="[^"]*transform\s*:/i);
 
     const heights = computeHudSheetHeights(844, 44, 44);
-    const unmeasuredExpectedSheet = Math.min(heights.half, HUD_SHEET_COLLAPSED_HEIGHT_PX + 220);
-    const unmeasuredExpectedBody = unmeasuredExpectedSheet - HUD_SHEET_COLLAPSED_HEIGHT_PX;
-    expect(uprightHtml).toContain(`height:${unmeasuredExpectedSheet}px`);
-    expect(uprightHtml).toContain(`height:${unmeasuredExpectedBody}px`);
+    const expectedSheet = heights.half;
+    const expectedBody = expectedSheet - HUD_SHEET_COLLAPSED_HEIGHT_PX;
+    expect(uprightHtml).toContain(`height:${expectedSheet}px`);
+    expect(uprightHtml).toContain(`height:${expectedBody}px`);
   });
 
   it('(b) keeps body height equal to visible sheet height minus header on every snap and viewport', () => {
@@ -109,13 +109,13 @@ describe('prompt 26f14: card first paint, height-based sheet, label declutter, c
     }
   });
 
-  it('(c) observes content with ResizeObserver and syncs body height via requestAnimationFrame with no resize event', () => {
+  it('(c) observes scroll body with ResizeObserver and syncs scroll metrics via requestAnimationFrame with no resize event', () => {
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
     expect(sheetSrc).toContain('new ResizeObserver(() => {');
     expect(sheetSrc).toContain('requestAnimationFrame(() => {');
+    expect(sheetSrc).toContain('const el = scrollBodyRef.current;');
     expect(sheetSrc).toContain('observer.observe(el);');
-    expect(sheetSrc).toContain('observer.observe(scrollBodyRef.current);');
-    expect(sheetSrc).toContain('setMeasuredContentPx');
+    expect(sheetSrc).not.toContain('setMeasuredContentPx');
     expect(sheetSrc).not.toContain('setMeasuredSideSheetPx');
   });
 

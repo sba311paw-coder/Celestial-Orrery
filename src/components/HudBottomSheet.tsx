@@ -3,20 +3,16 @@ import { ChevronDown, ChevronUp, Pause, Play, X } from 'lucide-react';
 import {
   computeHudSheetHeights,
   computeHudSheetTranslateYPx,
-  computeScrollStepPx,
   computeScrollThumbMetrics,
   getHudPanelTransitionMs,
   getScrollCue,
   getSnapHeightPx,
   HUD_SHEET_COLLAPSED_HEIGHT_PX,
   HudSheetSnap,
+  isSheetExpanded,
   resolveNextSnapOnDrag,
   resolveNextSnapOnTitleTap,
   SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX,
-  SCROLL_CUE_MORE_BOTTOM_OFFSET_PX,
-  SCROLL_CUE_MORE_BOTTOM_PAD_PX,
-  SCROLL_CUE_MORE_BUTTON_HEIGHT_PX,
-  SCROLL_CUE_MORE_RIGHT_OFFSET_PX,
   SCROLL_CUE_PEEK_DISTANCE_PX,
   SCROLL_CUE_PEEK_DURATION_MS,
   SCROLL_CUE_THRESHOLD_PX,
@@ -28,7 +24,6 @@ import {
   SCROLL_TRACK_WIDTH_PX,
 } from '../data/hudLayout';
 import {
-  computeSheetHeightPx,
   computeSidePanelWidthPx,
   isLandscapePhone,
 } from '../data/phoneLayout';
@@ -148,16 +143,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     onTogglePlay && typeof isPlaying === 'boolean' && !bottomRowVisible
   );
   const hasChips = chips.length > 0;
-  const minFree = viewportHeightPx < 500 ? 96 : 140;
-  const availableFreeHeight = Math.max(
-    minFree,
-    viewportHeightPx - hudTopPx - hudBottomPx
-  );
-  const rawHeights = computeHudSheetHeights(
-    availableFreeHeight + hudTopPx + hudBottomPx,
-    hudTopPx,
-    hudBottomPx
-  );
+  const heights = computeHudSheetHeights(viewportHeightPx, hudTopPx, hudBottomPx);
 
   const [dragState, setDragState] = useState<{
     active: boolean;
@@ -177,18 +163,12 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   const sideRegionRef = useRef<HTMLDivElement | null>(null);
   const sideSheetRef = useRef<HTMLElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-  const contentMeasureRef = useRef<HTMLDivElement | null>(null);
   const peekCancelRef = useRef<(() => void) | null>(null);
-  const isPeekingRef = useRef(false);
-  const [measuredContentPx, setMeasuredContentPx] = useState<number>(0);
-  const [hasUserScrolled, setHasUserScrolled] = useState<boolean>(false);
   const [scrollMetrics, setScrollMetrics] = useState<{
     scrollTop: number;
     clientHeight: number;
     scrollHeight: number;
   }>({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 });
-
-  const prevTitleRef = useRef<string>(title);
 
   const syncScrollMetrics = useCallback(() => {
     const el = scrollBodyRef.current;
@@ -206,77 +186,38 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   }, []);
 
   useLayoutEffect(() => {
-    const el = contentMeasureRef.current;
-    if (!el) return;
-    if (prevTitleRef.current !== title) {
-      prevTitleRef.current = title;
-      setMeasuredContentPx(0);
-    }
+    syncScrollMetrics();
+    const el = scrollBodyRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
     let rafId = 0;
-    const syncContentHeight = () => {
-      const next = Math.ceil(Math.max(el.getBoundingClientRect().height || 0, el.scrollHeight || 0));
-      setMeasuredContentPx((prev) => (Math.abs(prev - next) <= 1 ? prev : next));
-      syncScrollMetrics();
-    };
-    syncContentHeight();
-    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         rafId = 0;
-        syncContentHeight();
+        syncScrollMetrics();
       });
     });
     observer.observe(el);
-    if (scrollBodyRef.current) {
-      observer.observe(scrollBodyRef.current);
-    }
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       observer.disconnect();
     };
   }, [title, children, isSidePanel, snap, viewportHeightPx, hudTopPx, hudBottomPx, syncScrollMetrics]);
 
-  const unmeasuredFallbackFull = Math.min(rawHeights.full, HUD_SHEET_COLLAPSED_HEIGHT_PX + 220);
-  const fittedFullHeight =
-    measuredContentPx > 0
-      ? computeSheetHeightPx({
-          contentPx: measuredContentPx,
-          headerPx: HUD_SHEET_COLLAPSED_HEIGHT_PX,
-          minPx: rawHeights.collapsed,
-          maxPx: rawHeights.full,
-        })
-      : Math.max(rawHeights.collapsed, unmeasuredFallbackFull);
-
-  const fittedHalfHeight =
-    measuredContentPx > 0
-      ? computeSheetHeightPx({
-          contentPx: measuredContentPx,
-          headerPx: HUD_SHEET_COLLAPSED_HEIGHT_PX,
-          minPx: rawHeights.collapsed,
-          maxPx: Math.min(rawHeights.half, fittedFullHeight),
-        })
-      : Math.min(rawHeights.half, fittedFullHeight);
-
-  const heights = {
-    freeHeight: fittedFullHeight,
-    collapsed: Math.min(rawHeights.collapsed, fittedFullHeight),
-    peek: Math.min(rawHeights.peek, fittedFullHeight),
-    half: fittedHalfHeight,
-    full: fittedFullHeight,
-  };
-
-  // Synchronous visible sheet & body heights
+  // Height is derived solely from snap state + viewport (single source of truth with the header arrow)
+  const expanded = isSheetExpanded(snap);
+  const isFolded = snap === 'collapsed';
   const targetSheetHeight = getSnapHeightPx(snap, heights);
-  const targetBodyHeight = Math.max(0, targetSheetHeight - HUD_SHEET_COLLAPSED_HEIGHT_PX);
+  const targetBodyHeight = isFolded
+    ? 0
+    : Math.max(0, targetSheetHeight - HUD_SHEET_COLLAPSED_HEIGHT_PX);
   const sidePanelSheetHeightPx = Math.max(
     HUD_SHEET_COLLAPSED_HEIGHT_PX,
     Math.round(viewportHeightPx - hudTopPx - hudBottomPx)
   );
-  const sidePanelBodyHeightPx = Math.max(
-    0,
-    sidePanelSheetHeightPx - HUD_SHEET_COLLAPSED_HEIGHT_PX
-  );
+  const sidePanelBodyHeightPx = expanded
+    ? Math.max(0, sidePanelSheetHeightPx - HUD_SHEET_COLLAPSED_HEIGHT_PX)
+    : 0;
 
   // Keep transitionMs referenced for parity with reduced-motion contract
   const _transitionMs = getHudPanelTransitionMs(reducedMotion);
@@ -289,10 +230,9 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     }
   }, []);
 
-  // Reset scroll position and corner cue dismissal when opening another card
+  // Reset scroll position when opening another card
   useEffect(() => {
     cancelScrollPeek();
-    setHasUserScrolled(false);
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -301,11 +241,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
 
   // One-time gentle 24 px scroll peek on the first overflowing card open this session
   useEffect(() => {
-    if (
-      hasPeekedScrollThisSession ||
-      reducedMotion ||
-      snap === 'collapsed'
-    ) {
+    if (hasPeekedScrollThisSession || reducedMotion || !expanded) {
       return;
     }
     const el = scrollBodyRef.current;
@@ -316,7 +252,6 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
 
     const cleanup = () => {
       cancelled = true;
-      isPeekingRef.current = false;
       if (startRafId) cancelAnimationFrame(startRafId);
       if (rafId) cancelAnimationFrame(rafId);
       el.removeEventListener('touchstart', cleanup);
@@ -332,7 +267,6 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         return;
       }
       hasPeekedScrollThisSession = true;
-      isPeekingRef.current = true;
       const peekPx = Math.min(SCROLL_CUE_PEEK_DISTANCE_PX, maxScroll);
       const startTime = performance.now();
       const halfMs = SCROLL_CUE_PEEK_DURATION_MS / 2;
@@ -347,7 +281,6 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         const elapsed = now - startTime;
         if (elapsed >= SCROLL_CUE_PEEK_DURATION_MS) {
           el.scrollTop = 0;
-          isPeekingRef.current = false;
           syncScrollMetrics();
           cleanup();
           peekCancelRef.current = null;
@@ -371,48 +304,15 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         peekCancelRef.current = null;
       }
     };
-  }, [title, snap, reducedMotion, measuredContentPx, syncScrollMetrics]);
+  }, [title, expanded, reducedMotion, syncScrollMetrics]);
 
-  const scrollCue = getScrollCue({ ...scrollMetrics, hasUserScrolled });
+  const scrollCue = getScrollCue(scrollMetrics);
   const thumbMetrics = computeScrollThumbMetrics(scrollMetrics);
 
-  const handleBodyScroll = useCallback(() => {
-    const el = scrollBodyRef.current;
-    if (el && !isPeekingRef.current && el.scrollTop > 1) {
-      setHasUserScrolled(true);
-    }
-    syncScrollMetrics();
-  }, [syncScrollMetrics]);
-
-  const handleMoreBelowClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      cancelScrollPeek();
-      setHasUserScrolled(true);
-      const el = scrollBodyRef.current;
-      if (!el) return;
-      const stepPx = computeScrollStepPx(el.clientHeight);
-      if (typeof el.scrollBy === 'function') {
-        el.scrollBy({ top: stepPx, behavior: reducedMotion ? 'auto' : 'smooth' });
-      } else {
-        el.scrollTop += stepPx;
-      }
-      syncScrollMetrics();
-    },
-    [cancelScrollPeek, reducedMotion, syncScrollMetrics]
-  );
-
   const reachesScreenBottom = hudBottomPx <= 0;
-  const moreBelowBottomCss = reachesScreenBottom
-    ? `calc(${SCROLL_CUE_MORE_BOTTOM_OFFSET_PX}px + env(safe-area-inset-bottom, 0px))`
-    : `${SCROLL_CUE_MORE_BOTTOM_OFFSET_PX}px`;
-  const scrollBodyBottomPadCss = scrollCue.showMoreButton
-    ? reachesScreenBottom
-      ? `calc(${SCROLL_CUE_MORE_BOTTOM_PAD_PX}px + env(safe-area-inset-bottom, 0px))`
-      : `${SCROLL_CUE_MORE_BOTTOM_PAD_PX}px`
-    : reachesScreenBottom
-      ? 'env(safe-area-inset-bottom, 0px)'
-      : undefined;
+  const scrollBodyBottomPadCss = reachesScreenBottom
+    ? 'env(safe-area-inset-bottom, 0px)'
+    : undefined;
 
   const renderChipRow = () =>
     hasChips ? (
@@ -466,32 +366,6 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               background: 'linear-gradient(to top, rgba(10, 15, 28, 0.72), transparent)',
             }}
           />
-        )}
-        {scrollCue.showMoreButton && (
-          <div
-            data-testid="hud-sheet-more-below-wrap"
-            className="pointer-events-none absolute z-20"
-            style={{
-              bottom: moreBelowBottomCss,
-              right: `${SCROLL_CUE_MORE_RIGHT_OFFSET_PX}px`,
-            }}
-          >
-            <button
-              type="button"
-              data-testid="hud-sheet-more-below"
-              onClick={handleMoreBelowClick}
-              onPointerDown={(e) => e.stopPropagation()}
-              aria-label="More below"
-              style={{
-                width: `${SCROLL_CUE_MORE_BUTTON_HEIGHT_PX}px`,
-                height: `${SCROLL_CUE_MORE_BUTTON_HEIGHT_PX}px`,
-                backgroundColor: '#0a0f1c',
-              }}
-              className="pointer-events-auto inline-flex items-center justify-center w-[44px] h-[44px] min-h-[44px] min-w-[44px] rounded-full border border-teal-400/75 ring-1 ring-teal-400/30 text-teal-300 hover:text-teal-200 hover:border-teal-300 shadow-lg cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/80"
-            >
-              <ChevronDown className="w-5 h-5 text-teal-400 shrink-0" aria-hidden="true" />
-            </button>
-          </div>
         )}
         {thumbMetrics.visible && (
           <div
@@ -607,7 +481,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             : 'Collapse panel';
 
   if (isSidePanel) {
-    const isCollapsed = snap === 'collapsed';
+    const isCollapsed = !expanded;
     const toggleSidePanelSnap = () => onChangeSnap(isCollapsed ? 'full' : 'collapsed');
     const bottomCss = reachesScreenBottom ? '0px' : 'var(--hud-bottom, 44px)';
     return (
@@ -719,7 +593,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               <div
                 ref={scrollBodyRef}
                 data-hud-sheet-body="true"
-                onScroll={handleBodyScroll}
+                onScroll={syncScrollMetrics}
                 style={{
                   height: `${sidePanelBodyHeightPx}px`,
                   maxHeight: '100%',
@@ -728,7 +602,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
                 }}
                 className="w-full overflow-y-auto overflow-x-hidden orrery-nav-scroll-hidden"
               >
-                <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
+                <div data-hud-sheet-content="true" className="w-full">
                   {renderChipRow()}
                   {children}
                 </div>
@@ -832,13 +706,13 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
                   data-testid="hud-sheet-fold-button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onChangeSnap(snap === 'half' || snap === 'full' ? 'collapsed' : 'half');
+                    onChangeSnap(expanded ? 'collapsed' : 'half');
                   }}
                   onPointerDown={(e) => e.stopPropagation()}
-                  aria-label={snap === 'half' || snap === 'full' ? 'Fold card' : 'Open card'}
+                  aria-label={expanded ? 'Fold card' : 'Open card'}
                   className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -my-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800/80 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
                 >
-                  {snap === 'half' || snap === 'full' ? (
+                  {expanded ? (
                     <ChevronDown className="w-4 h-4" aria-hidden="true" />
                   ) : (
                     <ChevronUp className="w-4 h-4" aria-hidden="true" />
@@ -862,34 +736,30 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             </div>
           </div>
 
-          {/* Scrollable Body */}
-          <div
-            className={`relative flex-1 min-h-0 w-full ${
-              dragState.active ? '' : 'hud-sheet-height-anim'
-            }`}
-          >
+          {/* Scrollable Body (only <section> animates height; no nested flex transitions or padding when collapsed) */}
+          <div className="relative flex-1 min-h-0 w-full overflow-hidden">
             <div
               ref={scrollBodyRef}
               data-hud-sheet-body="true"
-              onScroll={handleBodyScroll}
-              aria-hidden={snap === 'collapsed'}
-              inert={snap === 'collapsed' ? true : undefined}
+              onScroll={syncScrollMetrics}
+              aria-hidden={isFolded}
+              inert={isFolded ? true : undefined}
               style={{
                 height: `${dragState.active ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX) : targetBodyHeight}px`,
                 maxHeight: '100%',
-                paddingTop: `${SCROLL_CUE_TOP_PAD_PX}px`,
-                paddingBottom: scrollBodyBottomPadCss,
+                paddingTop: isFolded ? undefined : `${SCROLL_CUE_TOP_PAD_PX}px`,
+                paddingBottom: isFolded ? undefined : scrollBodyBottomPadCss,
               }}
-              className={`w-full overflow-y-auto overflow-x-hidden orrery-nav-scroll-hidden ${
-                dragState.active ? '' : 'hud-sheet-height-anim'
+              className={`w-full overflow-x-hidden orrery-nav-scroll-hidden ${
+                isFolded ? 'overflow-hidden' : 'overflow-y-auto'
               }`}
             >
-              <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
+              <div data-hud-sheet-content="true" className="w-full">
                 {renderChipRow()}
                 {children}
               </div>
             </div>
-            {renderScrollOverlays(snap !== 'collapsed')}
+            {renderScrollOverlays(!isFolded)}
           </div>
         </section>
       </div>

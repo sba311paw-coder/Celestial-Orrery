@@ -114,10 +114,11 @@ describe('Prompt 26c3: Phone card peek snap, content-fit sizing, and Show Contro
       })
     ).toBe(headerPx);
 
-    // HudBottomSheet measures content and applies computeSheetHeightPx
+    // Prompt 26f21: HudBottomSheet derives visible height solely from snap + viewport (never async measured content)
     const sheetSrc = readProjectFile('src/components/HudBottomSheet.tsx');
-    expect(sheetSrc).toContain('computeSheetHeightPx');
-    expect(sheetSrc).toContain('contentMeasureRef');
+    expect(sheetSrc).toContain('getSnapHeightPx(snap, heights)');
+    expect(sheetSrc).not.toContain('computeSheetHeightPx');
+    expect(sheetSrc).not.toContain('contentMeasureRef');
     expect(sheetSrc).toContain('ResizeObserver');
   });
 

@@ -5982,6 +5982,7 @@ export default function App() {
     hudMetrics.layoutMode === 'phone-sheet' &&
     (focusedBodyId !== null ||
       focusedMoonId !== null ||
+      overviewChipExpanded ||
       openHudPanelsMeta.some((p) => p.id !== 'telemetry'));
   const isSidewaysCardOpen = isPhone && isPhoneLandscape && hasPhoneSheetShown;
   const prevSidewaysCardOpenRef = useRef<boolean>(false);
@@ -6030,6 +6031,7 @@ export default function App() {
     `${activeSystem.id}:${focusedBodyId ?? ''}:${focusedMoonId ?? ''}`
   );
   const prevIsPhoneLandscapeRef = useRef<boolean>(isPhoneLandscape);
+  const prevOverviewChipExpandedRef = useRef<boolean>(overviewChipExpanded);
 
   useEffect(() => {
     const prevIds = prevOpenPanelIdsRef.current;
@@ -6066,11 +6068,17 @@ export default function App() {
 
     const rotatedToSideways = isPhoneLandscape && !prevIsPhoneLandscapeRef.current;
     prevIsPhoneLandscapeRef.current = isPhoneLandscape;
+    const overviewOpenedNow = overviewChipExpanded && !prevOverviewChipExpandedRef.current;
+    prevOverviewChipExpandedRef.current = overviewChipExpanded;
 
     if (hudMetrics.layoutMode === 'phone-sheet') {
       if (rotatedToSideways && hasPhoneSheetShown) {
         userCollapsedSidePanelRef.current = false;
         setHudSheetSnap('full');
+      } else if (overviewOpenedNow) {
+        userCollapsedSidePanelRef.current = false;
+        setActiveBelowLgPanelId('telemetry');
+        setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
       } else if (explicitNewlyOpened.includes('nasaCraft')) {
         // Open spacecraft cards wide enough to show summary, facts, and buttons immediately
         userCollapsedSidePanelRef.current = false;
@@ -6093,6 +6101,7 @@ export default function App() {
     activeSystem.id,
     focusedBodyId,
     focusedMoonId,
+    overviewChipExpanded,
     interiorJourneyStep,
     displaySettings.showPlanetInterior,
     hudMetrics.layoutMode,
@@ -8061,7 +8070,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setRealSizeSpacecraftId(null)}
-                className="px-2.5 py-1 rounded-md border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-semibold text-amber-100 transition-colors cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 min-h-[36px] rounded-md border border-amber-300/85 bg-amber-500/30 hover:bg-amber-500/40 text-xs font-semibold text-amber-50 cursor-pointer whitespace-nowrap"
               >
                 Exit Real size
               </button>
@@ -8641,7 +8650,7 @@ export default function App() {
           const onlyDefaultTelemetryOpen =
             openHudPanelsMeta.length === 1 && openHudPanelsMeta[0]?.id === 'telemetry';
           // Stop drawing an empty dark band between the top bars and dock on phones when nothing is selected
-          if (!hasPhoneBodySelection && onlyDefaultTelemetryOpen) {
+          if (!hasPhoneBodySelection && !overviewChipExpanded && onlyDefaultTelemetryOpen) {
             return null;
           }
           const activePanel =
@@ -8664,7 +8673,9 @@ export default function App() {
                   handleSelectBody(null);
                   setFocusedMoonId(null);
                 }
-              : undefined);
+              : activePanel.id === 'telemetry' && overviewChipExpanded
+                ? handleCloseOverviewChip
+                : undefined);
           const resolvedCloseLabel =
             activePanel.closeLabel ??
             (activePanel.id === 'telemetry' ? `Close ${activePanel.label}` : undefined);

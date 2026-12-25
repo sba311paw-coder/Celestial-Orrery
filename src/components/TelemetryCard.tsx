@@ -1537,9 +1537,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartSurfaceWalk?.('mars')}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-orange-400/60 bg-orange-500/20 hover:bg-orange-500/30 text-xs font-semibold text-orange-100 transition-colors cursor-pointer shadow-sm"
+                    className="w-full min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-orange-300/80 bg-orange-500/28 hover:bg-orange-500/38 text-xs font-semibold text-orange-100 cursor-pointer shadow-sm"
                   >
-                    <Mountain className="w-3.5 h-3.5 text-orange-300" />
+                    <Mountain className="w-3.5 h-3.5 text-orange-200" />
                     <span>Land on Mars</span>
                   </button>
                 )}
@@ -1548,9 +1548,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     <button
                       type="button"
                       onClick={() => onStartSurfaceWalk?.('venus')}
-                      className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-500/65 bg-amber-600/20 hover:bg-amber-600/30 text-xs font-semibold text-amber-100 transition-colors cursor-pointer shadow-sm"
+                      className="w-full min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300/80 bg-amber-600/28 hover:bg-amber-600/38 text-xs font-semibold text-amber-100 cursor-pointer shadow-sm"
                     >
-                      <Mountain className="w-3.5 h-3.5 text-amber-300" />
+                      <Mountain className="w-3.5 h-3.5 text-amber-200" />
                       <span>Land on Venus</span>
                     </button>
                     <p className="text-[11px] leading-snug text-amber-200/85 px-0.5">
@@ -1563,9 +1563,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     <button
                       type="button"
                       onClick={() => onStartSurfaceWalk?.('titan')}
-                      className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-orange-400/65 bg-orange-600/20 hover:bg-orange-600/30 text-xs font-semibold text-orange-100 transition-colors cursor-pointer shadow-sm"
+                      className="w-full min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-orange-300/80 bg-orange-600/28 hover:bg-orange-600/38 text-xs font-semibold text-orange-100 cursor-pointer shadow-sm"
                     >
-                      <Mountain className="w-3.5 h-3.5 text-orange-300" />
+                      <Mountain className="w-3.5 h-3.5 text-orange-200" />
                       <span>Land on Titan</span>
                     </button>
                     <p className="text-[11px] leading-snug text-orange-200/85 px-0.5">
@@ -1581,10 +1581,10 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                         ? onExitInteriorJourney
                         : onStartInteriorJourney
                     }
-                    className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shadow-sm ${
+                    className={`w-full min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer shadow-sm ${
                       isInteriorJourneyActive
-                        ? 'border-rose-400/60 bg-rose-500/20 hover:bg-rose-500/30 text-rose-100'
-                        : 'border-amber-400/55 bg-amber-500/18 hover:bg-amber-500/28 text-amber-100'
+                        ? 'border-rose-400/65 bg-rose-500/22 hover:bg-rose-500/32 text-rose-100'
+                        : 'border-amber-300/80 bg-amber-500/28 hover:bg-amber-500/38 text-amber-100'
                     }`}
                   >
                     <Compass

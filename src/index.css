@@ -1611,3 +1611,25 @@ button.hud-touch-target:active {
     transform: none !important;
   }
 }
+
+/* Explicit sRGB hex (no trailing oklch so Lightning CSS cannot strip it) for iOS Safari / WKWebView text safety */
+@layer utilities {
+  .text-amber-50 {
+    color: #fffbeb;
+  }
+  .text-amber-100 {
+    color: #fef3c7;
+  }
+  .text-amber-200 {
+    color: #fde68a;
+  }
+  .text-orange-50 {
+    color: #fff7ed;
+  }
+  .text-orange-100 {
+    color: #ffedd5;
+  }
+  .text-orange-200 {
+    color: #fed7aa;
+  }
+}

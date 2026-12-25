@@ -10,9 +10,6 @@ import {
   HUD_SHEET_COLLAPSED_HEIGHT_PX,
   SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX,
   SCROLL_CUE_FADE_HEIGHT_PX,
-  SCROLL_CUE_MORE_BOTTOM_OFFSET_PX,
-  SCROLL_CUE_MORE_BOTTOM_PAD_PX,
-  SCROLL_CUE_MORE_BUTTON_HEIGHT_PX,
   SCROLL_THUMB_COLOR,
   SCROLL_TRACK_COLOR,
   SCROLL_TRACK_WIDTH_PX,
@@ -22,24 +19,17 @@ const ROOT = path.resolve(__dirname, '../../..');
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('prompt 26f19: unclipped solid More below button, 64 px fade, body padding, and teal scroll track', () => {
-  it('(a) keeps More below fully inside both upright and sideways panels, 8 px above inner bottom (+ safe area when reaching screen bottom)', () => {
-    expect(SCROLL_CUE_MORE_BOTTOM_OFFSET_PX).toBe(8);
-    expect(SCROLL_CUE_MORE_BUTTON_HEIGHT_PX).toBe(44);
-
+  it('(a) keeps scroll body fully inside both upright and sideways panels with safe-area padding when reaching screen bottom', () => {
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
     // Both sideways and upright body wrappers use flex-1 min-h-0 with maxHeight: '100%'
     // so overlays positioned from bottom never get sliced off by border or safe-area insets
     expect(sheetSrc).toContain('className="relative flex-1 min-h-0 w-full"');
-    expect(sheetSrc).toContain("className={`relative flex-1 min-h-0 w-full ${");
+    expect(sheetSrc).toContain('className="relative flex-1 min-h-0 w-full overflow-hidden"');
     expect(sheetSrc).toContain("maxHeight: '100%'");
 
-    // 8 px above bottom edge, plus env(safe-area-inset-bottom) when panel reaches screen bottom
+    // Panel reaching screen bottom pads by env(safe-area-inset-bottom)
     expect(sheetSrc).toContain('const reachesScreenBottom = hudBottomPx <= 0;');
-    expect(sheetSrc).toContain(
-      '`calc(${SCROLL_CUE_MORE_BOTTOM_OFFSET_PX}px + env(safe-area-inset-bottom, 0px))`'
-    );
-    expect(sheetSrc).toContain('`${SCROLL_CUE_MORE_BOTTOM_OFFSET_PX}px`');
-    expect(sheetSrc).toContain('bottom: moreBelowBottomCss,');
+    expect(sheetSrc).toContain("? 'env(safe-area-inset-bottom, 0px)'");
 
     // Sideways side panel at 812x265 reaches screen bottom (bottom: 0px) and never clips border/safe-area
     const sideHtml = renderToStaticMarkup(
@@ -85,16 +75,13 @@ describe('prompt 26f19: unclipped solid More below button, 64 px fade, body padd
     expect(uprightHtml).toContain('max-height:100%');
   });
 
-  it('(b) styles More below as a 44 px round solid corner button with the panel background and a teal border', () => {
+  it('(b) removed the round More below button in 26f21 so only the single header fold arrow remains', () => {
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
-    expect(sheetSrc).toContain('height: `${SCROLL_CUE_MORE_BUTTON_HEIGHT_PX}px`');
-    expect(sheetSrc).toContain("backgroundColor: '#0a0f1c'");
-    expect(sheetSrc).toContain('w-[44px] h-[44px] min-h-[44px] min-w-[44px] rounded-full border border-teal-400/75');
-    expect(sheetSrc).toContain('text-teal-400 shrink-0');
-    expect(sheetSrc).not.toContain('bg-[#0a0f1c]/95 text-[11px]');
+    expect(sheetSrc).not.toContain('hud-sheet-more-below');
+    expect(sheetSrc).not.toContain('aria-label="More below"');
   });
 
-  it('(c) places a soft bottom fade behind the button so underlying controls stay readable', () => {
+  it('(c) places a soft bottom fade so underlying controls stay readable', () => {
     expect(SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX).toBe(24);
     expect(SCROLL_CUE_FADE_HEIGHT_PX).toBe(16);
 
@@ -105,33 +92,19 @@ describe('prompt 26f19: unclipped solid More below button, 64 px fade, body padd
     );
     expect(sheetSrc).toContain('`${SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX}px`');
     expect(sheetSrc).toContain("'linear-gradient(to top, rgba(10, 15, 28, 0.72), transparent)'");
-    // Fade sits behind the button (z-10 vs z-20)
-    const fadeIdx = sheetSrc.indexOf('data-testid="hud-sheet-scroll-fade-bottom"');
-    const btnIdx = sheetSrc.indexOf('data-testid="hud-sheet-more-below-wrap"');
-    expect(fadeIdx).toBeGreaterThan(-1);
-    expect(btnIdx).toBeGreaterThan(fadeIdx);
-    expect(sheetSrc.slice(fadeIdx, btnIdx)).toContain('z-10');
-    expect(sheetSrc.slice(btnIdx, btnIdx + 220)).toContain('z-20');
   });
 
-  it('(d) pads the scroll body bottom by the button area while More below shows', () => {
-    expect(SCROLL_CUE_MORE_BOTTOM_PAD_PX).toBe(52);
-    expect(SCROLL_CUE_MORE_BOTTOM_PAD_PX).toBeGreaterThanOrEqual(
-      SCROLL_CUE_MORE_BUTTON_HEIGHT_PX + SCROLL_CUE_MORE_BOTTOM_OFFSET_PX
-    );
-
+  it('(d) pads the scroll body bottom by safe-area-inset-bottom when reaching screen bottom', () => {
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
-    expect(sheetSrc).toContain('const scrollBodyBottomPadCss = scrollCue.showMoreButton');
-    expect(sheetSrc).toContain(
-      '`calc(${SCROLL_CUE_MORE_BOTTOM_PAD_PX}px + env(safe-area-inset-bottom, 0px))`'
-    );
-    expect(sheetSrc).toContain('paddingBottom: scrollBodyBottomPadCss');
+    expect(sheetSrc).toContain('const scrollBodyBottomPadCss = reachesScreenBottom');
+    expect(sheetSrc).toContain("? 'env(safe-area-inset-bottom, 0px)'");
+    expect(sheetSrc).toContain('paddingBottom: isFolded ? undefined : scrollBodyBottomPadCss');
   });
 
-  it('(e) draws the 3 px rounded custom scroll track in teal-400 (#2dd4bf) at 80% thumb / 15% track in both orientations', () => {
-    expect(SCROLL_TRACK_WIDTH_PX).toBe(3);
-    expect(SCROLL_THUMB_COLOR).toBe('rgba(45, 212, 191, 0.8)');
-    expect(SCROLL_TRACK_COLOR).toBe('rgba(45, 212, 191, 0.15)');
+  it('(e) draws the 4 px rounded custom scroll track in teal-400 (#2dd4bf) at 85% thumb / 18% track in both orientations', () => {
+    expect(SCROLL_TRACK_WIDTH_PX).toBe(4);
+    expect(SCROLL_THUMB_COLOR).toBe('rgba(45, 212, 191, 0.85)');
+    expect(SCROLL_TRACK_COLOR).toBe('rgba(45, 212, 191, 0.18)');
 
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
     expect(sheetSrc).toContain('width: `${SCROLL_TRACK_WIDTH_PX}px`');
@@ -139,19 +112,17 @@ describe('prompt 26f19: unclipped solid More below button, 64 px fade, body padd
     expect(sheetSrc).toContain('backgroundColor: SCROLL_THUMB_COLOR');
     expect(sheetSrc).toContain('rounded-full');
     expect(sheetSrc).toContain('renderScrollOverlays(true)');
-    expect(sheetSrc).toContain("renderScrollOverlays(snap !== 'collapsed')");
+    expect(sheetSrc).toContain('renderScrollOverlays(!isFolded)');
   });
 
   it('(f) preserves 26f18 scroll cue rules, leaves iPad and desktop unchanged, and keeps main entry chunk < 1.4 MB', () => {
     expect(getScrollCue({ scrollTop: 0, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: true,
       showTopFade: false,
-      showMoreButton: true,
     });
     expect(getScrollCue({ scrollTop: 392, clientHeight: 200, scrollHeight: 600 })).toEqual({
       showBottomFade: false,
       showTopFade: true,
-      showMoreButton: false,
     });
     expect(getHudLayout(820, 1180).mode).toBe('tablet-single');
     expect(getHudLayout(1180, 820).mode).toBe('desktop');

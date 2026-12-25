@@ -116,9 +116,10 @@ describe('Prompt 26f9 — Phone cards, labels, Glass backing, and sideways openi
     ).toBe(232);
 
     const hudSheetSrc = readSrc('src/components/HudBottomSheet.tsx');
-    // Unmeasured lazy content falls back to a compact height instead of full free height
-    expect(hudSheetSrc).toContain('unmeasuredFallbackFull');
-    expect(hudSheetSrc).toContain('prevTitleRef.current !== title');
+    // Prompt 26f21: sheet height derives strictly from snap + viewport (no unmeasured fallback or prevTitleRef latch)
+    expect(hudSheetSrc).toContain('getSnapHeightPx(snap, heights)');
+    expect(hudSheetSrc).not.toContain('unmeasuredFallbackFull');
+    expect(hudSheetSrc).not.toContain('prevTitleRef');
     expect(hudSheetSrc).toContain('leading-snug');
 
     const parker = NASA_SPACECRAFT_ASSETS['parker-solar-probe'];

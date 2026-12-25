@@ -80,9 +80,9 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         <button
           type="button"
           onClick={onToggleRealSize}
-          className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+          className={`w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
             inRealSize
-              ? 'border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-amber-100'
+              ? 'border-amber-300/85 bg-amber-500/30 hover:bg-amber-500/40 text-amber-50'
               : 'border-cyan-400/55 bg-cyan-500/18 hover:bg-cyan-500/28 text-cyan-100'
           }`}
         >
