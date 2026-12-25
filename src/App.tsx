@@ -8619,6 +8619,7 @@ export default function App() {
                 isPlaying={isPlaying}
                 speedLabel={formatTimeScale(timeScaleDaysPerSec)}
                 onTogglePlay={() => setIsPlaying((p) => !p)}
+                bottomRowVisible={isPhone && !controlsFolded && !(isSidewaysCardOpen && dockCollapsed)}
               >
                 <Suspense
                   fallback={

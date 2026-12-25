@@ -40,6 +40,8 @@ interface HudBottomSheetProps {
   isPlaying?: boolean;
   speedLabel?: string;
   onTogglePlay?: () => void;
+  /** When true (phone bottom row is visible), hide the duplicate Pause/speed chip from the sheet header. */
+  bottomRowVisible?: boolean;
   children: React.ReactNode;
 }
 
@@ -105,6 +107,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   isPlaying,
   speedLabel,
   onTogglePlay,
+  bottomRowVisible = false,
   children,
 }) => {
   const effectiveViewportW =
@@ -115,7 +118,9 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         : 390;
   const isSidePanel = isLandscapePhone(effectiveViewportW, viewportHeightPx);
   const sidePanelWidthPx = isSidePanel ? computeSidePanelWidthPx(effectiveViewportW) : 0;
-  const showPlaybackControls = Boolean(onTogglePlay && typeof isPlaying === 'boolean');
+  const showPlaybackControls = Boolean(
+    onTogglePlay && typeof isPlaying === 'boolean' && !bottomRowVisible
+  );
   const hasChips = chips.length > 0;
   const minFree = viewportHeightPx < 500 ? 96 : 140;
   const availableFreeHeight = Math.max(

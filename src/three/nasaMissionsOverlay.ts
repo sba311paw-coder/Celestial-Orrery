@@ -26,10 +26,14 @@ import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoade
 import { isLowMemoryOrMobileDevice } from './realSkySphere';
 import {
   CALM_FAST_CRAFT_LAP_SECONDS,
+  MIN_FOLLOWABLE_LAP_SECONDS,
   shouldUseCalmFastCraftOrbit,
   type SpacecraftOrbitLineCandidate,
   type SpacecraftPickCandidate,
 } from './spacecraftPicking';
+
+/** Calm visual orbit lap time (seconds) for Earth orbiters while Earth is the focused body. */
+export const EARTH_FOCUSED_CALM_CRAFT_LAP_SECONDS = 60;
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -71,6 +75,8 @@ export interface BuiltNasaMissionsOverlay {
     hosts: Readonly<Record<string, NasaFleetHostBodyState>>;
     visible: boolean;
     selectedId?: NasaSpacecraftId | null;
+    /** Currently focused body id (used to apply a calmer 60 s lap for Earth orbiters while Earth is focused). */
+    focusedBodyId?: string | null;
     reducedMotion?: boolean;
     /** Active simulation speed (days/sec); 0 when paused. Used only to switch fast low-orbit craft to calm readable pacing when >1 lap per 10 s. */
     simSpeedDaysPerSec?: number;
@@ -759,6 +765,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       hosts,
       visible,
       selectedId = null,
+      focusedBodyId = null,
       reducedMotion = false,
       simSpeedDaysPerSec = 0,
       dtSec = 0,
@@ -791,10 +798,22 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         let usedHorizons = false;
         let usedCalmFastPace = false;
 
+        const isEarthOrbiter = asset.hostType === 'planet' && asset.hostId === 'earth';
+        const isEarthFocused = focusedBodyId === 'earth';
+        const effectiveCalmLapSec =
+          isEarthOrbiter && isEarthFocused
+            ? EARTH_FOCUSED_CALM_CRAFT_LAP_SECONDS
+            : CALM_FAST_CRAFT_LAP_SECONDS;
+        const effectiveMinFollowableLapSec =
+          isEarthOrbiter && isEarthFocused
+            ? EARTH_FOCUSED_CALM_CRAFT_LAP_SECONDS
+            : MIN_FOLLOWABLE_LAP_SECONDS;
+
         const useCalmFastOrbit = shouldUseCalmFastCraftOrbit({
           orbitalPeriodDays: asset.orbitalPeriodDays,
           simSpeedDaysPerSec,
           reducedMotion,
+          minFollowableLapSec: effectiveMinFollowableLapSec,
         });
 
         if (!useCalmFastOrbit && hTable && asset.id === 'parker-solar-probe') {
@@ -859,7 +878,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
               node.inCalmMode = true;
             } else if (clampedDt > 0 && Math.abs(simSpeedDaysPerSec) > 1e-6) {
               const dir = simSpeedDaysPerSec < 0 ? -1 : 1;
-              node.calmAngleRad += dir * (clampedDt / CALM_FAST_CRAFT_LAP_SECONDS) * Math.PI * 2;
+              node.calmAngleRad += dir * (clampedDt / effectiveCalmLapSec) * Math.PI * 2;
             }
             ang = node.calmAngleRad;
             usedCalmFastPace = true;

@@ -212,6 +212,27 @@ export function isScreenYInBarZone({
 }
 
 /**
+ * Opening-view label priority ordered by planet physical size:
+ * Jupiter, Saturn, Uranus, Neptune, Earth, Venus, Mars, Mercury.
+ * When inner planets crowd, they drop before outer gas/ice giants.
+ */
+export const PLANET_SIZE_LABEL_PRIORITY: Readonly<Record<string, number>> = {
+  jupiter: 790,
+  saturn: 785,
+  uranus: 780,
+  neptune: 775,
+  earth: 770,
+  venus: 765,
+  mars: 760,
+  mercury: 755,
+};
+
+export function getPlanetLabelPriority(bodyId: string, isFocused: boolean): number {
+  if (isFocused) return 1000;
+  return PLANET_SIZE_LABEL_PRIORITY[bodyId.toLowerCase()] ?? 750;
+}
+
+/**
  * Greedily places screen-space labels in group & priority order:
  * 1. Pinned labels (`pinned: true`) first, never capped and never counting toward `maxVisible`.
  * 2. Remaining labels by descending `priority`, then ascending `distance`.

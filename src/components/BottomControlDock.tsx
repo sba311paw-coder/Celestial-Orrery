@@ -844,9 +844,9 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       aria-hidden={phoneFoldHidden || undefined}
       inert={phoneFoldHidden ? true : undefined}
       onFocusCapture={isPhone ? onControlsFocusCapture : undefined}
-      className={`pointer-events-none fixed left-0 right-0 z-30 mx-auto w-full max-w-[1440px] hud-mount-bottom ${
-        isPhone ? 'controls-fold-row-bottom' : ''
-      }`}
+      className={`pointer-events-none fixed left-0 right-0 z-30 mx-auto w-full ${
+        isPhone ? 'max-w-none bg-[#070b14]/96 border-t border-slate-800/90 controls-fold-row-bottom' : 'max-w-[1440px]'
+      } hud-mount-bottom`}
     >
       {/* Camera Spring Physics Panel (sheet < 640px, popover above View button >= 640px) */}
       <DockMenuPanel
@@ -2330,7 +2330,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           effectiveDockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
         } glass-panel origin-bottom will-change-[transform,opacity] ${
           isPhone
-            ? 'rounded-none border-t border-x-0 border-b-0 border-slate-800/90 bg-[#070b14]/96 px-1.5 py-0 space-y-0 h-[44px]'
+            ? 'w-full rounded-none border-0 bg-transparent px-1.5 py-0 space-y-0 min-h-[44px]'
             : 'rounded-xl border border-slate-800/90 bg-[#0a0f1c]/95 px-2.5 sm:px-3.5 py-2 sm:py-2.5 space-y-2 max-h-[44dvh] sm:max-h-[52dvh] lg:max-h-none overflow-y-auto lg:overflow-visible orrery-scroll shadow-2xl hud-shimmer-panel'
         }`}
       >

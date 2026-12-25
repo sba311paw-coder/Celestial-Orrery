@@ -1056,7 +1056,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
               isPhone
                 ? isPhoneLandscape
-                  ? 'flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg bg-transparent hover:bg-slate-800/60 text-cyan-300 font-semibold'
+                  ? 'flex-1 flex-row gap-1.5 px-2 h-[44px] rounded-md border-0 bg-transparent hover:bg-slate-800/45 text-cyan-300 font-medium'
                   : 'flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 bg-transparent hover:bg-slate-800/45 text-cyan-300 font-medium'
                 : isStacked
                   ? `${buttonDirectionClass} rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold`
@@ -1064,11 +1064,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300`}
           >
             {isPlaying ? (
-              <Pause className={`${isPhone && !isPhoneLandscape ? 'w-[18px] h-[18px]' : 'w-4 h-4'} shrink-0`} aria-hidden="true" />
+              <Pause className={`${isPhone ? 'w-[18px] h-[18px]' : 'w-4 h-4'} shrink-0`} aria-hidden="true" />
             ) : (
-              <Play className={`${isPhone && !isPhoneLandscape ? 'w-[18px] h-[18px]' : 'w-4 h-4'} shrink-0`} aria-hidden="true" />
+              <Play className={`${isPhone ? 'w-[18px] h-[18px]' : 'w-4 h-4'} shrink-0`} aria-hidden="true" />
             )}
-            <span className={`${isPhone ? (isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none') : `${labelSizeClass} dock-bar-label-narrow-hide`}`}>
+            <span className={`${isPhone ? (isPhoneLandscape ? 'text-[12px] leading-none' : 'text-[10px] leading-none') : `${labelSizeClass} dock-bar-label-narrow-hide`}`}>
               {isPlaying ? 'Pause' : 'Play'}
             </span>
           </button>
@@ -1086,10 +1086,10 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
-                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                    ? `flex-1 flex-row gap-1.5 px-2 h-[44px] rounded-md border-0 font-medium ${
                         isTimeOpen
-                          ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
-                          : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                          ? 'bg-cyan-500/12 text-cyan-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
                       }`
                     : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
                         isTimeOpen
@@ -1098,8 +1098,8 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                       }`
                 } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70`}
               >
-                <Clock className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} text-cyan-300 shrink-0`} aria-hidden="true" />
-                <span className={`${isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'} font-mono-tabular`}>{shortSpeedReadout}</span>
+                <Clock className="w-[18px] h-[18px] text-cyan-300 shrink-0" aria-hidden="true" />
+                <span className={`${isPhoneLandscape ? 'text-[12px] leading-none' : 'text-[10px] leading-none'} font-mono-tabular`}>{shortSpeedReadout}</span>
               </button>
 
               <button
@@ -1113,10 +1113,10 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
-                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                    ? `flex-1 flex-row gap-1.5 px-2 h-[44px] rounded-md border-0 font-medium ${
                         isGoToOpen || fastTravelTransit
-                          ? 'bg-sky-500/22 text-sky-100 border-sky-400/60'
-                          : 'bg-sky-500/10 text-sky-200 border-sky-500/35 hover:bg-sky-500/20'
+                          ? 'bg-sky-500/12 text-sky-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
                       }`
                     : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
                         isGoToOpen || fastTravelTransit
@@ -1126,12 +1126,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70`}
               >
                 <Navigation
-                  className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} text-sky-300 shrink-0 ${
+                  className={`w-[18px] h-[18px] text-sky-300 shrink-0 ${
                     fastTravelTransit ? 'animate-pulse motion-reduce:animate-none' : ''
                   }`}
                   aria-hidden="true"
                 />
-                <span className={isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'}>Go to</span>
+                <span className={isPhoneLandscape ? 'text-[12px] leading-none' : 'text-[10px] leading-none'}>Go to</span>
               </button>
 
               <button
@@ -1151,10 +1151,10 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 title="Alerts, Log, filter, Fast Forward, and next event"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
-                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                    ? `flex-1 flex-row gap-1.5 px-2 h-[44px] rounded-md border-0 font-medium ${
                         phoneEventsOpen || phoneEventsCount > 0
-                          ? 'bg-amber-950/90 text-amber-100 border-amber-400/75'
-                          : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                          ? 'bg-amber-500/10 text-amber-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
                       }`
                     : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
                         phoneEventsOpen || phoneEventsCount > 0
@@ -1164,12 +1164,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70`}
               >
                 <Bell
-                  className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} ${
+                  className={`w-[18px] h-[18px] ${
                     phoneEventsOpen || phoneEventsCount > 0 ? 'text-amber-300' : 'text-slate-300'
                   } shrink-0`}
                   aria-hidden="true"
                 />
-                <span className={isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'}>
+                <span className={isPhoneLandscape ? 'text-[12px] leading-none' : 'text-[10px] leading-none'}>
                   Events
                   {phoneEventsCount > 0 && (
                     <span className="font-mono-tabular text-amber-300"> · {phoneEventsCount}</span>
@@ -1192,10 +1192,10 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 title="View, Layers, and Look settings"
                 className={`relative hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
-                    ? `flex-row gap-1 px-2.5 h-[44px] shrink-0 rounded-lg border font-medium ${
+                    ? `flex-1 flex-row gap-1.5 px-2 h-[44px] rounded-md border-0 font-medium ${
                         isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
-                          ? 'bg-cyan-500/22 text-cyan-100 border-cyan-400/60'
-                          : 'bg-slate-900/90 text-slate-200 border-slate-700/90 hover:bg-slate-800 hover:text-white'
+                          ? 'bg-cyan-500/12 text-cyan-200'
+                          : 'bg-transparent text-slate-200 hover:bg-slate-800/45 hover:text-white'
                       }`
                     : `flex-1 flex-col gap-0.5 px-0.5 h-[44px] rounded-md border-0 font-medium ${
                         isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
@@ -1204,8 +1204,8 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                       }`
                 } transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70`}
               >
-                <MoreHorizontal className={`${isPhoneLandscape ? 'w-4 h-4' : 'w-[18px] h-[18px]'} text-cyan-300 shrink-0`} aria-hidden="true" />
-                <span className={isPhoneLandscape ? 'text-[11px] leading-snug' : 'text-[10px] leading-none'}>More</span>
+                <MoreHorizontal className="w-[18px] h-[18px] text-cyan-300 shrink-0" aria-hidden="true" />
+                <span className={isPhoneLandscape ? 'text-[12px] leading-none' : 'text-[10px] leading-none'}>More</span>
                 {hasCustomLook && (
                   <span
                     data-testid="look-custom-dot"
@@ -1224,7 +1224,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                     onTogglePhoneEvents?.();
                   }}
                   title={phoneNextEventText}
-                  className="hud-touch-target flex-1 min-w-[44px] min-h-[44px] h-[44px] px-2.5 rounded-lg border border-slate-800/80 bg-[#070b14]/90 text-left text-[11px] leading-snug font-medium text-slate-200 hover:text-white hover:border-cyan-500/45 transition-colors cursor-pointer overflow-hidden"
+                  className="hud-touch-target shrink min-w-[96px] max-w-[180px] min-h-[44px] h-[44px] px-2 rounded-md border-0 bg-transparent text-left text-[11px] leading-snug font-medium text-slate-300 hover:text-white hover:bg-slate-800/45 transition-colors cursor-pointer overflow-hidden"
                 >
                   <span className="block truncate whitespace-nowrap">{phoneNextEventText}</span>
                 </button>

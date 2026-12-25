@@ -241,7 +241,15 @@ describe('Prompt 26e3: One-row top bar on iPad and desktop', () => {
     expect(overviewHtml).toContain('aria-label="Share link or QR code for this view"');
 
     const cardSrc = readProjectFile('src/components/TelemetryCard.tsx');
-    expect(cardSrc).not.toMatch(/<h2\b[^>]*truncate/);
+    // Desktop / iPad (!inSheet) headings never truncate; only compact phone inSheet headers use single-line truncate
+    const desktopHeaders = cardSrc.split('{inSheet ? (').slice(1).map((part) => {
+      const elseIdx = part.indexOf(') : (');
+      return elseIdx >= 0 ? part.slice(elseIdx, elseIdx + 2000) : '';
+    });
+    expect(desktopHeaders.length).toBe(2);
+    for (const desktopBranch of desktopHeaders) {
+      expect(desktopBranch).not.toMatch(/<h2\b[^>]*truncate/);
+    }
   });
 
   it('(e) top bar and TelemetryCard share one left edge on iPad and desktop', () => {

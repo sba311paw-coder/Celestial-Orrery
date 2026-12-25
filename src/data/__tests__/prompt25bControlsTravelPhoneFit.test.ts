@@ -175,8 +175,9 @@ describe('Prompt 25b — controls dock, galaxy travel, alerts, tap guard, phone 
 
     const cardSrc = readSrc('src/components/TelemetryCard.tsx');
     const titleRows = cardSrc.match(/flex flex-wrap items-center gap-x-2 gap-y-0\.5 min-w-0/g) ?? [];
-    expect(titleRows.length).toBeGreaterThanOrEqual(2);
+    expect(titleRows.length).toBeGreaterThanOrEqual(1);
     const minWidthHeadings = cardSrc.match(/font-display text-base font-semibold text-white whitespace-normal break-words leading-snug min-w-\[4\.5rem\]/g) ?? [];
-    expect(minWidthHeadings.length).toBeGreaterThanOrEqual(2);
+    expect(minWidthHeadings.length).toBeGreaterThanOrEqual(1);
+    expect(cardSrc).toContain('font-display text-sm font-semibold text-white whitespace-normal break-words leading-snug');
   });
 });

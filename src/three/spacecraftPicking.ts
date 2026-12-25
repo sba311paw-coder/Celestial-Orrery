@@ -648,6 +648,8 @@ export interface SpacecraftScreenPickHit {
   distancePx: number;
   cameraDistance: number;
   viaMeshRay: boolean;
+  /** True when the pointer lies inside a planet's projected disk and this craft is strictly in front of that planet. */
+  inFrontOfPlanet?: boolean;
 }
 
 export interface SpacecraftWorldRayPickParams {
@@ -827,10 +829,13 @@ const _craftCircle: ProjectedScreenCircle = {
  * Picks the best spacecraft at a 2D screen pointer coordinate.
  *
  * Rules:
- * - If the pointer lies inside any visible planet's projected disk, returns `null`
- *   so clicking a planet always selects the planet rather than a nearby orbiter.
- * - Otherwise picks the closest spacecraft within the screen-space hit radius
- *   (28 px desktop, 40 px touch, expanded by the craft's own screen radius when zoomed in)
+ * - If the pointer lies inside a visible planet's projected disk, a spacecraft is
+ *   still selectable when it is strictly in front of that planet (closer to the
+ *   camera than the planet's near surface along the sightline). Any craft behind
+ *   the planet is blocked, and a tap inside the disk away from any unblocked craft
+ *   returns `null` so the planet wins.
+ * - Picks the closest unblocked spacecraft within the screen-space hit radius
+ *   (28 px desktop, 44 px touch, expanded by the craft's own screen radius when zoomed in)
  *   and also checks direct mesh raycasts when a craft model is large on screen.
  */
 export function pickSpacecraftAtScreenPoint(
@@ -853,7 +858,22 @@ export function pickSpacecraftAtScreenPoint(
     return null;
   }
 
-  // Planet disk precedence: if the pointer is inside any planet's visible disk, planet wins.
+  let best: SpacecraftScreenPickHit | null = null;
+  let rayPrepared = false;
+  const ensureRay = () => {
+    if (!rayPrepared) {
+      _pointerNdc.set(
+        (pointerX / viewportWidth) * 2 - 1,
+        -(pointerY / viewportHeight) * 2 + 1
+      );
+      _raycaster.setFromCamera(_pointerNdc, camera);
+      rayPrepared = true;
+    }
+  };
+
+  // Precompute planets whose projected disk contains the pointer and their near-surface distance.
+  let pointerInsideAnyPlanet = false;
+  let closestPlanetNearDist = Infinity;
   if (planetOccluders && planetOccluders.length > 0) {
     for (let i = 0; i < planetOccluders.length; i += 1) {
       const planet = planetOccluders[i];
@@ -872,13 +892,19 @@ export function pickSpacecraftAtScreenPoint(
         pointerY - _planetCircle.screenY
       );
       if (distToPlanetCenterPx <= _planetCircle.radiusPx) {
-        return null;
+        pointerInsideAnyPlanet = true;
+        ensureRay();
+        _planetSphere.center.copy(planet.worldPos);
+        _planetSphere.radius = planet.radiusScene;
+        const nearDist = _raycaster.ray.intersectSphere(_planetSphere, _hitPoint)
+          ? _raycaster.ray.origin.distanceTo(_hitPoint)
+          : Math.max(0, _planetCircle.cameraDistance - planet.radiusScene);
+        if (nearDist < closestPlanetNearDist) {
+          closestPlanetNearDist = nearDist;
+        }
       }
     }
   }
-
-  let best: SpacecraftScreenPickHit | null = null;
-  let rayPrepared = false;
 
   for (let i = 0; i < candidates.length; i += 1) {
     const craft = candidates[i];
@@ -891,6 +917,14 @@ export function pickSpacecraftAtScreenPoint(
       _craftCircle
     );
     if (!_craftCircle.visible) continue;
+
+    // When the tap lies inside a planet's visible disk, block crafts at or behind its near surface.
+    const inFrontOfPlanet = pointerInsideAnyPlanet
+      ? _craftCircle.cameraDistance < closestPlanetNearDist
+      : false;
+    if (pointerInsideAnyPlanet && !inFrontOfPlanet) {
+      continue;
+    }
 
     const distPx = Math.hypot(
       pointerX - _craftCircle.screenX,
@@ -910,14 +944,7 @@ export function pickSpacecraftAtScreenPoint(
       _craftCircle.radiusPx >= 12 &&
       distPx <= Math.max(effectiveRadiusPx * 1.8, _craftCircle.radiusPx * 2.2)
     ) {
-      if (!rayPrepared) {
-        _pointerNdc.set(
-          (pointerX / viewportWidth) * 2 - 1,
-          -(pointerY / viewportHeight) * 2 + 1
-        );
-        _raycaster.setFromCamera(_pointerNdc, camera);
-        rayPrepared = true;
-      }
+      ensureRay();
       _rayHits.length = 0;
       _raycaster.intersectObject(craft.meshRoot, true, _rayHits);
       if (_rayHits.length > 0) {
@@ -934,6 +961,7 @@ export function pickSpacecraftAtScreenPoint(
         distancePx: viaMeshRay ? Math.min(distPx, 1) : distPx,
         cameraDistance: _craftCircle.cameraDistance,
         viaMeshRay,
+        inFrontOfPlanet,
       };
       continue;
     }
@@ -948,6 +976,7 @@ export function pickSpacecraftAtScreenPoint(
       best.distancePx = candidateScorePx;
       best.cameraDistance = _craftCircle.cameraDistance;
       best.viaMeshRay = viaMeshRay;
+      best.inFrontOfPlanet = inFrontOfPlanet;
     }
   }
 
@@ -1199,6 +1228,8 @@ export interface SpacecraftTapTarget {
   isOnMesh?: boolean;
   /** Optional screen distance from pointer to craft centre */
   distancePx?: number;
+  /** True when the craft is strictly closer to the camera than the planet disk under the pointer */
+  inFrontOfPlanet?: boolean;
 }
 
 export interface OrbitLineTapTarget {
@@ -1270,6 +1301,31 @@ export function resolvePlanetVsSpacecraftTap(params: {
     }
   }
   if (bestPlanet) {
+    // Allow a craft explicitly in front of the planet disk to win unless the user tapped the planet's label box.
+    if (!bestPlanet.viaLabel) {
+      let bestFrontCraft: { id: NasaSpacecraftId; distPx: number; isOnMesh: boolean } | null = null;
+      for (let i = 0; i < crafts.length; i += 1) {
+        const c = crafts[i];
+        if (!c.inFrontOfPlanet) continue;
+        const distPx =
+          typeof c.distancePx === 'number' && Number.isFinite(c.distancePx)
+            ? c.distancePx
+            : Math.hypot(pointerX - c.screenX, pointerY - c.screenY);
+        const isOnMesh = Boolean(c.isOnMesh);
+        const isHit = isOnMesh || (c.hitRadiusPx > 0 && distPx <= c.hitRadiusPx);
+        if (!isHit) continue;
+        if (
+          !bestFrontCraft ||
+          (isOnMesh && !bestFrontCraft.isOnMesh) ||
+          (isOnMesh === bestFrontCraft.isOnMesh && distPx < bestFrontCraft.distPx)
+        ) {
+          bestFrontCraft = { id: c.id, distPx, isOnMesh };
+        }
+      }
+      if (bestFrontCraft) {
+        return { kind: 'craft', id: bestFrontCraft.id };
+      }
+    }
     return { kind: 'planet', id: bestPlanet.id, viaLabel: bestPlanet.viaLabel };
   }
 

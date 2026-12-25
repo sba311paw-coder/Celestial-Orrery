@@ -272,9 +272,17 @@ describe('Prompt 26f9 — Phone cards, labels, Glass backing, and sideways openi
     );
     expect(countCloseButtons(voyagerHtml)).toBe(1);
 
-    // TelemetryCard also suppresses its inner X button when inSheet is true
+    // TelemetryCard also suppresses its inner X button when inSheet is true (lives strictly in the !inSheet branch)
     const telemetrySrc = readSrc('src/components/TelemetryCard.tsx');
-    expect(telemetrySrc).toMatch(/\{!inSheet && \(\s*<button[\s\S]*?aria-label="Exit planet focus"/);
+    const bodyTitleMarker = telemetrySrc.lastIndexOf(
+      "data-testid={inSheet ? 'telemetry-card-title-block' : undefined}"
+    );
+    const bodyInSheetStart = telemetrySrc.indexOf('{inSheet ? (', bodyTitleMarker);
+    const bodyDesktopStart = telemetrySrc.indexOf(') : (', bodyInSheetStart);
+    const closeBtnPos = telemetrySrc.indexOf('aria-label="Exit planet focus"', bodyTitleMarker);
+    expect(bodyInSheetStart).toBeGreaterThan(-1);
+    expect(bodyDesktopStart).toBeGreaterThan(bodyInSheetStart);
+    expect(closeBtnPos).toBeGreaterThan(bodyDesktopStart);
     const voyagerSrc = readSrc('src/components/VoyagerMissionPanel.tsx');
     expect(voyagerSrc).toMatch(/\{!inSheet && \(\s*<button[\s\S]*?aria-label="Close Voyager Tracker"/);
   });
@@ -514,7 +522,9 @@ describe('Prompt 26f9 — Phone cards, labels, Glass backing, and sideways openi
     // Even a selected craft yields to Sol and planets
     const viewportSrc = readSrc('src/components/OrreryViewport.tsx');
     expect(viewportSrc).toContain('curFocus === builtStar.data.id ? 1000 : 975');
-    expect(viewportSrc).toContain('isCraftSelected ? 740 : 520');
+    expect(viewportSrc).toContain(
+      "isCraftSelected ? 740 : craftId === 'hubble' && curFocus === 'earth' ? 530 : 520"
+    );
     expect(viewportSrc).toContain('craftBodyClearancePx: 10');
   });
 

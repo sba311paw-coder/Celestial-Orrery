@@ -76,9 +76,9 @@ describe('Prompt 23g: neutral dark sky floor, far-planet label overlap culling, 
     expect(moonPair.get('body:earth')?.visible).toBe(true);
     expect(moonPair.get('moon:luna')?.visible).toBe(true);
 
-    // Viewport wires planetLabelClearancePx: 24
+    // Viewport wires planetLabelClearancePx: 4 (Prompt 26f15 size-priority planet label fit)
     const viewportSrc = readProjectFile('src/components/OrreryViewport.tsx');
-    expect(viewportSrc).toContain('planetLabelClearancePx: 24');
+    expect(viewportSrc).toContain('planetLabelClearancePx: 4');
   });
 
   it('prefetches lazy surface-walk chunks only after the first frame paints when idle and never blocks start-up', () => {
