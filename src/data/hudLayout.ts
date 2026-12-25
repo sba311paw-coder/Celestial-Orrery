@@ -216,3 +216,102 @@ export function formatFitDebugSheetLine(s: FitDebugSheetSnapshot): string {
   return `${card} hudTop=${s.hudTop || 'n/a'} hudBot=${s.hudBottom || 'n/a'}`;
 }
 
+export const SCROLL_CUE_THRESHOLD_PX = 8;
+export const SCROLL_CUE_FADE_HEIGHT_PX = 24;
+export const SCROLL_CUE_MORE_STEP_FRACTION = 0.8;
+export const SCROLL_CUE_PEEK_DISTANCE_PX = 24;
+export const SCROLL_CUE_PEEK_DURATION_MS = 600;
+export const SCROLL_TRACK_WIDTH_PX = 3;
+
+export interface ScrollCueInput {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}
+
+export interface ScrollCueState {
+  showBottomFade: boolean;
+  showTopFade: boolean;
+  showMoreButton: boolean;
+}
+
+/**
+ * Pure scroll cue calculator for phone sheets and sideways side panels.
+ * - Bottom fade & "More below" button show whenever > 8 px of content sits below the visible viewport.
+ * - Top fade shows once scrolled > 8 px past the top.
+ */
+export function getScrollCue({
+  scrollTop,
+  clientHeight,
+  scrollHeight,
+}: ScrollCueInput): ScrollCueState {
+  const safeClient = Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0;
+  const safeScroll = Number.isFinite(scrollHeight) ? Math.max(0, scrollHeight) : 0;
+  const safeTop = Number.isFinite(scrollTop) ? Math.max(0, scrollTop) : 0;
+
+  if (safeClient <= 0 || safeScroll <= safeClient + 1) {
+    return {
+      showBottomFade: false,
+      showTopFade: false,
+      showMoreButton: false,
+    };
+  }
+
+  const hiddenBelow = safeScroll - safeClient - safeTop;
+  const hasMoreBelow = hiddenBelow > SCROLL_CUE_THRESHOLD_PX;
+  return {
+    showBottomFade: hasMoreBelow,
+    showTopFade: safeTop > SCROLL_CUE_THRESHOLD_PX,
+    showMoreButton: hasMoreBelow,
+  };
+}
+
+export interface ScrollThumbMetrics {
+  visible: boolean;
+  thumbHeightPct: number;
+  thumbTopPct: number;
+}
+
+/**
+ * Computes proportional height and vertical position (%) for the always-visible
+ * 3 px custom scroll track drawn on overflowing phone card bodies.
+ */
+export function computeScrollThumbMetrics({
+  scrollTop,
+  clientHeight,
+  scrollHeight,
+}: ScrollCueInput): ScrollThumbMetrics {
+  const safeClient = Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0;
+  const safeScroll = Number.isFinite(scrollHeight) ? Math.max(0, scrollHeight) : 0;
+  const safeTop = Number.isFinite(scrollTop) ? Math.max(0, scrollTop) : 0;
+
+  if (safeClient <= 0 || safeScroll <= safeClient + 1) {
+    return {
+      visible: false,
+      thumbHeightPct: 100,
+      thumbTopPct: 0,
+    };
+  }
+
+  const rawHeightPct = (safeClient / safeScroll) * 100;
+  const thumbHeightPct = Math.max(12, Math.min(100, rawHeightPct));
+  const maxScroll = Math.max(1, safeScroll - safeClient);
+  const progress = Math.max(0, Math.min(1, safeTop / maxScroll));
+  const thumbTopPct = progress * (100 - thumbHeightPct);
+
+  return {
+    visible: true,
+    thumbHeightPct,
+    thumbTopPct,
+  };
+}
+
+export function computeScrollStepPx(
+  clientHeight: number,
+  fraction = SCROLL_CUE_MORE_STEP_FRACTION
+): number {
+  const safeClient = Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0;
+  const safeFraction = Number.isFinite(fraction) ? Math.max(0.1, Math.min(1, fraction)) : 0.8;
+  return Math.max(44, Math.round(safeClient * safeFraction));
+}
+

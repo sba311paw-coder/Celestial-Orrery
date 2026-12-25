@@ -2293,6 +2293,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           if (dockTabMeasureRef) dockTabMeasureRef.current = node;
         }}
         className={`flex ${isPhoneLandscape ? 'justify-end' : 'justify-center'}`}
+        style={
+          sidewaysCardActive && effectiveDockCollapsed
+            ? { marginRight: 'calc(min(360px, 46vw) + 18px)' }
+            : undefined
+        }
       >
         <button
           type="button"

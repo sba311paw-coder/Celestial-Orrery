@@ -225,7 +225,7 @@ describe('prompt26f7 Safari reload fix (phone texture cap & image release), inli
 
     const appSrc = readRel('src/App.tsx');
     const sheetStart = appSrc.indexOf('<HudBottomSheet');
-    const sheetSlice = appSrc.slice(sheetStart, sheetStart + 900);
+    const sheetSlice = appSrc.slice(sheetStart, sheetStart + 1200);
     expect(sheetSlice).toContain('isPlaying={isPlaying}');
     expect(sheetSlice).toContain('speedLabel={formatTimeScale(timeScaleDaysPerSec)}');
     expect(sheetSlice).toContain('onTogglePlay={() => setIsPlaying((p) => !p)}');

@@ -114,9 +114,9 @@ describe('prompt 26f14: card first paint, height-based sheet, label declutter, c
     expect(sheetSrc).toContain('new ResizeObserver(() => {');
     expect(sheetSrc).toContain('requestAnimationFrame(() => {');
     expect(sheetSrc).toContain('observer.observe(el);');
-    expect(sheetSrc).toContain('observer.observe(sheetEl);');
+    expect(sheetSrc).toContain('observer.observe(scrollBodyRef.current);');
     expect(sheetSrc).toContain('setMeasuredContentPx');
-    expect(sheetSrc).toContain('setMeasuredSideSheetPx');
+    expect(sheetSrc).not.toContain('setMeasuredSideSheetPx');
   });
 
   it('(d) renders sideways side panel at 812x375 with explicit body height >= 200 px and no transform', () => {

@@ -1085,6 +1085,7 @@ export default function App() {
   const dockTabMeasureRef = useRef<HTMLDivElement | null>(null);
   const tickerMeasureRef = useRef<HTMLElement | null>(null);
   const [hudSheetSnap, setHudSheetSnap] = useState<HudSheetSnap>('collapsed');
+  const userCollapsedSidePanelRef = useRef<boolean>(false);
   const [phoneEventsOpen, setPhoneEventsOpen] = useState<boolean>(false);
   const [phoneNextEventText, setPhoneNextEventText] = useState<string | null>(null);
   const [keepControlsVisible, setKeepControlsVisible] = useState<boolean>(() =>
@@ -6068,11 +6069,14 @@ export default function App() {
 
     if (hudMetrics.layoutMode === 'phone-sheet') {
       if (rotatedToSideways && hasPhoneSheetShown) {
+        userCollapsedSidePanelRef.current = false;
         setHudSheetSnap('full');
       } else if (explicitNewlyOpened.includes('nasaCraft')) {
         // Open spacecraft cards wide enough to show summary, facts, and buttons immediately
+        userCollapsedSidePanelRef.current = false;
         setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
       } else if (explicitNewlyOpened.length > 0) {
+        userCollapsedSidePanelRef.current = false;
         setHudSheetSnap((prev) =>
           isPhoneLandscape || prev === 'collapsed'
             ? (hudMetrics.viewportHeight < 500 ? 'full' : 'half')
@@ -6080,6 +6084,7 @@ export default function App() {
         );
       } else if (focusChanged && (focusedBodyId !== null || focusedMoonId !== null)) {
         // Open newly picked body cards at half height upright (or full side panel sideways)
+        userCollapsedSidePanelRef.current = false;
         setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
       }
     }
@@ -6095,6 +6100,19 @@ export default function App() {
     isPhoneLandscape,
     hasPhoneSheetShown,
   ]);
+
+  // Sideways panel never opens collapsed to its header alone unless the user explicitly collapsed it
+  useEffect(() => {
+    if (
+      hudMetrics.layoutMode === 'phone-sheet' &&
+      isPhoneLandscape &&
+      hasPhoneSheetShown &&
+      hudSheetSnap === 'collapsed' &&
+      !userCollapsedSidePanelRef.current
+    ) {
+      setHudSheetSnap('full');
+    }
+  }, [hudMetrics.layoutMode, isPhoneLandscape, hasPhoneSheetShown, hudSheetSnap]);
 
   const handleSelectHudChip = useCallback(
     (panelId: string) => {
@@ -8656,11 +8674,14 @@ export default function App() {
                 title={activePanel.label}
                 accentColor={activePanel.accentColor}
                 snap={hudSheetSnap}
-                onChangeSnap={setHudSheetSnap}
+                onChangeSnap={(next) => {
+                  userCollapsedSidePanelRef.current = isSidewaysCardOpen && next === 'collapsed';
+                  setHudSheetSnap(next);
+                }}
                 viewportWidthPx={hudMetrics.viewportWidth}
                 viewportHeightPx={hudMetrics.viewportHeight}
                 hudTopPx={hudMetrics.hudTopPx}
-                hudBottomPx={hudMetrics.hudBottomPx}
+                hudBottomPx={isSidewaysCardOpen && dockCollapsed ? 0 : hudMetrics.hudBottomPx}
                 reducedMotion={hudMetrics.reducedMotion}
                 chips={chips}
                 onCloseActive={resolvedOnClose}

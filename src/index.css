@@ -36,6 +36,7 @@
     --glass-alpha: 0.9;
     --glass-blur: 14px;
     --glass-text-alpha: 0.92;
+    --text-muted: #94a3b8;
   }
 
   @media (prefers-reduced-transparency: reduce) {
