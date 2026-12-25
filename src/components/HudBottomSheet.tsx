@@ -13,15 +13,18 @@ import {
   resolveNextSnapOnDrag,
   resolveNextSnapOnTitleTap,
   SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX,
-  SCROLL_CUE_FADE_HEIGHT_PX,
   SCROLL_CUE_MORE_BOTTOM_OFFSET_PX,
   SCROLL_CUE_MORE_BOTTOM_PAD_PX,
   SCROLL_CUE_MORE_BUTTON_HEIGHT_PX,
+  SCROLL_CUE_MORE_RIGHT_OFFSET_PX,
   SCROLL_CUE_PEEK_DISTANCE_PX,
   SCROLL_CUE_PEEK_DURATION_MS,
   SCROLL_CUE_THRESHOLD_PX,
+  SCROLL_CUE_TOP_FADE_HEIGHT_PX,
+  SCROLL_CUE_TOP_PAD_PX,
   SCROLL_THUMB_COLOR,
   SCROLL_TRACK_COLOR,
+  SCROLL_TRACK_RIGHT_OFFSET_PX,
   SCROLL_TRACK_WIDTH_PX,
 } from '../data/hudLayout';
 import {
@@ -101,7 +104,6 @@ export const CompactPlaybackToggle: React.FC<CompactPlaybackToggleProps> = ({
   </button>
 );
 
-const CHIP_BAR_HEIGHT_PX = 38;
 const TAP_THRESHOLD_PX = 6;
 
 let hasPeekedScrollThisSession = false;
@@ -149,7 +151,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   const minFree = viewportHeightPx < 500 ? 96 : 140;
   const availableFreeHeight = Math.max(
     minFree,
-    viewportHeightPx - hudTopPx - hudBottomPx - (!isSidePanel && hasChips ? CHIP_BAR_HEIGHT_PX : 0)
+    viewportHeightPx - hudTopPx - hudBottomPx
   );
   const rawHeights = computeHudSheetHeights(
     availableFreeHeight + hudTopPx + hudBottomPx,
@@ -177,7 +179,9 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const contentMeasureRef = useRef<HTMLDivElement | null>(null);
   const peekCancelRef = useRef<(() => void) | null>(null);
+  const isPeekingRef = useRef(false);
   const [measuredContentPx, setMeasuredContentPx] = useState<number>(0);
+  const [hasUserScrolled, setHasUserScrolled] = useState<boolean>(false);
   const [scrollMetrics, setScrollMetrics] = useState<{
     scrollTop: number;
     clientHeight: number;
@@ -285,9 +289,10 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     }
   }, []);
 
-  // Reset scroll to top when switching active panel title
+  // Reset scroll position and corner cue dismissal when opening another card
   useEffect(() => {
     cancelScrollPeek();
+    setHasUserScrolled(false);
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -311,6 +316,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
 
     const cleanup = () => {
       cancelled = true;
+      isPeekingRef.current = false;
       if (startRafId) cancelAnimationFrame(startRafId);
       if (rafId) cancelAnimationFrame(rafId);
       el.removeEventListener('touchstart', cleanup);
@@ -326,6 +332,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         return;
       }
       hasPeekedScrollThisSession = true;
+      isPeekingRef.current = true;
       const peekPx = Math.min(SCROLL_CUE_PEEK_DISTANCE_PX, maxScroll);
       const startTime = performance.now();
       const halfMs = SCROLL_CUE_PEEK_DURATION_MS / 2;
@@ -340,6 +347,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         const elapsed = now - startTime;
         if (elapsed >= SCROLL_CUE_PEEK_DURATION_MS) {
           el.scrollTop = 0;
+          isPeekingRef.current = false;
           syncScrollMetrics();
           cleanup();
           peekCancelRef.current = null;
@@ -365,13 +373,22 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     };
   }, [title, snap, reducedMotion, measuredContentPx, syncScrollMetrics]);
 
-  const scrollCue = getScrollCue(scrollMetrics);
+  const scrollCue = getScrollCue({ ...scrollMetrics, hasUserScrolled });
   const thumbMetrics = computeScrollThumbMetrics(scrollMetrics);
+
+  const handleBodyScroll = useCallback(() => {
+    const el = scrollBodyRef.current;
+    if (el && !isPeekingRef.current && el.scrollTop > 1) {
+      setHasUserScrolled(true);
+    }
+    syncScrollMetrics();
+  }, [syncScrollMetrics]);
 
   const handleMoreBelowClick = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
       cancelScrollPeek();
+      setHasUserScrolled(true);
       const el = scrollBodyRef.current;
       if (!el) return;
       const stepPx = computeScrollStepPx(el.clientHeight);
@@ -397,6 +414,31 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
       ? 'env(safe-area-inset-bottom, 0px)'
       : undefined;
 
+  const renderChipRow = () =>
+    hasChips ? (
+      <div
+        role="region"
+        aria-label="Collapsed panels"
+        className="flex items-center gap-1.5 px-3 pb-1.5 overflow-x-auto orrery-nav-scroll-hidden hud-sheet-chip-row border-b border-slate-800/70"
+      >
+        {chips.map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            onClick={chip.onSelect}
+            className="glass-chip hud-panel-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700/90 bg-[#0a0f1c]/98 hover:border-cyan-400/65 text-[11px] font-medium text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span
+              aria-hidden="true"
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: chip.accentColor ?? '#22d3ee' }}
+            />
+            <span className="truncate max-w-[140px]">{chip.label}</span>
+          </button>
+        ))}
+      </div>
+    ) : null;
+
   const renderScrollOverlays = (visible: boolean) => {
     if (!visible) return null;
     return (
@@ -407,8 +449,8 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             aria-hidden="true"
             className="pointer-events-none absolute top-0 inset-x-0 z-10"
             style={{
-              height: `${SCROLL_CUE_FADE_HEIGHT_PX}px`,
-              background: 'linear-gradient(to bottom, rgba(10, 15, 28, 0.96), transparent)',
+              height: `${SCROLL_CUE_TOP_FADE_HEIGHT_PX}px`,
+              background: 'linear-gradient(to bottom, rgba(10, 15, 28, 0.72), transparent)',
             }}
           />
         )}
@@ -421,16 +463,18 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               height: reachesScreenBottom
                 ? `calc(${SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px))`
                 : `${SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX}px`,
-              background:
-                'linear-gradient(to top, rgba(10, 15, 28, 1) 0%, rgba(10, 15, 28, 0.96) 52%, transparent 100%)',
+              background: 'linear-gradient(to top, rgba(10, 15, 28, 0.72), transparent)',
             }}
           />
         )}
         {scrollCue.showMoreButton && (
           <div
             data-testid="hud-sheet-more-below-wrap"
-            className="pointer-events-none absolute inset-x-0 z-20 flex justify-center"
-            style={{ bottom: moreBelowBottomCss }}
+            className="pointer-events-none absolute z-20"
+            style={{
+              bottom: moreBelowBottomCss,
+              right: `${SCROLL_CUE_MORE_RIGHT_OFFSET_PX}px`,
+            }}
           >
             <button
               type="button"
@@ -439,13 +483,13 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               onPointerDown={(e) => e.stopPropagation()}
               aria-label="More below"
               style={{
+                width: `${SCROLL_CUE_MORE_BUTTON_HEIGHT_PX}px`,
                 height: `${SCROLL_CUE_MORE_BUTTON_HEIGHT_PX}px`,
                 backgroundColor: '#0a0f1c',
               }}
-              className="pointer-events-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-4 rounded-full border border-slate-700/90 text-[12px] font-medium text-slate-100 hover:text-white shadow-lg cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/70"
+              className="pointer-events-auto inline-flex items-center justify-center w-[44px] h-[44px] min-h-[44px] min-w-[44px] rounded-full border border-teal-400/75 ring-1 ring-teal-400/30 text-teal-300 hover:text-teal-200 hover:border-teal-300 shadow-lg cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/80"
             >
-              <span>More below</span>
-              <ChevronDown className="w-3.5 h-3.5 text-teal-400 shrink-0" aria-hidden="true" />
+              <ChevronDown className="w-5 h-5 text-teal-400 shrink-0" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -453,8 +497,9 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           <div
             data-testid="hud-sheet-scroll-track"
             aria-hidden="true"
-            className="pointer-events-none absolute top-2 right-1 z-10 rounded-full overflow-hidden"
+            className="pointer-events-none absolute top-2 z-10 rounded-full overflow-hidden"
             style={{
+              right: `${SCROLL_TRACK_RIGHT_OFFSET_PX}px`,
               bottom: reachesScreenBottom ? 'calc(8px + env(safe-area-inset-bottom, 0px))' : '8px',
               width: `${SCROLL_TRACK_WIDTH_PX}px`,
               backgroundColor: SCROLL_TRACK_COLOR,
@@ -674,38 +719,17 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               <div
                 ref={scrollBodyRef}
                 data-hud-sheet-body="true"
-                onScroll={syncScrollMetrics}
+                onScroll={handleBodyScroll}
                 style={{
                   height: `${sidePanelBodyHeightPx}px`,
                   maxHeight: '100%',
+                  paddingTop: `${SCROLL_CUE_TOP_PAD_PX}px`,
                   paddingBottom: scrollBodyBottomPadCss,
                 }}
                 className="w-full overflow-y-auto overflow-x-hidden orrery-nav-scroll-hidden"
               >
                 <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
-                  {hasChips && (
-                    <div
-                      role="region"
-                      aria-label="Collapsed panels"
-                      className="flex items-center gap-1.5 px-3 pt-2 pb-1.5 overflow-x-auto orrery-nav-scroll-hidden hud-sheet-chip-row border-b border-slate-800/70"
-                    >
-                      {chips.map((chip) => (
-                        <button
-                          key={chip.id}
-                          type="button"
-                          onClick={chip.onSelect}
-                          className="glass-chip hud-panel-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700/90 bg-[#0a0f1c]/98 hover:border-cyan-400/65 text-[11px] font-medium text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: chip.accentColor ?? '#22d3ee' }}
-                          />
-                          <span className="truncate max-w-[140px]">{chip.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {renderChipRow()}
                   {children}
                 </div>
               </div>
@@ -744,39 +768,14 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           dragState.active ? 'hud-sheet-surface-dragging' : ''
         }`}
       >
-        {/* Title chips row directly above the sheet for shrunk panels */}
-        {hasChips && (
-          <div
-            role="region"
-            aria-label="Collapsed panels"
-            className="pointer-events-auto flex items-center gap-1.5 px-2.5 pb-1.5 overflow-x-auto orrery-nav-scroll-hidden hud-sheet-chip-row"
-          >
-            {chips.map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={chip.onSelect}
-                className="glass-chip hud-panel-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700/90 bg-[#0a0f1c]/98 hover:border-cyan-400/65 text-[11px] font-medium text-slate-100 shadow-lg whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span
-                  aria-hidden="true"
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: chip.accentColor ?? '#22d3ee' }}
-                />
-                <span className="truncate max-w-[160px]">{chip.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Full-width rounded-top Bottom Sheet (height-positioned at rest; translate3d only during drag) */}
+        {/* Full-width rounded-top Bottom Sheet (chips live inside under title so nothing floats over 26f17 pills) */}
         <section
           aria-label={`${title} mobile sheet`}
           data-testid="hud-bottom-sheet"
           data-label-keepout="true"
           style={{
             height: `${dragState.active ? heights.full : targetSheetHeight}px`,
-            maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%',
+            maxHeight: '100%',
           }}
           className={`hud-sheet-backing ${
             dragState.active ? '' : 'hud-sheet-height-anim'
@@ -827,13 +826,24 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
                     testId="hud-sheet-play-toggle"
                   />
                 )}
-                <span className="inline-flex items-center text-slate-400">
-                  {snap === 'full' ? (
-                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-sheet-action="true"
+                  data-testid="hud-sheet-fold-button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChangeSnap(snap === 'half' || snap === 'full' ? 'collapsed' : 'half');
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  aria-label={snap === 'half' || snap === 'full' ? 'Fold card' : 'Open card'}
+                  className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -my-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800/80 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                >
+                  {snap === 'half' || snap === 'full' ? (
+                    <ChevronDown className="w-4 h-4" aria-hidden="true" />
                   ) : (
-                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    <ChevronUp className="w-4 h-4" aria-hidden="true" />
                   )}
-                </span>
+                </button>
                 {onCloseActive && (
                   <button
                     type="button"
@@ -861,12 +871,13 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             <div
               ref={scrollBodyRef}
               data-hud-sheet-body="true"
-              onScroll={syncScrollMetrics}
+              onScroll={handleBodyScroll}
               aria-hidden={snap === 'collapsed'}
               inert={snap === 'collapsed' ? true : undefined}
               style={{
                 height: `${dragState.active ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX) : targetBodyHeight}px`,
                 maxHeight: '100%',
+                paddingTop: `${SCROLL_CUE_TOP_PAD_PX}px`,
                 paddingBottom: scrollBodyBottomPadCss,
               }}
               className={`w-full overflow-y-auto overflow-x-hidden orrery-nav-scroll-hidden ${
@@ -874,6 +885,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               }`}
             >
               <div ref={contentMeasureRef} data-hud-sheet-content="true" className="w-full">
+                {renderChipRow()}
                 {children}
               </div>
             </div>

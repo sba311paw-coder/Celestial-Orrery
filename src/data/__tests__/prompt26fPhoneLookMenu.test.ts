@@ -48,9 +48,11 @@ describe('Prompt 26f — Phone Look menu replacing sideways look rows', () => {
     );
     expect(menuBarSrc).toContain('const isCompactPhoneBar = isStacked || isPhoneLandscape;');
     expect(menuBarSrc).toContain("const labelSizeClass = isStacked ? 'text-[11px] leading-snug' : 'text-xs';");
-    expect(menuBarSrc).toContain(".replace(' days/s', ' d/s')");
-    expect(menuBarSrc).toContain(".replace(' day/s', ' d/s')");
-    expect(menuBarSrc).toContain(".replace('Real time', '1×')");
+    expect(menuBarSrc).toContain('formatShortSpeedReadout(speedReadoutLabel)');
+    const timeMenuSrc = readProjectFile('src/data/timeMenu.ts');
+    expect(timeMenuSrc).toContain(".replace(' days/s', ' d/s')");
+    expect(timeMenuSrc).toContain(".replace(' day/s', ' d/s')");
+    expect(timeMenuSrc).toContain(".replace('Real time', '1×')");
 
     // Exact 6 buttons in order inside dock-menu-bar, no sideways scrolling, all >= 44 x 44
     const barIdx = menuBarSrc.indexOf('data-testid="dock-menu-bar"');

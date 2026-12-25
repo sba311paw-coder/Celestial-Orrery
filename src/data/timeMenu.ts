@@ -71,3 +71,26 @@ export function formatSpeedAriaValueText(daysPerSec: number, isPlaying: boolean)
 export function getQuickTimePresetLabel(presetId: string, fallback: string): string {
   return QUICK_TIME_PRESET_SHORT_LABELS[presetId] ?? fallback;
 }
+
+/**
+ * Compact speed label for narrow dock/phone bars:
+ * - "Real time" -> "1×"
+ * - "1.6 mins/s" / "1 min/s" -> "1.6 min/s" / "1 min/s" (never "m/s", which reads as metres/s)
+ * - "2 hours/s" / "1 hour/s" / "6 hrs/s" -> "2 h/s" / "1 h/s" / "6 h/s"
+ * - "2 days/s" / "1 day/s" -> "2 d/s" / "1 d/s"
+ * - "2 years/s" / "1 year/s" -> "2 y/s" / "1 y/s"
+ */
+export function formatShortSpeedReadout(speedReadoutLabel: string): string {
+  return speedReadoutLabel
+    .replace('Real time', '1×')
+    .replace(' days/s', ' d/s')
+    .replace(' day/s', ' d/s')
+    .replace(' years/s', ' y/s')
+    .replace(' year/s', ' y/s')
+    .replace(' hours/s', ' h/s')
+    .replace(' hour/s', ' h/s')
+    .replace(' hrs/s', ' h/s')
+    .replace(' hr/s', ' h/s')
+    .replace(' mins/s', ' min/s')
+    .replace(' min/s', ' min/s');
+}

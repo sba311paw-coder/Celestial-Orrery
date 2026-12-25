@@ -70,6 +70,7 @@ import {
 import { formatLightYears } from '../data/starClusterCatalog';
 import { StarSystemData } from '../data/systems';
 import {
+  formatShortSpeedReadout,
   formatSpeedAriaValueText,
   formatSpeedForReadout,
   getQuickTimePresetLabel,
@@ -395,14 +396,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const speedAriaValueText = formatSpeedAriaValueText(timeScaleDaysPerSec, isPlaying);
   const isRealtimeSelected =
     activeSpeedPreset?.id === 'realtime' || (absSpeed > 0 && absSpeed <= 0.0002);
-  const shortSpeedReadout = speedReadoutLabel
-    .replace('Real time', '1×')
-    .replace(' days/s', ' d/s')
-    .replace(' day/s', ' d/s')
-    .replace(' years/s', ' y/s')
-    .replace(' year/s', ' y/s')
-    .replace(' mins/s', ' m/s')
-    .replace(' min/s', ' m/s');
+  const shortSpeedReadout = formatShortSpeedReadout(speedReadoutLabel);
 
   const fullMenuData = useMemo(
     () =>

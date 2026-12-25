@@ -18,6 +18,8 @@ interface NasaSpacecraftInspectorCardProps {
   asset: NasaSpacecraftAsset;
   inRealSize?: boolean;
   chaseViewEnabled?: boolean;
+  /** Optional short explanation when Chase view is genuinely unavailable/disabled. */
+  chaseViewDisabledReason?: string | null;
   timeSlowedNotice?: string | null;
   shownSlowedNote?: string | null;
   onRestoreSpeed?: () => void;
@@ -35,6 +37,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
   asset,
   inRealSize = false,
   chaseViewEnabled = true,
+  chaseViewDisabledReason = null,
   timeSlowedNotice = null,
   shownSlowedNote = null,
   onRestoreSpeed,
@@ -99,27 +102,43 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
           )}
         </button>
       )}
-      {onToggleChaseView && asset.hostType === 'planet' && !inRealSize && (
-        <button
-          type="button"
-          onClick={onToggleChaseView}
-          aria-pressed={chaseViewEnabled}
-          data-testid="spacecraft-chase-view-toggle"
-          className={`w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-            chaseViewEnabled
-              ? 'border-sky-400/55 bg-sky-500/20 hover:bg-sky-500/30 text-sky-100'
-              : 'border-slate-700/90 bg-slate-900/80 hover:border-slate-500 text-slate-300 hover:text-white'
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <Navigation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Chase view</span>
-          </span>
-          <span className="text-caption-2 font-semibold uppercase tracking-wide">
-            {chaseViewEnabled ? 'On' : 'Off'}
-          </span>
-        </button>
-      )}
+      {onToggleChaseView && asset.hostType === 'planet' && !inRealSize && (() => {
+        const isChaseDisabled = Boolean(chaseViewDisabledReason);
+        return (
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={onToggleChaseView}
+              disabled={isChaseDisabled}
+              aria-pressed={chaseViewEnabled}
+              data-testid="spacecraft-chase-view-toggle"
+              className={`w-full min-h-[44px] inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[12px] font-medium transition-colors touch-manipulation ${
+                isChaseDisabled
+                  ? 'border-slate-700/80 bg-slate-900/70 text-slate-400 opacity-65 cursor-not-allowed'
+                  : chaseViewEnabled
+                    ? 'border-sky-400/75 bg-sky-500/25 hover:bg-sky-500/35 text-white cursor-pointer'
+                    : 'border-slate-500/85 bg-slate-800/90 hover:border-slate-400 text-slate-100 cursor-pointer'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Navigation className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Chase view</span>
+              </span>
+              <span className="text-caption-2 font-semibold uppercase tracking-wide">
+                {chaseViewEnabled ? 'On' : 'Off'}
+              </span>
+            </button>
+            {isChaseDisabled && chaseViewDisabledReason && (
+              <p
+                data-testid="spacecraft-chase-view-disabled-reason"
+                className="text-caption-2 text-slate-300 leading-snug px-1"
+              >
+                {chaseViewDisabledReason}
+              </p>
+            )}
+          </div>
+        );
+      })()}
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -202,7 +221,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
         <div
           role="status"
           data-testid="craft-card-time-slow-notice"
-          className="flex items-center justify-between gap-2 px-3.5 py-1.5 border-b border-amber-400/35 bg-amber-500/12 text-amber-100 shrink-0"
+          className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-amber-400/50 bg-amber-500/18 text-amber-50 shrink-0"
         >
           <span
             className={`text-caption-2 font-medium leading-snug min-w-0 ${
@@ -216,9 +235,9 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
               type="button"
               onClick={onRestoreSpeed}
               data-testid="craft-card-restore-speed"
-              className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 rounded border border-amber-300/60 bg-amber-500/20 hover:bg-amber-500/35 text-caption-2 font-semibold text-amber-50 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] h-[44px] px-3 rounded-lg border border-amber-300/85 bg-amber-500/30 hover:bg-amber-500/40 text-xs font-semibold text-amber-50 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
             >
-              <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Restore speed</span>
             </button>
           )}

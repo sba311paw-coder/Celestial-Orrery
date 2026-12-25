@@ -1074,6 +1074,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       setExpandedPhoneBannerId(null);
     }
   }, [phoneCardOpen]);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isPhoneBannerMode) return;
+    const rafId = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('orrery:hud-metrics'));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [expandedPhoneBannerId, isPhoneBannerMode, phoneCardOpen]);
 
   const [albedoBannerCollapsed, setAlbedoBannerCollapsed] = useState<boolean>(() =>
     loadAlbedoBannerCollapsedPreference()
@@ -2166,7 +2173,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       lastKeepOutMeasureMs = now;
       const cRect = container.getBoundingClientRect();
       const nodes = document.querySelectorAll<HTMLElement>(
-        '[data-label-keepout], [data-testid="hud-bottom-sheet"], [data-hud-right-stack] aside, [data-hud-right-stack] section'
+        '[data-label-keepout], [data-testid="hud-bottom-sheet"], [data-testid="phone-banner-pill-row"], [data-testid="phone-banner-expanded"], [data-hud-right-stack] aside, [data-hud-right-stack] section'
       );
       const next: ScreenBox[] = [];
       for (let i = 0; i < nodes.length; i++) {
@@ -12779,7 +12786,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           0.5,
           1.0,
           'translate(-50%, -100%)',
-          [28, -28],
+          [28, 56, -28],
           isCraftSelected,
           undefined,
           [
@@ -19442,6 +19449,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       role="region"
                       aria-label="Active layer banners"
                       data-testid="phone-banner-pill-row"
+                      data-label-keepout="true"
                       className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto orrery-nav-scroll-hidden py-0.5 pr-4"
                     >
                       {phoneBannerStack.pillIds.map((id) => {
@@ -19501,6 +19509,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   {activeExpandedDesc && (
                     <div
                       data-testid="phone-banner-expanded"
+                      data-label-keepout="true"
                       data-phone-banner-id={activeExpandedDesc.id}
                       style={{ maxHeight: `${phoneBannerMaxHeightPx}px` }}
                       className={`pointer-events-auto glass-panel w-full flex flex-col rounded-xl border ${activeExpandedDesc.borderClassName} shadow-2xl overflow-hidden`}

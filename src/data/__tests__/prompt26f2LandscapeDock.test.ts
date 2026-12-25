@@ -103,8 +103,10 @@ describe('Prompt 26f2 — Landscape phone one-line dock, right-end chevron tab, 
     expect(menuBarSrc).toContain('const isCompactPhoneBar = isStacked || isPhoneLandscape;');
     expect(menuBarSrc).toContain("'flex-1 flex-row gap-1.5 px-2.5 h-[44px]'");
     expect(menuBarSrc).toContain("isCompactPhoneBar ? shortSpeedReadout : `Time · ${speedReadoutLabel}`");
-    expect(menuBarSrc).toContain(".replace(' days/s', ' d/s')");
-    expect(menuBarSrc).toContain(".replace(' day/s', ' d/s')");
+    expect(menuBarSrc).toContain('formatShortSpeedReadout(speedReadoutLabel)');
+    const timeMenuSrc = readProjectFile('src/data/timeMenu.ts');
+    expect(timeMenuSrc).toContain(".replace(' days/s', ' d/s')");
+    expect(timeMenuSrc).toContain(".replace(' day/s', ' d/s')");
     // Compact phones omit inner chevron arrows so 6 buttons + right-end chevron fit cleanly
     expect(menuBarSrc).toContain('{!isCompactPhoneBar && (');
 

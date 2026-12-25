@@ -100,21 +100,21 @@ describe('prompt 26f18: card scroll cues, custom scroll track, one-time peek, an
 
   it('(b) HudBottomSheet renders 24 px top/bottom gradient fades and a 44 px More below chevron button with smooth/auto scroll', () => {
     const sheetSrc = readSrc('src/components/HudBottomSheet.tsx');
-    expect(SCROLL_CUE_FADE_HEIGHT_PX).toBe(24);
+    expect(SCROLL_CUE_FADE_HEIGHT_PX).toBe(16);
 
-    // Top and bottom 24 px gradient fades
+    // Top (16 px) and bottom (24 px) soft gradient fades
     expect(sheetSrc).toContain('data-testid="hud-sheet-scroll-fade-top"');
     expect(sheetSrc).toContain('data-testid="hud-sheet-scroll-fade-bottom"');
-    expect(sheetSrc).toContain('height: `${SCROLL_CUE_FADE_HEIGHT_PX}px`');
+    expect(sheetSrc).toContain('height: `${SCROLL_CUE_TOP_FADE_HEIGHT_PX}px`');
     expect(sheetSrc).toContain('SCROLL_CUE_BOTTOM_FADE_HEIGHT_PX');
-    expect(sheetSrc).toContain('linear-gradient(to bottom, rgba(10, 15, 28, 0.96), transparent)');
-    expect(sheetSrc).toContain('linear-gradient(to top, rgba(10, 15, 28, 1) 0%, rgba(10, 15, 28, 0.96) 52%, transparent 100%)');
+    expect(sheetSrc).toContain('linear-gradient(to bottom, rgba(10, 15, 28, 0.72), transparent)');
+    expect(sheetSrc).toContain('linear-gradient(to top, rgba(10, 15, 28, 0.72), transparent)');
 
-    // 44 px centred "More below" chevron button scrolling 80% of clientHeight, instant under Reduce Motion
+    // 44 x 44 px corner "More below" chevron button scrolling 80% of clientHeight, instant under Reduce Motion
     expect(sheetSrc).toContain('data-testid="hud-sheet-more-below"');
     expect(sheetSrc).toContain('aria-label="More below"');
     expect(sheetSrc).toContain('min-h-[44px] min-w-[44px]');
-    expect(sheetSrc).toContain('flex justify-center');
+    expect(sheetSrc).toContain('right: `${SCROLL_CUE_MORE_RIGHT_OFFSET_PX}px`');
     expect(sheetSrc).toContain('computeScrollStepPx(el.clientHeight)');
     expect(sheetSrc).toContain("behavior: reducedMotion ? 'auto' : 'smooth'");
 
