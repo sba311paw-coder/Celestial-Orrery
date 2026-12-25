@@ -51,9 +51,9 @@ describe('top bar Share button', () => {
   it('is main\'s share button: native share sheet in the app, QR window on the web', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
     expect(app).toMatch(/if \(isNativeApp\(\) && window\.__orreryShare\) \{\s+window\.__orreryShare\(\);/);
-    // Both bar buttons and both Tools entries go through it.
+    // Both bar buttons, both Tools entries and the upright phone Menu's Share row go through it.
     expect(app.match(/onClick=\{handleShareButton\}/g)).toHaveLength(2);
-    expect(app.match(/handleShareButton\(\);/g)).toHaveLength(2);
+    expect(app.match(/handleShareButton\(\);/g)).toHaveLength(3);
     expect(app).not.toContain('onClick={() => setShareQrOpen(true)}');
   });
 });

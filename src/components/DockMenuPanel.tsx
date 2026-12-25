@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { isTrueTapOutside } from '../utils/tapGesture';
 import { isLandscapePhone, isPhoneViewport } from '../data/phoneLayout';
+import { SheetFoldContext } from './SheetFold';
 
 export const DOCK_SHEET_BREAKPOINT_PX = 640;
 
@@ -67,6 +68,9 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   );
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
   const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const canFold = isMobileSheet && !isLandscapeSideSheet;
+  const isFolded = canFold && folded;
 
   const internalPanelRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRestoreRef = useRef(false);
@@ -119,6 +123,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   useEffect(() => {
     if (!open) {
       setSheetExpanded(false);
+      setFolded(false);
     }
     if (!open && pendingFocusRestoreRef.current) {
       pendingFocusRestoreRef.current = false;
@@ -376,8 +381,10 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
-    <>
-      {isMobileSheet && (
+    <SheetFoldContext.Provider
+      value={{ canFold, folded: isFolded, toggle: () => setFolded((prev) => !prev) }}
+    >
+      {isMobileSheet && !isFolded && (
         <div
           aria-hidden="true"
           className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-[2px] hud-scrim-enter"
@@ -392,6 +399,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
           isLandscapeSideSheet ? 'side' : isMobileSheet ? 'bottom' : 'popover'
         }
         onKeyDown={handlePanelKeyDown}
+        data-sheet-folded={isFolded ? 'true' : undefined}
         style={
           isLandscapeSideSheet
             ? {
@@ -476,7 +484,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
         )}
         {children}
       </div>
-    </>,
+    </SheetFoldContext.Provider>,
     document.body
   );
 };

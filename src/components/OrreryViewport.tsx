@@ -192,6 +192,7 @@ import {
   PhoneBannerId,
   resolvePhoneBannerStack,
   togglePhoneBannerExpanded,
+  filterOpeningScreenBannerIds,
 } from '../data/phoneBannerStack';
 import { buildHygStarSky, BuiltHygStarSky } from '../three/hygStarSky';
 import {
@@ -240,10 +241,10 @@ import {
   computeOpeningBandFromRects,
   computeOpeningCameraPos,
   computeOpeningViewOffsetY,
+  PHONE_OPENING_MARGIN_FRACTION,
   computeOrbitRingCenteredFraming,
   computeSidePanelViewOffsetX,
   DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
-  DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
   getVisibleViewportSize,
   type OpeningRectLike,
 } from '../three/openingFrame';
@@ -277,6 +278,8 @@ import {
   declutterScreenLabels,
   getCachedLabelDimensions,
   getPlanetLabelPriority,
+  clampLabelAnchorToViewport,
+  PHONE_PLANET_LABEL_FALLBACK_OFFSETS,
   isScreenYInBarZone,
   parseHudBarZonePx,
   ScreenBox,
@@ -1093,6 +1096,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const [albedoBannerCollapsed, setAlbedoBannerCollapsed] = useState<boolean>(() =>
     loadAlbedoBannerCollapsedPreference()
   );
+  const isUprightPhone = isPhoneBannerMode && viewportSize.h > viewportSize.w;
+  const [phasingRevealed, setPhasingRevealed] = useState(false);
+  useEffect(() => {
+    const reveal = () => {
+      setPhasingRevealed(true);
+      setExpandedPhoneBannerId('phasing');
+    };
+    window.addEventListener('orrery:show-phasing', reveal);
+    return () => window.removeEventListener('orrery:show-phasing', reveal);
+  }, []);
+  useEffect(() => {
+    if (expandedPhoneBannerId !== 'phasing') setPhasingRevealed(false);
+  }, [expandedPhoneBannerId]);
   const toggleAlbedoBannerCollapsed = () => {
     if (isPhoneBannerMode) {
       setExpandedPhoneBannerId((prev) => togglePhoneBannerExpanded(prev, 'albedoMaps'));
@@ -2379,7 +2395,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       });
       const neptune = sys.planets.find((p) => p.id === 'neptune');
       const outerOrbitRadius = neptune ? neptune.orbitRadiusScene : sys.orreryOuterRadius;
-      const bottomMargin = isPhone ? DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION : undefined;
+      const phoneMargin = isPhone ? PHONE_OPENING_MARGIN_FRACTION : undefined;
       let pos: [number, number, number];
       let viewOffsetY: number;
       if (isPhone && vis.width > vis.height) {
@@ -2391,7 +2407,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           fovDeg: BASE_CAMERA_FOV_DEG,
           outerOrbitRadius,
           viewDirection: sys.defaultCameraPos,
-          bottomMarginFraction: bottomMargin,
+          marginFraction: phoneMargin,
+          bottomMarginFraction: phoneMargin,
         });
         pos = centered.pos;
         viewOffsetY = centered.viewOffsetY;
@@ -2405,9 +2422,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           BASE_CAMERA_FOV_DEG,
           outerOrbitRadius,
           sys.defaultCameraPos,
-          undefined,
+          phoneMargin,
           viewOffsetY,
-          bottomMargin
+          phoneMargin
         );
       }
       if (fitDebugEnabledRef.current) {
@@ -12189,6 +12206,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         cameraDistanceFromSun: camera.position.length(),
         heliosphereRadiusScene:
           builtHeliosphere?.heliopauseRadius ?? curSys.heliosphere.heliopauseScene,
+        minCutoffDistanceScene:
+          curSys.id === 'solar' && isPhoneViewportDims(cw, ch) ? activeSolarOpeningMaxDist : undefined,
       });
       const orreryLabelsVis = labelsVis && solarSystemLabelsActive;
 
@@ -12364,10 +12383,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               sy <= ch + 40
             ) {
               const distToCam = camera.position.distanceTo(p);
+              // Phones: a planet at the screen edge (Neptune on the opening view) keeps its whole name on screen.
+              const dims = getCachedLabelDimensions(pEl, labelDimsCache, 80, 24);
+              const labelX =
+                isPhoneViewportDims(cw, ch) && sx >= 0 && sx <= cw
+                  ? clampLabelAnchorToViewport({ x: sx, y: sy, width: dims.width, height: dims.height, viewportWidth: cw, viewportHeight: ch }).x
+                  : sx;
               pushSolarDeclutter(
                 `body:${bp.data.id}`,
                 pEl,
-                sx,
+                labelX,
                 sy,
                 distToCam,
                 getPlanetLabelPriority(bp.data.id, curFocus === bp.data.id),
@@ -12378,7 +12403,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 0.5,
                 1.0,
                 'translate(-50%, -100%)',
-                undefined,
+                isPhoneViewportDims(cw, ch) ? [...PHONE_PLANET_LABEL_FALLBACK_OFFSETS] : undefined,
                 true
               );
             } else {
@@ -18117,7 +18142,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         (() => {
           const activePhoneBannerIds: PhoneBannerId[] = [];
           const hasPhasingBanner =
-            orbitPhaseHud.draggingBodyId !== null || orbitPhaseHud.shiftedBodies.length > 0;
+            phasingRevealed ||
+            orbitPhaseHud.draggingBodyId !== null ||
+            orbitPhaseHud.shiftedBodies.length > 0;
           const hasAlbedoBanner =
             surfaceMaterialSource === 'albedo-map' ||
             Object.keys(bodyMaterialOverrides).length > 0;
@@ -18155,10 +18182,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (hasGravityAssistBanner) activePhoneBannerIds.push('gravityAssist');
           if (hasGalaxyPosBanner) activePhoneBannerIds.push('galaxyPosition');
 
-          if (activePhoneBannerIds.length === 0) return null;
+          const shownBannerIds = filterOpeningScreenBannerIds(activePhoneBannerIds, {
+            isUprightPhone,
+            hasSelection: Boolean(focusedBodyId || focusedMoonId),
+            phasingRevealed,
+          });
+          if (shownBannerIds.length === 0) return null;
 
           const phoneBannerStack = resolvePhoneBannerStack({
-            activeIds: activePhoneBannerIds,
+            activeIds: shownBannerIds,
             expandedId: expandedPhoneBannerId,
             phoneCardOpen,
           });
@@ -18181,6 +18213,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <span className="font-display font-semibold text-cyan-200 whitespace-nowrap">
                 Orbital Phasing
               </span>
+              {phasingRevealed && !orbitPhaseHud.draggingBodyId && orbitPhaseHud.shiftedBodies.length === 0 && (
+                <span className="text-slate-300">Drag a planet's orbit line to shift it</span>
+              )}
               {orbitPhaseHud.draggingBodyId ? (
                 <div className="flex items-center gap-2 font-mono-tabular">
                   <span className="font-semibold text-white whitespace-nowrap">
@@ -19508,7 +19543,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       aria-label="Active layer banners"
                       data-testid="phone-banner-pill-row"
                       data-label-keepout="true"
-                      className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto orrery-nav-scroll-hidden py-0.5 pr-4"
+                      className={`pointer-events-auto flex items-center gap-1.5 overflow-x-auto orrery-nav-scroll-hidden py-0.5 pr-4 ${
+                        isUprightPhone ? 'phone-banner-pill-fade' : ''
+                      }`}
                     >
                       {phoneBannerStack.pillIds.map((id) => {
                         const desc = PHONE_BANNER_DESCRIPTORS[id];
@@ -19554,13 +19591,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         );
                       })}
                     </div>
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-0 bottom-0 right-0 w-6"
-                      style={{
-                        background: 'linear-gradient(to left, rgba(5, 7, 13, 0.92), transparent)',
-                      }}
-                    />
+                    {isUprightPhone ? null : (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-0 bottom-0 right-0 w-6"
+                        style={{
+                          background: 'linear-gradient(to left, rgba(5, 7, 13, 0.92), transparent)',
+                        }}
+                      />
+                    )}
                   </div>
 
                   {/* At most one expanded banner, capped at 40% of viewport height and scrollable inside */}

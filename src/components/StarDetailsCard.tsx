@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { bvColorIndexToRgb, SelectedHygStar } from '../data/hygStars';
+import { SheetFoldButton } from './SheetFold';
 
 interface StarDetailsCardProps {
   star: SelectedHygStar | null;
   onClose: () => void;
+  /** Upright phones: show the fold arrow beside the X */
+  foldable?: boolean;
 }
 
 function formatMagnitude(mag: number): string {
@@ -12,8 +15,10 @@ function formatMagnitude(mag: number): string {
   return mag < 0 ? `−${formatted}` : formatted;
 }
 
-export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose }) => {
+export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose, foldable = false }) => {
+  const [foldedState, setFolded] = useState(false);
   if (!star) return null;
+  const folded = foldable && foldedState;
 
   const [r, g, b] = bvColorIndexToRgb(star.ci);
   const dotColor = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
@@ -53,6 +58,11 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose 
             )}
           </div>
         </div>
+        {foldable && (
+          <span className="ml-auto inline-flex shrink-0">
+            <SheetFoldButton folded={folded} onToggle={() => setFolded((v) => !v)} />
+          </span>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -63,7 +73,7 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose 
         </button>
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 px-3.5 py-2.5 text-xs">
+      <dl hidden={folded} className={`grid-cols-2 gap-x-3 gap-y-2 px-3.5 py-2.5 text-xs ${folded ? 'hidden' : 'grid'}`}>
         <div>
           <dt className="text-caption-2 uppercase tracking-wider text-slate-400">Constellation</dt>
           <dd className="text-slate-200 font-medium mt-0.5 truncate">
@@ -90,7 +100,7 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose 
         </div>
       </dl>
 
-      <div className="flex items-center justify-between px-3.5 py-1.5 border-t border-slate-800/80 text-caption-2 text-slate-400">
+      <div className={`items-center justify-between px-3.5 py-1.5 border-t border-slate-800/80 text-caption-2 text-slate-400 ${folded ? 'hidden' : 'flex'}`}>
         <span className="inline-flex items-center gap-1">
           <Sparkles className="w-3 h-3 text-indigo-400" />
           HYG v4.4 real star catalogue

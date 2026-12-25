@@ -86,6 +86,7 @@ import { CameraViewMode } from './OrreryViewport';
 import { WebXrStatusSnapshot } from '../three/webXrController';
 import { hasCustomLookSettings } from '../data/lookMenu';
 import { DockMenuPanel } from './DockMenuPanel';
+import { DockSheetFoldButton } from './SheetFold';
 import { GlassModeControl } from './GlassModeControl';
 
 const LazyLookMenuPanel = lazy(() =>
@@ -1381,7 +1382,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         onKeyDown={handleGoToPanelKeyDown}
         borderClassName="border-sky-400/45"
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Navigation className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">Go to</h2>
@@ -1391,6 +1392,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               </span>
             )}
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => closeActiveMenu('goto', true)}
@@ -1640,11 +1642,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         borderClassName="border-cyan-400/45"
         popoverWidthPx={344}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Clock className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">Time</h2>
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => closeActiveMenu('time', true)}
@@ -1957,11 +1960,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         onClose={(restore) => setActiveMenu(null, restore ? 'view' : null)}
         borderClassName="border-cyan-400/45"
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Eye className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">View</h2>
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => closeActiveMenu('view', true)}
@@ -2285,7 +2289,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         popoverWidthPx={368}
         popoverMaxHeightClassName="max-h-[70dvh]"
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Layers className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">Layers</h2>
@@ -2307,6 +2311,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             >
               Turn all off
             </button>
+            <DockSheetFoldButton />
             <button
               type="button"
               onClick={() => closeActiveMenu('layers', true)}
@@ -2350,6 +2355,21 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll-visible px-2 py-2 space-y-3">
+          {isPortraitPhone && !layersFilterQuery && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="layers-orbital-phasing"
+              onClick={() => {
+                window.dispatchEvent(new Event('orrery:show-phasing'));
+                closeActiveMenu('layers', true);
+              }}
+              className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/70 hover:border-cyan-400/60 text-left text-xs text-slate-100 cursor-pointer"
+            >
+              <span className="font-semibold">Orbital Phasing</span>
+              <span className="text-[11px] text-slate-400">Show readout</span>
+            </button>
+          )}
           {filteredLayerItems.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-slate-400">
               No layers match &ldquo;{layersFilterQuery}&rdquo;.
@@ -2400,11 +2420,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         borderClassName="border-cyan-400/45"
         popoverWidthPx={320}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <MoreHorizontal className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">More</h2>
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => setActiveMenu(null, null)}

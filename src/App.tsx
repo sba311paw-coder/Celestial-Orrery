@@ -308,6 +308,7 @@ import {
   DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY,
 } from './data/lightingEnvironment';
 import { HudBottomSheet } from './components/HudBottomSheet';
+import { PhoneShareMenuItems } from './components/PhoneShareMenuItems';
 import { HudContainerProvider } from './components/HudContainerContext';
 import { OverlayPresence } from './components/OverlayPresence';
 import {
@@ -6546,6 +6547,7 @@ export default function App() {
               : activeSystem.shortLabel;
         const desktopSystemsTriggerLabel = `Systems: ${desktopCurrentSystemLabel}`;
 
+        const showPhoneShareRows = isPhone && !isPhoneLandscape;
         const showUtilitiesInTools =
           isPhone || topBarLayout.topRowUtilitiesMode === 'tools';
 
@@ -7265,6 +7267,19 @@ export default function App() {
                   isPhone ? 'hud-sheet-backing' : ''
                 }`}
               >
+                {showPhoneShareRows && (
+                  <PhoneShareMenuItems
+                    onShare={() => {
+                      handleShareButton();
+                      setToolsMenuOpen(false);
+                    }}
+                    onShowQr={() => {
+                      setShareQrOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                  />
+                )}
+
                 {/* Phone Systems section (merged from standalone Systems button) */}
                 {isPhone && (
                   <div
@@ -7826,7 +7841,7 @@ export default function App() {
                     </button>
                   )}
 
-                  {isPhone && movedRow1Set.has('shareQr') && (
+                  {isPhone && movedRow1Set.has('shareQr') && isPhoneLandscape && (
                     <button
                       type="button"
                       role="menuitem"
@@ -9707,6 +9722,7 @@ export default function App() {
         <Suspense fallback={<LazyOverlayFallback label="Loading star details…" />}>
           <StarDetailsCard
             star={selectedHygStar}
+            foldable={isPhone && !isPhoneLandscape}
             onClose={() => setSelectedHygStar(null)}
           />
         </Suspense>

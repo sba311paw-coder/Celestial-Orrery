@@ -34,6 +34,7 @@ import type {
   StarsDisplayMode,
 } from '../utils/uiPreferences';
 import { DockMenuPanel } from './DockMenuPanel';
+import { DockSheetFoldButton } from './SheetFold';
 import { GlassModeControl } from './GlassModeControl';
 
 export interface LookMenuPanelProps {
@@ -378,11 +379,12 @@ export const LookMenuPanel: React.FC<LookMenuPanelProps> = ({
       enableSheetDrag={true}
       ignoreOutsideSelector="[data-hud-card='telemetry'], #system-overview-popover, .hud-sheet-surface"
     >
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+      <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
           <h2 className="font-display text-sm font-semibold text-white">Look</h2>
         </div>
+        <DockSheetFoldButton />
         <button
           type="button"
           onClick={() => onClose(true)}

@@ -1541,6 +1541,17 @@ button.hud-touch-target:active {
   }
 }
 
+/* Upright phone sheets folded with the header arrow show only their title row */
+[data-sheet-folded='true'] > :not([data-sheet-header]) {
+  display: none !important;
+}
+
+/* Fades the end of the phone chip row by masking the chips, never by painting over the sky */
+.phone-banner-pill-fade {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
 /* Floating 3D scene labels stay readable over the bright Sun or Milky Way */
 .orrery-label-fade {
   background-color: rgba(7, 11, 20, 0.88);

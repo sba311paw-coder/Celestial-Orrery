@@ -12,6 +12,7 @@ import {
   ScrollText,
   X,
 } from 'lucide-react';
+import { SheetFoldButton } from './SheetFold';
 import {
   ActiveEclipseTelemetry,
   OrbitalEvent,
@@ -174,6 +175,10 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     recentResonanceAlerts.length +
     recentLagrangeAlerts.length;
   const [filter, setFilter] = useState<TickerFilter>('all');
+  const [eventsFolded, setEventsFolded] = useState(false);
+  useEffect(() => {
+    if (!phoneEventsOpen) setEventsFolded(false);
+  }, [phoneEventsOpen]);
   const [tickerPaused, setTickerPaused] = useState<boolean>(false);
   const [badgeHovered, setBadgeHovered] = useState<boolean>(false);
   const [alertsPopoverOpen, setAlertsPopoverOpen] = useState<boolean>(false);
@@ -539,6 +544,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     );
   };
 
+  const isUprightPhone =
+    typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+
   if (isPhone) {
     if (!phoneEventsOpen) return null;
     return (
@@ -565,6 +573,11 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               </span>
             )}
           </div>
+          {isUprightPhone && (
+            <span className="ml-auto inline-flex shrink-0">
+              <SheetFoldButton folded={eventsFolded} onToggle={() => setEventsFolded((v) => !v)} />
+            </span>
+          )}
           <button
             type="button"
             onClick={() => onClosePhoneEvents?.()}
@@ -575,7 +588,12 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll divide-y divide-slate-800/80">
+        <div
+          hidden={isUprightPhone && eventsFolded}
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll divide-y divide-slate-800/80 ${
+            isUprightPhone && eventsFolded ? 'hidden' : ''
+          }`}
+        >
           {/* Next upcoming event */}
           <div className="px-3.5 py-2.5">
             <div className="text-[11px] font-medium text-slate-400 mb-1">Next event</div>

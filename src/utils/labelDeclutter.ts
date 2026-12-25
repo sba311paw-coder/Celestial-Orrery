@@ -283,6 +283,11 @@ export const PLANET_SIZE_LABEL_PRIORITY: Readonly<Record<string, number>> = {
   mercury: 755,
 };
 
+/** Phone screens are narrow, so a crowded planet name steps up or down instead of hiding. */
+export const PHONE_PLANET_LABEL_FALLBACK_OFFSETS: readonly number[] = [
+  30, -30, 58, -58, 86, -86, 114, -114,
+];
+
 export function getPlanetLabelPriority(bodyId: string, isFocused: boolean): number {
   if (isFocused) return 1000;
   return PLANET_SIZE_LABEL_PRIORITY[bodyId.toLowerCase()] ?? 750;

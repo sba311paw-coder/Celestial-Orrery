@@ -5,6 +5,8 @@ export type Vec3Tuple = [number, number, number];
 
 export const DEFAULT_OPENING_MARGIN_FRACTION = 0.04;
 export const DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION = 0.12;
+/** Phone opening view: Neptune's orbit fills 90% of the width upright, of the free height sideways. */
+export const PHONE_OPENING_MARGIN_FRACTION = 0.05;
 export const DEFAULT_DESKTOP_TOP_INSET_PX = 56;
 export const DEFAULT_DESKTOP_BOTTOM_INSET_PX = 36;
 export const DEFAULT_PHONE_PORTRAIT_TOP_INSET_PX = 44;
