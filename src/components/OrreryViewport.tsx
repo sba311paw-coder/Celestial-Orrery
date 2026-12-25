@@ -454,6 +454,8 @@ import {
   computeSpacecraftChaseCameraPose,
   computeSpacecraftScreenDiameterPx,
   evaluateSpacecraftFollowState,
+  FAST_CRAFT_TOUCH_HOLD_FREEZE_RADIUS_PX,
+  isFastEarthOrbiter,
   pickSpacecraftAtScreenPoint,
   pickSpacecraftFromWorldRay,
   pickSpacecraftOrbitLineAtScreenPoint,
@@ -687,6 +689,8 @@ export interface OrreryViewportProps {
     spacecraftId: NasaSpacecraftId | null,
     options?: { focusCamera?: boolean; source?: SpacecraftFocusSource }
   ) => void;
+  /** Fires only when the selected spacecraft's visual slowed state flips (used for the "Shown slowed" note). */
+  onSpacecraftDisplaySlowedChange?: (spacecraftId: NasaSpacecraftId, slowed: boolean) => void;
   customSmallBodies?: CustomSmallBody[];
   customBodyDraftPreview?: CustomSmallBodyDraft | null;
   selectedCustomBodyId?: string | null;
@@ -961,6 +965,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   spacecraftRestoreSignal = 0,
   fastForwardActive = false,
   onSelectNasaSpacecraft,
+  onSpacecraftDisplaySlowedChange,
   customSmallBodies = EMPTY_CUSTOM_SMALL_BODIES,
   customBodyDraftPreview = null,
   selectedCustomBodyId = null,
@@ -1387,6 +1392,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     realSizeSpacecraftId,
     fastForwardActive,
     onSelectNasaSpacecraft,
+    onSpacecraftDisplaySlowedChange,
     customSmallBodies,
     customBodyDraftPreview,
     selectedCustomBodyId,
@@ -1474,6 +1480,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     realSizeSpacecraftId,
     fastForwardActive,
     onSelectNasaSpacecraft,
+    onSpacecraftDisplaySlowedChange,
     customSmallBodies,
     customBodyDraftPreview,
     selectedCustomBodyId,
@@ -2798,6 +2805,29 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     // Stop the opening refit on the very first touch and abort single-finger orbit drags on two-finger pinch
     const activeTouchPointers = new Set<number>();
+    const frozenTouchCraftIds = new Set<NasaSpacecraftId>();
+    const frozenTouchCraftPointerMap = new Map<number, NasaSpacecraftId>();
+    const releaseFrozenTouchCraft = (pointerId?: number) => {
+      if (typeof pointerId === 'number') {
+        const craftId = frozenTouchCraftPointerMap.get(pointerId);
+        if (craftId) {
+          frozenTouchCraftPointerMap.delete(pointerId);
+          // Only unfreeze if no other active touch pointer is still holding this craft
+          let stillHeld = false;
+          frozenTouchCraftPointerMap.forEach((heldId) => {
+            if (heldId === craftId) stillHeld = true;
+          });
+          if (!stillHeld) {
+            frozenTouchCraftIds.delete(craftId);
+          }
+        }
+      } else {
+        frozenTouchCraftPointerMap.clear();
+        frozenTouchCraftIds.clear();
+      }
+    };
+    let lastReportedCraftId: NasaSpacecraftId | null = null;
+    let lastReportedCraftSlowed = false;
     const stopOpeningRefitOnTouch = () => {
       solarUserInteractedRef.current = true;
       if (openingRefitTimer) {
@@ -2809,6 +2839,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     };
     const abortDragsForPinch = () => {
+      releaseFrozenTouchCraft();
       pointerDownActive = false;
       if (orbitDrag.active) {
         finishOrbitDrag(null, false);
@@ -4352,6 +4383,66 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         return;
       }
 
+      // Prompt 26f16: Touch-hold within 60 px of a moving fast craft freezes that craft's
+      // visual motion until pointerup/pointercancel so the following tap lands cleanly.
+      // Never modifies the simulation clock.
+      if (
+        e.pointerType === 'touch' &&
+        propsRef.current.system.id === 'solar' &&
+        !propsRef.current.displaySettings.galaxyView &&
+        !propsRef.current.displaySettings.starClusterView &&
+        !propsRef.current.displaySettings.parallaxView &&
+        nasaMissionsOverlay
+      ) {
+        _spacecraftPickCandidates.length = 0;
+        nasaMissionsOverlay.getSpacecraftPickCandidates(_spacecraftPickCandidates);
+        if (_spacecraftPickCandidates.length > 0) {
+          _planetDiskOccluders.length = 0;
+          let occIdx = 0;
+          if (builtStar) {
+            let entry = _occluderPool[occIdx];
+            if (!entry) {
+              entry = { id: '', worldPos: new THREE.Vector3(), radiusScene: 0 };
+              _occluderPool[occIdx] = entry;
+            }
+            entry.id = builtStar.data.id;
+            entry.worldPos.set(0, 0, 0);
+            entry.radiusScene = builtStar.data.visualRadius;
+            _planetDiskOccluders.push(entry);
+            occIdx += 1;
+          }
+          for (let i = 0; i < builtPlanets.length; i += 1) {
+            const bp = builtPlanets[i];
+            let entry = _occluderPool[occIdx];
+            if (!entry) {
+              entry = { id: '', worldPos: new THREE.Vector3(), radiusScene: 0 };
+              _occluderPool[occIdx] = entry;
+            }
+            entry.id = bp.data.id;
+            entry.worldPos.copy(bp.root.position);
+            entry.radiusScene = bp.data.visualRadius;
+            _planetDiskOccluders.push(entry);
+            occIdx += 1;
+          }
+          const holdHit = pickSpacecraftAtScreenPoint({
+            pointerX: e.clientX - downRect.left,
+            pointerY: e.clientY - downRect.top,
+            viewportWidth: downRect.width,
+            viewportHeight: downRect.height,
+            camera,
+            candidates: _spacecraftPickCandidates,
+            planetOccluders: _planetDiskOccluders,
+            isTouch: true,
+            hitRadiusPx: FAST_CRAFT_TOUCH_HOLD_FREEZE_RADIUS_PX,
+            enableMeshRaycast: false,
+          });
+          if (holdHit && isFastEarthOrbiter(holdHit.id)) {
+            frozenTouchCraftIds.add(holdHit.id);
+            frozenTouchCraftPointerMap.set(e.pointerId, holdHit.id);
+          }
+        }
+      }
+
       // Only initiate orbit-path drag if the user did not press directly on a star, planet, or moon
       const bodyHit = pickCelestialObjectAtPointer(e);
       if (!bodyHit) {
@@ -4772,9 +4863,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
     };
 
+    const onPointerUpReleaseFrozenCraft = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        releaseFrozenTouchCraft(e.pointerId);
+      }
+    };
+
     const onPointerCancel = (e: PointerEvent) => {
       if (e.pointerType === 'touch') {
         activeTouchPointers.delete(e.pointerId);
+        releaseFrozenTouchCraft(e.pointerId);
       }
       propsRef.current.onCanvasGesture?.({
         type: 'end',
@@ -5157,6 +5255,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointerup', onPointerUpReleaseFrozenCraft);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
@@ -7285,6 +7384,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
         }
+        const earthFleetHost = nasaFleetHosts.earth;
+        const cameraDistanceEarthRadii = earthFleetHost
+          ? camera.position.distanceTo(earthFleetHost.position) /
+            Math.max(1e-4, earthFleetHost.visualRadius)
+          : Infinity;
         nasaMissionsOverlay.update({
           simDays: simDaysRef.current,
           elapsedSec: elapsed,
@@ -7293,10 +7397,30 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           visible: true,
           selectedId: curSelectedNasaSpacecraftId,
           focusedBodyId: curFocus,
+          cameraDistanceEarthRadii,
+          frozenCraftIds: frozenTouchCraftIds,
           reducedMotion: Boolean(prefersReducedMotion),
           simSpeedDaysPerSec: playing ? stepSpeed : 0,
           dtSec: dt,
         });
+        if (curSelectedNasaSpacecraftId && propsRef.current.onSpacecraftDisplaySlowedChange) {
+          const lapInfo = nasaMissionsOverlay.getDisplayLapInfo(curSelectedNasaSpacecraftId);
+          const slowed = Boolean(lapInfo?.isSlowed);
+          if (
+            curSelectedNasaSpacecraftId !== lastReportedCraftId ||
+            slowed !== lastReportedCraftSlowed
+          ) {
+            lastReportedCraftId = curSelectedNasaSpacecraftId;
+            lastReportedCraftSlowed = slowed;
+            propsRef.current.onSpacecraftDisplaySlowedChange(
+              curSelectedNasaSpacecraftId,
+              slowed
+            );
+          }
+        } else if (!curSelectedNasaSpacecraftId && lastReportedCraftId !== null) {
+          lastReportedCraftId = null;
+          lastReportedCraftSlowed = false;
+        }
       } else if (nasaMissionsOverlay) {
         nasaMissionsOverlay.root.visible = false;
       }
@@ -15849,6 +15973,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       renderer.domElement.removeEventListener('gestureend', onSafariGestureEnd);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointerup', onPointerUpReleaseFrozenCraft);
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);

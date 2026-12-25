@@ -38,6 +38,7 @@ import {
 } from '../data/lightTravelDelay';
 import { getRealAudioRecordingForBody } from '../data/realSpaceAudio';
 import { CelestialBodyData, StarSystemData } from '../data/systems';
+import { NASA_SPACECRAFT_ASSETS, type NasaSpacecraftId } from '../data/nasa3dResources';
 import { resolveInteriorTarget } from '../data/planetaryInteriors';
 import { RealAstronomyPhotoCard } from './RealAstronomyPhotoCard';
 import {
@@ -104,6 +105,7 @@ interface TelemetryCardProps {
   onToggleVenusMagellanSurface?: () => void;
   onSelectBody: (bodyId: string | null) => void;
   onSelectMoon?: (bodyId: string, moonId: string) => void;
+  onSelectSpacecraft?: (craftId: NasaSpacecraftId) => void;
   onResetOverview: () => void;
   onOpenCompare?: () => void;
   onOpenNotes?: () => void;
@@ -180,6 +182,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   onToggleVenusMagellanSurface,
   onSelectBody,
   onSelectMoon,
+  onSelectSpacecraft,
   onResetOverview,
   onOpenCompare,
   onOpenNotes,
@@ -1336,6 +1339,76 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
           )}
         </div>
       </div>
+
+      {/* Prompt 26f16: "Around Earth" quick-pick row listing Moon and Earth-linked spacecraft */}
+      {!isStar && activeBody.id === 'earth' && !selectedMoonSpec && !effectiveCollapsed && (() => {
+        const earthMoon = activeBody.moons?.find((m) => m.id === 'moon') ?? activeBody.moons?.[0];
+        const linkedCraftIds: readonly NasaSpacecraftId[] = (
+          ['hubble', 'tess', 'dscovr', 'jwst', 'roman'] as NasaSpacecraftId[]
+        ).filter((id) => Boolean(NASA_SPACECRAFT_ASSETS[id]));
+        if (!earthMoon && linkedCraftIds.length === 0) return null;
+        return (
+          <div
+            data-testid="around-earth-row"
+            className="relative px-3.5 py-1.5 border-b border-slate-800/80 bg-[#070b14]/70 shrink-0"
+          >
+            <div className="text-caption-2 font-medium uppercase tracking-wider text-slate-400 mb-1">
+              Around Earth
+            </div>
+            <div className="relative">
+              <div
+                className={`flex items-center gap-1.5 ${
+                  inSheet ? 'flex-nowrap overflow-x-auto no-scrollbar pr-6' : 'flex-wrap'
+                }`}
+              >
+                {earthMoon && (
+                  <button
+                    type="button"
+                    data-testid="around-earth-chip-moon"
+                    onClick={() => onSelectMoon?.(activeBody.id, earthMoon.id)}
+                    aria-label="Focus Moon"
+                    className="hud-touch-target inline-flex items-center gap-1.5 min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md border border-slate-700/85 bg-slate-900/85 hover:border-sky-400/60 hover:text-white text-[11px] font-medium text-slate-100 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: earthMoon.color }}
+                      aria-hidden="true"
+                    />
+                    <span>Moon</span>
+                  </button>
+                )}
+                {linkedCraftIds.map((craftId) => {
+                  const craft = NASA_SPACECRAFT_ASSETS[craftId];
+                  return (
+                    <button
+                      key={craftId}
+                      type="button"
+                      data-testid={`around-earth-chip-${craftId}`}
+                      onClick={() => onSelectSpacecraft?.(craftId)}
+                      aria-label={`Focus ${craft.name}`}
+                      className="hud-touch-target inline-flex items-center gap-1.5 min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md border border-slate-700/85 bg-slate-900/85 hover:border-sky-400/60 hover:text-white text-[11px] font-medium text-slate-100 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: craft.colorHex }}
+                        aria-hidden="true"
+                      />
+                      <span>{craft.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {inSheet && (
+                <div
+                  aria-hidden="true"
+                  data-testid="around-earth-edge-fade"
+                  className="pointer-events-none absolute top-0 bottom-0 right-0 w-7 bg-gradient-to-l from-[#070b14] to-transparent"
+                />
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {(shareUrl || onOpenShareQr) && (
         <div

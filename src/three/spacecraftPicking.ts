@@ -22,6 +22,99 @@ export const MIN_FOLLOWABLE_LAP_SECONDS = 10;
  */
 export const CALM_FAST_CRAFT_LAP_SECONDS = 24;
 
+/** Calm visual orbit lap time (seconds) for Earth orbiters when Earth is focused or the camera is close. */
+export const EARTH_ORBITER_CALM_LAP_SECONDS = 60;
+
+/** Distance from Earth (in Earth radii) within which Earth orbiters stay at a calm >= 60 s lap even without focus. */
+export const EARTH_CLOSE_CAMERA_RADIUS_MULTIPLIER = 40;
+
+/** Touch hit radius (CSS px) for fast Earth orbiters (e.g. Hubble, TESS) so they are easy to tap on phones. */
+export const FAST_EARTH_ORBITER_TOUCH_HIT_RADIUS_PX = 56;
+
+/** Touch-hold freeze capture radius (CSS px) around a moving fast spacecraft. */
+export const FAST_CRAFT_TOUCH_HOLD_FREEZE_RADIUS_PX = 60;
+
+/** Returns true for planet-orbiting Earth spacecraft whose orbital motion can be fast on screen (Hubble, TESS). */
+export function isFastEarthOrbiter(craftId: NasaSpacecraftId): boolean {
+  const asset = NASA_SPACECRAFT_ASSETS[craftId];
+  return Boolean(
+    asset &&
+      asset.hostType === 'planet' &&
+      asset.hostId === 'earth' &&
+      typeof asset.orbitalPeriodDays === 'number' &&
+      asset.orbitalPeriodDays <= 14
+  );
+}
+
+/** Returns the touch/desktop hit radius in CSS pixels for a given spacecraft. */
+export function getSpacecraftTouchHitRadiusPx(
+  craftId: NasaSpacecraftId,
+  isTouch: boolean
+): number {
+  if (!isTouch) return 28;
+  return isFastEarthOrbiter(craftId) ? FAST_EARTH_ORBITER_TOUCH_HIT_RADIUS_PX : 44;
+}
+
+export interface EarthOrbiterDisplayLapParams {
+  simSpeedDaysPerSec: number;
+  orbitalPeriodDays: number | undefined;
+  earthFocused: boolean;
+  cameraDistanceEarthRadii: number;
+  reducedMotion?: boolean;
+  minLapSec?: number;
+  closeCameraRadiiThreshold?: number;
+}
+
+/**
+ * Pure display lap-time helper for Earth orbiters.
+ * - Returns `Infinity` when paused or Reduce Motion is enabled (craft stays still).
+ * - Whenever Earth is focused OR the camera is within `40` Earth radii of Earth,
+ *   clamps any real lap faster than `60 s` to at least `60 s`.
+ * - Otherwise returns the real orbital lap time in seconds.
+ */
+export function earthOrbiterDisplayLapSec(
+  params: EarthOrbiterDisplayLapParams
+): number {
+  const {
+    simSpeedDaysPerSec,
+    orbitalPeriodDays,
+    earthFocused,
+    cameraDistanceEarthRadii,
+    reducedMotion = false,
+    minLapSec = EARTH_ORBITER_CALM_LAP_SECONDS,
+    closeCameraRadiiThreshold = EARTH_CLOSE_CAMERA_RADIUS_MULTIPLIER,
+  } = params;
+
+  if (reducedMotion || !orbitalPeriodDays || orbitalPeriodDays <= 0) return Infinity;
+  const absSpeed = Math.abs(simSpeedDaysPerSec);
+  if (!Number.isFinite(absSpeed) || absSpeed <= 1e-6) return Infinity;
+
+  const realLapSec = orbitalPeriodDays / absSpeed;
+  const isNearEarth =
+    earthFocused ||
+    (Number.isFinite(cameraDistanceEarthRadii) &&
+      cameraDistanceEarthRadii <= closeCameraRadiiThreshold);
+  if (isNearEarth && realLapSec < minLapSec) {
+    return minLapSec;
+  }
+  return realLapSec;
+}
+
+/** Formats the short plain-language line shown on a spacecraft card when its display lap is slowed. */
+export function formatShownSlowedNote(orbitalPeriodDays: number | undefined): string {
+  if (!orbitalPeriodDays || !Number.isFinite(orbitalPeriodDays) || orbitalPeriodDays <= 0) {
+    return 'Shown slowed for easier viewing';
+  }
+  if (orbitalPeriodDays < 1) {
+    const mins = Math.max(1, Math.round(orbitalPeriodDays * 1440));
+    return `Shown slowed: real orbit about ${mins} minutes`;
+  }
+  const rounded = Number.isInteger(orbitalPeriodDays)
+    ? String(orbitalPeriodDays)
+    : Number(orbitalPeriodDays.toFixed(1)).toString();
+  return `Shown slowed: real orbit about ${rounded} days`;
+}
+
 /** Smooth ease duration (seconds) when transitioning into or returning to the spacecraft chase camera. */
 export const CHASE_CAMERA_EASE_DURATION_SEC = 1.5;
 
@@ -850,7 +943,7 @@ export function pickSpacecraftAtScreenPoint(
     candidates,
     planetOccluders,
     isTouch = false,
-    hitRadiusPx = isTouch ? 44 : 28,
+    hitRadiusPx,
     enableMeshRaycast = true,
   } = params;
 
@@ -930,7 +1023,11 @@ export function pickSpacecraftAtScreenPoint(
       pointerX - _craftCircle.screenX,
       pointerY - _craftCircle.screenY
     );
-    const effectiveRadiusPx = Math.max(hitRadiusPx, _craftCircle.radiusPx * 1.15);
+    const candidateBaseRadiusPx =
+      typeof hitRadiusPx === 'number'
+        ? hitRadiusPx
+        : getSpacecraftTouchHitRadiusPx(craft.id, isTouch);
+    const effectiveRadiusPx = Math.max(candidateBaseRadiusPx, _craftCircle.radiusPx * 1.15);
 
     let viaMeshRay = false;
     let isHit = distPx <= effectiveRadiusPx;

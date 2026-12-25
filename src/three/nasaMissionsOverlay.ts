@@ -26,14 +26,16 @@ import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoade
 import { isLowMemoryOrMobileDevice } from './realSkySphere';
 import {
   CALM_FAST_CRAFT_LAP_SECONDS,
-  MIN_FOLLOWABLE_LAP_SECONDS,
+  EARTH_CLOSE_CAMERA_RADIUS_MULTIPLIER,
+  EARTH_ORBITER_CALM_LAP_SECONDS,
+  earthOrbiterDisplayLapSec,
   shouldUseCalmFastCraftOrbit,
   type SpacecraftOrbitLineCandidate,
   type SpacecraftPickCandidate,
 } from './spacecraftPicking';
 
-/** Calm visual orbit lap time (seconds) for Earth orbiters while Earth is the focused body. */
-export const EARTH_FOCUSED_CALM_CRAFT_LAP_SECONDS = 60;
+/** Calm visual orbit lap time (seconds) for Earth orbiters while Earth is focused or camera is within 40 Earth radii. */
+export const EARTH_FOCUSED_CALM_CRAFT_LAP_SECONDS = EARTH_ORBITER_CALM_LAP_SECONDS;
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -68,6 +70,10 @@ export interface BuiltNasaMissionsOverlay {
     id: NasaSpacecraftId,
     outHostPos: THREE.Vector3
   ) => { orbitRadiusScene: number; orbitalPeriodDays: number } | null;
+  /** Returns the current display vs real lap time in seconds for a spacecraft. */
+  getDisplayLapInfo: (
+    id: NasaSpacecraftId
+  ) => { displayLapSec: number; realLapSec: number; isSlowed: boolean } | null;
   update: (params: {
     simDays: number;
     elapsedSec: number;
@@ -77,6 +83,10 @@ export interface BuiltNasaMissionsOverlay {
     selectedId?: NasaSpacecraftId | null;
     /** Currently focused body id (used to apply a calmer 60 s lap for Earth orbiters while Earth is focused). */
     focusedBodyId?: string | null;
+    /** Optional camera distance from Earth in Earth radii; computed from `hosts.earth` when omitted. */
+    cameraDistanceEarthRadii?: number;
+    /** Optional set of spacecraft IDs temporarily frozen by a touch-hold so taps land cleanly without changing the sim clock. */
+    frozenCraftIds?: ReadonlySet<NasaSpacecraftId> | null;
     reducedMotion?: boolean;
     /** Active simulation speed (days/sec); 0 when paused. Used only to switch fast low-orbit craft to calm readable pacing when >1 lap per 10 s. */
     simSpeedDaysPerSec?: number;
@@ -113,6 +123,8 @@ interface FleetCraftNode {
   phaseOffsetRad: number;
   calmAngleRad: number;
   inCalmMode: boolean;
+  displayLapSec: number;
+  realLapSec: number;
   baseRotX: number;
   baseRotZ: number;
 }
@@ -672,6 +684,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       phaseOffsetRad: id === 'tess' ? idx * 1.17 + 3.6 : idx * 1.17 + 0.45,
       calmAngleRad: id === 'tess' ? idx * 1.17 + 3.6 : idx * 1.17 + 0.45,
       inCalmMode: false,
+      displayLapSec: Infinity,
+      realLapSec: Infinity,
       baseRotX,
       baseRotZ,
     });
@@ -758,6 +772,19 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         orbitalPeriodDays: node.asset.orbitalPeriodDays ?? 10,
       };
     },
+    getDisplayLapInfo: (id) => {
+      const node = nodes.get(id);
+      if (!node) return null;
+      const isSlowed =
+        Number.isFinite(node.displayLapSec) &&
+        Number.isFinite(node.realLapSec) &&
+        node.displayLapSec > node.realLapSec + 1e-2;
+      return {
+        displayLapSec: node.displayLapSec,
+        realLapSec: node.realLapSec,
+        isSlowed,
+      };
+    },
     update: ({
       simDays,
       elapsedSec,
@@ -766,6 +793,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       visible,
       selectedId = null,
       focusedBodyId = null,
+      cameraDistanceEarthRadii,
+      frozenCraftIds = null,
       reducedMotion = false,
       simSpeedDaysPerSec = 0,
       dtSec = 0,
@@ -800,23 +829,59 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
 
         const isEarthOrbiter = asset.hostType === 'planet' && asset.hostId === 'earth';
         const isEarthFocused = focusedBodyId === 'earth';
-        const effectiveCalmLapSec =
-          isEarthOrbiter && isEarthFocused
-            ? EARTH_FOCUSED_CALM_CRAFT_LAP_SECONDS
-            : CALM_FAST_CRAFT_LAP_SECONDS;
-        const effectiveMinFollowableLapSec =
-          isEarthOrbiter && isEarthFocused
-            ? EARTH_FOCUSED_CALM_CRAFT_LAP_SECONDS
-            : MIN_FOLLOWABLE_LAP_SECONDS;
+        const earthDistRadii =
+          isEarthOrbiter && hosts.earth
+            ? typeof cameraDistanceEarthRadii === 'number' && Number.isFinite(cameraDistanceEarthRadii)
+              ? cameraDistanceEarthRadii
+              : camera.position.distanceTo(hosts.earth.position) /
+                Math.max(1e-4, hosts.earth.visualRadius)
+            : Infinity;
+        const isNearEarth =
+          isEarthOrbiter &&
+          (isEarthFocused || earthDistRadii <= EARTH_CLOSE_CAMERA_RADIUS_MULTIPLIER);
 
-        const useCalmFastOrbit = shouldUseCalmFastCraftOrbit({
-          orbitalPeriodDays: asset.orbitalPeriodDays,
-          simSpeedDaysPerSec,
-          reducedMotion,
-          minFollowableLapSec: effectiveMinFollowableLapSec,
-        });
+        const absSpeed = Math.abs(simSpeedDaysPerSec);
+        const periodDays = asset.orbitalPeriodDays ?? 0;
+        const realLapSec =
+          !reducedMotion && periodDays > 0 && absSpeed > 1e-6 ? periodDays / absSpeed : Infinity;
 
-        if (!useCalmFastOrbit && hTable && asset.id === 'parker-solar-probe') {
+        let effectiveCalmLapSec = CALM_FAST_CRAFT_LAP_SECONDS;
+        let useCalmFastOrbit = false;
+        let displayLapSec = realLapSec;
+
+        if (isEarthOrbiter && isNearEarth) {
+          displayLapSec = earthOrbiterDisplayLapSec({
+            simSpeedDaysPerSec,
+            orbitalPeriodDays: asset.orbitalPeriodDays,
+            earthFocused: isEarthFocused,
+            cameraDistanceEarthRadii: earthDistRadii,
+            reducedMotion,
+          });
+          if (
+            Number.isFinite(displayLapSec) &&
+            Number.isFinite(realLapSec) &&
+            displayLapSec > realLapSec + 1e-3
+          ) {
+            useCalmFastOrbit = true;
+            effectiveCalmLapSec = displayLapSec;
+          }
+        } else {
+          useCalmFastOrbit = shouldUseCalmFastCraftOrbit({
+            orbitalPeriodDays: asset.orbitalPeriodDays,
+            simSpeedDaysPerSec,
+            reducedMotion,
+          });
+          if (useCalmFastOrbit) {
+            displayLapSec = CALM_FAST_CRAFT_LAP_SECONDS;
+          }
+        }
+
+        node.realLapSec = realLapSec;
+        node.displayLapSec = displayLapSec;
+
+        const isFrozenByTouch = Boolean(frozenCraftIds?.has(asset.id));
+
+        if (!useCalmFastOrbit && !isFrozenByTouch && hTable && asset.id === 'parker-solar-probe') {
           const pState = sampleHorizonsBodyState(hTable, 'parker-solar-probe', jd, _hCraftScratch);
           if (pState) {
             const rAU = Math.max(1e-5, Math.hypot(pState.x, pState.y, pState.z));
@@ -833,7 +898,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
             usedHorizons = true;
             node.inCalmMode = false;
           }
-        } else if (!useCalmFastOrbit && hTable && asset.id === 'juno') {
+        } else if (!useCalmFastOrbit && !isFrozenByTouch && hTable && asset.id === 'juno') {
           const jState = sampleHorizonsBodyState(hTable, 'juno', jd, _hCraftScratch);
           const jupState = sampleHorizonsBodyState(hTable, 'jupiter', jd, _hHostScratch);
           if (jState && jupState) {
@@ -872,7 +937,15 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
               : node.phaseOffsetRad + (simDays / period) * Math.PI * 2;
           let ang = realAng;
 
-          if (useCalmFastOrbit) {
+          if (isFrozenByTouch) {
+            if (!node.inCalmMode) {
+              node.calmAngleRad = realAng;
+              node.inCalmMode = true;
+            }
+            // Hold exact current visual angle while touch-held without altering the sim clock.
+            ang = node.calmAngleRad;
+            usedCalmFastPace = true;
+          } else if (useCalmFastOrbit) {
             if (!node.inCalmMode) {
               node.calmAngleRad = realAng;
               node.inCalmMode = true;

@@ -19,6 +19,7 @@ interface NasaSpacecraftInspectorCardProps {
   inRealSize?: boolean;
   chaseViewEnabled?: boolean;
   timeSlowedNotice?: string | null;
+  shownSlowedNote?: string | null;
   onRestoreSpeed?: () => void;
   isPlaying?: boolean;
   speedLabel?: string;
@@ -35,6 +36,7 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
   inRealSize = false,
   chaseViewEnabled = true,
   timeSlowedNotice = null,
+  shownSlowedNote = null,
   onRestoreSpeed,
   isPlaying,
   speedLabel,
@@ -220,6 +222,17 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
               <span>Restore speed</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Calm note explaining when an Earth orbiter (e.g. Hubble) is displayed slower than real speed */}
+      {shownSlowedNote && (
+        <div
+          role="note"
+          data-testid="craft-card-shown-slowed-note"
+          className="px-3.5 py-1 border-b border-slate-800/80 bg-[#070b14]/90 text-caption-2 text-slate-300 leading-snug shrink-0"
+        >
+          {shownSlowedNote}
         </div>
       )}
 

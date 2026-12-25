@@ -106,8 +106,10 @@ import {
 import type { XrInfoPanelActionResult } from './three/xrInfoPanel';
 import {
   computeSpacecraftFocusTimeScale,
+  earthOrbiterDisplayLapSec,
   evaluateSpacecraftFollowState,
   focusSpacecraftAction,
+  formatShownSlowedNote,
   formatSpacecraftSlowChipText,
   resolveRestoreSpacecraftSpeed,
   shouldShowSpacecraftParentFollowChip,
@@ -749,6 +751,20 @@ export default function App() {
   const [liveEclipsePanelOpen, setLiveEclipsePanelOpen] = useState<boolean>(false);
   const [selectedNasaSpacecraftId, setSelectedNasaSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
+  const [spacecraftDisplaySlowedState, setSpacecraftDisplaySlowedState] = useState<{
+    id: NasaSpacecraftId | null;
+    slowed: boolean;
+  }>({ id: null, slowed: false });
+  const handleSpacecraftDisplaySlowedChange = useCallback(
+    (spacecraftId: NasaSpacecraftId, slowed: boolean) => {
+      setSpacecraftDisplaySlowedState((prev) =>
+        prev.id === spacecraftId && prev.slowed === slowed
+          ? prev
+          : { id: spacecraftId, slowed }
+      );
+    },
+    []
+  );
   const [craftChaseViewEnabled, setCraftChaseViewEnabled] = useState<boolean>(true);
   const [realSizeSpacecraftId, setRealSizeSpacecraftId] =
     useState<NasaSpacecraftId | null>(null);
@@ -6170,6 +6186,7 @@ export default function App() {
         spacecraftRestoreSignal={spacecraftRestoreSignal}
         fastForwardActive={Boolean(activeFastForward)}
         onSelectNasaSpacecraft={handleSelectNasaSpacecraft}
+        onSpacecraftDisplaySlowedChange={handleSpacecraftDisplaySlowedChange}
         customSmallBodies={customSmallBodies}
         customBodyDraftPreview={customBodiesOpen ? customBodyDraftPreview : null}
         selectedCustomBodyId={selectedCustomBodyId}
@@ -8198,6 +8215,9 @@ export default function App() {
               }
               onSelectBody={handleSelectBody}
               onSelectMoon={handleSelectMoon}
+              onSelectSpacecraft={(craftId) =>
+                handleSelectNasaSpacecraft(craftId, { focusCamera: true, source: 'list' })
+              }
               onResetOverview={handleResetOverview}
               onOpenCompare={() => setComparisonOpen(true)}
               onOpenNotes={() => setNotesOpen(true)}
@@ -8419,12 +8439,42 @@ export default function App() {
                     ? followEval.noteText
                     : null;
               const isPhoneSheetMode = hudMetrics.layoutMode === 'phone-sheet';
+              const isEarthOrbiterAsset =
+                activeNasaCraftAsset.hostType === 'planet' &&
+                activeNasaCraftAsset.hostId === 'earth';
+              const realCraftLapSec =
+                isPlaying &&
+                activeNasaCraftAsset.orbitalPeriodDays &&
+                Math.abs(timeScaleDaysPerSec) > 1e-6
+                  ? activeNasaCraftAsset.orbitalPeriodDays / Math.abs(timeScaleDaysPerSec)
+                  : Infinity;
+              const fallbackDisplayLapSec = isEarthOrbiterAsset
+                ? earthOrbiterDisplayLapSec({
+                    simSpeedDaysPerSec: isPlaying ? timeScaleDaysPerSec : 0,
+                    orbitalPeriodDays: activeNasaCraftAsset.orbitalPeriodDays,
+                    earthFocused: focusedBodyId === 'earth',
+                    cameraDistanceEarthRadii: 0,
+                    reducedMotion: hudMetrics.reducedMotion,
+                  })
+                : realCraftLapSec;
+              const isCraftShownSlowed =
+                isEarthOrbiterAsset &&
+                ((spacecraftDisplaySlowedState.id === activeNasaCraftAsset.id &&
+                  spacecraftDisplaySlowedState.slowed) ||
+                  (spacecraftDisplaySlowedState.id !== activeNasaCraftAsset.id &&
+                    Number.isFinite(fallbackDisplayLapSec) &&
+                    Number.isFinite(realCraftLapSec) &&
+                    fallbackDisplayLapSec > realCraftLapSec + 1e-2));
+              const shownSlowedNote = isCraftShownSlowed
+                ? formatShownSlowedNote(activeNasaCraftAsset.orbitalPeriodDays)
+                : null;
               return (
                 <NasaSpacecraftInspectorCard
                   asset={activeNasaCraftAsset}
                   inRealSize={realSizeSpacecraftId === activeNasaCraftAsset.id}
                   chaseViewEnabled={craftChaseViewEnabled}
                   timeSlowedNotice={inlineCraftNotice}
+                  shownSlowedNote={shownSlowedNote}
                   onRestoreSpeed={
                     showCardSlowNotice ? restoreSpacecraftSpeedIfNeeded : undefined
                   }
