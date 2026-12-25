@@ -163,6 +163,7 @@ import {
   isAwayFromSol,
   shouldRestoreSearchFocus,
 } from './native/appPhone';
+import { crumb } from './native/crashBreadcrumbs';
 import {
   AppBackArrow,
   AppSearchButton,
@@ -5278,6 +5279,7 @@ export default function App() {
     const picked = !selectedNasaSpacecraftId && (focusedBodyId !== null || focusedMoonId !== null);
     setAppInfoOpen(picked);
     if (picked && appPhone) {
+      crumb('sheet-open', { body: focusedBodyId, moon: focusedMoonId });
       setActiveBelowLgPanelId('telemetry');
       setHudSheetSnap('half');
     }
@@ -6308,21 +6310,23 @@ export default function App() {
 
                   <NativeVrMenuItem onSelect={() => setToolsMenuOpen(false)} />
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setXrGuideOpen(true);
-                      setToolsMenuOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Glasses className="w-3.5 h-3.5 text-violet-400" />
-                      <span>VR, AR &amp; visionOS Setup Guide</span>
-                    </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">XR</span>
-                  </button>
+                  {!appPhone && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setXrGuideOpen(true);
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Glasses className="w-3.5 h-3.5 text-violet-400" />
+                        <span>VR, AR &amp; visionOS Setup Guide</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-500">XR</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

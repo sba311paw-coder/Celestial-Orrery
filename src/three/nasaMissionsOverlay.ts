@@ -23,6 +23,8 @@ import {
   resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+import { isAppPhone } from '../native/appPhone';
+import { LazyGlbSlot, modelScreenState, viewportHeight } from './lazyGlbSlot';
 import {
   CALM_FAST_CRAFT_LAP_SECONDS,
   shouldUseCalmFastCraftOrbit,
@@ -87,6 +89,8 @@ interface FleetCraftNode {
   craftPivot: THREE.Group;
   placeholder: THREE.Group;
   nasaModel: THREE.Group | null;
+  /** iPhone app only: loads the model when the craft is opened, disposes it when off screen. */
+  slot: LazyGlbSlot | null;
   beaconSprite: THREE.Sprite;
   beaconMat: THREE.SpriteMaterial;
   hostPos: THREE.Vector3;
@@ -586,6 +590,8 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
 
   let disposed = false;
   let modelsLoadedRequested = false;
+  /** iPhone app: a craft's GLB loads only when the user opens that craft, never in the background. */
+  const lazyModels = isAppPhone();
   const beaconTextures: THREE.CanvasTexture[] = [];
   const nodes = new Map<NasaSpacecraftId, FleetCraftNode>();
 
@@ -634,7 +640,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
     const worldPos = new THREE.Vector3();
     const ORBIT_PICK_SAMPLES = 36;
     const orbitPickPoints = Array.from({ length: ORBIT_PICK_SAMPLES }, () => new THREE.Vector3());
-    nodes.set(id, {
+    const node: FleetCraftNode = {
       asset,
       orbitGroup,
       orbitLine,
@@ -642,6 +648,7 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       craftPivot,
       placeholder,
       nasaModel: null,
+      slot: null,
       beaconSprite,
       beaconMat,
       hostPos,
@@ -667,11 +674,30 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       inCalmMode: false,
       baseRotX,
       baseRotZ,
-    });
+    };
+    nodes.set(id, node);
+    if (lazyModels && !asset.procedural && asset.repoPath) {
+      node.slot = new LazyGlbSlot(
+        resolveNasaAssetUrls(asset.repoPath),
+        { targetRadius: CRAFT_TARGET_RADIUS },
+        {
+          attach: (model) => {
+            node.nasaModel = model;
+            node.craftPivot.add(model);
+            node.placeholder.visible = false;
+          },
+          detach: (model) => {
+            node.craftPivot.remove(model);
+            node.nasaModel = null;
+            node.placeholder.visible = true;
+          },
+        }
+      );
+    }
   });
 
   function ensureModelsRequested() {
-    if (modelsLoadedRequested || disposed) return;
+    if (modelsLoadedRequested || disposed || lazyModels) return;
     modelsLoadedRequested = true;
 
     nodes.forEach((node) => {
@@ -756,7 +782,11 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
       dtSec = 0,
     }) => {
       root.visible = visible;
-      if (!visible) return;
+      if (!visible) {
+        // iPhone app: nothing of the fleet is on screen, so no craft keeps a model.
+        if (lazyModels) nodes.forEach((n) => n.slot?.sync(false, false));
+        return;
+      }
 
       ensureModelsRequested();
 
@@ -1004,6 +1034,10 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         // Fade beacon glow sprite to 0 when camera is close so no glowing halo hovers beside the spacecraft
         const modelWorldRadius = CRAFT_TARGET_RADIUS * s;
         node.pickCandidate.radiusScene = modelWorldRadius;
+        if (node.slot) {
+          const view = modelScreenState(node.worldPos, modelWorldRadius, camera, viewportHeight());
+          node.slot.sync(isSelected, view.onScreen);
+        }
         node.pickCandidate.meshRoot = node.nasaModel ?? node.placeholder;
         const beaconCloseFade = THREE.MathUtils.smoothstep(
           camDist,
@@ -1023,7 +1057,9 @@ export function buildNasaMissionsOverlay(): BuiltNasaMissionsOverlay {
         node.orbitMat.dispose();
         node.beaconMat.dispose();
         disposeClonedModelTree(node.placeholder, true);
-        if (node.nasaModel) {
+        if (node.slot) {
+          node.slot.dispose();
+        } else if (node.nasaModel) {
           disposeClonedModelTree(node.nasaModel, false);
         }
       });

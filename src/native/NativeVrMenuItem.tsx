@@ -1,9 +1,10 @@
 import { Glasses } from 'lucide-react';
+import { isAppPhone } from './appPhone';
 import { isNativeApp } from './viewEvent';
 
-/** Tools menu entry that opens the live site for VR. Renders nothing on the website. */
+/** Tools menu entry that opens the live site for VR. Renders nothing on the website or on iPhone (no WebXR there). */
 export function NativeVrMenuItem({ onSelect }: { onSelect: () => void }) {
-  if (!isNativeApp()) return null;
+  if (!isNativeApp() || isAppPhone()) return null;
   return (
     <button
       type="button"

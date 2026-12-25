@@ -53,6 +53,10 @@
         text-align: center;
         transition: opacity 300ms ease;
       }
+      /* The iOS app already shows its native splash until the first 3D frame: no second loading screen. */
+      html.native-app #boot-loader:not([data-boot-state="error"]) {
+        display: none;
+      }
       #boot-loader.is-hidden {
         opacity: 0;
         pointer-events: none;
@@ -106,6 +110,11 @@
     </div>
     <script>
       (function () {
+        if (location.protocol === 'capacitor:') {
+          document.documentElement.className += ' native-app';
+          console.time('orrery startup');
+          console.timeLog('orrery startup', 'page parsed (native splash showing)');
+        }
         var el = document.getElementById('boot-loader');
         if (!el) return;
         window.__celestialBootFallbackTimer = setTimeout(function () {

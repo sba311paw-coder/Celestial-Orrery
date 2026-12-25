@@ -13,6 +13,15 @@ import {
 } from '../data/solarSystemScopeTextures';
 import { getMarsGeography } from './planetaryGeography';
 import { getMaxPlanetTextureWidth } from './realSkySphere';
+import { SERIAL_PHOTO_GAP_MS, pickNextPhotoLoad, resolveEarthBlueMarbleUrl } from '../native/appMemory';
+import { isNativeApp } from '../native/viewEvent';
+import { crumb } from '../native/crashBreadcrumbs';
+
+/** Breadcrumb for a map that was just built: its canvas size is what the GPU will hold. */
+function crumbTexture(bodyId: string, source: string, map: THREE.Texture): void {
+  const image = map.image as { width?: number; height?: number } | undefined;
+  crumb('texture-load', { body: bodyId, source, w: image?.width ?? null, h: image?.height ?? null });
+}
 
 export function isPhoneViewport(): boolean {
   if (typeof window === 'undefined') return false;
@@ -975,6 +984,11 @@ export class PlanetaryAlbedoTextureManager {
   >();
   private activeWidthCap: number | null = null;
   private loadingIds = new Set<string>();
+  /** After a crash reload on the app phone: one photo at a time, the focused body first. */
+  private serialPhotoLoads = false;
+  private serialActive: string | null = null;
+  private serialQueue: Array<{ bodyId: string; start: () => void }> = [];
+  private priorityBodyId: string | null = null;
   private deferPhotoDownloads: boolean;
   private deferredPhotoQueue = new Map<
     string,
@@ -1000,6 +1014,48 @@ export class PlanetaryAlbedoTextureManager {
 
   public getDeviceAnisotropyCap8(): number {
     return this.deviceAnisotropyCap8;
+  }
+
+  public setSerialPhotoLoads(on: boolean): void {
+    this.serialPhotoLoads = on;
+  }
+
+  public setPriorityBody(bodyId: string | null): void {
+    this.priorityBodyId = bodyId;
+  }
+
+  /** Runs start now, or queues it while another photo is loading in serial mode. */
+  private runPhotoLoad(bodyId: string, start: () => void): void {
+    if (!this.serialPhotoLoads) {
+      start();
+      return;
+    }
+    if (this.serialActive === null) {
+      this.serialActive = bodyId;
+      start();
+      return;
+    }
+    this.serialQueue.push({ bodyId, start });
+  }
+
+  /** One load is over: after a short gap (so its GPU upload happens first) start the next one. */
+  private finishPhotoLoad(bodyId: string): void {
+    if (!this.serialPhotoLoads || this.serialActive !== bodyId) return;
+    setTimeout(() => {
+      this.serialActive = null;
+      if (this.disposed) {
+        this.serialQueue = [];
+        return;
+      }
+      const at = pickNextPhotoLoad(
+        this.serialQueue.map((q) => q.bodyId),
+        this.priorityBodyId
+      );
+      if (at < 0) return;
+      const [next] = this.serialQueue.splice(at, 1);
+      this.serialActive = next.bodyId;
+      next.start();
+    }, SERIAL_PHOTO_GAP_MS);
   }
 
   public getVersion(): number {
@@ -1190,11 +1246,14 @@ export class PlanetaryAlbedoTextureManager {
       img.decoding = 'async';
 
       img.onload = () => {
+        this.finishPhotoLoad(bodyId);
         this.loadingIds.delete(bodyId);
         if (this.disposed) return;
 
+        crumb('texture-load-start', { body: bodyId, source: 'photo', w: img.naturalWidth, h: img.naturalHeight });
         const processed = processEquirectangularPhotoToMaps(img, bodyId, this.maxAnisotropy);
         if (!processed) return;
+        crumbTexture(bodyId, 'photo', processed.map);
 
         const prev = this.bundles.get(bodyId);
         if (prev) {
@@ -1225,13 +1284,14 @@ export class PlanetaryAlbedoTextureManager {
           attemptLoad(fallbackUrl, null);
           return;
         }
+        this.finishPhotoLoad(bodyId);
         this.loadingIds.delete(bodyId);
       };
 
       img.src = url;
     };
 
-    attemptLoad(resolved.primaryUrl, resolved.fallbackUrl);
+    this.runPhotoLoad(bodyId, () => attemptLoad(resolved.primaryUrl, resolved.fallbackUrl));
   }
 
   /**
@@ -1317,12 +1377,14 @@ export class PlanetaryAlbedoTextureManager {
 
     img.onload = () => {
       if (this.disposed) return;
+      crumb('texture-load-start', { body: bodyId, source: 'ssc-2k', w: img.naturalWidth, h: img.naturalHeight });
       const processed = processEquirectangularPhotoToMaps(
         img,
         bodyId,
         this.deviceAnisotropyCap8
       );
       if (!processed) return;
+      crumbTexture(bodyId, 'ssc-2k', processed.map);
 
       const cap = this.activeWidthCap;
       let finalMap: THREE.Texture = processed.map;
@@ -1413,8 +1475,10 @@ export class PlanetaryAlbedoTextureManager {
 
     img.onload = () => {
       if (this.disposed) return;
+      crumb('texture-load-start', { body: 'earth', source: 'blue-marble', w: img.naturalWidth, h: img.naturalHeight });
       const processed = buildBlueMarbleTextureBundle(img, this.maxAnisotropy);
       if (!processed) return;
+      crumbTexture('earth', 'blue-marble', processed.map);
 
       const prev = this.bundles.get('earth');
       if (prev) {
@@ -1445,7 +1509,8 @@ export class PlanetaryAlbedoTextureManager {
       // Optional 5400px Blue Marble file not present: keep earth.jpg silently with zero retries.
     };
 
-    img.src = EARTH_BLUE_MARBLE_5400_URL;
+    // The app loads the 2048 px copy: the 5400 px map is 78 MB on the GPU and crashes the iPhone.
+    img.src = resolveEarthBlueMarbleUrl(EARTH_BLUE_MARBLE_5400_URL, isNativeApp());
     return true;
   }
 
@@ -1463,6 +1528,30 @@ export class PlanetaryAlbedoTextureManager {
 
   public hasAttemptedSscPlanetUpgrade(bodyId: string): boolean {
     return this.sscPlanetUpgradeAttempted.has(bodyId);
+  }
+
+  /**
+   * Frees the GPU copy of every body's maps except the ones in `keep`. The images and canvases
+   * stay in memory and three.js uploads a map again the next time a mesh that uses it is drawn,
+   * so a body that is off screen costs no GPU memory and a visible one comes back in one frame.
+   */
+  public releaseGpuExcept(keep: ReadonlySet<string>): number {
+    crumb('map-release', { keep: [...keep].join(','), bodies: this.bundles.size });
+    let released = 0;
+    for (const [bodyId, bundle] of this.bundles.entries()) {
+      if (keep.has(bodyId)) continue;
+      bundle.map.dispose();
+      bundle.bumpMap.dispose();
+      bundle.roughnessMap.dispose();
+      released += 1;
+    }
+    for (const [bodyId, backup] of this.fullResBackups.entries()) {
+      if (keep.has(bodyId)) continue;
+      backup.map.dispose();
+      backup.bumpMap.dispose();
+      backup.roughnessMap.dispose();
+    }
+    return released;
   }
 
   public dispose(): void {

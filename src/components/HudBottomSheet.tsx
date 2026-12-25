@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import {
   computeHudSheetHeights,
@@ -10,7 +10,8 @@ import {
   resolveNextSnapOnDrag,
   resolveNextSnapOnTitleTap,
 } from '../data/hudLayout';
-import { appSheetHeights, appSideSheetTop, isAppPhone } from '../native/appPhone';
+import { appSheetHeights, appSheetLiveHeight, appSideSheetTop, isAppPhone } from '../native/appPhone';
+import { crumb } from '../native/crashBreadcrumbs';
 
 export interface HudPanelChipItem {
   id: string;
@@ -86,6 +87,14 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     ? appSheetHeights(viewportHeightPx, hudTopPx, barBottomPx)
     : computeHudSheetHeights(availableFreeHeight + hudTopPx + hudBottomPx, hudTopPx, hudBottomPx);
 
+  // App phone: the first card always opens as the 30% peek, never expanded. A card that mounts
+  // already expanded is brought back to the peek before the first paint, so swipe-down works at once.
+  const appPortraitRef = useRef(appPortrait);
+  useLayoutEffect(() => {
+    if (appPortraitRef.current && snap !== 'half') onChangeSnap('half');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [dragState, setDragState] = useState<{
     active: boolean;
     deltaY: number;
@@ -110,6 +119,13 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   );
 
   const targetSheetHeight = getSnapHeightPx(snap, heights);
+  // App phone portrait: the card is given its real height instead of a full-height card slid down
+  // with a CSS transform, so what shows can never be taller than the snap says (peek = 'half').
+  const appLiveHeight = appSheetLiveHeight(
+    targetSheetHeight,
+    dragState.active ? dragState.deltaY : 0,
+    heights
+  );
   const targetBodyHeight = Math.max(0, targetSheetHeight - HUD_SHEET_COLLAPSED_HEIGHT_PX);
 
   useEffect(() => {
@@ -130,11 +146,31 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
     }
   }, [title]);
 
-  const translateYPx = computeHudSheetTranslateYPx(
-    snap,
-    heights,
-    dragState.active ? dragState.deltaY : 0
-  );
+  const translateYPx = appPortrait
+    ? 0
+    : computeHudSheetTranslateYPx(snap, heights, dragState.active ? dragState.deltaY : 0);
+
+  // Evidence for the first card: what the sheet thinks, and what the browser actually laid out.
+  useEffect(() => {
+    if (!appPhone) return;
+    const measure = (when: string) => {
+      const section = document.querySelector('[data-testid="hud-bottom-sheet"]');
+      crumb('sheet-layout', {
+        when,
+        snap,
+        side,
+        full: heights.full,
+        half: heights.half,
+        shownPx: Math.round(section?.getBoundingClientRect().height ?? -1),
+        vh: viewportHeightPx,
+      });
+    };
+    measure('mount');
+    const id = window.setTimeout(() => measure('+400ms'), 400);
+    return () => window.clearTimeout(id);
+    // Once per card, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Do not hijack taps on the explicit close button
@@ -312,7 +348,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           aria-label={`${title} mobile sheet`}
           data-testid="hud-bottom-sheet"
           style={{
-            height: `${heights.full}px`,
+            height: `${appPortrait ? appLiveHeight : heights.full}px`,
             maxHeight: hasChips ? `calc(100% - ${CHIP_BAR_HEIGHT_PX}px)` : '100%',
           }}
           className="@container pointer-events-auto w-full flex flex-col rounded-t-2xl border-t border-x border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-[0_-14px_36px_-10px_rgba(2,6,23,0.88)] overflow-hidden"
@@ -385,7 +421,13 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             aria-hidden={snap === 'collapsed'}
             inert={snap === 'collapsed' ? true : undefined}
             style={{
-              height: `${dragState.active ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX) : settledBodyHeight}px`,
+              height: `${
+                appPortrait
+                  ? Math.max(0, appLiveHeight - HUD_SHEET_COLLAPSED_HEIGHT_PX)
+                  : dragState.active
+                    ? Math.max(0, heights.full - HUD_SHEET_COLLAPSED_HEIGHT_PX)
+                    : settledBodyHeight
+              }px`,
             }}
             className="w-full overflow-y-auto overflow-x-hidden orrery-scroll"
           >

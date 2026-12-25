@@ -9,6 +9,10 @@ import { Share } from '@capacitor/share';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { PUBLIC_SITE_URL, type OrreryViewDetail } from './viewEvent';
+import { markRunning, saveLastView } from './crashRecovery';
+import { crumb } from './crashBreadcrumbs';
+import { setRenderPaused } from './renderPause';
+import { startupMark } from '../utils/startupTimeline';
 
 export { PUBLIC_SITE_URL };
 
@@ -20,7 +24,7 @@ export interface NativeBridgeDeps {
   splash: Pick<typeof SplashScreen, 'hide'>;
   statusBar: Pick<typeof StatusBar, 'setStyle'>;
   network: Pick<typeof Network, 'getStatus'>;
-  browser: Pick<typeof Browser, 'open'>;
+  browser: Pick<typeof Browser, 'open'> & Partial<Pick<typeof Browser, 'addListener'>>;
 }
 
 function defaultDeps(): NativeBridgeDeps {
@@ -78,12 +82,25 @@ export function initNativeBridge(deps: NativeBridgeDeps = defaultDeps()): void {
       ((next.planetId !== null && next.planetId !== view.planetId) ||
         (next.craftId !== null && next.craftId !== view.craftId));
     view = next;
-    if (picked) deps.haptics.impact({ style: ImpactStyle.Light }).catch(ignore);
+    if (picked) crumb('focus-change', { body: next.planetId, craft: next.craftId });
+    saveLastView(win.localStorage, next.shareUrl);
+    if (picked) {
+      crumb('haptics', { body: next.planetId, craft: next.craftId });
+      deps.haptics.impact({ style: ImpactStyle.Light }).catch(ignore);
+    }
   });
 
+  // The in-app Safari view covers the web view, so the render loop stops until it closes.
+  deps.browser.addListener?.('browserFinished', () => setRenderPaused(false, win))?.catch?.(ignore);
   const openInApp = (url: string): void => {
-    deps.browser.open({ url }).catch(ignore);
+    setRenderPaused(true, win);
+    deps.browser.open({ url }).catch(() => setRenderPaused(false, win));
   };
+
+  // A page that is still marked running at the next launch was cut off by iOS (see main.tsx).
+  const syncRunning = (): void => markRunning(win.localStorage, doc.visibilityState !== 'hidden');
+  doc.addEventListener('visibilitychange', syncRunning);
+  win.addEventListener('pagehide', () => markRunning(win.localStorage, false));
 
   // WebXR does not run inside WKWebView, so VR opens the website instead.
   win.__orreryOpenVr = () => openInApp(PUBLIC_SITE_URL);
@@ -122,6 +139,7 @@ function hideSplashAfterFirstFrame({ win, doc, splash }: NativeBridgeDeps): void
     );
   };
   const hide = (): void => {
+    startupMark('native splash hidden');
     splash.hide().catch(ignore);
   };
   if (isDrawn()) {

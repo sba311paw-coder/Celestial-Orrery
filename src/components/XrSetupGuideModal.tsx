@@ -567,6 +567,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
         {/* Action Footer */}
         <div className="px-5 py-3.5 border-t border-slate-800/90 bg-[#070b14] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            {!isAppPhone() && (
             <button
               type="button"
               onClick={() => {
@@ -585,6 +586,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
                     : 'Launch WebXR VR'}
               </span>
             </button>
+            )}
 
             {!isAppPhone() && (
             <button

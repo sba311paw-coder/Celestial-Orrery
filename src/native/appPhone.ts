@@ -117,6 +117,18 @@ export function appSheetHeights(
   return { collapsed: Math.min(SHEET_COLLAPSED_PT, half), half, full, freeHeight };
 }
 
+/**
+ * The portrait card's real height: the snap height, minus how far a finger has pulled it down
+ * (plus how far it has pushed it up), kept between the slim header and the expanded card.
+ */
+export function appSheetLiveHeight(
+  snapHeightPx: number,
+  dragDeltaYPx: number,
+  heights: { collapsed: number; full: number }
+): number {
+  return Math.min(heights.full, Math.max(heights.collapsed, snapHeightPx - dragDeltaYPx));
+}
+
 /** Landscape side sheet top: 8pt under the title/button row; the back arrow is on the left, so it does not matter. */
 export function appSideSheetTop(topRowBottomPx: number, hudTopPx: number): number {
   return Number.isFinite(topRowBottomPx) && topRowBottomPx > 0 ? Math.round(topRowBottomPx + 8) : hudTopPx;

@@ -193,6 +193,13 @@ import {
   StarsDisplayMode,
 } from '../utils/uiPreferences';
 import { failBootLoader, hideBootLoader } from '../utils/bootLoader';
+import { startupEnd } from '../utils/startupTimeline';
+import { bodiesToKeepOnGpu, pushRecentBody, shadowSettings } from '../native/appMemory';
+import { crumb } from '../native/crashBreadcrumbs';
+import { wasReloadedAfterCrash } from '../native/crashRecovery';
+import { startHeartbeat } from '../native/modelTelemetry';
+import { isNativeApp } from '../native/viewEvent';
+import { isRenderPaused, RENDER_RESUME_EVENT } from '../native/renderPause';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -570,7 +577,7 @@ import {
   NasaSpacecraftId,
   resolveAsteroidShapeUrls,
 } from '../data/nasa3dResources';
-import { loadNormalizedAsteroidShapeGeometry } from '../three/nasaAssetLoader';
+import { liveGlbCount, loadNormalizedAsteroidShapeGeometry } from '../three/nasaAssetLoader';
 import {
   createSelectionBracketMarker,
   updateCornerBracketMesh,
@@ -2076,6 +2083,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     renderer.setPixelRatio(initialDpr);
     renderer.shadowMap.enabled = !isSoftwareGl && propsRef.current.displaySettings.dynamicLighting;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // three.js has removed PCFSoftShadowMap; the app asks for PCFShadowMap and smaller maps.
+    const appShadow = shadowSettings(isAppPhone());
+    if (!appShadow.soft) renderer.shadowMap.type = THREE.PCFShadowMap;
     let lastResizeW = Math.max(1, container.clientWidth);
     let lastResizeH = Math.max(1, container.clientHeight);
     let lastResizeDpr = initialDpr;
@@ -2131,6 +2141,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const onContextRestored = () => {
       setContextLost(false);
     };
+    crumb('renderer-ready', {
+      dpr: initialDpr,
+      shadows: renderer.shadowMap.enabled,
+      dirPx: appShadow.directionalMapPx,
+      pointPx: appShadow.pointMapPx,
+      maxTex: renderer.capabilities.maxTextureSize,
+    });
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
@@ -2615,8 +2632,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     );
     if (!isSoftwareGl) {
       keyDirLight.castShadow = propsRef.current.displaySettings.dynamicLighting;
-      keyDirLight.shadow.mapSize.width = 1024;
-      keyDirLight.shadow.mapSize.height = 1024;
+      keyDirLight.shadow.mapSize.width = appShadow.directionalMapPx;
+      keyDirLight.shadow.mapSize.height = appShadow.directionalMapPx;
       const d = 45;
       keyDirLight.shadow.camera.left = -d;
       keyDirLight.shadow.camera.right = d;
@@ -2638,8 +2655,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     starPointLight.position.set(0, 0, 0);
     if (!isSoftwareGl) {
       starPointLight.castShadow = propsRef.current.displaySettings.dynamicLighting;
-      starPointLight.shadow.mapSize.width = 1024;
-      starPointLight.shadow.mapSize.height = 1024;
+      starPointLight.shadow.mapSize.width = appShadow.pointMapPx;
+      starPointLight.shadow.mapSize.height = appShadow.pointMapPx;
       starPointLight.shadow.camera.near = 2;
       starPointLight.shadow.camera.far = 260;
       starPointLight.shadow.bias = -0.002;
@@ -2650,6 +2667,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const textures = new ProceduralTextureLibrary(maxAniso);
     const albedoManager = new PlanetaryAlbedoTextureManager(maxAniso);
+    // After a crash reload the phone loads body photos one at a time instead of about eight at once.
+    if (isAppPhone() && wasReloadedAfterCrash()) albedoManager.setSerialPhotoLoads(true);
+    // iOS app: every 5 s one breadcrumb with GPU resource counts and live GLB scenes (no-op on the web).
+    const stopHeartbeat = isNativeApp() ? startHeartbeat(renderer, liveGlbCount) : null;
     const starfield = buildStarfield(2600);
     scene.add(starfield);
     const hygStarSky: BuiltHygStarSky = buildHygStarSky();
@@ -4967,10 +4988,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (bootLoaderDismissed) return;
       bootLoaderDismissed = true;
       hideBootLoader();
+      startupEnd('first frame drawn');
     };
+
+    // iPhone app: free the GPU copy of maps for bodies the camera has left.
+    const releaseGpuOnFocusChange = isAppPhone();
+    let lastGpuReleaseFocus: string | null = null;
+    let recentGpuBodies: string[] = [];
+    // iPad / Vision Pro app: the render loop stops while the in-app Safari view is open.
+    let loopPausedForBrowser = false;
 
     function tick() {
       if (disposed) return;
+      if (isRenderPaused()) {
+        loopPausedForBrowser = true;
+        return;
+      }
 
       const isXrPresenting = renderer.xr.isPresenting;
       const dt = Math.min(clock.getDelta(), 0.1);
@@ -5132,6 +5165,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         interstellarStateRef.current.active && interstellarStateRef.current.swapped
           ? interstellarStateRef.current.targetPlanetId
           : propsFocus;
+      if (releaseGpuOnFocusChange && curFocus !== null && curFocus !== lastGpuReleaseFocus) {
+        lastGpuReleaseFocus = curFocus;
+        albedoManager.setPriorityBody(curFocus);
+        recentGpuBodies = pushRecentBody(recentGpuBodies, curFocus);
+        albedoManager.releaseGpuExcept(bodiesToKeepOnGpu(curFocus, null, recentGpuBodies));
+      }
 
       const {
         showOrbits: orbitsVis,
@@ -5600,6 +5639,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (curDynamicLighting !== prevDynamicLighting) {
         prevDynamicLighting = curDynamicLighting;
         const shadowsOn = !isSoftwareGl && curDynamicLighting;
+        crumb('shadow-map', {
+          on: shadowsOn,
+          dirPx: appShadow.directionalMapPx,
+          pointPx: appShadow.pointMapPx,
+        });
         renderer.shadowMap.enabled = shadowsOn;
         renderer.shadowMap.needsUpdate = true;
         starPointLight.castShadow = shadowsOn;
@@ -6628,14 +6672,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             curShowLagrangePath,
             Boolean(prefersReducedMotion),
             hoveredLagrangeRef.current?.pointId ?? null,
-            earthEffectiveDays
+            earthEffectiveDays,
+            camera
           );
           sunEarthLagrangeOverlay.root.visible = sunEarthLagrangeActive;
         } else {
           sunEarthLagrangeOverlay.root.visible = false;
+          sunEarthLagrangeOverlay.releaseModels?.();
         }
       } else {
         sunEarthLagrangeOverlay.root.visible = false;
+        sunEarthLagrangeOverlay.releaseModels?.();
       }
 
       if (gravityWellVis && gravityWellOverlay) {
@@ -14777,6 +14824,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       snapshotDataUrlHandlerRef.current.current = captureCompositedPng;
     }
 
+    const resumeRenderLoop = () => {
+      if (disposed || !loopPausedForBrowser) return;
+      loopPausedForBrowser = false;
+      clock.getDelta();
+      frameId = requestAnimationFrame(tick);
+    };
+    window.addEventListener(RENDER_RESUME_EVENT, resumeRenderLoop);
+
     if (isSoftwareGl) {
       renderer.render(scene, camera);
       dismissBootLoaderOnce();
@@ -14787,6 +14842,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     return () => {
       disposed = true;
+      window.removeEventListener(RENDER_RESUME_EVENT, resumeRenderLoop);
       cancelLagrangeTooltipHide();
       if (lagrangeCsvResetTimerRef.current !== null) {
         window.clearTimeout(lagrangeCsvResetTimerRef.current);
@@ -14933,6 +14989,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       planetInteriors.clear();
       disposeObjectTree(scene);
       envTarget.dispose();
+      stopHeartbeat?.();
       albedoManager.dispose();
       textures.dispose();
       renderer.dispose();
@@ -16891,7 +16948,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               zenMode ? 'zen-hud-hidden zen-hud-offset-top' : 'zen-hud-visible'
             }`}
           >
-          {(orbitPhaseHud.draggingBodyId !== null || orbitPhaseHud.shiftedBodies.length > 0) && (
+          {!isAppPhone() && (orbitPhaseHud.draggingBodyId !== null || orbitPhaseHud.shiftedBodies.length > 0) && (
             <div
               role="status"
               aria-live="polite"
@@ -17475,7 +17532,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               </div>
             );
           })()}
-          {(surfaceMaterialSource === 'albedo-map' ||
+          {!isAppPhone() && (surfaceMaterialSource === 'albedo-map' ||
             Object.keys(bodyMaterialOverrides).length > 0) && (() => {
             const coverage = getSystemAlbedoCoverage(system);
             const activeBodyId = focusedMoonId ?? focusedBodyId ?? 'earth';

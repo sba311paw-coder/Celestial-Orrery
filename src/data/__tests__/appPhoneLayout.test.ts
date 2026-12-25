@@ -377,10 +377,13 @@ describe('info card in portrait', () => {
     );
 
   it('uses the peek height on the app phone and the old half height elsewhere', () => {
+    // The card is given its real peek height (30% of the screen); it is no longer a 75% card slid down.
     iPhone();
-    expect(sheet()).toContain('height:' + Math.round(852 * 0.75) + 'px');
-    webPhone();
+    expect(sheet()).toContain('height:' + Math.round(852 * 0.3) + 'px');
     expect(sheet()).not.toContain('height:' + Math.round(852 * 0.75) + 'px');
+    expect(sheet()).toContain('translate3d(0, 0.0px, 0)');
+    webPhone();
+    expect(sheet()).not.toContain('height:' + Math.round(852 * 0.3) + 'px');
   });
 
   it('sits right on the bottom bar on the app phone, with no gap, and is unchanged elsewhere', () => {
