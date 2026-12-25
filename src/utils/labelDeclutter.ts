@@ -39,7 +39,7 @@ export interface DeclutterLabelCandidate {
   ignoreKeepOutCircles?: boolean;
   /** Optional vertical pixel offsets to try if the primary position collides */
   fallbackOffsetY?: readonly number[];
-  /** Planet dot this label draws a leader line to; the line must not cross another label */
+  /** Planet dot this label draws a leader line to; the line must not cross a label, another line or the Sun */
   leaderTo?: { x: number; y: number };
   /** Optional alternative screen coordinates (e.g. points along a spiral arm) to try if the primary position collides */
   fallbackPositions?: ReadonlyArray<{ x: number; y: number }>;
@@ -240,6 +240,22 @@ function segmentCrossesBox([a, b]: ScreenSegment, box: ScreenBox): boolean {
   return true;
 }
 
+function segmentsCross([a, b]: ScreenSegment, [c, d]: ScreenSegment): boolean {
+  const side = (o: { x: number; y: number }, p: { x: number; y: number }, q: { x: number; y: number }) =>
+    (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+/** A line may reach a planet inside the glow, but never cuts further in than the planet itself. */
+function segmentCrossesCircle([a, b]: ScreenSegment, circle: ScreenKeepOutCircle): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((circle.x - a.x) * dx + (circle.y - a.y) * dy) / len2));
+  const closest = Math.hypot(circle.x - a.x - t * dx, circle.y - a.y - t * dy);
+  return closest < Math.min(circle.radius, Math.hypot(b.x - circle.x, b.y - circle.y) - 0.5);
+}
+
 function isBoxWithinViewport(
   box: ScreenBox,
   options: DeclutterOptions
@@ -402,18 +418,41 @@ export function declutterScreenLabels(
   candidates: readonly DeclutterLabelCandidate[],
   options: DeclutterOptions = {}
 ): Map<string, DeclutterPlacement> {
+  const first: string[] = [];
+  let placements = placeLabels(candidates, options, first);
+  // A crowded leader-line name that found no clear spot goes first and the layout is redone.
+  for (let retry = 0; retry < 4; retry++) {
+    const stuck = candidates.find((c) => c.leaderTo && !first.includes(c.id) && !placements.get(c.id)?.visible);
+    if (!stuck) break;
+    first.unshift(stuck.id);
+    placements = placeLabels(candidates, options, first);
+  }
+  return placements;
+}
+
+function placeLabels(
+  candidates: readonly DeclutterLabelCandidate[],
+  options: DeclutterOptions,
+  first: readonly string[]
+): Map<string, DeclutterPlacement> {
   const paddingPx = options.paddingPx ?? 4;
   const maxVisible = options.maxVisible;
   const result = new Map<string, DeclutterPlacement>();
 
   if (candidates.length === 0) return result;
 
+  // Leader-line names have the fewest clear spots, so they go ahead of the other planets.
+  const placeOrder = (c: DeclutterLabelCandidate) => {
+    if (first.includes(c.id)) return 999 - first.indexOf(c.id);
+    return c.leaderTo ? Math.max(c.priority, 795 + c.priority / 1000) : c.priority;
+  };
+
   // Sort a shallow copy: pinned first, then descending priority, then ascending camera distance
   const sorted = candidates.slice().sort((a, b) => {
     const aPinned = a.pinned ? 1 : 0;
     const bPinned = b.pinned ? 1 : 0;
     if (bPinned !== aPinned) return bPinned - aPinned;
-    if (b.priority !== a.priority) return b.priority - a.priority;
+    if (placeOrder(b) !== placeOrder(a)) return placeOrder(b) - placeOrder(a);
     if (a.distance !== b.distance) return a.distance - b.distance;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
@@ -511,7 +550,7 @@ export function declutterScreenLabels(
     const dot = c.leaderTo;
     if (dot) {
       // Spots ringing the planet itself, so a crowded name finds a short, clear line.
-      for (const gap of [4, 14, 26, 40, 56, 74, 96, 120, 150]) {
+      for (const gap of [4, 14, 26, 40, 56, 74, 96, 120, 148]) {
         for (let deg = 0; deg < 360; deg += 10) {
           const ux = Math.cos((deg * Math.PI) / 180);
           const uy = Math.sin((deg * Math.PI) / 180);
@@ -576,7 +615,11 @@ export function declutterScreenLabels(
               d.id !== c.id &&
               d.x > box.left - 3 && d.x < box.right + 3 && d.y > box.top - 3 && d.y < box.bottom + 3
           ) ||
-          (leader !== null && placedBoxes.some((other) => segmentCrossesBox(leader, other)));
+          (leader !== null &&
+            (placedBoxes.some((other) => segmentCrossesBox(leader, other)) ||
+              placedLeaders.some((other) => segmentsCross(leader, other)) ||
+              (!c.ignoreKeepOutCircles &&
+                (options.keepOutCircles ?? []).some((circle) => segmentCrossesCircle(leader, circle)))));
       }
       if (!collides) {
         const cIsPlanet = c.id.startsWith('body:');

@@ -121,7 +121,8 @@ describe('prompt 27: five upright iPhone layout fixes', () => {
       renderToStaticMarkup(React.createElement(StarDetailsCard, { star, foldable, onClose: () => {} }));
     expect(card(true)).toContain('aria-label="Fold card"');
     expect(card(false)).not.toContain('aria-label="Fold card"');
-    expect(app).toContain('foldable={isPhone && !isPhoneLandscape}');
+    // Prompt 30 extended the star card's arrow to sideways phones.
+    expect(app).toContain('foldable={isPhone}');
   });
 
   it('(3a) Neptune ring fills about 90% of the upright width and of the sideways band height', () => {

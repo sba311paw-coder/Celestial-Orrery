@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { SheetFoldButton } from './SheetFold';
+import { TealScrollTrack } from './TealScrollTrack';
 import {
   ActiveEclipseTelemetry,
   OrbitalEvent,
@@ -176,6 +177,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     recentLagrangeAlerts.length;
   const [filter, setFilter] = useState<TickerFilter>('all');
   const [eventsFolded, setEventsFolded] = useState(false);
+  const phoneEventsRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!phoneEventsOpen) setEventsFolded(false);
   }, [phoneEventsOpen]);
@@ -544,13 +546,14 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     );
   };
 
-  const isUprightPhone =
-    typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+  const isSideways =
+    typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
 
   if (isPhone) {
     if (!phoneEventsOpen) return null;
     return (
       <div
+        ref={phoneEventsRef}
         role="dialog"
         aria-label="Events"
         data-testid="phone-events-panel"
@@ -573,11 +576,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               </span>
             )}
           </div>
-          {isUprightPhone && (
-            <span className="ml-auto inline-flex shrink-0">
-              <SheetFoldButton folded={eventsFolded} onToggle={() => setEventsFolded((v) => !v)} />
-            </span>
-          )}
+          <span className="ml-auto inline-flex shrink-0">
+            <SheetFoldButton folded={eventsFolded} onToggle={() => setEventsFolded((v) => !v)} />
+          </span>
           <button
             type="button"
             onClick={() => onClosePhoneEvents?.()}
@@ -589,9 +590,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
         </div>
 
         <div
-          hidden={isUprightPhone && eventsFolded}
+          hidden={eventsFolded}
           className={`flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll divide-y divide-slate-800/80 ${
-            isUprightPhone && eventsFolded ? 'hidden' : ''
+            eventsFolded ? 'hidden' : ''
           }`}
         >
           {/* Next upcoming event */}
@@ -842,6 +843,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             </div>
           )}
         </div>
+        {isSideways && !eventsFolded && <TealScrollTrack rootRef={phoneEventsRef} />}
       </div>
     );
   }

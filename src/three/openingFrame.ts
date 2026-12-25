@@ -518,3 +518,28 @@ export function computeOrbitRingCenteredFraming(params: {
     viewOffsetY,
   };
 }
+
+/** A touch this close to where it started is a tap, which must not lock the opening frame. */
+export const CAMERA_MOVE_TOUCH_SLOP_PX = 8;
+
+export function isCameraMoveTouch(
+  start: { x: number; y: number },
+  current: { x: number; y: number },
+  touchCount: number
+): boolean {
+  return touchCount >= 2 || Math.hypot(current.x - start.x, current.y - start.y) > CAMERA_MOVE_TOUCH_SLOP_PX;
+}
+
+/**
+ * Phones: the opening frame applies again after a rotation, or after coming back to the overview
+ * from a body or another view, even if the camera was moved before.
+ */
+export function shouldReleaseOpeningLock(s: {
+  isPhone: boolean;
+  wasLandscape: boolean;
+  isLandscape: boolean;
+  wasAway: boolean;
+  isAway: boolean;
+}): boolean {
+  return s.isPhone && (s.wasLandscape !== s.isLandscape || (s.wasAway && !s.isAway));
+}

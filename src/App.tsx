@@ -9722,7 +9722,7 @@ export default function App() {
         <Suspense fallback={<LazyOverlayFallback label="Loading star details…" />}>
           <StarDetailsCard
             star={selectedHygStar}
-            foldable={isPhone && !isPhoneLandscape}
+            foldable={isPhone}
             onClose={() => setSelectedHygStar(null)}
           />
         </Suspense>

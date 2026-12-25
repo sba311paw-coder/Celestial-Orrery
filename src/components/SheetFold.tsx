@@ -1,7 +1,7 @@
 import React, { createContext, useContext } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
-/** The 26f21 card fold arrow, shared by every other upright phone sheet. */
+/** The 26f21 card fold arrow, shared by every other phone sheet, upright and sideways. */
 export function SheetFoldButton({ folded, onToggle }: { folded: boolean; onToggle: () => void }) {
   const Icon = folded ? ChevronUp : ChevronDown;
   return (
@@ -24,7 +24,7 @@ export const SheetFoldContext = createContext({
   toggle: () => {},
 });
 
-/** Fold arrow for a DockMenuPanel header; renders nothing unless the panel is an upright phone sheet. */
+/** Fold arrow for a DockMenuPanel header; renders nothing unless the panel is a phone sheet. */
 export function DockSheetFoldButton() {
   const { canFold, folded, toggle } = useContext(SheetFoldContext);
   if (!canFold) return null;

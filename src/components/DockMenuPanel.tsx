@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { isTrueTapOutside } from '../utils/tapGesture';
 import { isLandscapePhone, isPhoneViewport } from '../data/phoneLayout';
 import { SheetFoldContext } from './SheetFold';
+import { TealScrollTrack } from './TealScrollTrack';
 
 export const DOCK_SHEET_BREAKPOINT_PX = 640;
 
@@ -69,7 +70,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [folded, setFolded] = useState(false);
-  const canFold = isMobileSheet && !isLandscapeSideSheet;
+  const canFold = isMobileSheet;
   const isFolded = canFold && folded;
 
   const internalPanelRef = useRef<HTMLDivElement | null>(null);
@@ -404,7 +405,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
           isLandscapeSideSheet
             ? {
                 top: 'var(--hud-top, 52px)',
-                bottom: 'var(--hud-ticker-height, 36px)',
+                bottom: isFolded ? undefined : 'var(--hud-ticker-height, 36px)',
                 paddingRight: 'env(safe-area-inset-right, 0px)',
               }
             : isMobileSheet
@@ -483,6 +484,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
           )
         )}
         {children}
+        {isLandscapeSideSheet && !isFolded && <TealScrollTrack rootRef={internalPanelRef} />}
       </div>
     </SheetFoldContext.Provider>,
     document.body

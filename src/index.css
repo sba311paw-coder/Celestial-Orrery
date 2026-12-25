@@ -1541,7 +1541,7 @@ button.hud-touch-target:active {
   }
 }
 
-/* Upright phone sheets folded with the header arrow show only their title row */
+/* Phone sheets folded with the header arrow show only their title row */
 [data-sheet-folded='true'] > :not([data-sheet-header]) {
   display: none !important;
 }

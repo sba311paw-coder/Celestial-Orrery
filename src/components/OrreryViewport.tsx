@@ -243,6 +243,8 @@ import {
   computeOpeningViewOffsetY,
   PHONE_OPENING_MARGIN_FRACTION,
   computeOrbitRingCenteredFraming,
+  isCameraMoveTouch,
+  shouldReleaseOpeningLock,
   computeSidePanelViewOffsetX,
   DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
   getVisibleViewportSize,
@@ -2764,13 +2766,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let wheelZoomLogImpulse = 0;
     let lastSafariGestureScale = 1;
 
+    const isPhoneNow = () => isPhoneViewportDims(window.innerWidth, window.innerHeight);
+    // Phones: a tap also lands here; only a drag or pinch locks the frame (onCanvasTouchMove).
     const cancelTransitionOnUserDrag = () => {
-      solarUserInteractedRef.current = true;
+      if (!isPhoneNow()) solarUserInteractedRef.current = true;
       if (openingRefitTimer) {
         clearTimeout(openingRefitTimer);
         openingRefitTimer = null;
       }
-      if (!hasGalaxyViewOffset) {
+      if (!hasGalaxyViewOffset && !isPhoneNow()) {
         clearOpeningViewOffset();
       }
       if (activeRealSizeShowcase) {
@@ -2905,7 +2909,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     let lastReportedCraftId: NasaSpacecraftId | null = null;
     let lastReportedCraftSlowed = false;
-    const stopOpeningRefitOnTouch = () => {
+    const lockOpeningFrame = () => {
       solarUserInteractedRef.current = true;
       if (openingRefitTimer) {
         clearTimeout(openingRefitTimer);
@@ -2913,6 +2917,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (!hasGalaxyViewOffset) {
         clearOpeningViewOffset();
+      }
+    };
+    const stopOpeningRefitOnTouch = () => {
+      if (!isPhoneNow()) lockOpeningFrame();
+    };
+    let openingTouchStart: { x: number; y: number } | null = null;
+    const onCanvasTouchMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!isPhoneNow() || !openingTouchStart || !t) return;
+      if (isCameraMoveTouch(openingTouchStart, { x: t.clientX, y: t.clientY }, e.touches.length)) {
+        lockOpeningFrame();
       }
     };
     const abortDragsForPinch = () => {
@@ -2930,6 +2945,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     const onCanvasTouchStart = (e: TouchEvent) => {
       stopOpeningRefitOnTouch();
+      const t = e.touches[0];
+      openingTouchStart = t ? { x: t.clientX, y: t.clientY } : null;
       if (e.touches.length >= 2) {
         abortDragsForPinch();
       }
@@ -2977,6 +2994,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     renderer.domElement.addEventListener('touchstart', onCanvasTouchStart, { passive: true });
+    renderer.domElement.addEventListener('touchmove', onCanvasTouchMove, { passive: true });
     renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: false, capture: true });
     renderer.domElement.addEventListener('gesturestart', onSafariGestureStart, { passive: false });
     renderer.domElement.addEventListener('gesturechange', onSafariGestureChange, { passive: false });
@@ -5475,7 +5493,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (disposed || pendingResizeRaf) return;
       pendingResizeRaf = requestAnimationFrame(onResize);
     };
+    let wasLandscape = window.innerWidth > window.innerHeight;
     const handleViewportChange = () => {
+      const isLandscape = window.innerWidth > window.innerHeight;
+      if (shouldReleaseOpeningLock({ isPhone: isPhoneNow(), wasLandscape, isLandscape, wasAway: false, isAway: false })) {
+        solarUserInteractedRef.current = false;
+      }
+      wasLandscape = isLandscape;
       scheduleResize();
       scheduleOpeningRefit();
     };
@@ -5487,6 +5511,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(container);
+
+    let wasOpeningAway = false;
+    let wasOpeningReady = true;
 
     // 9. Animation & Keplerian Simulation Loop
     const clock = new THREE.Clock();
@@ -11325,6 +11352,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           clearOpeningViewOffset();
         }
       }
+      // Phones: coming back from a body or another view restores the opening frame once the camera lands.
+      const openingIsPhone = isPhoneNow();
+      const openingAway =
+        curSys.id !== 'solar' ||
+        Boolean(
+          curFocus || curMoonFocus || curGalaxyView || curStarClusterView || curShowVoyager ||
+            curParallaxStarFocus || curSelectedNasaSpacecraftId || propsRef.current.realSizeSpacecraftId
+        ) ||
+        (curSelectedBeltAsteroidId ?? null) !== null ||
+        (propsRef.current.interiorJourneyStep ?? null) !== null;
+      if (shouldReleaseOpeningLock({ isPhone: openingIsPhone, wasLandscape: false, isLandscape: false, wasAway: wasOpeningAway, isAway: openingAway })) {
+        solarUserInteractedRef.current = false;
+      }
+      wasOpeningAway = openingAway;
+      // A chosen top-down, isometric or heliopause view is left alone.
+      const openingReady =
+        openingIsPhone && !openingAway && !curShowHeliopause &&
+        viewMode !== 'top-down' && viewMode !== 'isometric' && canApplySolarOpeningRefit();
+      if (openingReady && !wasOpeningReady) scheduleOpeningRefit();
+      wasOpeningReady = openingReady;
+
       // Smooth free screen positioning in Galaxy View via camera view offset (auto-cleared outside Galaxy View or in XR)
       // Also shifts the 3D framing left when a sideways phone side panel is open on the right.
       if (!renderer.xr.isPresenting) {
@@ -16139,6 +16187,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       controls.removeEventListener('end', handleControlEndForChase);
       controls.dispose();
       renderer.domElement.removeEventListener('touchstart', onCanvasTouchStart);
+      renderer.domElement.removeEventListener('touchmove', onCanvasTouchMove);
       renderer.domElement.removeEventListener('wheel', onCanvasWheel, { capture: true });
       renderer.domElement.removeEventListener('gesturestart', onSafariGestureStart);
       renderer.domElement.removeEventListener('gesturechange', onSafariGestureChange);

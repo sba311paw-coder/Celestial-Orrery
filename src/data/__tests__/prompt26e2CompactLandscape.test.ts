@@ -69,7 +69,8 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
     expect(panelSrc).toContain("window.addEventListener('orientationchange', updatePopoverPosition)");
     expect(panelSrc).toContain('w-[min(50vw,420px)] max-w-[50vw]');
     expect(panelSrc).toContain("top: 'var(--hud-top, 52px)'");
-    expect(panelSrc).toContain("bottom: 'var(--hud-ticker-height, 36px)'");
+    // Prompt 30: a folded side panel drops this anchor so only its header remains.
+    expect(panelSrc).toContain("bottom: isFolded ? undefined : 'var(--hud-ticker-height, 36px)'");
   });
 
   it('(c) on landscape phones Row 1 moves Screenshot, Share QR, Sound, Voice, and Install into Tools so only name, Search, Systems, back chevron, and Tools remain', () => {

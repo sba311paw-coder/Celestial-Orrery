@@ -6,7 +6,7 @@ import { SheetFoldButton } from './SheetFold';
 interface StarDetailsCardProps {
   star: SelectedHygStar | null;
   onClose: () => void;
-  /** Upright phones: show the fold arrow beside the X */
+  /** Phones: show the fold arrow beside the X */
   foldable?: boolean;
 }
 

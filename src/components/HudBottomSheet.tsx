@@ -557,17 +557,18 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               <button
                 type="button"
                 data-sheet-action="true"
+                data-testid="hud-sheet-fold-button"
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleSidePanelSnap();
                 }}
-                aria-label={isCollapsed ? `Expand ${title}` : `Collapse ${title}`}
-                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 cursor-pointer"
+                aria-label={isCollapsed ? 'Open card' : 'Fold card'}
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -my-2 rounded-md text-slate-300 hover:text-white hover:bg-slate-800/80 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
               >
                 {isCollapsed ? (
-                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  <ChevronUp className="w-4 h-4" aria-hidden="true" />
                 ) : (
-                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
                 )}
               </button>
               {onCloseActive && (
