@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { isAppPhone } from '../native/appPhone';
+import { canShareFilesInApp, shareFileInApp } from '../native/viewEvent';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -191,6 +193,7 @@ import {
   PhoneBannerId,
   resolvePhoneBannerStack,
   togglePhoneBannerExpanded,
+  filterOpeningScreenBannerIds,
 } from '../data/phoneBannerStack';
 import { buildHygStarSky, BuiltHygStarSky } from '../three/hygStarSky';
 import {
@@ -211,6 +214,13 @@ import {
   StarsDisplayMode,
 } from '../utils/uiPreferences';
 import { failBootLoader, getFriendlyBootErrorMessage, hideBootLoader } from '../utils/bootLoader';
+import { startupEnd } from '../utils/startupTimeline';
+import { bodiesToKeepOnGpu, pushRecentBody, shadowSettings } from '../native/appMemory';
+import { crumb } from '../native/crashBreadcrumbs';
+import { wasReloadedAfterCrash } from '../native/crashRecovery';
+import { startHeartbeat } from '../native/modelTelemetry';
+import { isNativeApp } from '../native/viewEvent';
+import { isRenderPaused, RENDER_RESUME_EVENT } from '../native/renderPause';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -227,18 +237,23 @@ import {
   stepCameraFlightAndTracking,
   stepFlightDynamicFov,
 } from '../three/cameraController';
-import { isPhoneViewport as isPhoneViewportDims } from '../data/phoneLayout';
+import { computeSidePanelWidthPx, isPhoneViewport as isPhoneViewportDims } from '../data/phoneLayout';
+import { getSceneLabelStyle } from '../data/sceneLabelStyle';
+import { computeVoyagerOverviewFraming } from '../data/voyagerView';
 import {
   computeOpeningBandFromRects,
   computeOpeningCameraPos,
   computeOpeningViewOffsetY,
+  PHONE_OPENING_MARGIN_FRACTION,
   computeOrbitRingCenteredFraming,
+  isCameraMoveTouch,
+  shouldReleaseOpeningLock,
   computeSidePanelViewOffsetX,
   DEFAULT_PHONE_CLOSED_DOCK_HEIGHT_PX,
-  DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION,
   getVisibleViewportSize,
   type OpeningRectLike,
 } from '../three/openingFrame';
+import { isPhoneOpeningLabelView, OPENING_LEADER_MAX_PX } from '../data/openingLabels';
 import {
   BASE_CAMERA_FOV_DEG,
   beginInterstellarTransition,
@@ -253,6 +268,8 @@ import { buildCameraTrajectoryParticles } from '../three/cameraTrajectoryParticl
 import {
   intersectPointerWithOrbitPlane,
   pickCelestialTargetAtPointer,
+  isTapBesideLargeWorld,
+  type PickedCelestialTarget,
   pickOrbitPathAtPointer,
 } from '../three/pickingController';
 import {
@@ -267,10 +284,25 @@ import {
   CachedLabelDimensions,
   DeclutterLabelCandidate,
   declutterScreenLabels,
+  applyPhoneStarLabelRules,
+  boxesOverlapWithPadding,
+  type LabelMemory,
+  computeSphereScreenRadiusPx,
   getCachedLabelDimensions,
   getPlanetLabelPriority,
+  applyPhonePlanetLabelRules,
+  clampLabelAnchorToViewport,
+  clampLabelX,
+  PHONE_PLANET_LABEL_FALLBACK_OFFSETS,
+  PHONE_PLANET_LABEL_CLEARANCE_PX,
+  SUN_GLOW_KEEPOUT_STAR_RADII,
+  INNER_PLANET_IDS,
+  computeHeliosphereTagSpots,
+  computeLabelLeaderLine,
   isScreenYInBarZone,
   parseHudBarZonePx,
+  hideLabel,
+  mutationsTouchKeepOut,
   ScreenBox,
   ScreenKeepOutCircle,
 } from '../utils/labelDeclutter';
@@ -579,7 +611,7 @@ import {
   NasaSpacecraftId,
   resolveAsteroidShapeUrls,
 } from '../data/nasa3dResources';
-import { loadNormalizedAsteroidShapeGeometry } from '../three/nasaAssetLoader';
+import { liveGlbCount, loadNormalizedAsteroidShapeGeometry } from '../three/nasaAssetLoader';
 import {
   createSelectionBracketMarker,
   updateCornerBracketMesh,
@@ -595,6 +627,7 @@ import {
   stepHysteresisLow,
 } from '../three/viewportRenderGuard';
 import { isOptionalSscPlanetMapBody } from '../data/solarSystemScopeTextures';
+import { foldPhoneSheetsForSkyTap } from '../data/phoneSheetStack';
 
 export type { CameraViewMode };
 
@@ -1068,6 +1101,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     return () => window.removeEventListener('resize', syncViewport);
   }, []);
   const isPhoneBannerMode = getHudLayout(viewportSize.w, viewportSize.h).mode === 'phone-sheet';
+  const isPhoneLabels = isPhoneViewportDims(viewportSize.w, viewportSize.h);
   const [expandedPhoneBannerId, setExpandedPhoneBannerId] = useState<PhoneBannerId | null>(null);
   useEffect(() => {
     if (phoneCardOpen) {
@@ -1085,6 +1119,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const [albedoBannerCollapsed, setAlbedoBannerCollapsed] = useState<boolean>(() =>
     loadAlbedoBannerCollapsedPreference()
   );
+  const isUprightPhone = isPhoneBannerMode && viewportSize.h > viewportSize.w;
+  const [phasingRevealed, setPhasingRevealed] = useState(false);
+  useEffect(() => {
+    const reveal = () => {
+      setPhasingRevealed(true);
+      setExpandedPhoneBannerId('phasing');
+    };
+    window.addEventListener('orrery:show-phasing', reveal);
+    return () => window.removeEventListener('orrery:show-phasing', reveal);
+  }, []);
+  useEffect(() => {
+    if (expandedPhoneBannerId !== 'phasing') setPhasingRevealed(false);
+  }, [expandedPhoneBannerId]);
   const toggleAlbedoBannerCollapsed = () => {
     if (isPhoneBannerMode) {
       setExpandedPhoneBannerId((prev) => togglePhoneBannerExpanded(prev, 'albedoMaps'));
@@ -1252,14 +1299,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ctx.targetId
     );
     const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (!shareFileInApp(blob, filename)) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    if (canShareFilesInApp()) return;
 
     setLagrangeCsvExported(true);
     if (lagrangeCsvResetTimerRef.current !== null) {
@@ -2159,6 +2209,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     renderer.setPixelRatio(initialDpr);
     renderer.shadowMap.enabled = !isSoftwareGl && propsRef.current.displaySettings.dynamicLighting;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // three.js has removed PCFSoftShadowMap; the app asks for PCFShadowMap and smaller maps.
+    const appShadow = shadowSettings(isAppPhone());
+    if (!appShadow.soft) renderer.shadowMap.type = THREE.PCFShadowMap;
     let lastResizeW = Math.max(1, container.clientWidth);
     let lastResizeH = Math.max(1, container.clientHeight);
     let lastResizeDpr = initialDpr;
@@ -2166,15 +2219,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let cachedHudBottomPx = 68;
     let cachedUiKeepOutRects: ScreenBox[] = [];
     let lastKeepOutMeasureMs = -Infinity;
+    const KEEPOUT_SELECTOR =
+      '[data-label-keepout], [data-testid="hud-bottom-sheet"], [data-testid="phone-banner-pill-row"], [data-testid="phone-banner-expanded"], [data-hud-right-stack] aside, [data-hud-right-stack] section';
     const syncUiKeepOutRects = (force = false) => {
       if (typeof document === 'undefined' || typeof performance === 'undefined') return;
       const now = performance.now();
       if (!force && now - lastKeepOutMeasureMs < 120) return;
       lastKeepOutMeasureMs = now;
       const cRect = container.getBoundingClientRect();
-      const nodes = document.querySelectorAll<HTMLElement>(
-        '[data-label-keepout], [data-testid="hud-bottom-sheet"], [data-testid="phone-banner-pill-row"], [data-testid="phone-banner-expanded"], [data-hud-right-stack] aside, [data-hud-right-stack] section'
-      );
+      const nodes = document.querySelectorAll<HTMLElement>(KEEPOUT_SELECTOR);
       const next: ScreenBox[] = [];
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
@@ -2190,6 +2243,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       cachedUiKeepOutRects = next;
     };
+    // Cluster labels place themselves, so they check the sheets directly (phones only)
+    const isUnderPhoneSheet = (x: number, y: number, el: HTMLElement) => {
+      if (!isPhoneViewportDims(container.clientWidth, container.clientHeight)) return false;
+      syncUiKeepOutRects(false);
+      const halfW = el.offsetWidth / 2;
+      const h = el.offsetHeight;
+      return cachedUiKeepOutRects.some(
+        (r) => x + halfW > r.left && x - halfW < r.right && y > r.top && y - h < r.bottom
+      );
+    };
     const syncHudBarZones = () => {
       if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return;
       const cs = getComputedStyle(document.documentElement);
@@ -2199,6 +2262,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     syncHudBarZones();
     window.addEventListener('orrery:hud-metrics', syncHudBarZones);
+    // A card that has just opened is measured on the next frame, not up to 120 ms later.
+    const keepOutObserver =
+      typeof MutationObserver === 'undefined'
+        ? null
+        : new MutationObserver((records) => {
+            if (mutationsTouchKeepOut(records, KEEPOUT_SELECTOR)) lastKeepOutMeasureMs = -Infinity;
+          });
+    keepOutObserver?.observe(document.body, { childList: true, subtree: true });
     renderer.setSize(lastResizeW, lastResizeH);
     renderer.xr.enabled = true;
     renderer.xr.setReferenceSpaceType('local-floor');
@@ -2214,6 +2285,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const onContextRestored = () => {
       setContextLost(false);
     };
+    crumb('renderer-ready', {
+      dpr: initialDpr,
+      shadows: renderer.shadowMap.enabled,
+      dirPx: appShadow.directionalMapPx,
+      pointPx: appShadow.pointMapPx,
+      maxTex: renderer.capabilities.maxTextureSize,
+    });
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
@@ -2304,6 +2382,28 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const r = el.getBoundingClientRect();
       return r && r.height > 0 ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
     };
+    /** Phones only: fits the heliosphere and both probes on screen. Desktop keeps its own view. */
+    const getPhoneVoyagerFraming = () => {
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (!voyagerOverlay || !isPhoneViewportDims(width, height)) return null;
+      let boundingRadius = propsRef.current.system.heliosphere.heliopauseScene;
+      const probes: THREE.Vector3[] = [];
+      for (const mission of VOYAGER_MISSIONS) {
+        if (voyagerOverlay.getSpacecraftPosition(mission.id, _voyagerPickVec)) {
+          probes.push(_voyagerPickVec.clone());
+          boundingRadius = Math.max(boundingRadius, _voyagerPickVec.length());
+        }
+      }
+      return computeVoyagerOverviewFraming({
+        width,
+        height,
+        sidePanelWidthPx: width > height ? computeSidePanelWidthPx(width) : 0,
+        fovDeg: BASE_CAMERA_FOV_DEG,
+        boundingRadius,
+        probes,
+      });
+    };
     const getSolarOpeningFraming = (
       canvasW: number,
       canvasH: number
@@ -2361,7 +2461,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       });
       const neptune = sys.planets.find((p) => p.id === 'neptune');
       const outerOrbitRadius = neptune ? neptune.orbitRadiusScene : sys.orreryOuterRadius;
-      const bottomMargin = isPhone ? DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION : undefined;
+      const phoneMargin = isPhone ? PHONE_OPENING_MARGIN_FRACTION : undefined;
       let pos: [number, number, number];
       let viewOffsetY: number;
       if (isPhone && vis.width > vis.height) {
@@ -2373,7 +2473,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           fovDeg: BASE_CAMERA_FOV_DEG,
           outerOrbitRadius,
           viewDirection: sys.defaultCameraPos,
-          bottomMarginFraction: bottomMargin,
+          marginFraction: phoneMargin,
+          bottomMarginFraction: phoneMargin,
         });
         pos = centered.pos;
         viewOffsetY = centered.viewOffsetY;
@@ -2387,9 +2488,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           BASE_CAMERA_FOV_DEG,
           outerOrbitRadius,
           sys.defaultCameraPos,
-          undefined,
+          phoneMargin,
           viewOffsetY,
-          bottomMargin
+          phoneMargin
         );
       }
       if (fitDebugEnabledRef.current) {
@@ -2419,6 +2520,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       getSolarOpeningFraming(w, h).pos;
 
     let activeSolarOpeningMaxDist = 270;
+    /** Camera distance of the last opening frame; zooming in past a fraction of it leaves the opening view. */
+    let openingCameraDistance = 0;
+    /** Phones: how far the open Voyager 1 & 2 view may zoom out; 0 otherwise. */
+    let voyagerMaxDist = 0;
     if (propsRef.current.system.id === 'solar') {
       const initVis = getOpeningVisibleSize();
       lastOpeningVisW = initVis.width;
@@ -2431,6 +2536,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const initH = container.clientHeight || initVis.height;
       const { pos: openingPos, viewOffsetY } = getSolarOpeningFraming(initW, initH);
       camera.position.set(...openingPos);
+      openingCameraDistance = Math.hypot(...openingPos);
       if (Math.abs(viewOffsetY) > 0.5) {
         lastOpeningViewOffsetY = viewOffsetY;
         camera.setViewOffset(initW, initH, 0, viewOffsetY, initW, initH);
@@ -2724,13 +2830,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let wheelZoomLogImpulse = 0;
     let lastSafariGestureScale = 1;
 
+    const isPhoneNow = () => isPhoneViewportDims(window.innerWidth, window.innerHeight);
+    // Phones: a tap also lands here; only a drag or pinch locks the frame (onCanvasTouchMove).
     const cancelTransitionOnUserDrag = () => {
-      solarUserInteractedRef.current = true;
+      if (!isPhoneNow()) solarUserInteractedRef.current = true;
       if (openingRefitTimer) {
         clearTimeout(openingRefitTimer);
         openingRefitTimer = null;
       }
-      if (!hasGalaxyViewOffset) {
+      if (!hasGalaxyViewOffset && !isPhoneNow()) {
         clearOpeningViewOffset();
       }
       if (activeRealSizeShowcase) {
@@ -2865,7 +2973,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     let lastReportedCraftId: NasaSpacecraftId | null = null;
     let lastReportedCraftSlowed = false;
-    const stopOpeningRefitOnTouch = () => {
+    const lockOpeningFrame = () => {
       solarUserInteractedRef.current = true;
       if (openingRefitTimer) {
         clearTimeout(openingRefitTimer);
@@ -2873,6 +2981,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
       if (!hasGalaxyViewOffset) {
         clearOpeningViewOffset();
+      }
+    };
+    const stopOpeningRefitOnTouch = () => {
+      if (!isPhoneNow()) lockOpeningFrame();
+    };
+    let openingTouchStart: { x: number; y: number } | null = null;
+    const onCanvasTouchMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!isPhoneNow() || !openingTouchStart || !t) return;
+      if (isCameraMoveTouch(openingTouchStart, { x: t.clientX, y: t.clientY }, e.touches.length)) {
+        lockOpeningFrame();
       }
     };
     const abortDragsForPinch = () => {
@@ -2890,6 +3009,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
     const onCanvasTouchStart = (e: TouchEvent) => {
       stopOpeningRefitOnTouch();
+      const t = e.touches[0];
+      openingTouchStart = t ? { x: t.clientX, y: t.clientY } : null;
       if (e.touches.length >= 2) {
         abortDragsForPinch();
       }
@@ -2937,6 +3058,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     };
 
     renderer.domElement.addEventListener('touchstart', onCanvasTouchStart, { passive: true });
+    renderer.domElement.addEventListener('touchmove', onCanvasTouchMove, { passive: true });
     renderer.domElement.addEventListener('wheel', onCanvasWheel, { passive: false, capture: true });
     renderer.domElement.addEventListener('gesturestart', onSafariGestureStart, { passive: false });
     renderer.domElement.addEventListener('gesturechange', onSafariGestureChange, { passive: false });
@@ -2978,8 +3100,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     );
     if (!isSoftwareGl) {
       keyDirLight.castShadow = propsRef.current.displaySettings.dynamicLighting;
-      keyDirLight.shadow.mapSize.width = 1024;
-      keyDirLight.shadow.mapSize.height = 1024;
+      keyDirLight.shadow.mapSize.width = appShadow.directionalMapPx;
+      keyDirLight.shadow.mapSize.height = appShadow.directionalMapPx;
       const d = 45;
       keyDirLight.shadow.camera.left = -d;
       keyDirLight.shadow.camera.right = d;
@@ -3001,8 +3123,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     starPointLight.position.set(0, 0, 0);
     if (!isSoftwareGl) {
       starPointLight.castShadow = propsRef.current.displaySettings.dynamicLighting;
-      starPointLight.shadow.mapSize.width = 1024;
-      starPointLight.shadow.mapSize.height = 1024;
+      starPointLight.shadow.mapSize.width = appShadow.pointMapPx;
+      starPointLight.shadow.mapSize.height = appShadow.pointMapPx;
       starPointLight.shadow.camera.near = 2;
       starPointLight.shadow.camera.far = 260;
       starPointLight.shadow.bias = -0.002;
@@ -3019,6 +3141,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     });
     activeAlbedoManagerRef = albedoManager;
     let lastBudgetFocusedBodyId: string | null | undefined = undefined;
+    // After a crash reload the phone loads body photos one at a time instead of about eight at once.
+    if (isAppPhone() && wasReloadedAfterCrash()) albedoManager.setSerialPhotoLoads(true);
+    // iOS app: every 5 s one breadcrumb with GPU resource counts and live GLB scenes (no-op on the web).
+    const stopHeartbeat = isNativeApp() ? startHeartbeat(renderer, liveGlbCount) : null;
     const starfield = buildStarfield(2600);
     scene.add(starfield);
     const hygStarSky: BuiltHygStarSky = buildHygStarSky();
@@ -3828,6 +3954,24 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       });
     };
 
+    const selectWorldFromTap = (e: PointerEvent, picked: PickedCelestialTarget) => {
+      // Beside a world seen close up is sky: fold the open sheet instead of selecting that world
+      const beside = isTapBesideLargeWorld({
+        event: e,
+        domElement: renderer.domElement,
+        camera,
+        builtPlanets,
+        builtStar,
+        picked,
+      });
+      if (beside && foldPhoneSheetsForSkyTap()) return;
+      if (picked.moonId && propsRef.current.onSelectMoon) {
+        propsRef.current.onSelectMoon(picked.bodyId, picked.moonId);
+      } else {
+        propsRef.current.onSelectBody(picked.bodyId);
+      }
+    };
+
     const finishOrbitDrag = (e: PointerEvent | null, allowFocusClick: boolean) => {
       if (!orbitDrag.active) return;
       const draggedId = orbitDrag.bodyId;
@@ -3849,7 +3993,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       syncOrbitPhaseHud(null, 0, 0);
 
       if (allowFocusClick && !moved && draggedId) {
-        propsRef.current.onSelectBody(draggedId);
+        if (e) selectWorldFromTap(e, { bodyId: draggedId });
+        else propsRef.current.onSelectBody(draggedId);
       }
     };
 
@@ -4568,6 +4713,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         propsRef.current.displaySettings.showPlanetInterior ||
         isSurfaceWalkBlocked()
       ) {
+        foldPhoneSheetsForSkyTap();
         return;
       }
       const upRect = renderer.domElement.getBoundingClientRect();
@@ -4592,6 +4738,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           } else {
             propsRef.current.onSelectLandmark?.(galHit.id);
           }
+        } else {
+          foldPhoneSheetsForSkyTap();
         }
         return;
       }
@@ -4799,13 +4947,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
           if (resolved?.kind === 'planet') {
             const directHit = pickCelestialObjectAtPointer(e);
-            if (directHit?.moonId && directHit.bodyId && propsRef.current.onSelectMoon) {
-              propsRef.current.onSelectMoon(directHit.bodyId, directHit.moonId);
-            } else if (directHit?.bodyId) {
-              propsRef.current.onSelectBody(directHit.bodyId);
-            } else {
-              propsRef.current.onSelectBody(resolved.id);
-            }
+            selectWorldFromTap(e, directHit?.bodyId ? directHit : { bodyId: resolved.id });
             return;
           }
           if (resolved?.kind === 'craft' || resolved?.kind === 'orbit') {
@@ -4855,11 +4997,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       const hit = pickCelestialObjectAtPointer(e);
       if (hit) {
-        if (hit.moonId && hit.bodyId && propsRef.current.onSelectMoon) {
-          propsRef.current.onSelectMoon(hit.bodyId, hit.moonId);
-        } else if (hit.bodyId) {
-          propsRef.current.onSelectBody(hit.bodyId);
-        }
+        if (hit.bodyId) selectWorldFromTap(e, hit);
         return;
       }
 
@@ -4888,6 +5026,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       // Lowest-priority pick: real HYG background star (planets, moons, asteroids, spacecraft & galaxies always win)
+      // An open phone sheet takes this tap: fold it rather than grab a background star
+      if (foldPhoneSheetsForSkyTap()) return;
       if (propsRef.current.onSelectHygStar && upRect.width > 0 && upRect.height > 0) {
         _starPickNdc.set(
           ((e.clientX - upRect.left) / upRect.width) * 2 - 1,
@@ -5299,6 +5439,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     renderer.domElement.addEventListener('dblclick', onDoubleClick);
 
     let labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
+    // Phones: where each planet and moon name sat last frame; forgotten when the view changes.
+    const labelMemory: LabelMemory = new Map();
+    let labelMemoryView = '';
 
     // 8. Resize Handling (coalesced to once per rAF; skips WebXR and unchanged size/DPR)
     const canApplySolarOpeningRefit = () =>
@@ -5323,6 +5466,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       );
       controls.maxDistance = Math.max(controls.maxDistance, activeSolarOpeningMaxDist);
       camera.position.set(...openingPos);
+      openingCameraDistance = Math.hypot(...openingPos);
       const sideOffsetX =
         propsRef.current.sidePanelWidthPx > 0
           ? computeSidePanelViewOffsetX(w, propsRef.current.sidePanelWidthPx, 12)
@@ -5431,7 +5575,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (disposed || pendingResizeRaf) return;
       pendingResizeRaf = requestAnimationFrame(onResize);
     };
+    let wasLandscape = window.innerWidth > window.innerHeight;
     const handleViewportChange = () => {
+      const isLandscape = window.innerWidth > window.innerHeight;
+      if (shouldReleaseOpeningLock({ isPhone: isPhoneNow(), wasLandscape, isLandscape, wasAway: false, isAway: false })) {
+        solarUserInteractedRef.current = false;
+      }
+      wasLandscape = isLandscape;
       scheduleResize();
       scheduleOpeningRefit();
     };
@@ -5443,6 +5593,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
     resizeObserver?.observe(container);
+
+    let wasOpeningAway = false;
+    let wasOpeningReady = true;
 
     // 9. Animation & Keplerian Simulation Loop
     const clock = new THREE.Clock();
@@ -5535,7 +5688,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       el.style.opacity = '1';
       el.style.pointerEvents = 'auto';
-      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      el.style.transform = `translate3d(${onScreenX(el, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+
+    /** Phones: badges placed outside the declutter pass stay inside the screen too. */
+    function onScreenX(el: HTMLElement, x: number, anchorX = 0.5): number {
+      if (!isPhoneViewportDims(lastResizeW, lastResizeH)) return x;
+      return clampLabelX(x, el.offsetWidth, lastResizeW, anchorX);
     }
 
     function updateProjectedHeliosphereLabel(
@@ -5546,19 +5705,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       visible: boolean,
       width: number,
       height: number
-    ) {
+    ): { sx: number; sy: number } | null {
       const el = heliopauseLabelRefs.current[key];
-      if (!el) return;
+      if (!el) return null;
       if (!visible) {
         el.style.opacity = '0';
-        return;
+        return null;
       }
 
       _projVec.set(worldX, worldY, worldZ);
       _projVec.project(camera);
       if (_projVec.z > 1 || _projVec.z < -1) {
         el.style.opacity = '0';
-        return;
+        return null;
       }
 
       const sx = ((_projVec.x + 1) / 2) * width;
@@ -5576,11 +5735,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         })
       ) {
         el.style.opacity = '0';
-        return;
+        return null;
       }
 
       el.style.opacity = '1';
       el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      return { sx, sy };
     }
 
     function updateParallaxEllipseGeometry(
@@ -5683,10 +5843,22 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (bootLoaderDismissed) return;
       bootLoaderDismissed = true;
       hideBootLoader();
+      startupEnd('first frame drawn');
     };
+
+    // iPhone app: free the GPU copy of maps for bodies the camera has left.
+    const releaseGpuOnFocusChange = isAppPhone();
+    let lastGpuReleaseFocus: string | null = null;
+    let recentGpuBodies: string[] = [];
+    // iPad / Vision Pro app: the render loop stops while the in-app Safari view is open.
+    let loopPausedForBrowser = false;
 
     function tick() {
       if (disposed) return;
+      if (isRenderPaused()) {
+        loopPausedForBrowser = true;
+        return;
+      }
 
       const isXrPresenting = renderer.xr.isPresenting;
       const dt = Math.min(clock.getDelta(), 0.1);
@@ -5848,6 +6020,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         interstellarStateRef.current.active && interstellarStateRef.current.swapped
           ? interstellarStateRef.current.targetPlanetId
           : propsFocus;
+      if (releaseGpuOnFocusChange && curFocus !== null && curFocus !== lastGpuReleaseFocus) {
+        lastGpuReleaseFocus = curFocus;
+        albedoManager.setPriorityBody(curFocus);
+        recentGpuBodies = pushRecentBody(recentGpuBodies, curFocus);
+        albedoManager.releaseGpuExcept(bodiesToKeepOnGpu(curFocus, null, recentGpuBodies));
+      }
 
       const {
         showOrbits: orbitsVis,
@@ -6317,6 +6495,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (curDynamicLighting !== prevDynamicLighting) {
         prevDynamicLighting = curDynamicLighting;
         const shadowsOn = !isSoftwareGl && curDynamicLighting;
+        crumb('shadow-map', {
+          on: shadowsOn,
+          dirPx: appShadow.directionalMapPx,
+          pointPx: appShadow.pointMapPx,
+        });
         renderer.shadowMap.enabled = shadowsOn;
         renderer.shadowMap.needsUpdate = true;
         starPointLight.castShadow = shadowsOn;
@@ -6485,6 +6668,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       } else if (voyagerOverlay) {
         voyagerOverlay.root.visible = false;
       }
+      voyagerMaxDist = voyagerActive ? (getPhoneVoyagerFraming()?.maxDistance ?? 0) : 0;
 
       // 3D Solar Ejecta Visuals (Prominence Loops, CME Bow-Shock Wavefronts, Parker-Spiral Plasma)
       const solarEjectaActive =
@@ -7526,14 +7710,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             curShowLagrangePath,
             Boolean(prefersReducedMotion),
             hoveredLagrangeRef.current?.pointId ?? null,
-            earthEffectiveDays
+            earthEffectiveDays,
+            camera
           );
           sunEarthLagrangeOverlay.root.visible = sunEarthLagrangeActive;
         } else if (sunEarthLagrangeOverlay) {
           sunEarthLagrangeOverlay.root.visible = false;
+          sunEarthLagrangeOverlay.releaseModels?.();
         }
       } else if (sunEarthLagrangeOverlay) {
         sunEarthLagrangeOverlay.root.visible = false;
+        sunEarthLagrangeOverlay.releaseModels?.();
       }
 
       if (gravityWellVis && gravityWellOverlay) {
@@ -8261,7 +8448,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               : GALAXY_ZOOM_BOUNDS[curGalaxyScaleMode].maxDist
             : curStarClusterView
               ? 420
-              : Math.max(320, activeSolarOpeningMaxDist);
+              : Math.max(320, activeSolarOpeningMaxDist, voyagerMaxDist);
           controls.zoomSpeed = curGalaxyView
             ? curEnteredGalaxyId
               ? 1.25
@@ -8548,8 +8735,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             const vReq = pendingVoyagerFocusRef.current;
             pendingVoyagerFocusRef.current = null;
             if (vReq === 'overview') {
-              cameraFlightRef.current.customGoalTarget.set(0, 4, 0);
-              cameraFlightRef.current.customGoalPos.set(-48, 86, 178);
+              const phoneFrame = getPhoneVoyagerFraming();
+              if (phoneFrame) {
+                cameraFlightRef.current.customGoalTarget.set(0, 0, 0);
+                cameraFlightRef.current.customGoalPos.set(...phoneFrame.pos);
+              } else {
+                cameraFlightRef.current.customGoalTarget.set(0, 4, 0);
+                cameraFlightRef.current.customGoalPos.set(-48, 86, 178);
+              }
               cameraFlightRef.current.useCustomGoal = true;
               cameraFlightRef.current.pendingInit = true;
             } else if (voyagerOverlay.getSpacecraftPosition(vReq, _voyagerFocusPos)) {
@@ -11186,7 +11379,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             : GALAXY_ZOOM_BOUNDS[curGalaxyScaleMode].maxDist
           : curStarClusterView
             ? 420
-            : 320;
+            : Math.max(320, voyagerMaxDist);
       }
       if (galacticLayer) {
         const hoveredGalTarget = hoveredGalacticTargetRef.current;
@@ -11255,6 +11448,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           clearOpeningViewOffset();
         }
       }
+      // Phones: coming back from a body or another view restores the opening frame once the camera lands.
+      const openingIsPhone = isPhoneNow();
+      const openingAway =
+        curSys.id !== 'solar' ||
+        Boolean(
+          curFocus || curMoonFocus || curGalaxyView || curStarClusterView || curShowVoyager ||
+            curParallaxStarFocus || curSelectedNasaSpacecraftId || propsRef.current.realSizeSpacecraftId
+        ) ||
+        (curSelectedBeltAsteroidId ?? null) !== null ||
+        (propsRef.current.interiorJourneyStep ?? null) !== null;
+      if (shouldReleaseOpeningLock({ isPhone: openingIsPhone, wasLandscape: false, isLandscape: false, wasAway: wasOpeningAway, isAway: openingAway })) {
+        solarUserInteractedRef.current = false;
+      }
+      wasOpeningAway = openingAway;
+      // A chosen top-down, isometric or heliopause view is left alone.
+      const openingReady =
+        openingIsPhone && !openingAway && !curShowHeliopause &&
+        viewMode !== 'top-down' && viewMode !== 'isometric' && canApplySolarOpeningRefit();
+      if (openingReady && !wasOpeningReady) scheduleOpeningRefit();
+      wasOpeningReady = openingReady;
+
       // Smooth free screen positioning in Galaxy View via camera view offset (auto-cleared outside Galaxy View or in XR)
       // Also shifts the 3D framing left when a sideways phone side panel is open on the right.
       if (!renderer.xr.isPresenting) {
@@ -12141,6 +12355,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         cameraDistanceFromSun: camera.position.length(),
         heliosphereRadiusScene:
           builtHeliosphere?.heliopauseRadius ?? curSys.heliosphere.heliopauseScene,
+        minCutoffDistanceScene:
+          curSys.id === 'solar' && isPhoneViewportDims(cw, ch)
+            ? Math.max(activeSolarOpeningMaxDist, voyagerMaxDist)
+            : undefined,
       });
       const orreryLabelsVis = labelsVis && solarSystemLabelsActive;
 
@@ -12178,6 +12396,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const dims = getCachedLabelDimensions(el, labelDimsCache, fallbackW, fallbackH);
         solarDeclutterCandidates.push({
           id,
+          ignoreKeepOutCircles: id === `body:${builtStar?.data.id}`,
           x: sx,
           y: sy,
           width: dims.width,
@@ -12198,6 +12417,27 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           zIndex,
         });
       };
+
+      // Phones: the opening view shows planet names only, each right beside its planet.
+      const onOpeningLabelView = isPhoneOpeningLabelView({
+        isPhone: openingIsPhone,
+        away: openingAway,
+        cameraDistance: camera.position.distanceTo(controls.target),
+        openingDistance: openingCameraDistance,
+      });
+
+      // Phone overview: inner-planet names are pushed out past the Sun's glow (not when zoomed in).
+      let sunGlowKeepOut: ScreenKeepOutCircle | null = null;
+      const leaderDotById = new Map<string, { x: number; y: number }>();
+      if (builtStar && curSys.id === 'solar' && isPhoneViewportDims(cw, ch) && curFocus !== builtStar.data.id) {
+        _projVec.set(0, 0, 0).project(camera);
+        const radius =
+          (builtStar.data.visualRadius * SUN_GLOW_KEEPOUT_STAR_RADII * ch) /
+          (2 * camera.position.length() * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)));
+        if (_projVec.z <= 1 && _projVec.z >= -1 && radius <= Math.min(cw, ch) * 0.15) {
+          sunGlowKeepOut = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch, radius };
+        }
+      }
 
       if (builtStar) {
         const starEl = labelRefs.current[builtStar.data.id];
@@ -12232,9 +12472,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 0.5,
                 1.0,
                 'translate(-50%, -100%)',
-                undefined,
+                // The Sun's name steps off a planet's dot so that planet's line can reach it.
+                sunGlowKeepOut ? PHONE_PLANET_LABEL_FALLBACK_OFFSETS : undefined,
                 true
               );
+              if (sunGlowKeepOut) {
+                const starCandidate = solarDeclutterCandidates[solarDeclutterCandidates.length - 1];
+                applyPhoneStarLabelRules(starCandidate, { sunGlow: sunGlowKeepOut });
+                leaderDotById.set(starCandidate.id, starCandidate.lineTo!);
+              }
             } else {
               starEl.style.opacity = '0';
               starEl.style.pointerEvents = 'none';
@@ -12262,7 +12508,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               ) {
                 specEl.style.opacity = '1';
                 specEl.style.pointerEvents = 'auto';
-                specEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                specEl.style.transform = `translate3d(${onScreenX(specEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, 0%)`;
               } else {
                 specEl.style.opacity = '0';
                 specEl.style.pointerEvents = 'none';
@@ -12277,6 +12523,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
       }
+      // Phones: no planet or moon name may cover another planet.
+      const phonePlanetDiscs: ScreenKeepOutCircle[] = [];
       const _planetOccluders: PlanetOccluderSphere[] = [];
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
@@ -12295,6 +12543,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const isDiscoveryMatch = Boolean(curDiscoveryMatchIds?.[bp.data.id]);
         const labelOpacity =
           curDiscoveryMode && !isDiscoveryMatch && curFocus !== bp.data.id ? 0.28 : 1;
+        if (isPhoneViewportDims(cw, ch) && bp.root.visible && _projVec.copy(p).project(camera).z <= 1) {
+          phonePlanetDiscs.push({
+            ownerId: `body:${bp.data.id}`,
+            x: ((_projVec.x + 1) / 2) * cw,
+            y: ((-_projVec.y + 1) / 2) * ch,
+            radius: computeSphereScreenRadiusPx(
+              bp.data.visualRadius,
+              camera.position.distanceTo(p),
+              camera.projectionMatrix.elements[5],
+              ch
+            ),
+          });
+        }
         const pEl = labelRefs.current[bp.data.id];
         if (pEl) {
           const occludedByNearer =
@@ -12316,10 +12577,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               sy <= ch + 40
             ) {
               const distToCam = camera.position.distanceTo(p);
+              // Phones: a planet at the screen edge (Neptune on the opening view) keeps its whole name on screen.
+              const dims = getCachedLabelDimensions(pEl, labelDimsCache, 80, 24);
+              const labelX =
+                isPhoneViewportDims(cw, ch) && sx >= 0 && sx <= cw
+                  ? clampLabelAnchorToViewport({ x: sx, y: sy, width: dims.width, height: dims.height, viewportWidth: cw, viewportHeight: ch }).x
+                  : sx;
               pushSolarDeclutter(
                 `body:${bp.data.id}`,
                 pEl,
-                sx,
+                labelX,
                 sy,
                 distToCam,
                 getPlanetLabelPriority(bp.data.id, curFocus === bp.data.id),
@@ -12330,9 +12597,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 0.5,
                 1.0,
                 'translate(-50%, -100%)',
-                undefined,
+                isPhoneViewportDims(cw, ch) && !(sunGlowKeepOut && INNER_PLANET_IDS.includes(bp.data.id))
+                  ? [...PHONE_PLANET_LABEL_FALLBACK_OFFSETS]
+                  : undefined,
                 true
               );
+              if (sunGlowKeepOut) {
+                _projVec.copy(p).project(camera);
+                const dot = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch };
+                const candidate = solarDeclutterCandidates[solarDeclutterCandidates.length - 1];
+                applyPhonePlanetLabelRules(candidate, {
+                  bodyId: bp.data.id,
+                  dot,
+                  sunGlow: sunGlowKeepOut,
+                  isFocused: curFocus === bp.data.id,
+                });
+                if (candidate.leaderTo) leaderDotById.set(candidate.id, candidate.leaderTo);
+              }
             } else {
               pEl.style.opacity = '0';
               pEl.style.pointerEvents = 'none';
@@ -12344,6 +12625,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (showMoonsForPlanet) {
             bp.root.updateMatrixWorld(true);
           }
+          // Phones: moon names stay outside their planet's disc.
+          const planetDisc =
+            showMoonsForPlanet && isPhoneViewportDims(cw, ch) && _projVec.copy(p).project(camera).z <= 1
+              ? {
+                  x: ((_projVec.x + 1) / 2) * cw,
+                  y: ((-_projVec.y + 1) / 2) * ch,
+                  radius: computeSphereScreenRadiusPx(
+                    bp.data.visualRadius,
+                    camera.position.distanceTo(p),
+                    camera.projectionMatrix.elements[5],
+                    ch
+                  ),
+                }
+              : null;
           for (let m = 0; m < bp.moons.length; m++) {
             const bm = bp.moons[m];
             const mEl = moonLabelRefs.current[bm.spec.id];
@@ -12393,6 +12688,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               [28, -28],
               true
             );
+            if (planetDisc) solarDeclutterCandidates[solarDeclutterCandidates.length - 1].keepOutDisc = planetDisc;
+            // A moon name moved off the disc draws the same leader line back to its moon.
+            if (planetDisc) {
+              const moonCandidate = solarDeclutterCandidates[solarDeclutterCandidates.length - 1];
+              _projVec.copy(_vec3C).project(camera);
+              const moonDot = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch };
+              moonCandidate.lineTo = moonDot;
+              leaderDotById.set(moonCandidate.id, moonDot);
+            }
           }
         }
       }
@@ -12433,7 +12737,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       : `${fm.spec.name} · Sidereal ${sidH.toFixed(1)} h · ${dirLabel}`;
                   }
                   rotEl.style.opacity = '1';
-                  rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                  rotEl.style.transform = `translate3d(${onScreenX(rotEl, rsx).toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
                   rotVisible = true;
                 }
               }
@@ -12472,7 +12776,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                     : `Sidereal ${periodStr} · ${dirLabel} · Tilt ${focusedPlanet.data.axialTiltDeg.toFixed(1)}°`;
                 }
                 rotEl.style.opacity = '1';
-                rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                rotEl.style.transform = `translate3d(${onScreenX(rotEl, rsx).toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
                 rotVisible = true;
               }
             }
@@ -12498,7 +12802,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   rotationTextRef.current.textContent = `Sidereal ${(starH / 24).toFixed(2)} d (${starH.toFixed(1)} h) · Tilt ${builtStar.data.axialTiltDeg.toFixed(2)}°`;
                 }
                 rotEl.style.opacity = '1';
-                rotEl.style.transform = `translate3d(${rsx.toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
+                rotEl.style.transform = `translate3d(${onScreenX(rotEl, rsx).toFixed(1)}px, ${rsy.toFixed(1)}px, 0) translate(-50%, 0%)`;
                 rotVisible = true;
               }
             }
@@ -12610,7 +12914,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const rightZ = -sightX;
         const hpR = builtHeliosphere.heliopauseRadius;
         const tsR = builtHeliosphere.terminationShockRadius;
-        updateProjectedHeliosphereLabel(
+        const heliopauseAt = updateProjectedHeliosphereLabel(
           'heliopause',
           (rightX * 0.94 + sightX * 0.34) * hpR,
           hpR * 0.14,
@@ -12619,7 +12923,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           cw,
           ch
         );
-        updateProjectedHeliosphereLabel(
+        const terminationShockAt = updateProjectedHeliosphereLabel(
           'termination-shock',
           (-rightX * 0.9 + sightX * 0.44) * tsR,
           0,
@@ -12628,6 +12932,21 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           cw,
           ch
         );
+        // Phones: the two tags give way to planet names and open cards like any other label.
+        if (isPhoneViewportDims(cw, ch)) {
+          for (const [key, at] of [
+            ['heliopause', heliopauseAt],
+            ['termination-shock', terminationShockAt],
+          ] as const) {
+            const el = heliopauseLabelRefs.current[key];
+            if (!el || !at) continue;
+            pushSolarDeclutter(
+              `helio:${key}`, el, at.sx, at.sy, camera.position.length(), 300, '1', false,
+              150, 22, 0.5, 0.5, 'translate(-50%, -50%)', undefined, true, undefined,
+              computeHeliosphereTagSpots({ x: at.sx, y: at.sy, width: el.offsetWidth || 150, viewportWidth: cw })
+            );
+          }
+        }
       }
 
       // Project clickable 3D Voyager 1 & Voyager 2 labels with live AU readout
@@ -12671,7 +12990,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           sx,
           sy,
           camera.position.distanceTo(_voyagerPickVec),
-          540,
+          isPhoneViewportDims(cw, ch) ? 980 : 540,
           '1',
           true,
           112,
@@ -12697,7 +13016,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const el = nasaSpacecraftLabelRefs.current[craftId];
         if (!el) continue;
         const isLagrangeCraft = NASA_LAGRANGE_SPACECRAFT_IDS.includes(craftId);
-        if (activeRealSizeShowcase || !hudLabelsAllowed || !solarSystemLabelsActive) {
+        if (activeRealSizeShowcase || onOpeningLabelView || !hudLabelsAllowed || !solarSystemLabelsActive) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
@@ -12964,7 +13283,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               })
             ) {
               hillEl.style.opacity = '1';
-              hillEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+              hillEl.style.transform = `translate3d(${onScreenX(hillEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
               if (hillRadiusTextRef.current) {
                 const au = activeHillRadiusAU;
                 hillRadiusTextRef.current.textContent =
@@ -13392,7 +13711,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               })
             ) {
               velEl.style.opacity = '1';
-              velEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              velEl.style.transform = `translate3d(${onScreenX(velEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
               velEl.style.opacity = '0';
             }
@@ -13446,7 +13765,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 })
               ) {
                 el.style.opacity = '1';
-                el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+                el.style.transform = `translate3d(${onScreenX(el, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
               } else {
                 el.style.opacity = '0';
               }
@@ -13489,7 +13808,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               })
             ) {
               tidalStarEl.style.opacity = '1';
-              tidalStarEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              tidalStarEl.style.transform = `translate3d(${onScreenX(tidalStarEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
               tidalStarEl.style.opacity = '0';
             }
@@ -13525,7 +13844,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               })
             ) {
               tidalMoonEl.style.opacity = '1';
-              tidalMoonEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              tidalMoonEl.style.transform = `translate3d(${onScreenX(tidalMoonEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
               tidalMoonEl.style.opacity = '0';
             }
@@ -13573,7 +13892,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             ) {
               ghostThrustEl.style.opacity = '1';
               ghostThrustEl.style.borderColor = ghostThrustSnap.accentHex;
-              ghostThrustEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              ghostThrustEl.style.transform = `translate3d(${onScreenX(ghostThrustEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
               ghostThrustEl.style.opacity = '0';
             }
@@ -13618,7 +13937,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               })
             ) {
               ghostFlybyEl.style.opacity = '1';
-              ghostFlybyEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              ghostFlybyEl.style.transform = `translate3d(${onScreenX(ghostFlybyEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             } else {
               ghostFlybyEl.style.opacity = '0';
             }
@@ -13678,7 +13997,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           ) {
             el.style.opacity = '1';
             el.style.borderColor = alert.accentHex;
-            el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            el.style.transform = `translate3d(${onScreenX(el, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
           } else {
             el.style.opacity = '0';
           }
@@ -13715,7 +14034,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             })
           ) {
             hEl.style.opacity = '1';
-            hEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${(sy - 14).toFixed(1)}px, 0) translate(-50%, -100%)`;
+            hEl.style.transform = `translate3d(${onScreenX(hEl, sx).toFixed(1)}px, ${(sy - 14).toFixed(1)}px, 0) translate(-50%, -100%)`;
           } else {
             hEl.style.opacity = '0';
           }
@@ -13792,7 +14111,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               const edgeFade =
                 ndcDist > 0.78 ? Math.max(0.32, 1 - (ndcDist - 0.78) * 1.8) : 1;
               zEl.style.opacity = edgeFade.toFixed(2);
-              zEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              zEl.style.transform = `translate3d(${onScreenX(zEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
             }
           }
         }
@@ -13855,7 +14174,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const starFade =
             starNdcDist > 0.72 ? Math.max(0.28, 1 - (starNdcDist - 0.72) * 1.9) : 0.96;
           sEl.style.opacity = starFade.toFixed(2);
-          sEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(8px, -50%)`;
+          sEl.style.transform = `translate3d(${(onScreenX(sEl, sx + 8, 0) - 8).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(8px, -50%)`;
         }
       }
 
@@ -13898,7 +14217,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             continue;
           }
           mEl.style.opacity = '1';
-          mEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          mEl.style.transform = `translate3d(${onScreenX(mEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
         }
       }
 
@@ -13942,6 +14261,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (
             sx < 42 ||
             sx > cw - 42 ||
+            isUnderPhoneSheet(sx, sy, cEl) ||
             isScreenYInBarZone({
               y: sy,
               boxTop: sy - 24,
@@ -13959,7 +14279,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const op = (isSelected ? 1 : node.star.linkedSystemId ? 0.94 : 0.78) * smoothedClusterOpacity;
           cEl.style.opacity = op.toFixed(2);
           cEl.style.pointerEvents = 'auto';
-          cEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          cEl.style.transform = `translate3d(${onScreenX(cEl, sx).toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
         }
       }
 
@@ -14628,9 +14948,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         // Apply greedy screen-space decluttering for Galaxy views (cap ~14 desktop / 8 phone, 4 px padding)
         if (galaxyDeclutterCandidates.length > 0) {
           const galaxyCap = cw < 640 ? 8 : 14;
+          syncUiKeepOutRects(false);
           const placements = declutterScreenLabels(galaxyDeclutterCandidates, {
+            clampAllLabels: isPhoneViewportDims(cw, ch),
             paddingPx: 4,
             maxVisible: galaxyCap,
+            keepOutRects: isPhoneViewportDims(cw, ch) ? cachedUiKeepOutRects : undefined,
             keepOutCircles: galaxyKeepOutCircles.length > 0 ? galaxyKeepOutCircles : undefined,
             viewportWidth: cw,
             viewportHeight: ch,
@@ -14879,9 +15202,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // Planet names always win; gravity-assist & telemetry badges shift cleanly below or fade out.
       if (solarDeclutterCandidates.length > 0) {
         syncUiKeepOutRects(false);
+        const view = `${curSys.id}|${curFocus}|${cw}x${ch}`;
+        if (view !== labelMemoryView) {
+          labelMemory.clear();
+          labelMemoryView = view;
+        }
+        const phoneLabelMemory = isPhoneViewportDims(cw, ch) ? labelMemory : undefined;
         const placements = declutterScreenLabels(solarDeclutterCandidates, {
+          memory: phoneLabelMemory,
+          nowMs: performance.now(),
+          clampAllLabels: isPhoneViewportDims(cw, ch),
           paddingPx: 4,
-          planetLabelClearancePx: 4,
+          planetLabelClearancePx: isPhoneViewportDims(cw, ch) ? PHONE_PLANET_LABEL_CLEARANCE_PX : 4,
+          keepOutCircles: sunGlowKeepOut ? [sunGlowKeepOut] : undefined,
+          planetDiscs: phonePlanetDiscs,
           craftBodyClearancePx: 10,
           craftMoonClearancePx: 8,
           maxCraftLabels: curFocus && curFocus !== curSys.star.id ? 1 : undefined,
@@ -14891,18 +15225,39 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           hudBottomPx: cachedHudBottomPx,
           hideInBarZone: true,
           keepOutRects: cachedUiKeepOutRects,
+          leaderMaxPx: onOpeningLabelView ? OPENING_LEADER_MAX_PX : undefined,
         });
         placements.forEach((p, id) => {
           const target = solarDeclutterTargets.get(id);
           if (!target) return;
+          // A phone planet or moon name fades where it was; under a card or sheet it still goes at once.
+          const remembered = phoneLabelMemory?.get(id);
+          const underCard =
+            !p.visible &&
+            (!remembered || cachedUiKeepOutRects.some((r) => boxesOverlapWithPadding(remembered.box, r, 4)));
+          const leaderEl = target.el.querySelector<HTMLElement>('[data-leader-line]');
+          if (leaderEl && (p.visible || underCard)) {
+            const dot = leaderDotById.get(id);
+            const line = dot && p.visible && p.box ? computeLabelLeaderLine(dot, p.box) : null;
+            leaderEl.style.display = line ? 'block' : 'none';
+            if (line) {
+              leaderEl.style.left = `${line.left.toFixed(1)}px`;
+              leaderEl.style.top = `${line.top.toFixed(1)}px`;
+              leaderEl.style.width = `${line.lengthPx.toFixed(1)}px`;
+              leaderEl.style.transform = `rotate(${line.angleDeg.toFixed(1)}deg)`;
+            }
+          }
           if (!p.visible) {
-            target.el.style.opacity = '0';
+            if (underCard) hideLabel(target.el, isPhoneViewportDims(cw, ch));
+            else hideLabel(target.el, false);
             if (target.interactive) {
               target.el.style.pointerEvents = 'none';
             }
+            if (!underCard) return;
             target.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${target.translateAnchor}`;
             return;
           }
+          target.el.style.transition = '';
           target.el.style.opacity = target.opacity;
           if (target.zIndex) {
             target.el.style.zIndex = target.zIndex;
@@ -15857,6 +16212,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const captureCompositedPng = (): { dataUrl: string; aspectRatio: number } | null => {
       if (disposed) return null;
+      // Lay the names out for the screen as it is now (the phone Menu may have just closed).
+      // Done here, within the tap, because iOS only opens the share sheet straight after one.
+      if (!renderer.xr.isPresenting && !isSoftwareGl && !loopPausedForBrowser) {
+        lastKeepOutMeasureMs = -Infinity;
+        cancelAnimationFrame(frameId);
+        tick();
+      }
       const captureScene = activeSurfaceWalk
         ? activeSurfaceWalk.scene
         : activeRealSizeShowcase
@@ -15898,8 +16260,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       captureHandlerRef.current.current = (filename?: string): boolean => {
         const captured = captureCompositedPng();
         if (!captured) return false;
+        const name = filename || `celestial-orrery-${Date.now()}.png`;
+        if (shareFileInApp(captured.dataUrl, name)) return true;
         const link = document.createElement('a');
-        link.download = filename || `celestial-orrery-${Date.now()}.png`;
+        link.download = name;
         link.href = captured.dataUrl;
         document.body.appendChild(link);
         link.click();
@@ -15912,6 +16276,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       snapshotDataUrlHandlerRef.current.current = captureCompositedPng;
     }
 
+    const resumeRenderLoop = () => {
+      if (disposed || !loopPausedForBrowser) return;
+      loopPausedForBrowser = false;
+      clock.getDelta();
+      frameId = requestAnimationFrame(tick);
+    };
+    window.addEventListener(RENDER_RESUME_EVENT, resumeRenderLoop);
+
     if (isSoftwareGl) {
       renderer.render(scene, camera);
       dismissBootLoaderOnce();
@@ -15922,6 +16294,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     return () => {
       disposed = true;
+      window.removeEventListener(RENDER_RESUME_EVENT, resumeRenderLoop);
       cancelLagrangeTooltipHide();
       if (lagrangeCsvResetTimerRef.current !== null) {
         window.clearTimeout(lagrangeCsvResetTimerRef.current);
@@ -15999,11 +16372,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       vv?.removeEventListener('resize', handleViewportChange);
       window.removeEventListener('orrery:hud-metrics', scheduleOpeningRefit);
       window.removeEventListener('orrery:hud-metrics', syncHudBarZones);
+      keepOutObserver?.disconnect();
       resizeObserver?.disconnect();
       controls.removeEventListener('start', cancelTransitionOnUserDrag);
       controls.removeEventListener('end', handleControlEndForChase);
       controls.dispose();
       renderer.domElement.removeEventListener('touchstart', onCanvasTouchStart);
+      renderer.domElement.removeEventListener('touchmove', onCanvasTouchMove);
       renderer.domElement.removeEventListener('wheel', onCanvasWheel, { capture: true });
       renderer.domElement.removeEventListener('gesturestart', onSafariGestureStart);
       renderer.domElement.removeEventListener('gesturechange', onSafariGestureChange);
@@ -16079,6 +16454,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       planetInteriors.clear();
       disposeObjectTree(scene);
       envTarget.dispose();
+      stopHeartbeat?.();
       albedoManager.dispose();
       textures.dispose();
       renderer.dispose();
@@ -16184,15 +16560,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           const isFocused = focusedBodyId === body.id;
           const matchTier = discoveryMode ? discoveryMatchIds?.[body.id] : undefined;
           const esiVal = discoveryEsiMap?.[body.id];
-          const labelStyleClass = isFocused
-            ? 'bg-[#0b1220]/95 text-cyan-300 border border-cyan-400/60'
+          const matchTheme = isFocused
+            ? undefined
             : matchTier === 'earth-like'
               ? 'bg-[#071513]/92 text-emerald-100 border border-emerald-400/70'
               : matchTier === 'hz-exomoon'
                 ? 'bg-[#07131d]/92 text-sky-100 border border-sky-400/65'
                 : matchTier === 'hz-edge'
                   ? 'bg-[#171207]/92 text-amber-100 border border-amber-400/65'
-                  : 'bg-[#070b14]/90 text-slate-200 border border-slate-700/70 hover:border-cyan-400/50 hover:text-white';
+                  : undefined;
+          const labelStyle = getSceneLabelStyle('planet', {
+            selected: isFocused,
+            isPhone: isPhoneLabels,
+            theme: matchTheme,
+          });
           return (
             <button
               key={body.id}
@@ -16240,13 +16621,18 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 onSelectBody(body.id);
               }}
               style={{ opacity: 0, left: 0, top: 0 }}
-              className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium tracking-wide whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400 ${labelStyleClass}`}
+              className={labelStyle.className}
             >
               <span
-                className="w-2 h-2 rounded-full shrink-0"
+                className={labelStyle.dotClassName}
                 style={{ backgroundColor: body.swatchColor }}
               />
               <span>{body.name}</span>
+              <span
+                data-leader-line
+                aria-hidden="true"
+                className="pointer-events-none absolute hidden h-px origin-left bg-slate-300/60"
+              />
               {matchTier && typeof esiVal === 'number' ? (
                 <span
                   className={`text-caption-2 font-mono-tabular ml-0.5 ${
@@ -16350,6 +16736,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 style={{ backgroundColor: moon.color }}
               />
               <span>{moon.name}</span>
+              <span
+                data-leader-line
+                aria-hidden="true"
+                className="pointer-events-none absolute hidden h-px origin-left bg-slate-300/60"
+              />
             </button>
           );
         })}
@@ -16550,6 +16941,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           !starClusterView &&
           VOYAGER_MISSIONS.map((vm) => {
             const isSelV = selectedVoyagerId === vm.id;
+            const labelStyle = getSceneLabelStyle('voyager', { selected: isSelV, isPhone: isPhoneLabels });
             return (
               <button
                 key={vm.id}
@@ -16575,17 +16967,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${vm.name} (${vm.constellation}, ${vm.eclipticLatDeg >= 0 ? '+' : ''}${vm.eclipticLatDeg}°) — Click to focus spacecraft`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 px-2 py-0.5 rounded text-caption-2 font-mono-tabular whitespace-nowrap cursor-pointer ${
-                  isSelV
-                    ? 'bg-[#1a1307]/95 border border-amber-300 text-amber-100'
-                    : 'bg-[#070b14]/90 border border-amber-400/55 text-slate-100 hover:border-amber-300'
-                }`}
+                className={labelStyle.className}
               >
                 <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  className={labelStyle.dotClassName}
                   style={{ backgroundColor: vm.colorHex }}
                 />
-                <span className="font-semibold">{vm.name}</span>
+                <span className={labelStyle.nameClassName}>{vm.name}</span>
                 <span
                   ref={(el) => {
                     voyagerAuSpanRefs.current[vm.id] = el;
@@ -16605,6 +16993,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           ([...NASA_ORBITING_FLEET_IDS, ...NASA_LAGRANGE_SPACECRAFT_IDS] as NasaSpacecraftId[]).map((craftId) => {
             const craft = NASA_SPACECRAFT_ASSETS[craftId];
             const isSelCraft = selectedNasaSpacecraftId === craftId;
+            const labelStyle = getSceneLabelStyle('nasa', { selected: isSelCraft, isPhone: isPhoneLabels });
             return (
               <button
                 key={craftId}
@@ -16634,17 +17023,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 }}
                 title={`${craft.name} (${craft.orbitDescription}) — Click to open info card`}
                 style={{ opacity: 0, left: 0, top: 0, pointerEvents: 'none' }}
-                className={`absolute orrery-label-fade flex items-center gap-1.5 min-h-[32px] min-w-[32px] px-2.5 py-1 rounded-md text-[11px] font-mono-tabular whitespace-nowrap cursor-pointer touch-manipulation ${
-                  isSelCraft
-                    ? 'bg-[#0b1930]/96 border border-sky-300 text-sky-100'
-                    : 'bg-[#070b14]/92 border border-sky-400/50 text-slate-100 hover:border-sky-300'
-                }`}
+                className={labelStyle.className}
               >
                 <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  className={labelStyle.dotClassName}
                   style={{ backgroundColor: craft.colorHex }}
                 />
-                <span className="font-semibold">{craft.shortLabel}</span>
+                <span className={labelStyle.nameClassName}>{craft.shortLabel}</span>
               </button>
             );
           })}
@@ -18059,7 +18444,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         (() => {
           const activePhoneBannerIds: PhoneBannerId[] = [];
           const hasPhasingBanner =
-            orbitPhaseHud.draggingBodyId !== null || orbitPhaseHud.shiftedBodies.length > 0;
+            phasingRevealed ||
+            orbitPhaseHud.draggingBodyId !== null ||
+            orbitPhaseHud.shiftedBodies.length > 0;
           const hasAlbedoBanner =
             surfaceMaterialSource === 'albedo-map' ||
             Object.keys(bodyMaterialOverrides).length > 0;
@@ -18097,10 +18484,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (hasGravityAssistBanner) activePhoneBannerIds.push('gravityAssist');
           if (hasGalaxyPosBanner) activePhoneBannerIds.push('galaxyPosition');
 
-          if (activePhoneBannerIds.length === 0) return null;
+          const shownBannerIds = filterOpeningScreenBannerIds(activePhoneBannerIds, {
+            isPhone: isPhoneBannerMode,
+            isUprightPhone,
+            hasSelection: Boolean(focusedBodyId || focusedMoonId || selectedNasaSpacecraftId),
+            isPlanetView: system.planets.some((p) => p.id === focusedBodyId),
+            phasingRevealed,
+          });
+          if (shownBannerIds.length === 0) return null;
 
           const phoneBannerStack = resolvePhoneBannerStack({
-            activeIds: activePhoneBannerIds,
+            activeIds: shownBannerIds,
             expandedId: expandedPhoneBannerId,
             phoneCardOpen,
           });
@@ -18123,6 +18517,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               <span className="font-display font-semibold text-cyan-200 whitespace-nowrap">
                 Orbital Phasing
               </span>
+              {phasingRevealed && !orbitPhaseHud.draggingBodyId && orbitPhaseHud.shiftedBodies.length === 0 && (
+                <span className="text-slate-300">Drag a planet's orbit line to shift it</span>
+              )}
               {orbitPhaseHud.draggingBodyId ? (
                 <div className="flex items-center gap-2 font-mono-tabular">
                   <span className="font-semibold text-white whitespace-nowrap">
@@ -19450,7 +19847,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       aria-label="Active layer banners"
                       data-testid="phone-banner-pill-row"
                       data-label-keepout="true"
-                      className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto orrery-nav-scroll-hidden py-0.5 pr-4"
+                      className={`pointer-events-auto flex items-center gap-1.5 overflow-x-auto orrery-nav-scroll-hidden py-0.5 pr-4 ${
+                        isUprightPhone ? 'phone-banner-pill-fade' : ''
+                      }`}
                     >
                       {phoneBannerStack.pillIds.map((id) => {
                         const desc = PHONE_BANNER_DESCRIPTORS[id];
@@ -19496,13 +19895,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                         );
                       })}
                     </div>
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-0 bottom-0 right-0 w-6"
-                      style={{
-                        background: 'linear-gradient(to left, rgba(5, 7, 13, 0.92), transparent)',
-                      }}
-                    />
+                    {isUprightPhone ? null : (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-0 bottom-0 right-0 w-6"
+                        style={{
+                          background: 'linear-gradient(to left, rgba(5, 7, 13, 0.92), transparent)',
+                        }}
+                      />
+                    )}
                   </div>
 
                   {/* At most one expanded banner, capped at 40% of viewport height and scrollable inside */}

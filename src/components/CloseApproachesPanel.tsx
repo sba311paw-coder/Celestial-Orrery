@@ -31,6 +31,7 @@ import {
 } from '../data/customSmallBodies';
 import { SbdbParseOutcome } from '../data/liveAstronomy';
 import { apiUrl } from '../utils/apiUrl';
+import { usePhoneSheet } from './SheetFold';
 
 interface CloseApproachesPanelProps {
   isOpen: boolean;
@@ -87,6 +88,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
   onGoToApproachDate,
   onClose,
 }) => {
+  const sheet = usePhoneSheet({ id: 'closeApproaches', open: isOpen, onClose });
   const [dataset, setDataset] = useState<CloseApproachesDataset | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [loadFailed, setLoadFailed] = useState<boolean>(false);
@@ -233,6 +235,8 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
 
   return (
     <aside
+      {...sheet.rootProps}
+      style={sheet.style}
       role="dialog"
       aria-label="Earth Close Approaches (NASA/JPL CNEOS)"
       className="fixed top-[var(--hud-top,128px)] right-[max(0.75rem,env(safe-area-inset-right,0px))] sm:right-[max(1.5rem,env(safe-area-inset-right,0px))] z-30 w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] sm:w-[420px] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-700/90 bg-[#080d1a]/97 text-slate-100 shadow-2xl overflow-hidden hud-panel-glow"
@@ -261,6 +265,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
             )}
           </p>
         </div>
+        {sheet.foldButton}
         <button
           type="button"
           onClick={onClose}
@@ -518,6 +523,7 @@ export const CloseApproachesPanel: React.FC<CloseApproachesPanelProps> = ({
           3D rock sizes are enlarged for visibility and shrink smoothly near Earth.
         </div>
       </div>
+      {sheet.foldedBar}
     </aside>
   );
 };

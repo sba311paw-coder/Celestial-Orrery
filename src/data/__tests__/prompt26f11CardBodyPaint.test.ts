@@ -181,21 +181,13 @@ describe('prompt 26f11: phone card body paint, sideways panel height, and fitdeb
     assertNoWebkitPaintTriggers(craftHtml, 'NasaSpacecraftInspectorCard (inSheet)');
   });
 
-  it('(c) sideways phones collapse the dock to its Show Controls tab while a card is open and keep body >= 200 px at 812x375', () => {
+  // Prompt 36 replaced the collapsed "Show Controls" tab: the normal bottom row now stays.
+  it('(c) sideways phones keep the 44 px bottom row while a card is open and keep body >= 200 px at 812x375', () => {
     const appSrc = readSrc('src/App.tsx');
     expect(appSrc).toContain('const isSidewaysCardOpen = isPhone && isPhoneLandscape && hasPhoneSheetShown;');
-    expect(appSrc).toContain('prevDockCollapsedBeforeSidewaysRef.current = dockCollapsed;');
-    expect(appSrc).toContain('setDockCollapsed(saved);');
-    expect(appSrc).toContain('if (prevDockCollapsedBeforeSidewaysRef.current !== null) return;');
+    expect(readSrc('src/components/BottomControlDock.tsx')).toContain('const dockCollapsed = isPhone ? false : dockCollapsedProp;');
 
-    const dockSrc = readSrc('src/components/BottomControlDock.tsx');
-    expect(dockSrc).toContain('const dockCollapsed = isPhone ? false : dockCollapsedProp;');
-    expect(dockSrc).toContain('const sidewaysCardActive = isPhone && isPhoneLandscape && phoneCardOpen;');
-    expect(dockSrc).toContain('const effectiveDockCollapsed = sidewaysCardActive ? dockCollapsedProp : dockCollapsed;');
-    expect(dockSrc).toContain('sidewaysCardActive && effectiveDockCollapsed');
-    expect(dockSrc).toContain('sidewaysCardActive && !effectiveDockCollapsed');
-
-    // Side panel heights with 44 px top bar and 44 px collapsed Show Controls tab
+    // Side panel heights with 44 px top bar and 44 px bottom row
     const topPx = PHONE_TWO_ROW_TOP_HEIGHT_PX;
     const bottomTabPx = PHONE_TWO_ROW_LANDSCAPE_BOTTOM_HEIGHT_PX;
     const panel812x375 = 375 - topPx - bottomTabPx;
@@ -215,7 +207,7 @@ describe('prompt 26f11: phone card body paint, sideways panel height, and fitdeb
   it('(d) sideways cards open expanded (full) on tap, Search, chip, and upright->sideways rotation', () => {
     const appSrc = readSrc('src/App.tsx');
     expect(appSrc).toContain('const rotatedToSideways = isPhoneLandscape && !prevIsPhoneLandscapeRef.current;');
-    expect(appSrc).toContain('if (rotatedToSideways && hasPhoneSheetShown) {');
+    expect(appSrc).toContain("if (rotatedToSideways && hasPhoneSheetShown && !otherPhoneSheetOpen('card')) {");
     expect(appSrc).toContain("setHudSheetSnap('full');");
     expect(appSrc).toContain("isPhoneLandscape || prev === 'collapsed'");
     expect(appSrc).toContain("setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half')");

@@ -42,6 +42,7 @@ import {
 import { OFFLINE_NOTICE_MESSAGE } from '../hooks/useOnlineStatus';
 import { apiUrl } from '../utils/apiUrl';
 import { formatAsteroidShapeLine, matchNasaAsteroidShape } from '../data/nasa3dResources';
+import { usePhoneSheet } from './SheetFold';
 
 const JPL_QUICK_EXAMPLES = ['Apophis', 'Bennu', '1P/Halley', 'C/2023 A3'] as const;
 
@@ -80,6 +81,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
   onDraftPreviewChange,
   onClose,
 }) => {
+  const sheet = usePhoneSheet({ id: 'customBodies', open: isOpen, onClose });
   const systemBodies = useMemo(
     () => bodies.filter((b) => b.systemId === system.id),
     [bodies, system.id]
@@ -340,6 +342,8 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
 
   return (
     <aside
+      {...sheet.rootProps}
+      style={sheet.style}
       role="dialog"
       aria-label="Custom Keplerian Asteroid and Comet Simulator"
       className="pointer-events-auto fixed top-[var(--hud-top,128px)] left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-40 w-[min(394px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
@@ -363,6 +367,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
             </span>
           </div>
         </div>
+        {sheet.foldButton}
         <button
           type="button"
           onClick={onClose}
@@ -1307,6 +1312,7 @@ export const CustomBodiesPanel: React.FC<CustomBodiesPanelProps> = ({
           </div>
         )}
       </div>
+      {sheet.foldedBar}
     </aside>
   );
 };

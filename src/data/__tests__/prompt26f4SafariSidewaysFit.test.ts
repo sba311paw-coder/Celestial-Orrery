@@ -287,7 +287,7 @@ describe('Prompt 26f4 — Safari sideways opening view fits visible viewport wit
 
     // Reads visible viewport size via getVisibleViewportSize for opening fit and offset
     expect(viewportSrc).toContain('getVisibleViewportSize({');
-    expect(viewportSrc).toContain('DEFAULT_PHONE_OPENING_BOTTOM_MARGIN_FRACTION');
+    expect(viewportSrc).toContain('PHONE_OPENING_MARGIN_FRACTION');
     expect(viewportSrc).toContain('computeOpeningBandFromRects({');
     expect(viewportSrc).toContain('computeOpeningViewOffsetY(fitH, topInsetPx, bottomInsetPx)');
 

@@ -21,6 +21,7 @@ import {
 } from '../data/scaleComparison';
 import { STAR_SYSTEMS } from '../data/systems';
 import { formatGravityG } from '../data/telemetryFormatters';
+import { usePhoneSheet, SheetCloseButton } from './SheetFold';
 
 interface ScaleComparisonOverlayProps {
   isOpen: boolean;
@@ -69,6 +70,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
   onInspectBody,
   onClose,
 }) => {
+  const sheet = usePhoneSheet({ id: 'scaleComparison', open: isOpen, onClose });
   const catalog = useMemo(() => buildScaleComparisonBodies(STAR_SYSTEMS), []);
   const catalogByKey = useMemo(() => {
     const map = new Map<string, ScaleComparisonBody>();
@@ -923,6 +925,8 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
 
   return (
     <section
+      {...sheet.rootProps}
+      style={sheet.style}
       aria-label="Planetary Scale Comparison Overlay"
       className="pointer-events-auto fixed top-[var(--hud-top,94px)] left-1/2 -translate-x-1/2 z-30 w-[min(780px,calc(100vw-1.25rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,94px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-cyan-400/40 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden"
     >
@@ -1004,17 +1008,20 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand scale comparison' : 'Collapse scale comparison'}
-            title={collapsed ? 'Expand overlay' : 'Collapse overlay'}
-            className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
-          >
-            {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-          </button>
+          {sheet.foldButton}
+          {!sheet.isPhone && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? 'Expand scale comparison' : 'Collapse scale comparison'}
+              title={collapsed ? 'Expand overlay' : 'Collapse overlay'}
+              className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
+            >
+              {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+          )}
 
-          <button
+          <SheetCloseButton
             type="button"
             onClick={onClose}
             aria-label="Close scale comparison overlay"
@@ -1022,7 +1029,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
             className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </SheetCloseButton>
         </div>
       </div>
 
@@ -1258,6 +1265,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
           </div>
         </div>
       )}
+      {sheet.foldedBar}
     </section>
   );
 };

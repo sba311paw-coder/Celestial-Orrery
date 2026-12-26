@@ -279,6 +279,7 @@ export const ExtraDimensionsModal: React.FC<ExtraDimensionsModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="extraDimensions"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close Extra Dimensions and String Theory dossier"

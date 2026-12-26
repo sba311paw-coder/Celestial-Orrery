@@ -92,7 +92,7 @@ describe('prompt 26f20: corner More below button, inside chips, label keep-outs,
 
   it('(c) treats top bar, 26f17 pill row, expanded banner, and open card as occupied label keep-out areas', () => {
     const viewportSrc = readSrc('src/components/OrreryViewport.tsx');
-    const keepOutStart = viewportSrc.indexOf('const syncUiKeepOutRects');
+    const keepOutStart = viewportSrc.indexOf('const KEEPOUT_SELECTOR');
     const keepOutBlock = viewportSrc.slice(keepOutStart, keepOutStart + 900);
     expect(keepOutBlock).toContain('[data-label-keepout]');
     expect(keepOutBlock).toContain('[data-testid="hud-bottom-sheet"]');

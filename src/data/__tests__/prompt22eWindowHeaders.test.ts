@@ -50,6 +50,7 @@ describe('Prompt 22e: Compact phone modal headers, folded descriptions, sideways
   it('puts title and close button on one non-wrapping row and starts description folded in phone mode', () => {
     const phoneHtml = renderToStaticMarkup(
       React.createElement(ModalFrame, {
+        sheetId: 'glossary',
         isOpen: true,
         onClose: () => {},
         compactViewport: true,
@@ -92,6 +93,7 @@ describe('Prompt 22e: Compact phone modal headers, folded descriptions, sideways
     // From 640 px up (>= 500 px tall), description and headerActions stay in header like after 22d
     const tabletHtml = renderToStaticMarkup(
       React.createElement(ModalFrame, {
+        sheetId: 'glossary',
         isOpen: true,
         onClose: () => {},
         compactViewport: false,

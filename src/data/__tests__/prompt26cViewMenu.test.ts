@@ -95,7 +95,8 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
 
     // Section headings
     expect(viewPanelSrc).toContain('Camera options');
-    expect(viewPanelSrc).toContain('VR &amp; AR');
+    // iPhone app has no AR, so the heading is "VR" there (prompt 45).
+    expect(viewPanelSrc).toContain("{isAppPhone() ? 'VR' : 'VR & AR'}");
 
     // Exact item labels
     const requiredLabels = [
@@ -161,7 +162,7 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
     // Shared panel capabilities
     expect(panelSrc).toContain('max-h-[70dvh]');
     expect(panelSrc).toContain('max-h-[60dvh]');
-    expect(panelSrc).toContain('env(safe-area-inset-bottom, 0px)');
+    expect(panelSrc).toContain('bottom: FOLDED_SHEET_BOTTOM'); // the bottom row's height, safe area included
     expect(panelSrc).toContain('hud-sheet-enter');
     expect(panelSrc).toContain('isTrueTapOutside');
     expect(panelSrc).toContain("e.key === 'Escape'");

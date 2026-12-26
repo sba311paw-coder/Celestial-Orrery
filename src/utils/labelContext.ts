@@ -22,6 +22,8 @@ export interface SolarSystemLabelContextInput {
   heliosphereRadiusScene: number;
   /** Optional multiplier applied to heliosphere radius (default 1.0) */
   heliosphereCutoffFactor?: number;
+  /** Labels stay on at least this far out (the phone opening view stands past the heliopause) */
+  minCutoffDistanceScene?: number;
 }
 
 /** Default viewing envelope multiplier around the heliopause radius (scene units). */
@@ -46,8 +48,10 @@ export function isSolarSystemLabelContextActive(
     Number.isFinite(input.heliosphereRadiusScene) && input.heliosphereRadiusScene > 0
       ? input.heliosphereRadiusScene
       : DEFAULT_HELIOSPHERE_LABEL_CUTOFF_SCENE;
-  const maxAllowedDist =
-    helioRadius * (input.heliosphereCutoffFactor ?? DEFAULT_HELIOSPHERE_CUTOFF_FACTOR);
+  const maxAllowedDist = Math.max(
+    helioRadius * (input.heliosphereCutoffFactor ?? DEFAULT_HELIOSPHERE_CUTOFF_FACTOR),
+    input.minCutoffDistanceScene ?? 0
+  );
 
   if (
     !Number.isFinite(input.cameraDistanceFromSun) ||

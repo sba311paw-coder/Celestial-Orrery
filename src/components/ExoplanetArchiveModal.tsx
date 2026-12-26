@@ -165,6 +165,7 @@ export const ExoplanetArchiveModal: React.FC<ExoplanetArchiveModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="exoplanetArchive"
       isOpen={isOpen}
       onClose={onClose}
       ariaLabel="NASA Exoplanet Archive Live Import"

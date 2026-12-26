@@ -81,6 +81,7 @@ export const ChemicalCompositionModal: React.FC<ChemicalCompositionModalProps> =
 
   return (
     <ModalFrame
+      sheetId="chemicalComposition"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close chemical composition chart"

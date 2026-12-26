@@ -69,6 +69,7 @@ export const GlossaryModal: React.FC<GlossaryModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="glossary"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close glossary"

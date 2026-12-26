@@ -44,6 +44,8 @@ import {
   NasaSupernovaRemnantAsset,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+import { isAppPhone } from '../native/appPhone';
+import { LazyGlbSlot, modelScreenState, viewportHeight } from './lazyGlbSlot';
 import { capTextureForDevice, isLowMemoryOrMobileDevice } from './realSkySphere';
 import { createSelectionBracketMarker } from './selectionBracketMarker';
 
@@ -226,6 +228,7 @@ const _tmpColor2 = new THREE.Color();
 const _tmpVec = new THREE.Vector3();
 const _camWorldPos = new THREE.Vector3();
 const _mwCenterWorldPos = new THREE.Vector3();
+const _snWorld = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
 
 function createSoftStarCloudShaderMaterial(basePointScale: number): THREE.ShaderMaterial {
@@ -1002,7 +1005,10 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
     pivot: THREE.Group;
     model: THREE.Group | null;
     spinPhase: number;
+    /** iPhone app: loads this remnant only when its landmark is selected. */
+    slot: LazyGlbSlot | null;
   }> = [];
+  const lazySupernovaModels = isAppPhone();
   let supernovaLoadRequested = false;
   let galacticLayerDisposed = false;
 
@@ -1061,13 +1067,38 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       snPivot.position.copy(pos);
       snPivot.visible = false;
       mwDiskGroup.add(snPivot);
-      mwSupernovaShells.push({
+      const shell: (typeof mwSupernovaShells)[number] = {
         landmarkId: lm.id,
         asset: snAsset,
         pivot: snPivot,
         model: null,
         spinPhase: mwSupernovaShells.length * 1.9,
-      });
+        slot: null,
+      };
+      if (lazySupernovaModels) {
+        shell.slot = new LazyGlbSlot(
+          buildNasaAssetProxyUrl(snAsset.repoPath),
+          {
+            targetRadius: snAsset.sceneRadius,
+            emissiveLift: snAsset.emissiveBoost,
+            emissiveTintHex: lm.colorHex ?? '#a78bfa',
+            volumetricRemnant: true,
+          },
+          {
+            attach: (model) => {
+              shell.model = model;
+              mwSupernovaLoadedIds.add(shell.landmarkId);
+              snPivot.add(model);
+            },
+            detach: (model) => {
+              snPivot.remove(model);
+              shell.model = null;
+              mwSupernovaLoadedIds.delete(shell.landmarkId);
+            },
+          }
+        );
+      }
+      mwSupernovaShells.push(shell);
     }
 
     const lmPickRadius =
@@ -1090,7 +1121,7 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
 
   const mwSupernovaLoadedIds = new Set<string>();
   function ensureSupernovaModelsLoaded() {
-    if (supernovaLoadRequested || galacticLayerDisposed) return;
+    if (supernovaLoadRequested || galacticLayerDisposed || lazySupernovaModels) return;
     supernovaLoadRequested = true;
     for (let i = 0; i < mwSupernovaShells.length; i++) {
       const entry = mwSupernovaShells[i];
@@ -3128,6 +3159,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
 
       // Update Milky Way Scale Sub-Scene
       milkyWayGroup.visible = mwAlpha > 0.01;
+      if (!milkyWayGroup.visible && lazySupernovaModels) {
+        for (let i = 0; i < mwSupernovaShells.length; i++) mwSupernovaShells[i].slot?.sync(false, false);
+      }
       if (milkyWayGroup.visible) {
         // Galactic rotation (clockwise as viewed from North Galactic Pole)
         if (rotateGalaxies) {
@@ -3235,6 +3269,17 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
         // Lazy-load & gently animate NASA volumetric 3D supernova remnants in the Milky Way
         if (mwAlpha > 0.15) {
           ensureSupernovaModelsLoaded();
+        }
+        if (lazySupernovaModels) {
+          // iPhone app: a remnant's model loads when the user selects it and is disposed when it is
+          // neither selected nor on screen. Nothing loads in the background.
+          for (let i = 0; i < mwSupernovaShells.length; i++) {
+            const shell = mwSupernovaShells[i];
+            if (!shell.slot) continue;
+            shell.pivot.getWorldPosition(_snWorld);
+            const view = modelScreenState(_snWorld, shell.asset.sceneRadius, camera, viewportHeight());
+            shell.slot.sync(selectedLandmarkId === shell.landmarkId && mwAlpha > 0.15, view.onScreen && mwAlpha > 0.04);
+          }
         }
         for (let i = 0; i < mwSupernovaShells.length; i++) {
           const sn = mwSupernovaShells[i];
@@ -3932,7 +3977,9 @@ export function buildGalacticLayer(): BuiltGalacticLayer {
       // Detach cached-geometry NASA GLB clones first so shared template geometries stay valid across remounts
       for (let i = 0; i < mwSupernovaShells.length; i++) {
         const sn = mwSupernovaShells[i];
-        if (sn.model) {
+        if (sn.slot) {
+          sn.slot.dispose();
+        } else if (sn.model) {
           sn.pivot.remove(sn.model);
           disposeClonedModelTree(sn.model, false);
           sn.model = null;

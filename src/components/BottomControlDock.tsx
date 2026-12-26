@@ -22,6 +22,7 @@ import {
 import { FastTravelTransitState } from '../data/fastTravel';
 import { DockMenuBar } from './DockMenuBar';
 import { DockMenuPanel } from './DockMenuPanel';
+import { DockSheetFoldButton, usePhoneSheet } from './SheetFold';
 import {
   CAMERA_EASING_PRESETS,
   computeCriticalSpringDamping,
@@ -103,6 +104,7 @@ import {
   type SpacecraftSpeedOverride,
 } from '../three/spacecraftPicking';
 import { formatSpeedForReadout } from '../data/timeMenu';
+import { isNativeApp } from '../native/viewEvent';
 
 interface BottomControlDockProps {
   system: StarSystemData;
@@ -239,8 +241,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   dockTabMeasureRef,
 }) => {
   const dockCollapsed = isPhone ? false : dockCollapsedProp;
-  const sidewaysCardActive = isPhone && isPhoneLandscape && phoneCardOpen;
-  const effectiveDockCollapsed = sidewaysCardActive ? dockCollapsedProp : dockCollapsed;
+  // A sideways card no longer collapses the phone dock: the normal bottom row stays.
+  const effectiveDockCollapsed = dockCollapsed;
   const [goToMenuOpen, setGoToMenuOpen] = useState(false);
   const [dockBarMenuOpen, setDockBarMenuOpen] = useState(false);
   const timeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -263,6 +265,11 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const [lightingFineTuneOpen, setLightingFineTuneOpen] = useState(false);
   const lightingFineTunePopoverRef = useRef<HTMLDivElement | null>(null);
   const lightingFineTuneBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lightingSheet = usePhoneSheet({
+    id: 'lightingFineTune',
+    open: lightingFineTuneOpen,
+    onClose: () => setLightingFineTuneOpen(false),
+  });
 
   const [cameraSpringOpen, setCameraSpringOpen] = useState(false);
   const cameraSpringPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -555,15 +562,18 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         setLightingFineTuneOpen(false);
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    // Phones fold it on a sky tap instead (phoneSheetStack)
+    if (!isPhone) {
+      document.addEventListener('mousedown', onPointerDown);
+      document.addEventListener('touchstart', onPointerDown, { passive: true });
+    }
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('touchstart', onPointerDown);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [lightingFineTuneOpen]);
+  }, [isPhone, lightingFineTuneOpen]);
 
   const {
     fadeOrbit,
@@ -748,15 +758,17 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const phoneCapsuleSpeedLabel = useMemo(
     () =>
       formatSpeedForReadout(
-        isTimeScaleTransitioning
-          ? (effectiveTimeScale ?? timeScaleDaysPerSec)
-          : timeScaleDaysPerSec,
+        isPhone && isPlaying && eclipseDilatedSpeed !== null
+          ? eclipseDilatedSpeed
+          : isTimeScaleTransitioning
+            ? (effectiveTimeScale ?? timeScaleDaysPerSec)
+            : timeScaleDaysPerSec,
         isPlaying
       )
         .replace(/^Paused\b/, '')
         .replace(/^·\s*/, '')
         .trim() || formatSpeedForReadout(timeScaleDaysPerSec, true),
-    [effectiveTimeScale, isPlaying, isTimeScaleTransitioning, timeScaleDaysPerSec]
+    [eclipseDilatedSpeed, effectiveTimeScale, isPhone, isPlaying, isTimeScaleTransitioning, timeScaleDaysPerSec]
   );
 
   useEffect(() => {
@@ -850,6 +862,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     >
       {/* Camera Spring Physics Panel (sheet < 640px, popover above View button >= 640px) */}
       <DockMenuPanel
+        sheetId="cameraSpring"
         open={cameraSpringOpen && !dockCollapsed}
         role="dialog"
         ariaLabel="Camera spring physics controls"
@@ -859,7 +872,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         borderClassName="border-emerald-400/45"
         popoverWidthPx={372}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
@@ -886,6 +899,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Reset</span>
             </button>
+            <DockSheetFoldButton />
             <button
               type="button"
               onClick={() => closeViewSubPanel(setCameraSpringOpen)}
@@ -1121,10 +1135,13 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       </DockMenuPanel>
 
       {/* Lighting Fine-Tune Popover (unclipped above the dock) */}
+      {lightingSheet.foldedBar}
       {lightingFineTuneOpen && !dockCollapsed && (
         <div className="relative z-[92] flex justify-center sm:justify-start mb-2 px-0.5">
           <div
             ref={lightingFineTunePopoverRef}
+            {...lightingSheet.rootProps}
+            style={lightingSheet.style}
             role="dialog"
             aria-label="Scene lighting fine-tuning controls"
             className="pointer-events-auto w-[min(368px,calc(100vw-1.5rem))] rounded-xl border border-amber-400/45 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
@@ -1158,6 +1175,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>Reset</span>
                 </button>
+                {lightingSheet.foldButton}
                 <button
                   type="button"
                   onClick={() => setLightingFineTuneOpen(false)}
@@ -1301,6 +1319,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
       {/* Planetary Orbital Path Color Picker Panel (sheet on phones, popover above Layers button elsewhere) */}
       <DockMenuPanel
+        sheetId="orbitColors"
         open={orbitColorsOpen && !dockCollapsed}
         role="dialog"
         ariaLabel="Planetary orbital path color customization"
@@ -1311,7 +1330,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         popoverMaxHeightClassName="max-h-[75dvh]"
       >
             {/* Header */}
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
+            <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <Palette className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
@@ -1323,6 +1342,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   </p>
                 </div>
               </div>
+              <DockSheetFoldButton />
               <button
                 type="button"
                 onClick={() => closeLayersSubPanel(setOrbitColorsOpen, true)}
@@ -1696,6 +1716,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
       {/* Orbit Speed Presets Panel (sheet on phones, popover above Time button elsewhere) */}
       <DockMenuPanel
+        sheetId="speedPresets"
         open={speedPresetsOpen && !dockCollapsed}
         role="dialog"
         ariaLabel="Orbit speed presets"
@@ -1705,7 +1726,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         borderClassName="border-cyan-400/50"
         popoverWidthPx={420}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 bg-[#070b14] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Gauge className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
@@ -1730,6 +1751,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             >
               {direction < 0 ? 'Backward' : 'Forward'}
             </button>
+            <DockSheetFoldButton />
             <button
               type="button"
               onClick={() => closeTimeSubPanel(setSpeedPresetsOpen)}
@@ -1833,6 +1855,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
       {/* Hoisted AR Spatial & VR Celestial Office Panels (sheet < 640px, popover above View button >= 640px) */}
       <DockMenuPanel
+        sheetId="arHub"
         open={arHubOpen && !dockCollapsed}
         role="dialog"
         ariaLabel="Augmented Reality Spatial Platforms and Tabletop Settings"
@@ -1842,7 +1865,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         borderClassName="border-slate-800"
         popoverWidthPx={396}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
           <div className="min-w-0">
             <h3 className="font-display text-xs font-semibold text-white">
               Spatial AR Passthrough
@@ -1861,6 +1884,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   ? 'WebXR Ready'
                   : 'Standby'}
             </span>
+            <DockSheetFoldButton />
             <button
               type="button"
               onClick={() => closeViewSubPanel(setArHubOpen)}
@@ -1878,41 +1902,45 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 Spatial Platform Support
               </div>
               <div className="divide-y divide-slate-800/70 text-caption-2">
-                <div className="flex items-center justify-between gap-2 py-1.5">
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-100">Google Android XR</div>
-                    <div className="text-caption-2 text-slate-400">
-                      WebXR Passthrough · Hit-Test Anchors · Hand Tracking
+                {!isNativeApp() && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 py-1.5">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-100">Google Android XR</div>
+                        <div className="text-caption-2 text-slate-400">
+                          WebXR Passthrough · Hit-Test Anchors · Hand Tracking
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono-tabular text-caption-2 shrink-0 ${
+                          webXrStatus.platform === 'google-xr'
+                            ? 'text-emerald-300'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {webXrStatus.platform === 'google-xr' ? 'Detected' : 'Ready'}
+                      </span>
                     </div>
-                  </div>
-                  <span
-                    className={`font-mono-tabular text-caption-2 shrink-0 ${
-                      webXrStatus.platform === 'google-xr'
-                        ? 'text-emerald-300'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {webXrStatus.platform === 'google-xr' ? 'Detected' : 'Ready'}
-                  </span>
-                </div>
 
-                <div className="flex items-center justify-between gap-2 py-1.5">
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-100">Meta Quest</div>
-                    <div className="text-caption-2 text-slate-400">
-                      Full-Color Passthrough · Plane Detection · Controllers
+                    <div className="flex items-center justify-between gap-2 py-1.5">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-100">Meta Quest</div>
+                        <div className="text-caption-2 text-slate-400">
+                          Full-Color Passthrough · Plane Detection · Controllers
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono-tabular text-caption-2 shrink-0 ${
+                          webXrStatus.platform === 'meta-quest'
+                            ? 'text-emerald-300'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {webXrStatus.platform === 'meta-quest' ? 'Detected' : 'Ready'}
+                      </span>
                     </div>
-                  </div>
-                  <span
-                    className={`font-mono-tabular text-caption-2 shrink-0 ${
-                      webXrStatus.platform === 'meta-quest'
-                        ? 'text-emerald-300'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {webXrStatus.platform === 'meta-quest' ? 'Detected' : 'Ready'}
-                  </span>
-                </div>
+                  </>
+                )}
 
                 <div className="flex items-center justify-between gap-2 py-1.5">
                   <div className="min-w-0">
@@ -2087,6 +2115,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
       </DockMenuPanel>
 
       <DockMenuPanel
+        sheetId="vrEnv"
         open={vrEnvOpen && !dockCollapsed}
         role="dialog"
         ariaLabel="VR Celestial Office background environments"
@@ -2096,7 +2125,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         borderClassName="border-slate-800"
         popoverWidthPx={388}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90 shrink-0">
           <div className="min-w-0">
             <h3 className="font-display text-xs font-semibold text-white">
               VR Celestial Office
@@ -2119,6 +2148,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             >
               {vrEnvironmentDesktopPreview ? '3D Preview: On' : 'VR Headset Only'}
             </button>
+            <DockSheetFoldButton />
             <button
               type="button"
               onClick={() => closeViewSubPanel(setVrEnvOpen)}
@@ -2284,20 +2314,14 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
         data-dock-state={effectiveDockCollapsed ? 'collapsed' : 'expanded'}
         className={`${isPhone || effectiveDockCollapsed ? 'pb-0' : 'pb-1.5 sm:pb-2'} hud-dock-spring`}
       >
-      {/* Collapse / Expand Tab (iPad, desktop, or sideways phone while a card is open) */}
-      {((!isPhone && (!isPhoneLandscape || effectiveDockCollapsed)) ||
-        (sidewaysCardActive && effectiveDockCollapsed)) && (
+      {/* Collapse / Expand Tab (iPad and desktop) */}
+      {!isPhone && (!isPhoneLandscape || effectiveDockCollapsed) && (
       <div
         ref={(node) => {
           dockTabRowRef.current = node;
           if (dockTabMeasureRef) dockTabMeasureRef.current = node;
         }}
         className={`flex ${isPhoneLandscape ? 'justify-end' : 'justify-center'}`}
-        style={
-          sidewaysCardActive && effectiveDockCollapsed
-            ? { marginRight: 'calc(min(360px, 46vw) + 18px)' }
-            : undefined
-        }
       >
         <button
           type="button"
@@ -2577,8 +2601,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             )}
           </div>
         )}
-        {((!isPhone && isPhoneLandscape && !dockCollapsed) ||
-          (sidewaysCardActive && !effectiveDockCollapsed)) && (
+        {!isPhone && isPhoneLandscape && !dockCollapsed && (
           <button
             type="button"
             data-testid="dock-landscape-toggle-tab"

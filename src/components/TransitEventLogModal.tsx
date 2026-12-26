@@ -17,6 +17,7 @@ import {
   TransitLogEntry,
 } from '../data/transitEventLog';
 import { triggerTransitEventLogPdfDownload } from '../data/orbitalPdfExport';
+import { canShareFilesInApp, shareFileInApp } from '../native/viewEvent';
 
 interface TransitEventLogModalProps {
   isOpen: boolean;
@@ -131,14 +132,18 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
   const handleExportCsv = () => {
     const csv = buildTransitEventLogCsv(filteredEntries, formatEpochDate);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `celestial-orrery-transit-log-${system.id}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const filename = `celestial-orrery-transit-log-${system.id}.csv`;
+    if (!shareFileInApp(blob, filename)) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+    if (canShareFilesInApp()) return;
     setExportConfirmed(true);
     window.setTimeout(() => setExportConfirmed(false), 1800);
   };
@@ -160,7 +165,7 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
         filterSummary: `Filter: ${activeTab.toUpperCase()} | Scope: ${bodyLabel}`,
       }
     );
-    if (ok) {
+    if (ok && !canShareFilesInApp()) {
       setPdfExportConfirmed(true);
       window.setTimeout(() => setPdfExportConfirmed(false), 1800);
     }
@@ -168,6 +173,7 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="transitLog"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close Transit Event Log"

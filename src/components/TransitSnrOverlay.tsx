@@ -380,6 +380,7 @@ export const TransitSnrOverlay: React.FC<TransitSnrOverlayProps> = ({
 
   return (
     <ModalFrame
+      sheetId="transitSnr"
       isOpen={isOpen}
       onClose={onClose}
       zIndexClass="z-[60]"

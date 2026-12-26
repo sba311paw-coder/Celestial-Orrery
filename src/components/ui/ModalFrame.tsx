@@ -1,6 +1,23 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { HUD_PHONE_MAX_WIDTH, isShortViewport } from '../../data/hudLayout';
+import { PHONE_SHEETS, type ModalSheetId } from '../../data/phoneSheets';
+import {
+  foldPhoneSheetsForSkyTap,
+  isSheetFolded,
+  setSheetFolded,
+  subscribePhoneSheets,
+} from '../../data/phoneSheetStack';
+import {
+  FOLDED_SHEET_BOTTOM,
+  FoldedSheetBar,
+  PhoneSheetParents,
+  SheetFoldButton,
+  usePhoneKeyboardStyle,
+  usePhoneSheetEntry,
+  usePhoneViewportState,
+} from '../SheetFold';
 
 // Shared module-level stacks for nested modals (scroll lock + topmost Escape dismissal)
 let scrollLockCount = 0;
@@ -69,6 +86,7 @@ function acquireModalScrollLock(): () => void {
 }
 
 export interface ModalFrameProps {
+  sheetId: ModalSheetId;
   isOpen?: boolean;
   onClose: () => void;
   title: React.ReactNode;
@@ -90,10 +108,13 @@ export interface ModalFrameProps {
   bodyRef?: React.Ref<HTMLDivElement>;
   footer?: React.ReactNode;
   compactViewport?: boolean;
+  /** Title and description wrap in full instead of being cut with "..." behind About */
+  wrapHeader?: boolean;
   children: React.ReactNode;
 }
 
 export const ModalFrame: React.FC<ModalFrameProps> = ({
+  sheetId,
   isOpen = true,
   onClose,
   title,
@@ -115,6 +136,7 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
   bodyRef,
   footer,
   compactViewport,
+  wrapHeader = false,
   children,
 }) => {
   const titleId = useId();
@@ -129,6 +151,27 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
 
   const resolvedDescription = description ?? subtitle;
 
+  // Phones: a modal is a sheet like any other. It stops above the bottom row and folds to it.
+  const { isPhone, sideways } = usePhoneViewportState();
+  const onPhone = isOpen && isPhone;
+  const readFolded = () => isSheetFolded(sheetId);
+  const folded = useSyncExternalStore(subscribePhoneSheets, readFolded, readFolded) && onPhone;
+  const parents = useContext(PhoneSheetParents);
+  usePhoneSheetEntry({
+    id: sheetId,
+    active: onPhone,
+    folded,
+    fold: () => setSheetFolded(sheetId, true),
+    close: () => onCloseRef.current(),
+  });
+  const keyboardStyle = usePhoneKeyboardStyle(onPhone, sideways);
+
+  // The page only stays scroll-locked while the sheet is open, not while it is folded
+  useEffect(() => {
+    if (!isOpen || folded) return;
+    return acquireModalScrollLock();
+  }, [isOpen, folded]);
+
   useEffect(() => {
     if (!isOpen) {
       setAboutOpen(false);
@@ -140,7 +183,6 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
 
     const modalToken = Symbol('ModalFrame');
     activeModalStack.push(modalToken);
-    const releaseLock = acquireModalScrollLock();
     const prevFocused =
       typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
 
@@ -164,7 +206,6 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
       window.removeEventListener('keydown', handleKeyDown, true);
       const idx = activeModalStack.lastIndexOf(modalToken);
       if (idx !== -1) activeModalStack.splice(idx, 1);
-      releaseLock();
       if (prevFocused && typeof prevFocused.focus === 'function' && prevFocused.isConnected) {
         prevFocused.focus({ preventScroll: true });
       }
@@ -180,21 +221,29 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
       : 'flex flex-col'
     : bodyClassName;
 
-  return (
+  const frame = (
     <div
       role="dialog"
-      aria-modal="true"
+      aria-modal={folded ? undefined : true}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabel ? undefined : titleId}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
+        if (e.target !== e.currentTarget) return;
+        if (onPhone) foldPhoneSheetsForSkyTap();
+        else onClose();
       }}
+      data-label-keepout={onPhone ? 'true' : undefined}
+      style={
+        onPhone
+          ? { bottom: FOLDED_SHEET_BOTTOM, ...keyboardStyle, ...(folded ? { display: 'none' } : {}) }
+          : undefined
+      }
       className={`fixed inset-0 ${zIndexClass} flex items-center justify-center ${backdropClassName} hud-modal-backdrop hud-modal-backdrop-enter`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        // The bottom row below already sits above the home indicator
+        style={onPhone ? { paddingBottom: 0 } : undefined}
         className={`relative w-full ${desktopWidthClass} ${desktopHeightClass} flex flex-col overflow-hidden hud-modal-panel ${panelClassName}`}
       >
         {/* Sticky Modal Header: single-row icon + truncated title + close button on phones/short screens */}
@@ -207,7 +256,7 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {icon && <div className="shrink-0">{icon}</div>}
             <div className="min-w-0 flex-1">
-              <div id={titleId} className="min-w-0 truncate">
+              <div id={titleId} className={`min-w-0 ${wrapHeader ? 'break-words' : 'truncate'}`}>
                 {title}
               </div>
               {!isCompact && resolvedDescription && (
@@ -218,12 +267,17 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {!isCompact && headerActions}
+            {onPhone && <SheetFoldButton folded={false} onToggle={() => setSheetFolded(sheetId, true)} />}
             <button
               ref={closeButtonRef}
               type="button"
               onClick={onClose}
               aria-label={closeLabel}
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border border-slate-700/90 bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+              className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg ${
+                onPhone
+                  ? 'text-slate-400 hover:bg-slate-800/70'
+                  : 'border border-slate-700/90 bg-slate-900/90 hover:bg-slate-800 text-slate-300'
+              } hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70`}
             >
               <X className="w-4 h-4 shrink-0" aria-hidden="true" />
               {!isCompact && closeText && <span className="text-xs font-medium">{closeText}</span>}
@@ -239,7 +293,12 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
           } ${compactBodyClass}`}
         >
           {/* Phone/short mode: folded description + sideways-scrolling actions row scroll away with content */}
-          {isCompact && resolvedDescription && (
+          {isCompact && resolvedDescription && wrapHeader && (
+            <div className="shrink-0 border-b border-slate-800/80 bg-[#070b14] px-3.5 py-2 text-xs text-slate-400 break-words">
+              {resolvedDescription}
+            </div>
+          )}
+          {isCompact && resolvedDescription && !wrapHeader && (
             <div
               data-modal-description-folded={!aboutOpen ? 'true' : 'false'}
               className="shrink-0 border-b border-slate-800/80 bg-[#070b14] px-3.5 py-2"
@@ -290,5 +349,22 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
       </div>
     </div>
   );
+
+  const sheet = (
+    <PhoneSheetParents.Provider value={[...parents, sheetId]}>
+      {frame}
+      {folded && (
+        <FoldedSheetBar
+          id={sheetId}
+          title={PHONE_SHEETS.find((s) => s.id === sheetId)!.label}
+          onOpen={() => setSheetFolded(sheetId, false)}
+          onClose={onClose}
+        />
+      )}
+    </PhoneSheetParents.Provider>
+  );
+
+  // Portalled on phones so a modal opened from a sheet is not trapped inside that sheet's box
+  return onPhone && typeof document !== 'undefined' ? createPortal(sheet, document.body) : sheet;
 };
 

@@ -283,7 +283,7 @@ describe('prompt26f6 planet tap priority, craft card, and sideways opening ring 
 
   it('(d) keeps Play/Pause and speed reachable from the craft card when dock is collapsed on phones', () => {
     const appSrc = readSrc('src/App.tsx');
-    expect(appSrc).toContain('speedLabel={formatTimeScale(timeScaleDaysPerSec)}');
+    expect(appSrc).toContain('speedLabel={formatTimeScale(phoneEclipseSpeed ?? timeScaleDaysPerSec)}');
     expect(appSrc).toContain('onTogglePlay={() => setIsPlaying((p) => !p)}');
 
     const playingHtml = renderToStaticMarkup(

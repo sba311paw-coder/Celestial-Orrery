@@ -1319,8 +1319,9 @@ button.hud-touch-target:active {
   .hud-modal-panel {
     width: 100vw !important;
     max-width: none !important;
-    height: 100dvh !important;
-    max-height: 100dvh !important;
+    /* The backdrop is full screen, or ends on the bottom row on a phone */
+    height: 100% !important;
+    max-height: 100% !important;
     border-radius: 0 !important;
     border-left-width: 0 !important;
     border-right-width: 0 !important;
@@ -1540,6 +1541,17 @@ button.hud-touch-target:active {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+/* Phone sheets folded with the header arrow show only their title row */
+[data-sheet-folded='true'] > :not([data-sheet-header]) {
+  display: none !important;
+}
+
+/* Fades the end of the phone chip row by masking the chips, never by painting over the sky */
+.phone-banner-pill-fade {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 
 /* Floating 3D scene labels stay readable over the bright Sun or Milky Way */

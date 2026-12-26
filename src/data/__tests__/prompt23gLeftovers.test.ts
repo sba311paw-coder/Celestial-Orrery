@@ -78,7 +78,7 @@ describe('Prompt 23g: neutral dark sky floor, far-planet label overlap culling, 
 
     // Viewport wires planetLabelClearancePx: 4 (Prompt 26f15 size-priority planet label fit)
     const viewportSrc = readProjectFile('src/components/OrreryViewport.tsx');
-    expect(viewportSrc).toContain('planetLabelClearancePx: 4');
+    expect(viewportSrc).toContain('planetLabelClearancePx: isPhoneViewportDims(cw, ch) ? PHONE_PLANET_LABEL_CLEARANCE_PX : 4');
   });
 
   it('prefetches lazy surface-walk chunks only after the first frame paints when idle and never blocks start-up', () => {

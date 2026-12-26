@@ -114,6 +114,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="shortcuts"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close keyboard shortcuts"

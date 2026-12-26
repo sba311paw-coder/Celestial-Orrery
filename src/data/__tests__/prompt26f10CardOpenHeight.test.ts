@@ -152,7 +152,8 @@ describe('Prompt 26f10: Phone card open height (upright half/content-fit, sidewa
       expect(html).toContain('overflow-y-auto');
       expect(html).toContain('data-testid="hud-sheet-play-toggle"');
       expect(html).toContain('1 d/s');
-      expect(html).toContain('aria-label="Collapse Earth"');
+      // Prompt 30: the sideways arrow matches the upright card's "Fold card".
+      expect(html).toContain('aria-label="Fold card"');
       // Exactly one close (X) button inside the side panel
       const closeMatches = html.match(/data-sheet-close="true"/g) ?? [];
       expect(closeMatches).toHaveLength(1);

@@ -237,6 +237,7 @@ export const SystemComparisonModal: React.FC<SystemComparisonModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="compare"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close comparison modal"

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isNativeApp } from '../native/viewEvent';
 import {
   CosmicScaleMode,
   evaluateSpiralArmPoint,
@@ -258,6 +259,7 @@ export function getVrUnavailableReason(support: WebXrSupportState): string {
   if (support === 'insecure-context') {
     return 'WebXR VR requires a secure HTTPS connection or localhost.';
   }
+  if (isNativeApp()) return 'VR is not available on this device.';
   return 'No WebXR VR headset detected. Open this app in Google Android XR, Meta Quest Browser, or Apple visionOS Safari to enter immersive VR.';
 }
 
@@ -268,6 +270,7 @@ export function getArUnavailableReason(
   if (arSupport === 'insecure-context') {
     return 'WebXR Augmented Reality requires a secure HTTPS connection or localhost.';
   }
+  if (isNativeApp()) return 'AR is not available on this device.';
   if (platform === 'apple-vision-os') {
     return 'Safari on Apple Vision Pro does not offer WebXR AR passthrough. Use VR Mode for full immersion, or open the Spatial AR Quick Look (.usdz) button to place the model in your room.';
   }

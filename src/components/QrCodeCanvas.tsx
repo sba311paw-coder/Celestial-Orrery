@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Download } from 'lucide-react';
+import { shareFileInApp } from '../native/viewEvent';
 
 interface QrCodeCanvasProps {
   value: string;
@@ -49,7 +50,7 @@ export const QrCodeCanvas: React.FC<QrCodeCanvasProps> = ({
   }, [size, value]);
 
   const handleDownload = () => {
-    if (!dataUrl) return;
+    if (!dataUrl || shareFileInApp(dataUrl, downloadFilename)) return;
     const link = document.createElement('a');
     link.href = dataUrl;
     link.download = downloadFilename;

@@ -14,6 +14,17 @@ import * as THREE from 'three';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { ResolvedNasaAssetUrls } from '../data/nasa3dResources';
+import { APP_MAX_GLB_TEXTURE_PX, cappedTextureSize } from '../native/appMemory';
+import { isAppPhone } from '../native/appPhone';
+import {
+  collectTextures,
+  countTriangles,
+  crumbModelDispose,
+  crumbModelFailed,
+  crumbModelLoad,
+  describeTextures,
+  modelNameFromUrl,
+} from '../native/modelTelemetry';
 
 export interface NormalizedGlbOptions {
   /** Target bounding sphere radius in scene units */
@@ -59,6 +70,71 @@ function getStlLoader(): Promise<STLLoader> {
 }
 
 const glbTemplateCache = new Map<string, Promise<THREE.Group | null>>();
+
+/** A parsed GLB template that is on the GPU path: how many wrappers use it and what it is called. */
+interface LiveGlb {
+  root: THREE.Group;
+  url: string;
+  name: string;
+  refs: number;
+}
+const liveGlbs = new Map<string, LiveGlb>();
+const wrapperKeys = new WeakMap<THREE.Object3D, string>();
+
+/** Number of parsed GLB scenes currently held (heartbeat breadcrumb). */
+export function liveGlbCount(): number {
+  return liveGlbs.size;
+}
+
+function cacheKeyOf(input: AssetUrlInput): string {
+  const { primaryUrl, fallbackUrl } = normalizeUrlInput(input);
+  return fallbackUrl ? `${primaryUrl}|${fallbackUrl}` : primaryUrl;
+}
+
+/** Scales a texture image down so neither side is over maxPx. Returns true when it changed. */
+function capTextureImage(tex: THREE.Texture, maxPx: number): boolean {
+  const img = tex.image as { width?: number; height?: number; close?: () => void } | null;
+  const w = img?.width ?? 0;
+  const h = img?.height ?? 0;
+  const target = cappedTextureSize(w, h, maxPx);
+  if (!img || (target.width === w && target.height === h) || typeof document === 'undefined') {
+    return false;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = target.width;
+  canvas.height = target.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  ctx.drawImage(img as unknown as CanvasImageSource, 0, 0, target.width, target.height);
+  img.close?.();
+  tex.image = canvas;
+  tex.needsUpdate = true;
+  return true;
+}
+
+/** App phone: no GLB texture is wider than APP_MAX_GLB_TEXTURE_PX when it reaches the GPU. */
+export function capGlbTextures(root: THREE.Object3D, maxPx = APP_MAX_GLB_TEXTURE_PX): number {
+  let capped = 0;
+  for (const tex of collectTextures(root)) {
+    if (capTextureImage(tex, maxPx)) capped += 1;
+  }
+  return capped;
+}
+
+function disposeTemplate(root: THREE.Object3D): void {
+  const textures = collectTextures(root);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    mats.forEach((m) => m?.dispose());
+  });
+  textures.forEach((t) => {
+    t.dispose();
+    (t.image as { close?: () => void } | null)?.close?.();
+  });
+}
 const stlGeometryCache = new Map<string, Promise<THREE.BufferGeometry | null>>();
 
 function formatErrorReason(err: unknown): string {
@@ -86,6 +162,12 @@ async function loadSingleGlb(url: string): Promise<THREE.Group | null> {
     return null;
   }
   return new Promise<THREE.Group | null>((resolve) => {
+    let bytes = 0;
+    const fail = (err: unknown) => {
+      console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
+      crumbModelFailed(url, formatErrorReason(err));
+      resolve(null);
+    };
     try {
       gltfLoader.load(
         url,
@@ -93,21 +175,30 @@ async function loadSingleGlb(url: string): Promise<THREE.Group | null> {
           const root = gltf.scene || gltf.scenes?.[0];
           if (!root) {
             console.warn(`[NASA 3D] Empty glTF scene from ${url}`);
+            crumbModelFailed(url, 'empty scene');
             resolve(null);
             return;
           }
+          // App phone: cap GLB textures before anything uploads them to the GPU.
+          if (isAppPhone()) capGlbTextures(root);
           root.updateMatrixWorld(true);
+          crumbModelLoad({
+            name: modelNameFromUrl(url),
+            url,
+            bytes,
+            tris: countTriangles(root),
+            tex: describeTextures(root),
+          });
           resolve(root);
         },
-        undefined,
-        (err) => {
-          console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
-          resolve(null);
-        }
+        (ev) => {
+          const p = ev as ProgressEvent;
+          bytes = Math.max(bytes, p.total || 0, p.loaded || 0);
+        },
+        fail
       );
     } catch (err) {
-      console.warn(`[NASA 3D] Failed to load GLB (${url}): ${formatErrorReason(err)}`);
-      resolve(null);
+      fail(err);
     }
   });
 }
@@ -120,11 +211,19 @@ function fetchGlbTemplate(input: AssetUrlInput): Promise<THREE.Group | null> {
 
   const promise = (async () => {
     const primary = await loadSingleGlb(primaryUrl);
-    if (primary) return primary;
-    if (fallbackUrl && fallbackUrl !== primaryUrl) {
-      return loadSingleGlb(fallbackUrl);
+    let root = primary;
+    let usedUrl = primaryUrl;
+    if (!root && fallbackUrl && fallbackUrl !== primaryUrl) {
+      root = await loadSingleGlb(fallbackUrl);
+      usedUrl = fallbackUrl;
     }
-    return null;
+    if (root) {
+      liveGlbs.set(cacheKey, { root, url: usedUrl, name: modelNameFromUrl(usedUrl), refs: 0 });
+    } else if (isAppPhone()) {
+      // A failed load (for example a CORS error) must not stay cached: a later open tries again.
+      glbTemplateCache.delete(cacheKey);
+    }
+    return root;
   })();
 
   glbTemplateCache.set(cacheKey, promise);
@@ -264,7 +363,35 @@ export async function loadNormalizedGlbModel(
 
   wrapper.add(inner);
 
+  const key = cacheKeyOf(urlOrUrls);
+  const live = liveGlbs.get(key);
+  if (live) {
+    live.refs += 1;
+    wrapperKeys.set(wrapper, key);
+  }
+
   return wrapper;
+}
+
+/**
+ * App phone: gives a wrapper from loadNormalizedGlbModel back. Its cloned materials are disposed,
+ * and when no wrapper uses the parsed scene any more its geometry, materials and textures are
+ * disposed and the scene leaves the cache, so a later open loads it again (from the HTTP cache).
+ */
+export function releaseNormalizedGlbModel(wrapper: THREE.Object3D): void {
+  const key = wrapperKeys.get(wrapper);
+  wrapper.removeFromParent();
+  disposeClonedModelTree(wrapper, false);
+  if (!key) return;
+  wrapperKeys.delete(wrapper);
+  const live = liveGlbs.get(key);
+  if (!live) return;
+  live.refs -= 1;
+  if (live.refs > 0) return;
+  disposeTemplate(live.root);
+  liveGlbs.delete(key);
+  glbTemplateCache.delete(key);
+  crumbModelDispose({ name: live.name, url: live.url, glbs: liveGlbs.size });
 }
 
 async function loadSingleStl(url: string): Promise<THREE.BufferGeometry | null> {
@@ -302,11 +429,19 @@ async function loadSingleStl(url: string): Promise<THREE.BufferGeometry | null> 
           }
           rawGeo.computeVertexNormals();
           rawGeo.computeBoundingSphere();
+          crumbModelLoad({
+            name: modelNameFromUrl(url),
+            url,
+            bytes: rawGeo.attributes.position.count * 12,
+            tris: Math.floor(rawGeo.attributes.position.count / 3),
+            tex: [],
+          });
           resolve(rawGeo);
         },
         undefined,
         (err) => {
           console.warn(`[NASA 3D] Failed to load STL (${url}): ${formatErrorReason(err)}`);
+          crumbModelFailed(url, formatErrorReason(err));
           resolve(null);
         }
       );
@@ -371,6 +506,8 @@ async function loadSingleGlbShapeGeometry(url: string): Promise<THREE.BufferGeom
 
   // Dispose temporary parsed GLB scene resources now that we cloned the normalized geometry
   disposeClonedModelTree(root, true);
+  disposeTemplate(root);
+  crumbModelDispose({ name: modelNameFromUrl(url), url, glbs: liveGlbs.size });
 
   if (!extracted) return null;
   const geo = extracted as THREE.BufferGeometry;

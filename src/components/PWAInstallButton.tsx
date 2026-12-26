@@ -57,6 +57,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       )}
 
       <ModalFrame
+
+        sheetId="installGuide"
         isOpen={showIOSGuide}
         onClose={() => setShowIOSGuide(false)}
         ariaLabel="Install Celestial Orrery on iOS"

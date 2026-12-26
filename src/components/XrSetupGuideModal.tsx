@@ -15,6 +15,8 @@ import {
   WebXrStatusSnapshot,
   XrPlatformId,
 } from '../three/webXrController';
+import { isAppPhone } from '../native/appPhone';
+import { isNativeApp } from '../native/viewEvent';
 
 type SetupGuidePlatformTab = 'apple-vision-os' | 'meta-quest' | 'google-xr' | 'pc-vr';
 
@@ -306,8 +308,12 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
 
   if (!isOpen) return null;
 
-  const activeGuide =
-    PLATFORM_SETUP_GUIDES.find((g) => g.id === selectedTab) ?? PLATFORM_SETUP_GUIDES[0];
+  const inApp = isNativeApp();
+  // The app names no other platform, so it lists Apple's headset only.
+  const guides = inApp
+    ? PLATFORM_SETUP_GUIDES.filter((g) => g.id === 'apple-vision-os')
+    : PLATFORM_SETUP_GUIDES;
+  const activeGuide = guides.find((g) => g.id === selectedTab) ?? guides[0];
 
   const isSecureContext =
     typeof window !== 'undefined' ? window.isSecureContext : true;
@@ -332,6 +338,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="xrGuide"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close WebXR and Apple visionOS setup guide"
@@ -367,7 +374,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
             <span>
               <span className="text-slate-400">Environment: </span>
               <span className="font-medium text-slate-100">
-                {getXrPlatformLabel(webXrStatus.platform)}
+                {inApp ? 'iOS app' : getXrPlatformLabel(webXrStatus.platform)}
               </span>
             </span>
             <span className="text-slate-700" aria-hidden="true">
@@ -431,7 +438,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
             aria-label="XR hardware platforms"
             className="bg-[#070b14] p-2.5 md:p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto orrery-scroll shrink-0"
           >
-            {PLATFORM_SETUP_GUIDES.map((guide) => {
+            {guides.map((guide) => {
               const isSelected = selectedTab === guide.id;
               const isDetected =
                 (guide.id === 'apple-vision-os' && webXrStatus.platform === 'apple-vision-os') ||
@@ -563,6 +570,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
         {/* Action Footer */}
         <div className="px-5 py-3.5 border-t border-slate-800/90 bg-[#070b14] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            {!isAppPhone() && (
             <button
               type="button"
               onClick={() => {
@@ -574,12 +582,16 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
             >
               <Glasses className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>
-                {webXrStatus.isPresenting && webXrStatus.activeMode === 'vr'
-                  ? 'Exit VR Session'
-                  : 'Launch WebXR VR'}
+                {inApp
+                  ? 'Open in Safari for VR'
+                  : webXrStatus.isPresenting && webXrStatus.activeMode === 'vr'
+                    ? 'Exit VR Session'
+                    : 'Launch WebXR VR'}
               </span>
             </button>
+            )}
 
+            {!isAppPhone() && (
             <button
               type="button"
               onClick={() => {
@@ -596,6 +608,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
                   : 'Launch WebXR AR'}
               </span>
             </button>
+            )}
 
             <button
               type="button"

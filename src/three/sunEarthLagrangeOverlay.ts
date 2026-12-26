@@ -18,6 +18,8 @@ import {
   resolveNasaAssetUrls,
 } from '../data/nasa3dResources';
 import { disposeClonedModelTree, loadNormalizedGlbModel } from './nasaAssetLoader';
+import { isAppPhone } from '../native/appPhone';
+import { LazyGlbSlot, modelScreenState, viewportHeight } from './lazyGlbSlot';
 import type { SpacecraftPickCandidate } from './spacecraftPicking';
 
 export interface BuiltSunEarthLagrangeMarker {
@@ -50,8 +52,11 @@ export interface BuiltSunEarthLagrangeOverlay {
     pulseHighlight?: boolean,
     reducedMotion?: boolean,
     hoveredId?: SunEarthLagrangeId | null,
-    simDays?: number
+    simDays?: number,
+    camera?: THREE.Camera
   ) => boolean;
+  /** iPhone app: the overlay is not on screen, so DSCOVR and JWST give their models back. */
+  releaseModels?: () => void;
   dispose?: () => void;
 }
 
@@ -63,6 +68,7 @@ const _nVec = new THREE.Vector3();
 const _tVec = new THREE.Vector3();
 const _aheadVec = new THREE.Vector3();
 const _originVec = new THREE.Vector3(0, 0, 0);
+const _slotWorld = new THREE.Vector3();
 
 /**
  * Generates a subtle, crisp 128x128 celestial-cartography marker icon texture:
@@ -291,6 +297,9 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
   let disposed = false;
   let lagrangeModelsRequested = false;
   const loadedSpacecraftModels: THREE.Group[] = [];
+  /** iPhone app: DSCOVR and JWST load only when their L point is opened (see lazyGlbSlot). */
+  const lazyModels = isAppPhone();
+  const lagrangeSlots: Array<{ markerId: SunEarthLagrangeId; radius: number; slot: LazyGlbSlot }> = [];
   const ownedProceduralGroups: THREE.Group[] = [];
 
   const dscovrPlaceholder = createLagrangePlaceholder();
@@ -352,8 +361,68 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     };
   });
 
+  function ensureLagrangeSlots() {
+    if (lagrangeSlots.length > 0) return;
+    const defs: Array<{
+      markerId: SunEarthLagrangeId;
+      asset: (typeof NASA_SPACECRAFT_ASSETS)['dscovr'];
+      radius: number;
+      placeholder: THREE.Group;
+      yaw: number;
+    }> = [
+      { markerId: 'L1', asset: NASA_SPACECRAFT_ASSETS.dscovr, radius: 0.72, placeholder: dscovrPlaceholder, yaw: 0 },
+      { markerId: 'L2', asset: NASA_SPACECRAFT_ASSETS.jwst, radius: 0.92, placeholder: jwstPlaceholder, yaw: Math.PI * 0.5 },
+    ];
+    for (const def of defs) {
+      const marker = markers.find((m) => m.meta.id === def.markerId);
+      if (!marker?.spacecraftPivot || !def.asset.repoPath) continue;
+      const pivot = marker.spacecraftPivot;
+      lagrangeSlots.push({
+        markerId: def.markerId,
+        radius: def.radius,
+        slot: new LazyGlbSlot(
+          resolveNasaAssetUrls(def.asset.repoPath),
+          { targetRadius: def.radius },
+          {
+            attach: (model) => {
+              model.rotation.y = def.yaw;
+              pivot.add(model);
+              def.placeholder.visible = false;
+              loadedSpacecraftModels.push(model);
+            },
+            detach: (model) => {
+              pivot.remove(model);
+              def.placeholder.visible = true;
+              const at = loadedSpacecraftModels.indexOf(model);
+              if (at >= 0) loadedSpacecraftModels.splice(at, 1);
+            },
+          }
+        ),
+      });
+    }
+  }
+
+  function syncLagrangeSlots(selectedId: SunEarthLagrangeId | null, camera?: THREE.Camera) {
+    if (disposed) return;
+    ensureLagrangeSlots();
+    for (const entry of lagrangeSlots) {
+      const marker = markers.find((m) => m.meta.id === entry.markerId);
+      let onScreen = false;
+      if (marker?.spacecraftPivot && camera) {
+        marker.spacecraftPivot.getWorldPosition(_slotWorld);
+        onScreen = modelScreenState(
+          _slotWorld,
+          entry.radius * marker.spacecraftPivot.scale.x,
+          camera,
+          viewportHeight()
+        ).onScreen;
+      }
+      entry.slot.sync(selectedId === entry.markerId, onScreen);
+    }
+  }
+
   function ensureLagrangeNasaModelsLoaded() {
-    if (lagrangeModelsRequested || disposed) return;
+    if (lagrangeModelsRequested || disposed || lazyModels) return;
     lagrangeModelsRequested = true;
 
     const l1Marker = markers.find((m) => m.meta.id === 'L1');
@@ -503,7 +572,8 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     pulseHighlight = false,
     reducedMotion = false,
     hoveredId: SunEarthLagrangeId | null = null,
-    simDays?: number
+    simDays?: number,
+    camera?: THREE.Camera
   ): boolean => {
     const ok = computeSunEarthLagrangePositions(
       earthPos,
@@ -517,7 +587,8 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
       return false;
     }
 
-    ensureLagrangeNasaModelsLoaded();
+    if (lazyModels) syncLagrangeSlots(selectedId, camera);
+    else ensureLagrangeNasaModelsLoaded();
 
     const rScene = Math.hypot(earthPos.x, earthPos.y, earthPos.z);
     const hTable = typeof simDays === 'number' ? getActiveHorizonsTable() : null;
@@ -732,8 +803,14 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     out.push(dscovrCandidate, jwstCandidate, romanCandidate);
   };
 
+  const releaseModels = () => {
+    lagrangeSlots.forEach((entry) => entry.slot.sync(false, false));
+  };
+
   const dispose = () => {
     disposed = true;
+    lagrangeSlots.forEach((entry) => entry.slot.dispose());
+    lagrangeSlots.length = 0;
     loadedSpacecraftModels.forEach((model) => {
       disposeClonedModelTree(model, false);
     });
@@ -751,6 +828,7 @@ export function buildSunEarthLagrangeOverlay(): BuiltSunEarthLagrangeOverlay {
     getSpacecraftFrameState,
     getSpacecraftPickCandidates,
     update,
+    releaseModels,
     dispose,
   };
 }

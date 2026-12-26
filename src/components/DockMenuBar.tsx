@@ -58,6 +58,7 @@ import {
   LAYER_SECTIONS,
   LayerMenuItem,
 } from '../data/layersMenu';
+import { isAppPhone } from '../native/appPhone';
 import {
   computeMenuBarLayout,
   MENU_BAR_BREAKPOINT_PX,
@@ -85,7 +86,9 @@ import { CameraViewMode } from './OrreryViewport';
 import { WebXrStatusSnapshot } from '../three/webXrController';
 import { hasCustomLookSettings } from '../data/lookMenu';
 import { DockMenuPanel } from './DockMenuPanel';
+import { DockSheetFoldButton } from './SheetFold';
 import { GlassModeControl } from './GlassModeControl';
+import { unfoldPhoneSheet } from '../data/phoneSheetStack';
 
 const LazyLookMenuPanel = lazy(() =>
   import('./LookMenuPanel').then((mod) => ({ default: mod.LookMenuPanel }))
@@ -386,10 +389,13 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     onChangeTimeScale(-timeScaleDaysPerSec);
   }, [onChangeTimeScale, timeScaleDaysPerSec]);
 
+  // A phone shows the speed time really runs at, including eclipse slow motion.
   const liveSpeed =
-    isTimeScaleTransitioning && typeof effectiveTimeScale === 'number'
-      ? effectiveTimeScale
-      : timeScaleDaysPerSec;
+    isPhone && isPlaying && eclipseDilatedSpeed !== null
+      ? eclipseDilatedSpeed
+      : isTimeScaleTransitioning && typeof effectiveTimeScale === 'number'
+        ? effectiveTimeScale
+        : timeScaleDaysPerSec;
   const liveAbs = Math.abs(liveSpeed);
   const liveSpeedPlaying = isPlaying || (isTimeScaleTransitioning && liveAbs > 0.01);
   const speedReadoutLabel = formatSpeedForReadout(liveSpeed, liveSpeedPlaying);
@@ -1076,7 +1082,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isTimeOpen}
                 aria-controls={TIME_MENU_ID}
-                onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('time')) return;
+                  if (isTimeOpen) closeActiveMenu('time', false);
+                  else openSpecificMenu('time');
+                }}
                 title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
@@ -1103,7 +1113,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isGoToOpen}
                 aria-controls={GO_TO_MENU_ID}
-                onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('goto')) return;
+                  if (isGoToOpen) closeActiveMenu('goto', false);
+                  else openSpecificMenu('goto');
+                }}
                 title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
@@ -1178,11 +1192,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-label="More: View, Layers, and Look"
                 aria-haspopup="menu"
                 aria-expanded={isMoreOpen || isViewOpen || isLayersOpen || isLookOpen}
-                onClick={() =>
-                  isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
-                    ? setActiveMenu(null, null)
-                    : openSpecificMenu('more')
-                }
+                onClick={() => {
+                  if (['more', 'view', 'layers', 'look'].some(unfoldPhoneSheet)) return;
+                  if (isMoreOpen || isViewOpen || isLayersOpen || isLookOpen) setActiveMenu(null, null);
+                  else openSpecificMenu('more');
+                }}
                 title="View, Layers, and Look settings"
                 className={`relative hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
@@ -1233,7 +1247,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isGoToOpen}
                 aria-controls={GO_TO_MENU_ID}
-                onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('goto')) return;
+                  if (isGoToOpen) closeActiveMenu('goto', false);
+                  else openSpecificMenu('goto');
+                }}
                 title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[100px]`
@@ -1267,7 +1285,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isTimeOpen}
                 aria-controls={TIME_MENU_ID}
-                onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('time')) return;
+                  if (isTimeOpen) closeActiveMenu('time', false);
+                  else openSpecificMenu('time');
+                }}
                 title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
@@ -1298,7 +1320,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isViewOpen}
                 aria-controls={VIEW_MENU_ID}
-                onClick={() => (isViewOpen ? closeActiveMenu('view', false) : openSpecificMenu('view'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('view')) return;
+                  if (isViewOpen) closeActiveMenu('view', false);
+                  else openSpecificMenu('view');
+                }}
                 title="Camera perspective, spring physics, and VR/AR controls"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
@@ -1370,17 +1396,18 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Go to menu */}
       <DockMenuPanel
+        sheetId="goto"
         open={isGoToOpen && !dockCollapsed}
         id={GO_TO_MENU_ID}
         role="menu"
         ariaLabel="Go to destination"
         anchorRef={goToBtnRef}
-        initialFocusRef={showFilter ? filterInputRef : undefined}
+        initialFocusRef={showFilter && !(isPhone && isPhoneLandscape) ? filterInputRef : undefined}
         onClose={(restore) => setActiveMenu(null, restore ? 'goto' : null)}
         onKeyDown={handleGoToPanelKeyDown}
         borderClassName="border-sky-400/45"
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Navigation className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">Go to</h2>
@@ -1390,6 +1417,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               </span>
             )}
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => closeActiveMenu('goto', true)}
@@ -1628,6 +1656,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Time menu */}
       <DockMenuPanel
+        sheetId="time"
         open={isTimeOpen && !dockCollapsed}
         id={TIME_MENU_ID}
         role="menu"
@@ -1639,11 +1668,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         borderClassName="border-cyan-400/45"
         popoverWidthPx={344}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Clock className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">Time</h2>
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => closeActiveMenu('time', true)}
@@ -1948,6 +1978,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* View menu */}
       <DockMenuPanel
+        sheetId="view"
         open={isViewOpen && !dockCollapsed}
         id={VIEW_MENU_ID}
         role="menu"
@@ -1956,11 +1987,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         onClose={(restore) => setActiveMenu(null, restore ? 'view' : null)}
         borderClassName="border-cyan-400/45"
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Eye className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">View</h2>
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => closeActiveMenu('view', true)}
@@ -2130,110 +2162,116 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           {/* Section 3: VR & AR */}
           <div
             role="group"
-            aria-label="VR & AR"
+            aria-label={isAppPhone() ? 'VR' : 'VR & AR'}
             className="space-y-0.5 pt-2 border-t border-slate-800/70"
           >
             <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              VR &amp; AR
+              {isAppPhone() ? 'VR' : 'VR & AR'}
             </div>
 
-            <button
-              type="button"
-              role="menuitem"
-              disabled={webXrStatus.isTransitioning || isVrUnsupported}
-              aria-disabled={webXrStatus.isTransitioning || isVrUnsupported}
-              onClick={() => {
-                closeActiveMenu('view', true);
-                onToggleVrMode();
-              }}
-              className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400/70 ${
-                isVrUnsupported
-                  ? 'opacity-60 text-slate-400 cursor-not-allowed'
-                  : isVrActive
-                    ? 'bg-violet-500/20 text-violet-100 cursor-pointer'
-                    : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
-              }`}
-            >
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <Glasses className="w-4 h-4 mt-0.5 text-violet-300 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium leading-snug">VR Mode</div>
-                  <div className="text-[11px] text-slate-400 leading-tight">
-                    {isVrUnsupported
-                      ? 'Needs a VR headset'
-                      : isVrActive
-                        ? `Exit immersive view of ${system.name}`
-                        : `Enter immersive view of ${system.name}`}
-                  </div>
-                </div>
-              </div>
-              <span
-                className={`font-mono-tabular text-[11px] shrink-0 ${
-                  isVrActive ? 'text-violet-200' : 'text-slate-400'
+            {!isAppPhone() && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={webXrStatus.isTransitioning || isVrUnsupported}
+                aria-disabled={webXrStatus.isTransitioning || isVrUnsupported}
+                onClick={() => {
+                  closeActiveMenu('view', true);
+                  onToggleVrMode();
+                }}
+                className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400/70 ${
+                  isVrUnsupported
+                    ? 'opacity-60 text-slate-400 cursor-not-allowed'
+                    : isVrActive
+                      ? 'bg-violet-500/20 text-violet-100 cursor-pointer'
+                      : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
                 }`}
               >
-                {webXrStatus.isTransitioning && isVrActive ? 'VR...' : isVrActive ? 'On' : 'Off'}
-              </span>
-            </button>
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <Glasses className="w-4 h-4 mt-0.5 text-violet-300 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium leading-snug">VR Mode</div>
+                    <div className="text-[11px] text-slate-400 leading-tight">
+                      {isVrUnsupported
+                        ? 'Needs a VR headset'
+                        : isVrActive
+                          ? `Exit immersive view of ${system.name}`
+                          : `Enter immersive view of ${system.name}`}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`font-mono-tabular text-[11px] shrink-0 ${
+                    isVrActive ? 'text-violet-200' : 'text-slate-400'
+                  }`}
+                >
+                  {webXrStatus.isTransitioning && isVrActive ? 'VR...' : isVrActive ? 'On' : 'Off'}
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              role="menuitem"
-              disabled={webXrStatus.isTransitioning || isArUnsupported}
-              aria-disabled={webXrStatus.isTransitioning || isArUnsupported}
-              onClick={() => {
-                closeActiveMenu('view', true);
-                onToggleArMode();
-              }}
-              className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70 ${
-                isArUnsupported
-                  ? 'opacity-60 text-slate-400 cursor-not-allowed'
-                  : isArActive
-                    ? 'bg-emerald-500/20 text-emerald-100 cursor-pointer'
-                    : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
-              }`}
-            >
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <Scan className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium leading-snug">AR Mode</div>
-                  <div className="text-[11px] text-slate-400 leading-tight">
-                    {isArUnsupported
-                      ? 'Needs an AR device'
+            {!isAppPhone() && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={webXrStatus.isTransitioning || isArUnsupported}
+                  aria-disabled={webXrStatus.isTransitioning || isArUnsupported}
+                  onClick={() => {
+                    closeActiveMenu('view', true);
+                    onToggleArMode();
+                  }}
+                  className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70 ${
+                    isArUnsupported
+                      ? 'opacity-60 text-slate-400 cursor-not-allowed'
                       : isArActive
-                        ? `Exit room passthrough view`
-                        : `Place ${system.name} in your room`}
+                        ? 'bg-emerald-500/20 text-emerald-100 cursor-pointer'
+                        : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <Scan className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium leading-snug">AR Mode</div>
+                      <div className="text-[11px] text-slate-400 leading-tight">
+                        {isArUnsupported
+                          ? 'Needs an AR device'
+                          : isArActive
+                            ? `Exit room passthrough view`
+                            : `Place ${system.name} in your room`}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <span
-                className={`font-mono-tabular text-[11px] shrink-0 ${
-                  isArActive ? 'text-emerald-200' : 'text-slate-400'
-                }`}
-              >
-                {webXrStatus.isTransitioning && isArActive ? 'AR...' : isArActive ? 'On' : 'Off'}
-              </span>
-            </button>
+                  <span
+                    className={`font-mono-tabular text-[11px] shrink-0 ${
+                      isArActive ? 'text-emerald-200' : 'text-slate-400'
+                    }`}
+                  >
+                    {webXrStatus.isTransitioning && isArActive ? 'AR...' : isArActive ? 'On' : 'Off'}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                closeActiveMenu('view', false);
-                onOpenArHub();
-              }}
-              className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70"
-            >
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <Box className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium leading-snug">AR Spatial...</div>
-                  <div className="text-[11px] text-slate-400 leading-tight">
-                    Scale, platforms, and visionOS export
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeActiveMenu('view', false);
+                    onOpenArHub();
+                  }}
+                  className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <Box className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium leading-snug">AR Spatial...</div>
+                      <div className="text-[11px] text-slate-400 leading-tight">
+                        Scale, platforms, and visionOS export
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            </button>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -2269,6 +2307,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Layers menu */}
       <DockMenuPanel
+        sheetId="layers"
         open={isLayersOpen && !dockCollapsed}
         id={LAYERS_MENU_ID}
         role="menu"
@@ -2282,7 +2321,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         popoverWidthPx={368}
         popoverMaxHeightClassName="max-h-[70dvh]"
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Layers className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">Layers</h2>
@@ -2304,6 +2343,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             >
               Turn all off
             </button>
+            <DockSheetFoldButton />
             <button
               type="button"
               onClick={() => closeActiveMenu('layers', true)}
@@ -2347,6 +2387,21 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll-visible px-2 py-2 space-y-3">
+          {isPortraitPhone && !layersFilterQuery && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="layers-orbital-phasing"
+              onClick={() => {
+                window.dispatchEvent(new Event('orrery:show-phasing'));
+                closeActiveMenu('layers', true);
+              }}
+              className="hud-touch-target min-h-[44px] w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/70 hover:border-cyan-400/60 text-left text-xs text-slate-100 cursor-pointer"
+            >
+              <span className="font-semibold">Orbital Phasing</span>
+              <span className="text-[11px] text-slate-400">Show readout</span>
+            </button>
+          )}
           {filteredLayerItems.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-slate-400">
               No layers match &ldquo;{layersFilterQuery}&rdquo;.
@@ -2388,6 +2443,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Phone More menu: View, Layers, and Look in one tap */}
       <DockMenuPanel
+        sheetId="more"
         open={isPhone && isMoreOpen && !dockCollapsed}
         id="dock-more-menu"
         role="menu"
@@ -2397,11 +2453,12 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
         borderClassName="border-cyan-400/45"
         popoverWidthPx={320}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
+        <div data-sheet-header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-slate-800/90 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <MoreHorizontal className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
             <h2 className="font-display text-sm font-semibold text-white">More</h2>
           </div>
+          <DockSheetFoldButton />
           <button
             type="button"
             onClick={() => setActiveMenu(null, null)}

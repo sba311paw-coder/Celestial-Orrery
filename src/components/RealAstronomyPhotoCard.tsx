@@ -17,6 +17,8 @@ import {
   type AstronomyImageryCategory,
   type RealAstronomyImage,
 } from '../data/realAstronomyImagery';
+import { foldPhoneSheetsForSkyTap } from '../data/phoneSheetStack';
+import { FOLDED_SHEET_BOTTOM, usePhoneSheet, SheetCloseButton } from './SheetFold';
 
 export interface RealAstronomyPhotoCardProps {
   /** Catalog or entity ID (e.g. 'sol', 'cat-sirius', 'gal-andromeda', 'cw-mom-z14') */
@@ -85,6 +87,8 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
 
     return () => controller.abort();
   }, [entityId, queryName, category, explicitImage]);
+
+  const sheet = usePhoneSheet({ id: 'photoViewer', open: lightboxOpen, onClose: () => setLightboxOpen(false) });
 
   useEffect(() => {
     if (!lightboxOpen) return;
@@ -191,12 +195,16 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            {...sheet.rootProps}
+            style={sheet.isPhone ? { bottom: FOLDED_SHEET_BOTTOM, paddingBottom: 0, ...sheet.style } : undefined}
             role="dialog"
             aria-modal="true"
             aria-label={`Immersive Observatory View: ${resolvedImage.title}`}
             className="fixed inset-0 z-[120] flex flex-col bg-[#03050a]/96 text-slate-100 hud-modal-backdrop-enter pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setLightboxOpen(false);
+              if (e.target !== e.currentTarget) return;
+              if (sheet.isPhone) foldPhoneSheetsForSkyTap();
+              else setLightboxOpen(false);
             }}
           >
             {/* Top Observatory Bar */}
@@ -265,7 +273,8 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
                   </button>
                 </div>
 
-                <button
+                {sheet.foldButton}
+                <SheetCloseButton
                   type="button"
                   onClick={() => setLightboxOpen(false)}
                   aria-label="Close observatory view"
@@ -273,7 +282,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
                 >
                   <X className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Close</span>
-                </button>
+                </SheetCloseButton>
               </div>
             </div>
 
@@ -342,6 +351,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
           </div>,
           document.body,
         )}
+      {sheet.foldedBar}
     </>
   );
 };

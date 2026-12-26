@@ -12,6 +12,8 @@ import {
   ScrollText,
   X,
 } from 'lucide-react';
+import { usePhoneSheet, SheetFoldButton, sidewaysFoldedCardStyle } from './SheetFold';
+import { TealScrollTrack } from './TealScrollTrack';
 import {
   ActiveEclipseTelemetry,
   OrbitalEvent,
@@ -174,6 +176,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     recentResonanceAlerts.length +
     recentLagrangeAlerts.length;
   const [filter, setFilter] = useState<TickerFilter>('all');
+  const eventsSheet = usePhoneSheet({
+    id: 'events',
+    open: isPhone && phoneEventsOpen,
+    onClose: () => onClosePhoneEvents?.(),
+  });
+  const eventsFolded = eventsSheet.folded;
+  const phoneEventsRef = useRef<HTMLDivElement | null>(null);
   const [tickerPaused, setTickerPaused] = useState<boolean>(false);
   const [badgeHovered, setBadgeHovered] = useState<boolean>(false);
   const [alertsPopoverOpen, setAlertsPopoverOpen] = useState<boolean>(false);
@@ -539,19 +548,25 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     );
   };
 
+  const isSideways =
+    typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
+
   if (isPhone) {
     if (!phoneEventsOpen) return null;
     return (
       <div
+        ref={phoneEventsRef}
+        {...eventsSheet.rootProps}
         role="dialog"
         aria-label="Events"
         data-testid="phone-events-panel"
         data-label-keepout="true"
         style={{
-          bottom: 'calc(var(--hud-bottom, 54px) + 6px)',
+          bottom: 'var(--hud-bottom, 54px)',
           right: 'max(12px, env(safe-area-inset-right, 0px))',
           left: 'max(12px, env(safe-area-inset-left, 0px))',
           maxHeight: 'calc(100dvh - var(--hud-top, 44px) - var(--hud-bottom, 54px) - 16px)',
+          ...sidewaysFoldedCardStyle(eventsFolded, isSideways),
         }}
         className="pointer-events-auto hud-sheet-backing glass-panel fixed z-50 mx-auto max-w-md flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
       >
@@ -565,6 +580,9 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
               </span>
             )}
           </div>
+          <span className="ml-auto inline-flex shrink-0">
+            <SheetFoldButton folded={eventsFolded} onToggle={eventsSheet.toggle} />
+          </span>
           <button
             type="button"
             onClick={() => onClosePhoneEvents?.()}
@@ -575,7 +593,12 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll divide-y divide-slate-800/80">
+        <div
+          hidden={eventsFolded}
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain orrery-scroll divide-y divide-slate-800/80 ${
+            eventsFolded ? 'hidden' : ''
+          }`}
+        >
           {/* Next upcoming event */}
           <div className="px-3.5 py-2.5">
             <div className="text-[11px] font-medium text-slate-400 mb-1">Next event</div>
@@ -824,6 +847,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             </div>
           )}
         </div>
+        {isSideways && !eventsFolded && <TealScrollTrack rootRef={phoneEventsRef} />}
       </div>
     );
   }

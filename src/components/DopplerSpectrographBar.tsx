@@ -8,6 +8,7 @@ import {
   H_ALPHA_REST_NM,
   SystemDopplerSummary,
 } from '../data/dopplerShift';
+import { usePhoneSheet } from './SheetFold';
 
 interface DopplerSpectrographBarProps {
   summary: SystemDopplerSummary | null;
@@ -27,6 +28,7 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
   dockCollapsed,
   onClose,
 }) => {
+  const sheet = usePhoneSheet({ id: 'doppler', open: true, onClose });
   const featured = summary?.featured ?? null;
   const shiftNorm = featured?.normalizedShift ?? 0;
   // Map normalizedShift [-1, 1] -> [8%, 92%] along the spectrograph absorption strip
@@ -46,11 +48,13 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
 
   return (
     <aside
+      {...sheet.rootProps}
       aria-label="Live Doppler Shift Spectrograph"
       style={{
         bottom: dockCollapsed
           ? 'calc(var(--hud-bottom, 48px) + 8px)'
           : 'calc(var(--hud-bottom, 68px) + 8px)',
+        ...sheet.style,
       }}
       className="pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-20 w-[min(320px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] rounded-xl border border-slate-700/85 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl px-3.5 py-2.5 transition-[bottom] duration-200"
     >
@@ -70,6 +74,7 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
             </>
           )}
         </div>
+        {sheet.foldButton}
         <button
           type="button"
           onClick={onClose}
@@ -127,6 +132,7 @@ export const DopplerSpectrographBar: React.FC<DopplerSpectrographBarProps> = ({
           Rotate camera to observe live line-of-sight blueshift and redshift.
         </p>
       )}
+      {sheet.foldedBar}
     </aside>
   );
 };
