@@ -20,6 +20,7 @@ import {
 import { formatInsolation } from '../data/habitability';
 import { StarSystemData } from '../data/systems';
 import { useHudContainer } from './HudContainerContext';
+import { SheetCloseButton } from './SheetFold';
 
 export interface BiosignatureOverlayProps {
   system: StarSystemData;
@@ -293,14 +294,14 @@ export const BiosignatureOverlay: React.FC<BiosignatureOverlayProps> = ({
               )}
             </button>
           )}
-          <button
+          <SheetCloseButton
             type="button"
             onClick={onClose}
             aria-label="Close atmospheric bio-signatures panel"
             className="p-1.5 rounded-md border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-100 hover:border-slate-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+          </SheetCloseButton>
         </div>
       </div>
 

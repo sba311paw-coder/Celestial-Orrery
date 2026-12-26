@@ -21,7 +21,7 @@ import {
 } from '../data/scaleComparison';
 import { STAR_SYSTEMS } from '../data/systems';
 import { formatGravityG } from '../data/telemetryFormatters';
-import { usePhoneSheet } from './SheetFold';
+import { usePhoneSheet, SheetCloseButton } from './SheetFold';
 
 interface ScaleComparisonOverlayProps {
   isOpen: boolean;
@@ -1021,7 +1021,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
             </button>
           )}
 
-          <button
+          <SheetCloseButton
             type="button"
             onClick={onClose}
             aria-label="Close scale comparison overlay"
@@ -1029,7 +1029,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
             className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </SheetCloseButton>
         </div>
       </div>
 

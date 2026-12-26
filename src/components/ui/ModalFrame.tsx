@@ -110,8 +110,6 @@ export interface ModalFrameProps {
   compactViewport?: boolean;
   /** Title and description wrap in full instead of being cut with "..." behind About */
   wrapHeader?: boolean;
-  /** A borderless X, like the sheets that draw their own header */
-  plainClose?: boolean;
   children: React.ReactNode;
 }
 
@@ -139,7 +137,6 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
   footer,
   compactViewport,
   wrapHeader = false,
-  plainClose = false,
   children,
 }) => {
   const titleId = useId();
@@ -277,7 +274,7 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
               onClick={onClose}
               aria-label={closeLabel}
               className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg ${
-                plainClose
+                onPhone
                   ? 'text-slate-400 hover:bg-slate-800/70'
                   : 'border border-slate-700/90 bg-slate-900/90 hover:bg-slate-800 text-slate-300'
               } hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70`}

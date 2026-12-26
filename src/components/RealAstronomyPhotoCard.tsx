@@ -18,7 +18,7 @@ import {
   type RealAstronomyImage,
 } from '../data/realAstronomyImagery';
 import { foldPhoneSheetsForSkyTap } from '../data/phoneSheetStack';
-import { FOLDED_SHEET_BOTTOM, usePhoneSheet } from './SheetFold';
+import { FOLDED_SHEET_BOTTOM, usePhoneSheet, SheetCloseButton } from './SheetFold';
 
 export interface RealAstronomyPhotoCardProps {
   /** Catalog or entity ID (e.g. 'sol', 'cat-sirius', 'gal-andromeda', 'cw-mom-z14') */
@@ -274,7 +274,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
                 </div>
 
                 {sheet.foldButton}
-                <button
+                <SheetCloseButton
                   type="button"
                   onClick={() => setLightboxOpen(false)}
                   aria-label="Close observatory view"
@@ -282,7 +282,7 @@ export const RealAstronomyPhotoCard: React.FC<RealAstronomyPhotoCardProps> = ({
                 >
                   <X className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Close</span>
-                </button>
+                </SheetCloseButton>
               </div>
             </div>
 

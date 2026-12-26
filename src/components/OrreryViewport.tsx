@@ -253,6 +253,7 @@ import {
   getVisibleViewportSize,
   type OpeningRectLike,
 } from '../three/openingFrame';
+import { isPhoneOpeningLabelView, OPENING_LEADER_MAX_PX } from '../data/openingLabels';
 import {
   BASE_CAMERA_FOV_DEG,
   beginInterstellarTransition,
@@ -2518,6 +2519,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       getSolarOpeningFraming(w, h).pos;
 
     let activeSolarOpeningMaxDist = 270;
+    /** Camera distance of the last opening frame; zooming in past a fraction of it leaves the opening view. */
+    let openingCameraDistance = 0;
     /** Phones: how far the open Voyager 1 & 2 view may zoom out; 0 otherwise. */
     let voyagerMaxDist = 0;
     if (propsRef.current.system.id === 'solar') {
@@ -2532,6 +2535,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       const initH = container.clientHeight || initVis.height;
       const { pos: openingPos, viewOffsetY } = getSolarOpeningFraming(initW, initH);
       camera.position.set(...openingPos);
+      openingCameraDistance = Math.hypot(...openingPos);
       if (Math.abs(viewOffsetY) > 0.5) {
         lastOpeningViewOffsetY = viewOffsetY;
         camera.setViewOffset(initW, initH, 0, viewOffsetY, initW, initH);
@@ -5461,6 +5465,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       );
       controls.maxDistance = Math.max(controls.maxDistance, activeSolarOpeningMaxDist);
       camera.position.set(...openingPos);
+      openingCameraDistance = Math.hypot(...openingPos);
       const sideOffsetX =
         propsRef.current.sidePanelWidthPx > 0
           ? computeSidePanelViewOffsetX(w, propsRef.current.sidePanelWidthPx, 12)
@@ -12412,6 +12417,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         });
       };
 
+      // Phones: the opening view shows planet names only, each right beside its planet.
+      const onOpeningLabelView = isPhoneOpeningLabelView({
+        isPhone: openingIsPhone,
+        away: openingAway,
+        cameraDistance: camera.position.distanceTo(controls.target),
+        openingDistance: openingCameraDistance,
+      });
+
       // Phone overview: inner-planet names are pushed out past the Sun's glow (not when zoomed in).
       let sunGlowKeepOut: ScreenKeepOutCircle | null = null;
       const leaderDotById = new Map<string, { x: number; y: number }>();
@@ -12997,7 +13010,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const el = nasaSpacecraftLabelRefs.current[craftId];
         if (!el) continue;
         const isLagrangeCraft = NASA_LAGRANGE_SPACECRAFT_IDS.includes(craftId);
-        if (activeRealSizeShowcase || !hudLabelsAllowed || !solarSystemLabelsActive) {
+        if (activeRealSizeShowcase || onOpeningLabelView || !hudLabelsAllowed || !solarSystemLabelsActive) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
@@ -15206,6 +15219,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           hudBottomPx: cachedHudBottomPx,
           hideInBarZone: true,
           keepOutRects: cachedUiKeepOutRects,
+          leaderMaxPx: onOpeningLabelView ? OPENING_LEADER_MAX_PX : undefined,
         });
         placements.forEach((p, id) => {
           const target = solarDeclutterTargets.get(id);

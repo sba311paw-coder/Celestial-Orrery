@@ -207,6 +207,24 @@ export function FoldedSheetBar({
   );
 }
 
+/** A close button that is a plain X on phones; iPad and desktop get the button given here. */
+export function SheetCloseButton({ className, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const { isPhone } = usePhoneViewportState();
+  return (
+    <button
+      type="button"
+      {...props}
+      className={
+        isPhone
+          ? 'min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70'
+          : className
+      }
+    >
+      {isPhone ? <X className="w-4 h-4 shrink-0" aria-hidden="true" /> : children}
+    </button>
+  );
+}
+
 /**
  * Everything a sheet that draws itself needs on a phone: put `rootProps` and `style` on its root,
  * `foldButton` next to its X, and `foldedBar` beside it. Does nothing on iPad and desktop.

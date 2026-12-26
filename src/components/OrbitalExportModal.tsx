@@ -257,7 +257,6 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
       headerClassName="px-5 py-3.5 border-b border-slate-800 bg-[#0a0f1c]"
       icon={<FileJson className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
       wrapHeader={isPhone}
-      plainClose={isPhone}
       title={
         <h2 className={`font-display text-base font-semibold text-white${isPhone ? '' : ' truncate'}`}>
           Export Orbital Data (JSON &amp; PDF)

@@ -144,6 +144,8 @@ export interface DeclutterOptions {
   memory?: LabelMemory;
   /** Frame time in milliseconds, used with `memory` */
   nowMs?: number;
+  /** Opening view: no leader line longer than this. The less important name hides instead. */
+  leaderMaxPx?: number;
 }
 
 export interface CachedLabelDimensions {
@@ -548,9 +550,12 @@ export function declutterScreenLabels(
     if (!box || !isInnerLeader(c) || !c.leaderTo) return false;
     return Math.hypot((box.left + box.right) / 2 - c.leaderTo.x, (box.top + box.bottom) / 2 - c.leaderTo.y) >= LEADER_NEAR_PX;
   };
+  // With a line cap a name may have to hide, so hiding a more important one costs more.
+  const hiddenCost = (c: DeclutterLabelCandidate) => (options.leaderMaxPx ? 100 + c.priority / 100 : 100);
   let best = { placements, first: [...first], score: Infinity };
   for (let retry = 0; retry <= candidates.length; retry++) {
-    const score = candidates.filter(isHidden).length * 100 + candidates.filter(isPushedFar).length;
+    const score =
+      candidates.filter(isHidden).reduce((sum, c) => sum + hiddenCost(c), 0) + candidates.filter(isPushedFar).length;
     if (score < best.score) best = { placements, first: [...first], score };
     const stuck =
       candidates.find((c) => isHidden(c) && first[0] !== c.id) ??
@@ -571,13 +576,17 @@ export function declutterScreenLabels(
   }
   // Short lines leave fewer spots. A name that still has none picks before the others.
   const order = [...best.first];
+  const hiddenTotal = () => candidates.filter(isHidden).reduce((sum, c) => sum + hiddenCost(c), 0);
+  let kept = { placements, cost: hiddenTotal() };
   for (let retry = 0; retry < candidates.length; retry++) {
     const hidden = candidates.find((c) => c.leaderTo && !placements.get(c.id)?.visible && order[0] !== c.id);
     if (!hidden) break;
     if (order.includes(hidden.id)) order.splice(order.indexOf(hidden.id), 1);
     order.unshift(hidden.id);
     placements = placeLabels(candidates, options, order, spotCache, mayCross);
+    if (hiddenTotal() < kept.cost) kept = { placements, cost: hiddenTotal() };
   }
+  if (options.leaderMaxPx && kept.cost < hiddenTotal()) placements = kept.placements;
   if (options.memory) rememberLabels(options.memory, candidates, placements, options.nowMs ?? 0);
   return placements;
 }
@@ -630,7 +639,10 @@ function placeLabels(
 
   if (candidates.length === 0) return result;
   const sideways = (options.viewportWidth ?? 0) > (options.viewportHeight ?? 0);
-  const leaderMaxPx = sideways ? SIDEWAYS_LEADER_MAX_PX : UPRIGHT_LEADER_MAX_PX;
+  const leaderMaxPx = Math.min(
+    sideways ? SIDEWAYS_LEADER_MAX_PX : UPRIGHT_LEADER_MAX_PX,
+    options.leaderMaxPx ?? Infinity
+  );
 
   // Inner-planet names have the fewest clear spots, so they go ahead of the other planets.
   const placeOrder = (c: DeclutterLabelCandidate) => {

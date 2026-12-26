@@ -4,13 +4,13 @@ Every sheet, card and panel on a phone follows the same rules. Phone means the s
 
 ## The rules
 
-1. **^ and X.** Every sheet has a v fold button and an X close button, and both work upright and sideways.
+1. **^ and X.** Every sheet has a v fold button and an X close button, and both work upright and sideways. On phones the X is plain (no box): `ui/ModalFrame` does it for pop-ups, and a sheet that draws its own header uses `SheetCloseButton` from `SheetFold.tsx`.
 2. **Folded position.** A folded sheet is a header just above the bottom row (upright: bottom; sideways: bottom right). ^ opens it, v folds it.
 3. **Bottom row.** Pause, d/s, Go to, Events and More are always visible and never covered.
 4. **One at a time.** Opening a sheet closes or folds the one before it. A pop-up opened from inside a sheet keeps that sheet behind it.
 5. **Taps.** Tapping inside a sheet never closes it. Tapping empty sky folds the open sheet, the same way for all sheets. Tapping a planet, orbit line, spacecraft or star selects it; that is not a sky tap.
 6. **Keyboard.** No keyboard opens until the search box (or another text box) is tapped, and the box stays visible above the keyboard.
-7. **Labels.** Names and leader lines never show through or at the edge of a sheet, and never run off screen. Planet, probe and spacecraft names share one style (font, size, box border, padding, dot), set in `src/data/sceneLabelStyle.ts`. Moon names sit outside their planet's disc (`keepOutDisc` in `src/utils/labelDeclutter.ts`). No planet or moon name sits on another planet. A name moved away from its planet or moon draws a leader line to it.
+7. **Labels.** Names and leader lines never show through or at the edge of a sheet, and never run off screen. Planet, probe and spacecraft names share one style (font, size, box border, padding, dot), set in `src/data/sceneLabelStyle.ts`. Moon names sit outside their planet's disc (`keepOutDisc` in `src/utils/labelDeclutter.ts`). No planet or moon name sits on another planet. A name moved away from its planet or moon draws a leader line to it. On the Sol System opening view a leader line is never longer than 50 px (the least important name hides first, dwarf planets before planets), and probe and spacecraft names are hidden until the user zooms in or opens a probe (`src/data/openingLabels.ts`).
 8. **Top title.** The title matches what is shown.
 9. **Opening screen and planet views.** Layer chips stay hidden on the opening screen and on planet views (a planet or one of its moons in focus). The layers themselves keep working.
 

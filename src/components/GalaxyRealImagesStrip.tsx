@@ -4,7 +4,7 @@ import { Camera, ExternalLink, Maximize2, X } from 'lucide-react';
 import { apiUrl } from '../utils/apiUrl';
 import { buildSpaceImageProxyUrl } from '../three/realSkySphere';
 import { foldPhoneSheetsForSkyTap } from '../data/phoneSheetStack';
-import { FOLDED_SHEET_BOTTOM, usePhoneSheet } from './SheetFold';
+import { FOLDED_SHEET_BOTTOM, usePhoneSheet, SheetCloseButton } from './SheetFold';
 
 export interface SpaceImageSearchResultItem {
   nasaId: string;
@@ -207,7 +207,7 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
                 </h3>
               </div>
               {sheet.foldButton}
-              <button
+              <SheetCloseButton
                 type="button"
                 onClick={() => setActivePreview(null)}
                 aria-label="Close photograph viewer"
@@ -215,7 +215,7 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Close</span>
-              </button>
+              </SheetCloseButton>
             </div>
             <div className="flex-1 min-h-0 flex items-center justify-center py-4 overflow-hidden">
               <img

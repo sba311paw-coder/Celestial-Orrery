@@ -30,7 +30,7 @@ import {
   MAX_LAGRANGE_GLOW_INTENSITY,
   MIN_LAGRANGE_GLOW_INTENSITY,
 } from '../data/lagrangeNotifications';
-import { usePhoneSheet } from './SheetFold';
+import { usePhoneSheet, SheetCloseButton } from './SheetFold';
 
 export interface LagrangePotentialOverlayProps {
   isOpen: boolean;
@@ -1097,7 +1097,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
             </button>
           )}
 
-          <button
+          <SheetCloseButton
             type="button"
             onClick={onClose}
             aria-label="Close Lagrange potential surface overlay"
@@ -1105,7 +1105,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
             className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70"
           >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </SheetCloseButton>
         </div>
       </div>
 
