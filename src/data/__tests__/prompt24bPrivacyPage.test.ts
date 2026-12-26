@@ -37,7 +37,7 @@ describe('prompt24b static privacy policy page', () => {
       expect(html).toContain(`<h2>${heading}</h2>`);
     }
 
-    expect(html).toContain('Last updated: 20 December 2026');
+    expect(html).toContain('Last updated: 26 December 2026');
     expect(html).not.toMatch(/<script\b/i);
     expect(html).not.toMatch(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
     expect(html).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com/i);

@@ -190,7 +190,7 @@ describe('Prompt 20g: fast first load, code splitting & on-demand assets', () =>
     }
   });
 
-  it('index.html has instant loader copy, unchanged title, and non-render-blocking Google Fonts', () => {
+  it('index.html has instant loader copy, unchanged title, and no external stylesheet', () => {
     const html = readProjectFile('index.html');
     expect(html).toContain(
       '<title>Celestial Orrery — 3D Solar & Exoplanet Orbital Simulator</title>'
@@ -199,8 +199,8 @@ describe('Prompt 20g: fast first load, code splitting & on-demand assets', () =>
     expect(html).toContain(
       'A moving model of the sky: watch the planets go round the Sun, then travel to the stars and galaxies.'
     );
-    expect(html).toContain('media="print"');
-    expect(html).toContain("onload=\"this.media='all'\"");
+    // Fonts are bundled (src/fonts.css), so nothing outside the app may block or delay the first paint.
+    expect(html).not.toMatch(/<link\b[^>]*href="https?:/);
   });
 
   it('vite.config.ts precaches only the small app shell (not JS/CSS bundles or lazy chunks)', () => {
