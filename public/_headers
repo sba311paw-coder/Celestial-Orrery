@@ -17,6 +17,9 @@
 /textures/*
   Cache-Control: public, max-age=2592000
 
+/fonts/*
+  Cache-Control: public, max-age=2592000
+
 /
   Cache-Control: no-cache
 
