@@ -4,6 +4,7 @@ import {
   OrbitalSystemExportPayload,
 } from './orbitalExport';
 import { TransitLogEntry } from './transitEventLog';
+import { canShareFilesInApp, shareFileInApp } from '../native/viewEvent';
 
 export { buildOrbitalPdfFilename };
 
@@ -723,6 +724,11 @@ export function generateTransitEventLogPdfDoc(
   return doc;
 }
 
+function savePdf(doc: jsPDF, filename: string): void {
+  if (canShareFilesInApp()) shareFileInApp(doc.output('blob'), filename);
+  else doc.save(filename);
+}
+
 /**
  * Triggers a client-side PDF download for the Keplerian orbital report.
  */
@@ -736,7 +742,7 @@ export function triggerOrbitalPdfDownload(
   }
   try {
     const doc = generateOrbitalSystemPdfDoc(payload, options);
-    doc.save(filename);
+    savePdf(doc, filename);
     return true;
   } catch {
     return false;
@@ -758,7 +764,7 @@ export function triggerTransitEventLogPdfDownload(
   }
   try {
     const doc = generateTransitEventLogPdfDoc(systemName, entries, formatEpochDate, options);
-    doc.save(buildTransitLogPdfFilename(systemId));
+    savePdf(doc, buildTransitLogPdfFilename(systemId));
     return true;
   } catch {
     return false;

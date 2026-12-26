@@ -108,6 +108,10 @@ export interface ModalFrameProps {
   bodyRef?: React.Ref<HTMLDivElement>;
   footer?: React.ReactNode;
   compactViewport?: boolean;
+  /** Title and description wrap in full instead of being cut with "..." behind About */
+  wrapHeader?: boolean;
+  /** A borderless X, like the sheets that draw their own header */
+  plainClose?: boolean;
   children: React.ReactNode;
 }
 
@@ -134,6 +138,8 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
   bodyRef,
   footer,
   compactViewport,
+  wrapHeader = false,
+  plainClose = false,
   children,
 }) => {
   const titleId = useId();
@@ -253,7 +259,7 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {icon && <div className="shrink-0">{icon}</div>}
             <div className="min-w-0 flex-1">
-              <div id={titleId} className="min-w-0 truncate">
+              <div id={titleId} className={`min-w-0 ${wrapHeader ? 'break-words' : 'truncate'}`}>
                 {title}
               </div>
               {!isCompact && resolvedDescription && (
@@ -270,7 +276,11 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
               type="button"
               onClick={onClose}
               aria-label={closeLabel}
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg border border-slate-700/90 bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+              className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg ${
+                plainClose
+                  ? 'text-slate-400 hover:bg-slate-800/70'
+                  : 'border border-slate-700/90 bg-slate-900/90 hover:bg-slate-800 text-slate-300'
+              } hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70`}
             >
               <X className="w-4 h-4 shrink-0" aria-hidden="true" />
               {!isCompact && closeText && <span className="text-xs font-medium">{closeText}</span>}
@@ -286,7 +296,12 @@ export const ModalFrame: React.FC<ModalFrameProps> = ({
           } ${compactBodyClass}`}
         >
           {/* Phone/short mode: folded description + sideways-scrolling actions row scroll away with content */}
-          {isCompact && resolvedDescription && (
+          {isCompact && resolvedDescription && wrapHeader && (
+            <div className="shrink-0 border-b border-slate-800/80 bg-[#070b14] px-3.5 py-2 text-xs text-slate-400 break-words">
+              {resolvedDescription}
+            </div>
+          )}
+          {isCompact && resolvedDescription && !wrapHeader && (
             <div
               data-modal-description-folded={!aboutOpen ? 'true' : 'false'}
               className="shrink-0 border-b border-slate-800/80 bg-[#070b14] px-3.5 py-2"

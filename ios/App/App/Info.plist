@@ -24,6 +24,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Orrery uses the microphone only when you turn on voice commands.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Orrery adds an image to your photo library only when you choose to save it.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Orrery uses speech recognition to turn your spoken commands into actions.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

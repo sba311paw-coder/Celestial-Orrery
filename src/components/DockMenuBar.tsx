@@ -2162,11 +2162,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
           {/* Section 3: VR & AR */}
           <div
             role="group"
-            aria-label="VR & AR"
+            aria-label={isAppPhone() ? 'VR' : 'VR & AR'}
             className="space-y-0.5 pt-2 border-t border-slate-800/70"
           >
             <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              VR &amp; AR
+              {isAppPhone() ? 'VR' : 'VR & AR'}
             </div>
 
             {!isAppPhone() && (
@@ -2210,64 +2210,68 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              role="menuitem"
-              disabled={webXrStatus.isTransitioning || isArUnsupported}
-              aria-disabled={webXrStatus.isTransitioning || isArUnsupported}
-              onClick={() => {
-                closeActiveMenu('view', true);
-                onToggleArMode();
-              }}
-              className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70 ${
-                isArUnsupported
-                  ? 'opacity-60 text-slate-400 cursor-not-allowed'
-                  : isArActive
-                    ? 'bg-emerald-500/20 text-emerald-100 cursor-pointer'
-                    : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
-              }`}
-            >
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <Scan className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium leading-snug">AR Mode</div>
-                  <div className="text-[11px] text-slate-400 leading-tight">
-                    {isArUnsupported
-                      ? 'Needs an AR device'
+            {!isAppPhone() && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={webXrStatus.isTransitioning || isArUnsupported}
+                  aria-disabled={webXrStatus.isTransitioning || isArUnsupported}
+                  onClick={() => {
+                    closeActiveMenu('view', true);
+                    onToggleArMode();
+                  }}
+                  className={`hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70 ${
+                    isArUnsupported
+                      ? 'opacity-60 text-slate-400 cursor-not-allowed'
                       : isArActive
-                        ? `Exit room passthrough view`
-                        : `Place ${system.name} in your room`}
+                        ? 'bg-emerald-500/20 text-emerald-100 cursor-pointer'
+                        : 'text-slate-100 hover:bg-slate-800/70 hover:text-white cursor-pointer'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <Scan className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium leading-snug">AR Mode</div>
+                      <div className="text-[11px] text-slate-400 leading-tight">
+                        {isArUnsupported
+                          ? 'Needs an AR device'
+                          : isArActive
+                            ? `Exit room passthrough view`
+                            : `Place ${system.name} in your room`}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <span
-                className={`font-mono-tabular text-[11px] shrink-0 ${
-                  isArActive ? 'text-emerald-200' : 'text-slate-400'
-                }`}
-              >
-                {webXrStatus.isTransitioning && isArActive ? 'AR...' : isArActive ? 'On' : 'Off'}
-              </span>
-            </button>
+                  <span
+                    className={`font-mono-tabular text-[11px] shrink-0 ${
+                      isArActive ? 'text-emerald-200' : 'text-slate-400'
+                    }`}
+                  >
+                    {webXrStatus.isTransitioning && isArActive ? 'AR...' : isArActive ? 'On' : 'Off'}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                closeActiveMenu('view', false);
-                onOpenArHub();
-              }}
-              className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70"
-            >
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <Box className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-medium leading-snug">AR Spatial...</div>
-                  <div className="text-[11px] text-slate-400 leading-tight">
-                    Scale, platforms, and visionOS export
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeActiveMenu('view', false);
+                    onOpenArHub();
+                  }}
+                  className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-400/70"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <Box className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium leading-snug">AR Spatial...</div>
+                      <div className="text-[11px] text-slate-400 leading-tight">
+                        Scale, platforms, and visionOS export
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            </button>
+                </button>
+              </>
+            )}
 
             <button
               type="button"

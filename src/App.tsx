@@ -121,7 +121,7 @@ import {
 import { formatTimeScale } from './data/timeScaleEasing';
 import { slowPlanetForFocus, stepPlanetFocusSpeed, type PlanetFocusHold } from './data/planetFocusSpeed';
 import { OfflineBanner } from './components/OfflineBanner';
-import { isNativeApp, publishView, shareBaseHref } from './native/viewEvent';
+import { canShareFilesInApp, isNativeApp, publishView, shareBaseHref, shareFileInApp } from './native/viewEvent';
 import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 import { isAppPhone } from './native/appPhone';
 import { crumb } from './native/crashBreadcrumbs';
@@ -3735,7 +3735,7 @@ export default function App() {
   // The share buttons in the bar open the native share sheet in the app and the QR window on the web.
   const handleShareButton = useCallback(() => {
     if (isNativeApp() && window.__orreryShare) {
-      window.__orreryShare();
+      window.__orreryShare(snapshotDataUrlRef.current?.()?.dataUrl);
       return;
     }
     setShareQrOpen(true);
@@ -4697,7 +4697,7 @@ export default function App() {
         ? 'star-cluster'
         : activeSystem.id;
     const filename = `celestial-orrery-${scopeSlug}-${epochPart}.png`;
-    if (capture(filename)) {
+    if (capture(filename) && !canShareFilesInApp()) {
       setScreenshotSaved(true);
       if (screenshotTimerRef.current !== null) {
         window.clearTimeout(screenshotTimerRef.current);
@@ -5151,6 +5151,8 @@ export default function App() {
   }, []);
 
   const handleToggleArMode = useCallback(() => {
+    // iPhone has no AR in the app, so nothing asks for it and no "no AR device" banner appears.
+    if (isAppPhone()) return;
     const toggle = toggleArSessionRef.current;
     if (!toggle) return;
     void toggle();
@@ -5173,17 +5175,19 @@ export default function App() {
             simDaysRef.current,
             preset.diameterMeters
           );
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.rel = 'ar';
-      anchor.href = formatVisionOsQuickLookUrl(url, true);
-      anchor.download = isGalaxy
+      const usdzName = isGalaxy
         ? galaxyScaleMode === 'milky-way'
           ? 'milky-way-spatial-map.usdz'
           : galaxyScaleMode === 'cosmic-web'
             ? 'laniakea-cosmic-web-spatial-map.usdz'
             : 'local-group-36-galaxies-spatial-map.usdz'
         : `${activeSystem.id}-spatial-orrery.usdz`;
+      if (shareFileInApp(blob, usdzName)) return;
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.rel = 'ar';
+      anchor.href = formatVisionOsQuickLookUrl(url, true);
+      anchor.download = usdzName;
       // Apple visionOS / iOS Safari requires an <img> child inside <a rel="ar"> to launch native AR Quick Look
       const previewImg = document.createElement('img');
       previewImg.alt = isGalaxy
@@ -9788,6 +9792,7 @@ export default function App() {
             snapshot={shareViewSnapshot}
             formattedEpoch={formattedEpoch}
             initialIncludeOrbitPath={shareQrIncludeOrbitPath}
+            onCaptureViewportSnapshot={() => snapshotDataUrlRef.current?.() ?? null}
             onClose={() => setShareQrOpen(false)}
           />
         </Suspense>

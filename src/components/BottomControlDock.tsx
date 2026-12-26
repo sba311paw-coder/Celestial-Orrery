@@ -104,6 +104,7 @@ import {
   type SpacecraftSpeedOverride,
 } from '../three/spacecraftPicking';
 import { formatSpeedForReadout } from '../data/timeMenu';
+import { isNativeApp } from '../native/viewEvent';
 
 interface BottomControlDockProps {
   system: StarSystemData;
@@ -1901,41 +1902,45 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 Spatial Platform Support
               </div>
               <div className="divide-y divide-slate-800/70 text-caption-2">
-                <div className="flex items-center justify-between gap-2 py-1.5">
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-100">Google Android XR</div>
-                    <div className="text-caption-2 text-slate-400">
-                      WebXR Passthrough · Hit-Test Anchors · Hand Tracking
+                {!isNativeApp() && (
+                  <>
+                    <div className="flex items-center justify-between gap-2 py-1.5">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-100">Google Android XR</div>
+                        <div className="text-caption-2 text-slate-400">
+                          WebXR Passthrough · Hit-Test Anchors · Hand Tracking
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono-tabular text-caption-2 shrink-0 ${
+                          webXrStatus.platform === 'google-xr'
+                            ? 'text-emerald-300'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {webXrStatus.platform === 'google-xr' ? 'Detected' : 'Ready'}
+                      </span>
                     </div>
-                  </div>
-                  <span
-                    className={`font-mono-tabular text-caption-2 shrink-0 ${
-                      webXrStatus.platform === 'google-xr'
-                        ? 'text-emerald-300'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {webXrStatus.platform === 'google-xr' ? 'Detected' : 'Ready'}
-                  </span>
-                </div>
 
-                <div className="flex items-center justify-between gap-2 py-1.5">
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-100">Meta Quest</div>
-                    <div className="text-caption-2 text-slate-400">
-                      Full-Color Passthrough · Plane Detection · Controllers
+                    <div className="flex items-center justify-between gap-2 py-1.5">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-100">Meta Quest</div>
+                        <div className="text-caption-2 text-slate-400">
+                          Full-Color Passthrough · Plane Detection · Controllers
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono-tabular text-caption-2 shrink-0 ${
+                          webXrStatus.platform === 'meta-quest'
+                            ? 'text-emerald-300'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {webXrStatus.platform === 'meta-quest' ? 'Detected' : 'Ready'}
+                      </span>
                     </div>
-                  </div>
-                  <span
-                    className={`font-mono-tabular text-caption-2 shrink-0 ${
-                      webXrStatus.platform === 'meta-quest'
-                        ? 'text-emerald-300'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {webXrStatus.platform === 'meta-quest' ? 'Detected' : 'Ready'}
-                  </span>
-                </div>
+                  </>
+                )}
 
                 <div className="flex items-center justify-between gap-2 py-1.5">
                   <div className="min-w-0">

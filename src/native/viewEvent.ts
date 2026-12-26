@@ -30,9 +30,23 @@ declare global {
     __orreryView?: OrreryViewDetail;
     /** Set only by the native bridge. */
     __orreryOpenVr?: () => void;
-    /** Set only by the native bridge. */
-    __orreryShare?: () => void;
+    /** Set only by the native bridge. Takes a PNG data URL of the view, and the link if not the current one. */
+    __orreryShare?: (snapshotDataUrl?: string, url?: string) => void;
+    /** Set only by the native bridge. A file, or a data URL, for the share sheet. */
+    __orreryShareFile?: (data: Blob | string, filename: string) => void;
   }
+}
+
+/** True in the app, where a finished file goes to the share sheet and no "Saved" message is shown. */
+export function canShareFilesInApp(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.__orreryShareFile);
+}
+
+/** Hands a file to the iOS share sheet. False on the website, so the caller downloads as usual. */
+export function shareFileInApp(data: Blob | string, filename: string): boolean {
+  if (!canShareFilesInApp()) return false;
+  window.__orreryShareFile!(data, filename);
+  return true;
 }
 
 export function publishView(detail: OrreryViewDetail): void {

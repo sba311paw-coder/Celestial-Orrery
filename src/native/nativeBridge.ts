@@ -67,6 +67,30 @@ function makeButton(doc: Document, label: string, onClick: () => void): HTMLButt
   return button;
 }
 
+function makeNotice(doc: Document): HTMLDivElement {
+  const box = doc.createElement('div');
+  box.setAttribute('role', 'alert');
+  Object.assign(box.style, PILL_STYLE, {
+    position: 'fixed',
+    top: 'calc(env(safe-area-inset-top, 0px) + 8px)',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 'max-content',
+    maxWidth: 'calc(100vw - 24px)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    zIndex: '200',
+  });
+  return box;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, body] = dataUrl.split(',');
+  const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type: head.slice('data:'.length, head.indexOf(';')) });
+}
+
 export function initNativeBridge(deps: NativeBridgeDeps = defaultDeps()): void {
   const { win, doc } = deps;
 
@@ -111,18 +135,59 @@ export function initNativeBridge(deps: NativeBridgeDeps = defaultDeps()): void {
       const link = (event.target as Element | null)?.closest?.('a[href]') as
         | HTMLAnchorElement
         | null;
-      if (!link || !/^https?:/i.test(link.href)) return;
+      if (!link) return;
+      // A new-window link to a bundled page goes nowhere in the web view, so Privacy opens the public copy.
+      const isPrivacy = /^capacitor:\/\/[^/]+\/privacy\.html$/i.test(link.href);
+      if (!isPrivacy && !/^https?:/i.test(link.href)) return;
       event.preventDefault();
-      openInApp(link.href);
+      openInApp(isPrivacy ? `${PUBLIC_SITE_URL}/privacy` : link.href);
     },
     true
   );
 
-  // Called by the top bar Share button (App.tsx handleShareButton).
-  win.__orreryShare = () => {
-    const url = toPublicShareUrl(view?.shareUrl ?? win.location.href);
-    deps.share.share({ title: 'Celestial Orrery', url }).catch(ignore);
+  const toFile = (data: Blob | string, filename: string): File => {
+    const blob = typeof data === 'string' ? dataUrlToBlob(data) : data;
+    return new win.File([blob], filename, { type: blob.type });
   };
+
+  // Called by the Share buttons (App.tsx handleShareButton, ShareQrModal).
+  // The web share sheet takes a file without writing it to disk first, which the Share plugin needs.
+  win.__orreryShare = (snapshotDataUrl, shareUrl) => {
+    const url = toPublicShareUrl(shareUrl ?? view?.shareUrl ?? win.location.href);
+    const title = 'Celestial Orrery';
+    const linkOnly = (): void => void deps.share.share({ title, url }).catch(ignore);
+    if (!snapshotDataUrl) return linkOnly();
+    const data = { title, url, files: [toFile(snapshotDataUrl, 'celestial-orrery.png')] };
+    if (!win.navigator.canShare?.(data)) return linkOnly();
+    win.navigator.share(data).catch((err: Error) => {
+      if (err.name !== 'AbortError') linkOnly();
+    });
+  };
+
+  let fileNotice: HTMLElement | null = null;
+  const shareFile = async (file: File): Promise<void> => {
+    fileNotice?.remove();
+    fileNotice = null;
+    try {
+      await win.navigator.share({ files: [file] });
+    } catch (err) {
+      const name = (err as Error).name;
+      if (name === 'AbortError') return;
+      // iOS opens the sheet only soon after a tap, and building a large file can take longer.
+      const needsTap = name === 'NotAllowedError';
+      const box = makeNotice(doc);
+      const status = doc.createElement('span');
+      status.textContent = needsTap ? `${file.name} is ready.` : `Could not share ${file.name}.`;
+      const dismiss = makeButton(doc, '✕', () => box.remove());
+      dismiss.setAttribute('aria-label', 'Dismiss');
+      box.append(status);
+      if (needsTap) box.append(makeButton(doc, 'Save or share', () => void shareFile(file)));
+      box.append(dismiss);
+      doc.body.append(box);
+      fileNotice = box;
+    }
+  };
+  win.__orreryShareFile = (data, filename) => void shareFile(toFile(data, filename));
 
   watchDownloads(deps, () => view?.shareUrl);
 }
@@ -177,20 +242,7 @@ function watchDownloads(deps: NativeBridgeDeps, currentView: () => string | unde
 
   const showNotice = (): void => {
     if (notice) return;
-    const box = doc.createElement('div');
-    box.setAttribute('role', 'alert');
-    Object.assign(box.style, PILL_STYLE, {
-      position: 'fixed',
-      top: 'calc(env(safe-area-inset-top, 0px) + 8px)',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      width: 'max-content',
-      maxWidth: 'calc(100vw - 24px)',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '10px',
-      zIndex: '200',
-    });
+    const box = makeNotice(doc);
     const status = doc.createElement('span');
     status.textContent = 'No connection. Some maps and data could not download.';
     const dismiss = makeButton(doc, '✕', () => {

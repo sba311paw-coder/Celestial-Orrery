@@ -38,6 +38,7 @@ import { IMAGE_AND_DATA_CREDITS } from '../data/imageAndDataCredits';
 import { detectSystemResonances, shortResonanceBodyName } from '../data/resonances';
 import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
 import { PhoneSheetParents } from './SheetFold';
+import { canShareFilesInApp, shareFileInApp } from '../native/viewEvent';
 
 interface SolarSystemNotesModalProps {
   isOpen: boolean;
@@ -441,17 +442,21 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
       )
       .join('\n---\n\n');
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download =
+    const filename =
       selectedSystemId === 'all'
         ? 'all-planetary-systems-review-notes.md'
         : `${selectedSystemId}-review-notes.md`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (!shareFileInApp(blob, filename)) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    if (canShareFilesInApp()) return;
     setDownloaded(true);
     window.setTimeout(() => setDownloaded(false), 1600);
   };

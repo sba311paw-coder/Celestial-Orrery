@@ -173,6 +173,18 @@ describe('initNativeBridge', () => {
     expect(t.plugins.browser.open).toHaveBeenCalledWith({ url: 'https://science.nasa.gov/mars/' });
   });
 
+  it('opens the public privacy policy for the in-app Privacy link, which the web view cannot open', () => {
+    const t = setup();
+    initNativeBridge(t.deps);
+    const preventDefault = vi.fn();
+    t.docListeners.emit('click', {
+      preventDefault,
+      target: { closest: () => ({ href: 'capacitor://localhost/privacy.html' }) },
+    });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(t.plugins.browser.open).toHaveBeenCalledWith({ url: PUBLIC_SITE_URL + '/privacy' });
+  });
+
   it('leaves in-app and blob links alone', () => {
     const t = setup();
     initNativeBridge(t.deps);

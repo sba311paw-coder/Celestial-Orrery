@@ -398,6 +398,8 @@ export const SUN_GLOW_KEEPOUT_STAR_RADII = 2.2;
 export const PHONE_PLANET_LABEL_CLEARANCE_PX = 10;
 /** Leader lines are never longer than this on a sideways screen. */
 const SIDEWAYS_LEADER_MAX_PX = 150;
+/** Upright phones are narrower, so a moved name stays closer still. The drawn line stops 3 px short: 89 px. */
+const UPRIGHT_LEADER_MAX_PX = 92;
 /** A name whose centre is this close to its planet still reads as near it. */
 const LEADER_NEAR_PX = 165;
 /** A label closer than this to its planet needs no leader line. */
@@ -567,6 +569,15 @@ export function declutterScreenLabels(
     mayCross.add(hidden.id);
     placements = placeLabels(candidates, options, best.first, spotCache, mayCross);
   }
+  // Short lines leave fewer spots. A name that still has none picks before the others.
+  const order = [...best.first];
+  for (let retry = 0; retry < candidates.length; retry++) {
+    const hidden = candidates.find((c) => c.leaderTo && !placements.get(c.id)?.visible && order[0] !== c.id);
+    if (!hidden) break;
+    if (order.includes(hidden.id)) order.splice(order.indexOf(hidden.id), 1);
+    order.unshift(hidden.id);
+    placements = placeLabels(candidates, options, order, spotCache, mayCross);
+  }
   if (options.memory) rememberLabels(options.memory, candidates, placements, options.nowMs ?? 0);
   return placements;
 }
@@ -619,6 +630,7 @@ function placeLabels(
 
   if (candidates.length === 0) return result;
   const sideways = (options.viewportWidth ?? 0) > (options.viewportHeight ?? 0);
+  const leaderMaxPx = sideways ? SIDEWAYS_LEADER_MAX_PX : UPRIGHT_LEADER_MAX_PX;
 
   // Inner-planet names have the fewest clear spots, so they go ahead of the other planets.
   const placeOrder = (c: DeclutterLabelCandidate) => {
@@ -855,7 +867,7 @@ function placeLabels(
         }
       }
       const leader = dot ? leaderSegment(dot, box) : null;
-      if (sideways && leader && Math.hypot(leader[1].x - leader[0].x, leader[1].y - leader[0].y) > SIDEWAYS_LEADER_MAX_PX) {
+      if (leader && Math.hypot(leader[1].x - leader[0].x, leader[1].y - leader[0].y) > leaderMaxPx) {
         continue;
       }
       if (!collides) {

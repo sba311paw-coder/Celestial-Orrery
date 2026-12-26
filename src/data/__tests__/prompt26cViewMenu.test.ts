@@ -95,7 +95,8 @@ describe('Prompt 26c — Shared DockMenuPanel, View menu, and 6-button phone bar
 
     // Section headings
     expect(viewPanelSrc).toContain('Camera options');
-    expect(viewPanelSrc).toContain('VR &amp; AR');
+    // iPhone app has no AR, so the heading is "VR" there (prompt 45).
+    expect(viewPanelSrc).toContain("{isAppPhone() ? 'VR' : 'VR & AR'}");
 
     // Exact item labels
     const requiredLabels = [

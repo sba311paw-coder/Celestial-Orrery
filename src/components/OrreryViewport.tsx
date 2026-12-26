@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { isAppPhone } from '../native/appPhone';
+import { canShareFilesInApp, shareFileInApp } from '../native/viewEvent';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -1296,14 +1297,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       ctx.targetId
     );
     const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (!shareFileInApp(blob, filename)) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    if (canShareFilesInApp()) return;
 
     setLagrangeCsvExported(true);
     if (lagrangeCsvResetTimerRef.current !== null) {
@@ -16229,8 +16233,10 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       captureHandlerRef.current.current = (filename?: string): boolean => {
         const captured = captureCompositedPng();
         if (!captured) return false;
+        const name = filename || `celestial-orrery-${Date.now()}.png`;
+        if (shareFileInApp(captured.dataUrl, name)) return true;
         const link = document.createElement('a');
-        link.download = filename || `celestial-orrery-${Date.now()}.png`;
+        link.download = name;
         link.href = captured.dataUrl;
         document.body.appendChild(link);
         link.click();

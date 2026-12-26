@@ -21,6 +21,7 @@ import {
   solveCr3bpLagrangePoints,
 } from './lagrangePath';
 import { computeHaloOrbitTelemetry } from './haloOrbits';
+import { shareFileInApp } from '../native/viewEvent';
 import type { LiveBodyTelemetry } from '../components/OrreryViewport';
 
 export const ORBITAL_EXPORT_SCHEMA = 'celestial-orrery.keplerian-export.v1' as const;
@@ -834,6 +835,7 @@ export function triggerJsonFileDownload(jsonText: string, filename: string): boo
   }
   try {
     const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+    if (shareFileInApp(blob, filename)) return true;
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

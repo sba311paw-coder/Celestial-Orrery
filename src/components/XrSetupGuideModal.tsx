@@ -308,10 +308,12 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
 
   if (!isOpen) return null;
 
-  const activeGuide =
-    PLATFORM_SETUP_GUIDES.find((g) => g.id === selectedTab) ?? PLATFORM_SETUP_GUIDES[0];
-
   const inApp = isNativeApp();
+  // The app names no other platform, so it lists Apple's headset only.
+  const guides = inApp
+    ? PLATFORM_SETUP_GUIDES.filter((g) => g.id === 'apple-vision-os')
+    : PLATFORM_SETUP_GUIDES;
+  const activeGuide = guides.find((g) => g.id === selectedTab) ?? guides[0];
 
   const isSecureContext =
     typeof window !== 'undefined' ? window.isSecureContext : true;
@@ -436,7 +438,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
             aria-label="XR hardware platforms"
             className="bg-[#070b14] p-2.5 md:p-3 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto orrery-scroll shrink-0"
           >
-            {PLATFORM_SETUP_GUIDES.map((guide) => {
+            {guides.map((guide) => {
               const isSelected = selectedTab === guide.id;
               const isDetected =
                 (guide.id === 'apple-vision-os' && webXrStatus.platform === 'apple-vision-os') ||

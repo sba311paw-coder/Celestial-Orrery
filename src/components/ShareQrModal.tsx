@@ -21,13 +21,15 @@ import {
 import { STAR_SYSTEMS } from '../data/systems';
 import { hasCustomOrbitColor, resolveOrbitColorHex } from '../data/orbitAppearance';
 import { QrCodeCanvas } from './QrCodeCanvas';
-import { shareBaseHref } from '../native/viewEvent';
+import { canShareFilesInApp, shareBaseHref, shareFileInApp } from '../native/viewEvent';
 
 interface ShareQrModalProps {
   isOpen: boolean;
   snapshot: ShareableViewSnapshot;
   formattedEpoch?: string;
   initialIncludeOrbitPath?: boolean;
+  /** The app's Share sends this picture of the view along with the link. */
+  onCaptureViewportSnapshot?: () => { dataUrl: string } | null;
   onClose: () => void;
 }
 
@@ -39,6 +41,7 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
   snapshot,
   formattedEpoch = '',
   initialIncludeOrbitPath = true,
+  onCaptureViewportSnapshot,
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -111,6 +114,10 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
   };
 
   const handleNativeShare = async () => {
+    if (window.__orreryShare) {
+      window.__orreryShare(onCaptureViewportSnapshot?.()?.dataUrl, shareUrl);
+      return;
+    }
     if (!canUseNativeShare) {
       await handleCopyLink();
       return;
@@ -136,14 +143,18 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
       formattedEpoch || orbitSummary?.epochLabel || ''
     );
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `celestial-orrery-orbit-path-${snapshot.orbitPathState.systemId}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `celestial-orrery-orbit-path-${snapshot.orbitPathState.systemId}.json`;
+    if (!shareFileInApp(blob, filename)) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    if (canShareFilesInApp()) return;
     setJsonExported(true);
     if (jsonTimerRef.current !== null) window.clearTimeout(jsonTimerRef.current);
     jsonTimerRef.current = window.setTimeout(() => setJsonExported(false), 2400);

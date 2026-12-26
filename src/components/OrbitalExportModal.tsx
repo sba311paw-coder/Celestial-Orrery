@@ -9,6 +9,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { ModalFrame } from './ui/ModalFrame';
+import { usePhoneViewportState } from './SheetFold';
+import { canShareFilesInApp } from '../native/viewEvent';
 import { StarSystemData } from '../data/systems';
 import {
   buildOrbitalExportFilename,
@@ -83,6 +85,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
   const [pdfSuccess, setPdfSuccess] = useState<boolean>(false);
   const [copySuccess, setCopySuccess] = useState<boolean>(false);
+  const { isPhone } = usePhoneViewportState();
 
   const focusedPlanet = useMemo(
     () => (focusedBodyId ? system.planets.find((p) => p.id === focusedBodyId) ?? null : null),
@@ -191,7 +194,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
   const handleDownload = () => {
     if (!serializedJson) return;
     const ok = triggerJsonFileDownload(serializedJson, filename);
-    if (ok) {
+    if (ok && !canShareFilesInApp()) {
       setDownloadSuccess(true);
       window.setTimeout(() => setDownloadSuccess(false), 2000);
     }
@@ -205,7 +208,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
       transitEntries,
       formatEpochDate,
     });
-    if (ok) {
+    if (ok && !canShareFilesInApp()) {
       setPdfSuccess(true);
       window.setTimeout(() => setPdfSuccess(false), 2000);
     }
@@ -226,6 +229,20 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
     setOptions((prev) => ({ ...prev, scope }));
   };
 
+  // Phone buttons share a two-column grid, so none runs off the edge.
+  const phoneButton = isPhone ? ' justify-center min-h-[40px]' : '';
+  const syncButton = (
+    <button
+      type="button"
+      onClick={handleSyncLiveEpoch}
+      title="Refresh snapshot to current simulation epoch"
+      className={`min-h-[40px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer${phoneButton}`}
+    >
+      <RefreshCw className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
+      <span className={isPhone ? '' : 'hidden sm:inline'}>Sync Epoch</span>
+    </button>
+  );
+
   return (
     <ModalFrame
       sheetId="exportData"
@@ -239,13 +256,15 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
       panelClassName="rounded-xl border border-slate-800 bg-[#0a0f1c] text-slate-100 shadow-2xl"
       headerClassName="px-5 py-3.5 border-b border-slate-800 bg-[#0a0f1c]"
       icon={<FileJson className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />}
+      wrapHeader={isPhone}
+      plainClose={isPhone}
       title={
-        <h2 className="font-display text-base font-semibold text-white truncate">
+        <h2 className={`font-display text-base font-semibold text-white${isPhone ? '' : ' truncate'}`}>
           Export Orbital Data (JSON &amp; PDF)
         </h2>
       }
       description={
-        <p className="text-[11px] text-slate-400 truncate">
+        <p className={`text-[11px] text-slate-400${isPhone ? '' : ' truncate'}`}>
           {system.name} · Epoch{' '}
           <span className="font-mono-tabular text-slate-200">{snapshotEpochLabel}</span> · JD{' '}
           <span className="font-mono-tabular text-slate-300">
@@ -253,28 +272,26 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
           </span>
         </p>
       }
-      headerActions={
-        <button
-          type="button"
-          onClick={handleSyncLiveEpoch}
-          title="Refresh snapshot to current simulation epoch"
-          className="min-h-[40px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
-          <span className="hidden sm:inline">Sync Epoch</span>
-        </button>
-      }
+      headerActions={isPhone ? undefined : syncButton}
       bodyClassName="p-5 space-y-4"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-t border-slate-800 bg-slate-950/60 shrink-0">
-          <div className="text-[11px] text-slate-400 font-mono-tabular truncate max-w-[260px] sm:max-w-[320px]">
+          <div
+            className={`text-[11px] text-slate-400 font-mono-tabular ${
+              isPhone ? 'w-full break-all' : 'truncate max-w-[260px] sm:max-w-[320px]'
+            }`}
+          >
             {filename}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div
+            data-testid="export-actions"
+            className={isPhone ? 'grid grid-cols-2 gap-2 w-full' : 'flex items-center gap-2 shrink-0'}
+          >
+            {isPhone && syncButton}
             <button
               type="button"
               onClick={handleCopyJson}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer${phoneButton} ${
                 copySuccess
                   ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
                   : 'border-slate-700/90 bg-slate-900 hover:bg-slate-800 text-slate-200'
@@ -296,7 +313,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadPdf}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap${phoneButton} ${
                 pdfSuccess
                   ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
                   : 'border-amber-400/65 bg-amber-500/20 hover:bg-amber-500/30 text-amber-50'
@@ -318,7 +335,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
             <button
               type="button"
               onClick={handleDownload}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap${phoneButton} ${
                 downloadSuccess
                   ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100'
                   : 'border-cyan-400/70 bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-50'
