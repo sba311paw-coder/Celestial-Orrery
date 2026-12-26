@@ -282,8 +282,10 @@ import {
   CachedLabelDimensions,
   DeclutterLabelCandidate,
   declutterScreenLabels,
+  computeSphereScreenRadiusPx,
   getCachedLabelDimensions,
   getPlanetLabelPriority,
+  applyPhonePlanetLabelRules,
   clampLabelAnchorToViewport,
   clampLabelX,
   PHONE_PLANET_LABEL_FALLBACK_OFFSETS,
@@ -291,7 +293,6 @@ import {
   SUN_GLOW_KEEPOUT_STAR_RADII,
   INNER_PLANET_IDS,
   computeHeliosphereTagSpots,
-  computeOutwardLabelSpots,
   computeLabelLeaderLine,
   isScreenYInBarZone,
   parseHudBarZonePx,
@@ -12404,7 +12405,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       // Phone overview: inner-planet names are pushed out past the Sun's glow (not when zoomed in).
       let sunGlowKeepOut: ScreenKeepOutCircle | null = null;
-      const innerPlanetDots = new Map<string, { x: number; y: number }>();
+      const leaderDotById = new Map<string, { x: number; y: number }>();
       if (builtStar && curSys.id === 'solar' && isPhoneViewportDims(cw, ch) && curFocus !== builtStar.data.id) {
         _projVec.set(0, 0, 0).project(camera);
         const radius =
@@ -12494,6 +12495,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           }
         }
       }
+      // Phones: no planet or moon name may cover another planet.
+      const phonePlanetDiscs: ScreenKeepOutCircle[] = [];
       const _planetOccluders: PlanetOccluderSphere[] = [];
       for (let i = 0; i < builtPlanets.length; i++) {
         const bp = builtPlanets[i];
@@ -12512,6 +12515,19 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         const isDiscoveryMatch = Boolean(curDiscoveryMatchIds?.[bp.data.id]);
         const labelOpacity =
           curDiscoveryMode && !isDiscoveryMatch && curFocus !== bp.data.id ? 0.28 : 1;
+        if (isPhoneViewportDims(cw, ch) && bp.root.visible && _projVec.copy(p).project(camera).z <= 1) {
+          phonePlanetDiscs.push({
+            ownerId: `body:${bp.data.id}`,
+            x: ((_projVec.x + 1) / 2) * cw,
+            y: ((-_projVec.y + 1) / 2) * ch,
+            radius: computeSphereScreenRadiusPx(
+              bp.data.visualRadius,
+              camera.position.distanceTo(p),
+              camera.projectionMatrix.elements[5],
+              ch
+            ),
+          });
+        }
         const pEl = labelRefs.current[bp.data.id];
         if (pEl) {
           const occludedByNearer =
@@ -12558,23 +12574,17 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                   : undefined,
                 true
               );
-              // Outward spots: the first fallback for inner planets, the last resort for outer ones.
               if (sunGlowKeepOut) {
                 _projVec.copy(p).project(camera);
                 const dot = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch };
-                if (INNER_PLANET_IDS.includes(bp.data.id)) {
-                  innerPlanetDots.set(`body:${bp.data.id}`, dot);
-                  // Keep each leader line short and clear of other names.
-                  solarDeclutterCandidates[solarDeclutterCandidates.length - 1].leaderTo = dot;
-                }
-                solarDeclutterCandidates[solarDeclutterCandidates.length - 1].fallbackPositions =
-                  computeOutwardLabelSpots({
-                    sun: sunGlowKeepOut,
-                    planet: dot,
-                    width: dims.width,
-                    height: dims.height,
-                    glowRadiusPx: sunGlowKeepOut.radius,
-                  });
+                const candidate = solarDeclutterCandidates[solarDeclutterCandidates.length - 1];
+                applyPhonePlanetLabelRules(candidate, {
+                  bodyId: bp.data.id,
+                  dot,
+                  sunGlow: sunGlowKeepOut,
+                  isFocused: curFocus === bp.data.id,
+                });
+                if (candidate.leaderTo) leaderDotById.set(candidate.id, candidate.leaderTo);
               }
             } else {
               pEl.style.opacity = '0';
@@ -12587,6 +12597,20 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (showMoonsForPlanet) {
             bp.root.updateMatrixWorld(true);
           }
+          // Phones: moon names stay outside their planet's disc.
+          const planetDisc =
+            showMoonsForPlanet && isPhoneViewportDims(cw, ch) && _projVec.copy(p).project(camera).z <= 1
+              ? {
+                  x: ((_projVec.x + 1) / 2) * cw,
+                  y: ((-_projVec.y + 1) / 2) * ch,
+                  radius: computeSphereScreenRadiusPx(
+                    bp.data.visualRadius,
+                    camera.position.distanceTo(p),
+                    camera.projectionMatrix.elements[5],
+                    ch
+                  ),
+                }
+              : null;
           for (let m = 0; m < bp.moons.length; m++) {
             const bm = bp.moons[m];
             const mEl = moonLabelRefs.current[bm.spec.id];
@@ -12636,6 +12660,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
               [28, -28],
               true
             );
+            if (planetDisc) solarDeclutterCandidates[solarDeclutterCandidates.length - 1].keepOutDisc = planetDisc;
+            // A moon name moved off the disc draws the same leader line back to its moon.
+            if (planetDisc) {
+              const moonCandidate = solarDeclutterCandidates[solarDeclutterCandidates.length - 1];
+              _projVec.copy(_vec3C).project(camera);
+              const moonDot = { x: ((_projVec.x + 1) / 2) * cw, y: ((-_projVec.y + 1) / 2) * ch };
+              moonCandidate.lineTo = moonDot;
+              leaderDotById.set(moonCandidate.id, moonDot);
+            }
           }
         }
       }
@@ -15146,6 +15179,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           paddingPx: 4,
           planetLabelClearancePx: isPhoneViewportDims(cw, ch) ? PHONE_PLANET_LABEL_CLEARANCE_PX : 4,
           keepOutCircles: sunGlowKeepOut ? [sunGlowKeepOut] : undefined,
+          planetDiscs: phonePlanetDiscs,
           craftBodyClearancePx: 10,
           craftMoonClearancePx: 8,
           maxCraftLabels: curFocus && curFocus !== curSys.star.id ? 1 : undefined,
@@ -15161,7 +15195,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           if (!target) return;
           const leaderEl = target.el.querySelector<HTMLElement>('[data-leader-line]');
           if (leaderEl) {
-            const dot = innerPlanetDots.get(id);
+            const dot = leaderDotById.get(id);
             const line = dot && p.visible && p.box ? computeLabelLeaderLine(dot, p.box) : null;
             leaderEl.style.display = line ? 'block' : 'none';
             if (line) {
@@ -16541,13 +16575,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 style={{ backgroundColor: body.swatchColor }}
               />
               <span>{body.name}</span>
-              {INNER_PLANET_IDS.includes(body.id) && (
-                <span
-                  data-leader-line
-                  aria-hidden="true"
-                  className="pointer-events-none absolute hidden h-px origin-left bg-slate-300/60"
-                />
-              )}
+              <span
+                data-leader-line
+                aria-hidden="true"
+                className="pointer-events-none absolute hidden h-px origin-left bg-slate-300/60"
+              />
               {matchTier && typeof esiVal === 'number' ? (
                 <span
                   className={`text-caption-2 font-mono-tabular ml-0.5 ${
@@ -16651,6 +16683,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 style={{ backgroundColor: moon.color }}
               />
               <span>{moon.name}</span>
+              <span
+                data-leader-line
+                aria-hidden="true"
+                className="pointer-events-none absolute hidden h-px origin-left bg-slate-300/60"
+              />
             </button>
           );
         })}

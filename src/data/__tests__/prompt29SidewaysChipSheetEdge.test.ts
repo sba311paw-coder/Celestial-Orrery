@@ -8,7 +8,7 @@ import { filterOpeningScreenBannerIds } from '../phoneBannerStack';
 import { measurePhoneBottomBarPx } from '../../hooks/useHudBarMetrics';
 import {
   computeLabelLeaderLine,
-  computeOutwardLabelSpots,
+  applyPhonePlanetLabelRules,
   declutterScreenLabels,
   getPlanetLabelPriority,
   INNER_PLANET_IDS,
@@ -110,14 +110,14 @@ function openingLabels(w: number, h: number, simDays: number) {
     const dot = screen(s.x, s.y, s.z);
     dots.set(p.id, dot);
     const inner = INNER_PLANET_IDS.includes(p.id);
-    // Same wiring as the viewport: a leader line only exists for inner planets, sideways.
-    const leaderTo = inner && w > h ? dot : undefined;
     const size = { width: p.id === 'earth' ? 80 : 74, height: 22 };
     candidates.push({
-      id: `body:${p.id}`, ...at, ...size, leaderTo, priority: getPlanetLabelPriority(p.id, false), distance: 2, bypassCap: true,
+      id: `body:${p.id}`, ...at, ...size, priority: getPlanetLabelPriority(p.id, false), distance: 2, bypassCap: true,
       fallbackOffsetY: inner ? undefined : PHONE_PLANET_LABEL_FALLBACK_OFFSETS,
-      fallbackPositions: computeOutwardLabelSpots({ sun: glow, planet: dot, ...size, glowRadiusPx: glow.radius }),
     });
+    // Same wiring as the viewport.
+    const candidate = candidates[candidates.length - 1];
+    applyPhonePlanetLabelRules(candidate, { bodyId: p.id, dot, sunGlow: glow });
   }
   const placed = declutterScreenLabels(candidates, {
     viewportWidth: w, viewportHeight: h,
@@ -139,6 +139,28 @@ function crosses(a: { x: number; y: number }, b: { x: number; y: number }, box: 
   return false;
 }
 
+/** Pairs of leader lines that cross each other where neither belongs to a name that was stuck. */
+function lineCrossings(
+  placed: ReturnType<typeof openingLabels>['placed'],
+  dots: ReturnType<typeof openingLabels>['dots']
+) {
+  const lines = PLANETS.flatMap(({ id }) => {
+    const label = placed.get(`body:${id}`)!;
+    const b = dots.get(id)!;
+    if (!label.box || !computeLabelLeaderLine(b, label.box)) return [];
+    const a = { x: Math.max(label.box.left, Math.min(b.x, label.box.right)), y: Math.max(label.box.top, Math.min(b.y, label.box.bottom)) };
+    return [{ id, a, b, stuck: Boolean(label.mayCrossLines) }];
+  });
+  type P = { x: number; y: number };
+  const side = (o: P, p: P, q: P) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  return lines.flatMap((l, i) =>
+    lines
+      .slice(i + 1)
+      .filter((m) => !l.stuck && !m.stuck && side(l.a, l.b, m.a) * side(l.a, l.b, m.b) < 0 && side(m.a, m.b, l.a) * side(m.a, m.b, l.b) < 0)
+      .map((m) => `${l.id} line crosses ${m.id} line`)
+  );
+}
+
 describe('prompt 29 (3): sideways leader lines are short and cross no label', () => {
   it('on every date and sideways size, with all nine names still shown', () => {
     const problems: string[] = [];
@@ -149,7 +171,8 @@ describe('prompt 29 (3): sideways leader lines are short and cross no label', ()
         const { placed, dots } = openingLabels(w, h, simDays);
         const all = [...placed.values()];
         for (const p of all) if (!p.visible) problems.push(`${w}x${h} day ${simDays}: ${p.id} hidden`);
-        for (const id of INNER_PLANET_IDS) {
+        problems.push(...lineCrossings(placed, dots).map((c) => `${w}x${h} day ${simDays}: ${c}`));
+        for (const { id } of PLANETS) {
           const label = placed.get(`body:${id}`)!;
           const dot = dots.get(id)!;
           if (!label.box || !computeLabelLeaderLine(dot, label.box)) continue;
@@ -158,7 +181,7 @@ describe('prompt 29 (3): sideways leader lines are short and cross no label', ()
             y: Math.max(label.box.top, Math.min(dot.y, label.box.bottom)),
           };
           longest = Math.max(longest, Math.hypot(dot.x - from.x, dot.y - from.y));
-          (lengths[`${w} ${id}`] ??= []).push(Math.round(Math.hypot(dot.x - from.x, dot.y - from.y)));
+          if (INNER_PLANET_IDS.includes(id)) (lengths[`${w} ${id}`] ??= []).push(Math.round(Math.hypot(dot.x - from.x, dot.y - from.y)));
           for (const other of all) {
             if (other.id !== label.id && other.box && crosses(from, dot, other.box)) {
               problems.push(`${w}x${h} day ${simDays}: ${id} line crosses ${other.id}`);
@@ -176,7 +199,7 @@ describe('prompt 29 (3): sideways leader lines are short and cross no label', ()
   it('viewport passes the planet dot to the declutter', () => {
     const viewport = read('src/components/OrreryViewport.tsx');
     // Prompt 35 extended this from sideways only to both orientations.
-    expect(viewport).toContain('.leaderTo = dot;');
+    expect(viewport).toContain('applyPhonePlanetLabelRules(candidate, {');
     // The Sun's name may step off a planet's dot.
     expect(viewport).toContain('sunGlowKeepOut ? PHONE_PLANET_LABEL_FALLBACK_OFFSETS : undefined');
   });

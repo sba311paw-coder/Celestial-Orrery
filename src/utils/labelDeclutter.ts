@@ -37,10 +37,14 @@ export interface DeclutterLabelCandidate {
   bypassCap?: boolean;
   /** Skip the keep-out circles (the Sun's own label sits on the Sun) */
   ignoreKeepOutCircles?: boolean;
+  /** This label's own planet disc: it stays outside, using spots just beyond the rim if need be */
+  keepOutDisc?: ScreenKeepOutCircle;
   /** Optional vertical pixel offsets to try if the primary position collides */
   fallbackOffsetY?: readonly number[];
   /** Planet dot this label draws a leader line to; the line must not cross a label, another line or the Sun */
   leaderTo?: { x: number; y: number };
+  /** Moon dot: the same leader line and shortest-line spots, without going ahead of other names */
+  lineTo?: { x: number; y: number };
   /** Optional alternative screen coordinates (e.g. points along a spiral arm) to try if the primary position collides */
   fallbackPositions?: ReadonlyArray<{ x: number; y: number }>;
 }
@@ -52,6 +56,8 @@ export interface DeclutterPlacement {
   y: number;
   offsetY: number;
   box: ScreenBox | null;
+  /** This name had no clear spot, so its line was allowed to cross another line */
+  mayCrossLines?: boolean;
 }
 
 export interface ScreenKeepOutCircle {
@@ -80,6 +86,8 @@ export interface DeclutterOptions {
   maxVisible?: number;
   /** Optional screen-space keep-out circles (e.g. black hole shadow disc) that no label may overlap */
   keepOutCircles?: readonly ScreenKeepOutCircle[];
+  /** Planet discs: no planet or moon name may cover one, except the disc's `ownerId` */
+  planetDiscs?: readonly ScreenKeepOutCircle[];
   /** Optional screen-space keep-out rectangles (e.g. open UI info cards & panels) that no label may overlap */
   keepOutRects?: readonly ScreenBox[];
   /** Optional viewport width for validating shifted fallback positions */
@@ -349,6 +357,10 @@ export const INNER_PLANET_IDS: readonly string[] = ['mercury', 'venus', 'earth',
 export const SUN_GLOW_KEEPOUT_STAR_RADII = 2.2;
 /** Clear space kept between planet names on phones. */
 export const PHONE_PLANET_LABEL_CLEARANCE_PX = 10;
+/** Leader lines are never longer than this on a sideways screen. */
+const SIDEWAYS_LEADER_MAX_PX = 150;
+/** A name whose centre is this close to its planet still reads as near it. */
+const LEADER_NEAR_PX = 165;
 /** A label closer than this to its planet needs no leader line. */
 const LEADER_LINE_MIN_PX = 12;
 
@@ -385,6 +397,17 @@ export function computeOutwardLabelSpots({
   // Nearest to the planet first, so a label never jumps across the Sun while a closer spot is free.
   const toPlanet = (s: { x: number; y: number }) => Math.hypot(s.x - planet.x, s.y - height / 2 - planet.y);
   return spots.sort((a, b) => toPlanet(a) - toPlanet(b));
+}
+
+/** On-screen radius of a sphere in CSS pixels; 0 when the camera is inside it. `projectionY` is `camera.projectionMatrix.elements[5]`. */
+export function computeSphereScreenRadiusPx(
+  radius: number,
+  distance: number,
+  projectionY: number,
+  viewportHeight: number
+): number {
+  if (distance <= radius) return 0;
+  return (radius / Math.sqrt(distance * distance - radius * radius)) * projectionY * (viewportHeight / 2);
 }
 
 /**
@@ -426,10 +449,38 @@ export function computeLabelLeaderLine(
   };
 }
 
+/**
+ * Phone opening view: where else a planet's name may go when its own spot is taken,
+ * and whether it then draws a leader line (`leaderTo`).
+ */
+export function applyPhonePlanetLabelRules(
+  candidate: DeclutterLabelCandidate,
+  {
+    bodyId,
+    dot,
+    sunGlow,
+    isFocused = false,
+  }: { bodyId: string; dot: { x: number; y: number }; sunGlow: ScreenKeepOutCircle; isFocused?: boolean }
+): void {
+  // A focused outer planet fills the screen, so a line to its centre would cross its face.
+  if (!isFocused || INNER_PLANET_IDS.includes(bodyId)) candidate.leaderTo = dot;
+  // Outward spots: the first fallback for inner planets, the last resort for outer ones.
+  candidate.fallbackPositions = computeOutwardLabelSpots({
+    sun: sunGlow,
+    planet: dot,
+    width: candidate.width,
+    height: candidate.height,
+    glowRadiusPx: sunGlow.radius,
+  });
+}
+
 export function getPlanetLabelPriority(bodyId: string, isFocused: boolean): number {
   if (isFocused) return 1000;
   return PLANET_SIZE_LABEL_PRIORITY[bodyId.toLowerCase()] ?? 750;
 }
+
+const isInnerLeader = (c: DeclutterLabelCandidate) =>
+  Boolean(c.leaderTo) && INNER_PLANET_IDS.includes(c.id.slice('body:'.length));
 
 /**
  * Greedily places screen-space labels in group & priority order:
@@ -445,32 +496,63 @@ export function declutterScreenLabels(
   options: DeclutterOptions = {}
 ): Map<string, DeclutterPlacement> {
   const first: string[] = [];
-  let placements = placeLabels(candidates, options, first);
-  // A crowded leader-line name that found no clear spot goes first and the layout is redone.
-  for (let retry = 0; retry < 4; retry++) {
-    const stuck = candidates.find((c) => c.leaderTo && !first.includes(c.id) && !placements.get(c.id)?.visible);
+  const spotCache = new Map<string, LabelSpot[]>();
+  let placements = placeLabels(candidates, options, first, spotCache);
+  // A leader-line name with no clear spot (or the Sun's), or an inner planet's name pushed far
+  // from its planet, goes first and the layout is redone. The best layout seen is kept.
+  const isHidden = (c: DeclutterLabelCandidate) =>
+    Boolean(c.leaderTo || c.ignoreKeepOutCircles) && !placements.get(c.id)?.visible;
+  const isPushedFar = (c: DeclutterLabelCandidate) => {
+    const box = placements.get(c.id)?.box;
+    if (!box || !isInnerLeader(c) || !c.leaderTo) return false;
+    return Math.hypot((box.left + box.right) / 2 - c.leaderTo.x, (box.top + box.bottom) / 2 - c.leaderTo.y) >= LEADER_NEAR_PX;
+  };
+  let best = { placements, first: [...first], score: Infinity };
+  for (let retry = 0; retry <= candidates.length; retry++) {
+    const score = candidates.filter(isHidden).length * 100 + candidates.filter(isPushedFar).length;
+    if (score < best.score) best = { placements, first: [...first], score };
+    const stuck =
+      candidates.find((c) => isHidden(c) && first[0] !== c.id) ??
+      candidates.find((c) => isPushedFar(c) && first[0] !== c.id);
     if (!stuck) break;
+    if (first.includes(stuck.id)) first.splice(first.indexOf(stuck.id), 1);
     first.unshift(stuck.id);
-    placements = placeLabels(candidates, options, first);
+    placements = placeLabels(candidates, options, first, spotCache);
+  }
+  placements = best.placements;
+  // Still hidden: only that name's line may cross another line, so the name shows.
+  const mayCross = new Set<string>();
+  for (;;) {
+    const hidden = candidates.find((c) => c.leaderTo && !mayCross.has(c.id) && !placements.get(c.id)?.visible);
+    if (!hidden) break;
+    mayCross.add(hidden.id);
+    placements = placeLabels(candidates, options, best.first, spotCache, mayCross);
   }
   return placements;
 }
 
+type LabelSpot = { x: number; y: number; offsetY: number; isFallback: boolean };
+
 function placeLabels(
   candidates: readonly DeclutterLabelCandidate[],
   options: DeclutterOptions,
-  first: readonly string[]
+  first: readonly string[],
+  spotCache: Map<string, LabelSpot[]>,
+  mayCross: ReadonlySet<string> = new Set()
 ): Map<string, DeclutterPlacement> {
   const paddingPx = options.paddingPx ?? 4;
   const maxVisible = options.maxVisible;
   const result = new Map<string, DeclutterPlacement>();
 
   if (candidates.length === 0) return result;
+  const sideways = (options.viewportWidth ?? 0) > (options.viewportHeight ?? 0);
 
-  // Leader-line names have the fewest clear spots, so they go ahead of the other planets.
+  // Inner-planet names have the fewest clear spots, so they go ahead of the other planets.
   const placeOrder = (c: DeclutterLabelCandidate) => {
     if (first.includes(c.id)) return 999 - first.indexOf(c.id);
-    return c.leaderTo ? Math.max(c.priority, 795 + c.priority / 1000) : c.priority;
+    return isInnerLeader(c)
+      ? Math.max(c.priority, 795 + c.priority / 1000)
+      : c.priority;
   };
 
   // Sort a shallow copy: pinned first, then descending priority, then ascending camera distance
@@ -487,7 +569,10 @@ function placeLabels(
   const placedIds: string[] = [];
   const placedLeaders: ScreenSegment[] = [];
   // No name may sit on another planet's dot, or that planet's line could not reach it.
-  const leaderDots = candidates.flatMap((c) => (c.leaderTo ? [{ id: c.id, ...c.leaderTo }] : []));
+  // Outer planets are covered by `planetDiscs`; reserving their dots too would push inner names further out.
+  const leaderDots = candidates.flatMap((c) =>
+    c.leaderTo ? [{ id: c.id, ...c.leaderTo }] : []
+  );
   const planetClearance = Math.max(paddingPx, options.planetLabelClearancePx ?? 0);
   const craftBodyClearance = Math.max(paddingPx, options.craftBodyClearancePx ?? 0);
   const craftMoonClearance = Math.max(
@@ -556,38 +641,66 @@ function placeLabels(
         })
       : { x: c.x, y: c.y };
 
-    const spots: Array<{ x: number; y: number; offsetY: number; isFallback: boolean }> = [
-      { x: clampedPrimary.x, y: clampedPrimary.y, offsetY: clampedPrimary.y - c.y, isFallback: false },
-    ];
-    if (c.fallbackOffsetY && c.fallbackOffsetY.length > 0) {
-      for (let oi = 0; oi < c.fallbackOffsetY.length; oi++) {
-        const dy = c.fallbackOffsetY[oi];
-        spots.push({ x: c.x, y: c.y + dy, offsetY: dy, isFallback: true });
-      }
-    }
-    if (c.fallbackPositions && c.fallbackPositions.length > 0) {
-      for (let pi = 0; pi < c.fallbackPositions.length; pi++) {
-        const fp = c.fallbackPositions[pi];
-        spots.push({ x: fp.x, y: fp.y, offsetY: fp.y - c.y, isFallback: true });
-      }
-    }
-
-    // Labels with a leader line take the spot with the shortest line first.
-    const dot = c.leaderTo;
-    if (dot) {
-      // Spots ringing the planet itself, so a crowded name finds a short, clear line.
-      for (const gap of [4, 14, 26, 40, 56, 74, 96, 120, 148]) {
-        for (let deg = 0; deg < 360; deg += 10) {
-          const ux = Math.cos((deg * Math.PI) / 180);
-          const uy = Math.sin((deg * Math.PI) / 180);
-          const x = dot.x + ux * gap + ux * (c.width / 2) + (ax - 0.5) * c.width;
-          const y = dot.y + uy * gap + uy * (c.height / 2) + (ay - 0.5) * c.height;
-          spots.push({ x, y, offsetY: y - c.y, isFallback: true });
+    // A name's spots depend only on the name, so every retry of one layout shares them.
+    const key = mayCross.has(c.id) ? `${c.id}+` : c.id;
+    let spots = spotCache.get(key);
+    const disc = c.keepOutDisc;
+    const dot = c.leaderTo ?? c.lineTo;
+    if (!spots) {
+      spots = [
+        { x: clampedPrimary.x, y: clampedPrimary.y, offsetY: clampedPrimary.y - c.y, isFallback: false },
+      ];
+      if (c.fallbackOffsetY && c.fallbackOffsetY.length > 0) {
+        for (let oi = 0; oi < c.fallbackOffsetY.length; oi++) {
+          const dy = c.fallbackOffsetY[oi];
+          spots.push({ x: c.x, y: c.y + dy, offsetY: dy, isFallback: true });
         }
       }
-      const lineLength = (s: { x: number; y: number }) =>
-        computeLabelLeaderLine(dot, computeLabelBox(s.x, s.y, c.width, c.height, ax, ay))?.lengthPx ?? 0;
-      spots.sort((a, b) => lineLength(a) - lineLength(b));
+      if (c.fallbackPositions && c.fallbackPositions.length > 0) {
+        for (let pi = 0; pi < c.fallbackPositions.length; pi++) {
+          const fp = c.fallbackPositions[pi];
+          spots.push({ x: fp.x, y: fp.y, offsetY: fp.y - c.y, isFallback: true });
+        }
+      }
+
+      if (disc) {
+        for (const s of computeOutwardLabelSpots({
+          sun: disc,
+          planet: c,
+          width: c.width,
+          height: c.height,
+          glowRadiusPx: disc.radius,
+        })) {
+          spots.push({ x: s.x, y: s.y, offsetY: s.y - c.y, isFallback: true });
+        }
+      }
+
+      // Labels with a leader line take the spot with the shortest line first.
+      if (dot) {
+        // Spots ringing the planet itself, so a crowded name finds a short, clear line.
+        // A stuck name searches a finer ring.
+        const dense = mayCross.has(c.id);
+        for (const gap of dense ? [4, 9, 14, 20, 26, 33, 40, 48, 56, 65, 74, 85, 96, 108, 120, 134, 148] : [4, 14, 26, 40, 56, 74, 96, 120, 148]) {
+          for (let deg = 0; deg < 360; deg += dense ? 3 : 10) {
+            const ux = Math.cos((deg * Math.PI) / 180);
+            const uy = Math.sin((deg * Math.PI) / 180);
+            const x = dot.x + ux * gap + ux * (c.width / 2) + (ax - 0.5) * c.width;
+            const y = dot.y + uy * gap + uy * (c.height / 2) + (ay - 0.5) * c.height;
+            spots.push({ x, y, offsetY: y - c.y, isFallback: true });
+          }
+        }
+        // Spots that keep the name near its planet come before far ones with a shorter line.
+        const isFar = (s: { x: number; y: number }) =>
+          Math.hypot(s.x + (0.5 - ax) * c.width - dot.x, s.y + (0.5 - ay) * c.height - dot.y) >= LEADER_NEAR_PX;
+        const ranked = spots.map((s) => ({
+          s,
+          far: Number(isFar(s)),
+          line: computeLabelLeaderLine(dot, computeLabelBox(s.x, s.y, c.width, c.height, ax, ay))?.lengthPx ?? 0,
+        }));
+        ranked.sort((a, b) => a.far - b.far || a.line - b.line);
+        spots = ranked.map((r) => r.s);
+      }
+      spotCache.set(key, spots);
     }
 
     let placed = false;
@@ -615,7 +728,12 @@ function placeLabels(
         continue;
       }
 
-      let collides = false;
+      let collides = disc ? boxOverlapsCircleWithPadding(box, disc, paddingPx) : false;
+      if (!collides && (c.id.startsWith('body:') || c.id.startsWith('moon:'))) {
+        collides = (options.planetDiscs ?? []).some(
+          (other) => other.ownerId !== c.id && boxOverlapsCircleWithPadding(box, other, 0)
+        );
+      }
       if (!c.ignoreKeepOutCircles && options.keepOutCircles && options.keepOutCircles.length > 0) {
         for (let k = 0; k < options.keepOutCircles.length; k++) {
           if (boxOverlapsCircleWithPadding(box, options.keepOutCircles[k], paddingPx)) {
@@ -633,17 +751,22 @@ function placeLabels(
         }
       }
       const leader = dot ? leaderSegment(dot, box) : null;
+      if (sideways && leader && Math.hypot(leader[1].x - leader[0].x, leader[1].y - leader[0].y) > SIDEWAYS_LEADER_MAX_PX) {
+        continue;
+      }
+      if (!collides) {
+        collides = leaderDots.some(
+          (d) =>
+            d.id !== c.id &&
+            d.x > box.left - 3 && d.x < box.right + 3 && d.y > box.top - 3 && d.y < box.bottom + 3
+        );
+      }
       if (!collides) {
         collides =
           placedLeaders.some((other) => segmentCrossesBox(other, box)) ||
-          leaderDots.some(
-            (d) =>
-              d.id !== c.id &&
-              d.x > box.left - 3 && d.x < box.right + 3 && d.y > box.top - 3 && d.y < box.bottom + 3
-          ) ||
           (leader !== null &&
             (placedBoxes.some((other) => segmentCrossesBox(leader, other)) ||
-              placedLeaders.some((other) => segmentsCross(leader, other)) ||
+              (!mayCross.has(c.id) && placedLeaders.some((other) => segmentsCross(leader, other))) ||
               (!c.ignoreKeepOutCircles &&
                 (options.keepOutCircles ?? []).some((circle) => segmentCrossesCircle(leader, circle)))));
       }
@@ -688,6 +811,7 @@ function placeLabels(
           y: spot.y,
           offsetY: spot.offsetY,
           box,
+          ...(mayCross.has(c.id) && { mayCrossLines: true }),
         });
         placed = true;
         break;

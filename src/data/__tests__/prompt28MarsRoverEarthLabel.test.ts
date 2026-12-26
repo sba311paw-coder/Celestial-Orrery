@@ -9,7 +9,7 @@ import {
   boxOverlapsCircleWithPadding,
   boxesOverlapWithPadding,
   computeLabelLeaderLine,
-  computeOutwardLabelSpots,
+  applyPhonePlanetLabelRules,
   declutterScreenLabels,
   getPlanetLabelPriority,
   INNER_PLANET_IDS,
@@ -184,7 +184,7 @@ function openingLabels(w: number, h: number, simDays: number) {
   const sunAt = screen(0, R * 1.35 + 0.35, 0);
   const dots = new Map<string, { x: number; y: number }>();
   const candidates: DeclutterLabelCandidate[] = [
-    { id: 'body:sun', ...sunAt, width: 60, height: 22, priority: 975, distance: 1, bypassCap: true, ignoreKeepOutCircles: true },
+    { id: 'body:sun', ...sunAt, width: 60, height: 22, priority: 975, distance: 1, bypassCap: true, ignoreKeepOutCircles: true, fallbackOffsetY: PHONE_PLANET_LABEL_FALLBACK_OFFSETS },
   ];
   for (const p of PLANETS) {
     const s = computeKeplerianState(p, simDays, SOLAR.starMassSolar);
@@ -196,8 +196,8 @@ function openingLabels(w: number, h: number, simDays: number) {
     candidates.push({
       id: `body:${p.id}`, ...at, ...size, priority: getPlanetLabelPriority(p.id, false), distance: 2, bypassCap: true,
       fallbackOffsetY: inner ? undefined : PHONE_PLANET_LABEL_FALLBACK_OFFSETS,
-      fallbackPositions: computeOutwardLabelSpots({ sun: glow, planet: dot, ...size, glowRadiusPx: glow.radius }),
     });
+    applyPhonePlanetLabelRules(candidates[candidates.length - 1], { bodyId: p.id, dot, sunGlow: glow });
   }
   const placed = declutterScreenLabels(candidates, {
     viewportWidth: w, viewportHeight: h,
@@ -241,7 +241,7 @@ describe('prompt 28 (2): inner-planet labels stay off the Sun and off each other
 
   it('viewport wires the Sun keep-out, outward spots and leader lines for phones only', () => {
     const viewport = fs.readFileSync(path.join(process.cwd(), 'src/components/OrreryViewport.tsx'), 'utf8');
-    expect(viewport).toContain('computeOutwardLabelSpots(');
+    expect(viewport).toContain('applyPhonePlanetLabelRules(');
     expect(viewport).toContain('computeLabelLeaderLine(');
     expect(viewport).toContain('keepOutCircles: sunGlowKeepOut ? [sunGlowKeepOut] : undefined');
     expect(viewport).toContain('data-leader-line');
