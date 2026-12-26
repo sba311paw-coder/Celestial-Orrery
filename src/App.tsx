@@ -119,6 +119,7 @@ import {
   type SpacecraftSpeedOverride,
 } from './three/spacecraftPicking';
 import { formatTimeScale } from './data/timeScaleEasing';
+import { slowPlanetForFocus, stepPlanetFocusSpeed, type PlanetFocusHold } from './data/planetFocusSpeed';
 import { OfflineBanner } from './components/OfflineBanner';
 import { isNativeApp, publishView, shareBaseHref } from './native/viewEvent';
 import { NativeVrMenuItem } from './native/NativeVrMenuItem';
@@ -2013,6 +2014,26 @@ export default function App() {
 
   // Refs mirroring latest state so telemetry callbacks process epoch-driven alerts/logs
   // in the same React batch instead of scheduling cascading setState calls inside useEffect.
+  // Phones: moons stay readable because time slows while their planet is focused. Every way of
+  // leaving changes the focus or the view, so this one effect covers them all.
+  const inSkyView = displaySettings.galaxyView || displaySettings.starClusterView || displaySettings.parallaxView;
+  const slowPlanetId = slowPlanetForFocus(activeSystem, focusedBodyId, isPhone && !inSkyView);
+  const planetFocusHoldRef = useRef<PlanetFocusHold | null>(null);
+  useEffect(() => {
+    // A followed spacecraft sets its own speed; act once it has put the speed back.
+    if (selectedNasaSpacecraftId || spacecraftSpeedOverride) return;
+    const step = stepPlanetFocusSpeed(planetFocusHoldRef.current, {
+      planetId: slowPlanetId,
+      systemId: activeSystem.id,
+      speed: timeScaleDaysPerSec,
+      isPlaying,
+    });
+    planetFocusHoldRef.current = step.hold;
+    if (step.speed !== null) setTimeScaleDaysPerSec(step.speed);
+  }, [slowPlanetId, activeSystem.id, timeScaleDaysPerSec, isPlaying, selectedNasaSpacecraftId, spacecraftSpeedOverride]);
+  // During an eclipse, time runs slower than the chosen speed; a phone shows the real one.
+  const phoneEclipseSpeed = isPhone && isPlaying ? eclipseDilatedSpeed : null;
+
   const activeSystemRef = useRef<StarSystemData>(activeSystem);
   activeSystemRef.current = activeSystem;
   const activeSystemResonancesRef = useRef(activeSystemResonances);
@@ -8842,7 +8863,7 @@ export default function App() {
                 closeLabel={resolvedCloseLabel}
                 zenMode={zenMode}
                 isPlaying={isPlaying}
-                speedLabel={formatTimeScale(timeScaleDaysPerSec)}
+                speedLabel={formatTimeScale(phoneEclipseSpeed ?? timeScaleDaysPerSec)}
                 onTogglePlay={() => setIsPlaying((p) => !p)}
                 bottomRowVisible={isPhone && !controlsFolded}
               >

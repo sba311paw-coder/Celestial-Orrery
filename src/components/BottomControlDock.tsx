@@ -757,15 +757,17 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   const phoneCapsuleSpeedLabel = useMemo(
     () =>
       formatSpeedForReadout(
-        isTimeScaleTransitioning
-          ? (effectiveTimeScale ?? timeScaleDaysPerSec)
-          : timeScaleDaysPerSec,
+        isPhone && isPlaying && eclipseDilatedSpeed !== null
+          ? eclipseDilatedSpeed
+          : isTimeScaleTransitioning
+            ? (effectiveTimeScale ?? timeScaleDaysPerSec)
+            : timeScaleDaysPerSec,
         isPlaying
       )
         .replace(/^Paused\b/, '')
         .replace(/^·\s*/, '')
         .trim() || formatSpeedForReadout(timeScaleDaysPerSec, true),
-    [effectiveTimeScale, isPlaying, isTimeScaleTransitioning, timeScaleDaysPerSec]
+    [eclipseDilatedSpeed, effectiveTimeScale, isPhone, isPlaying, isTimeScaleTransitioning, timeScaleDaysPerSec]
   );
 
   useEffect(() => {

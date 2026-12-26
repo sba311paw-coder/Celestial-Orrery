@@ -282,6 +282,8 @@ import {
   CachedLabelDimensions,
   DeclutterLabelCandidate,
   declutterScreenLabels,
+  boxesOverlapWithPadding,
+  type LabelMemory,
   computeSphereScreenRadiusPx,
   getCachedLabelDimensions,
   getPlanetLabelPriority,
@@ -5428,6 +5430,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     renderer.domElement.addEventListener('dblclick', onDoubleClick);
 
     let labelDimsCache = new WeakMap<HTMLElement, CachedLabelDimensions>();
+    // Phones: where each planet and moon name sat last frame; forgotten when the view changes.
+    const labelMemory: LabelMemory = new Map();
+    let labelMemoryView = '';
 
     // 8. Resize Handling (coalesced to once per rAF; skips WebXR and unchanged size/DPR)
     const canApplySolarOpeningRefit = () =>
@@ -15174,7 +15179,15 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       // Planet names always win; gravity-assist & telemetry badges shift cleanly below or fade out.
       if (solarDeclutterCandidates.length > 0) {
         syncUiKeepOutRects(false);
+        const view = `${curSys.id}|${curFocus}|${cw}x${ch}`;
+        if (view !== labelMemoryView) {
+          labelMemory.clear();
+          labelMemoryView = view;
+        }
+        const phoneLabelMemory = isPhoneViewportDims(cw, ch) ? labelMemory : undefined;
         const placements = declutterScreenLabels(solarDeclutterCandidates, {
+          memory: phoneLabelMemory,
+          nowMs: performance.now(),
           clampAllLabels: isPhoneViewportDims(cw, ch),
           paddingPx: 4,
           planetLabelClearancePx: isPhoneViewportDims(cw, ch) ? PHONE_PLANET_LABEL_CLEARANCE_PX : 4,
@@ -15193,8 +15206,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         placements.forEach((p, id) => {
           const target = solarDeclutterTargets.get(id);
           if (!target) return;
+          // A phone planet or moon name fades where it was; under a card or sheet it still goes at once.
+          const remembered = phoneLabelMemory?.get(id);
+          const underCard =
+            !p.visible &&
+            (!remembered || cachedUiKeepOutRects.some((r) => boxesOverlapWithPadding(remembered.box, r, 4)));
           const leaderEl = target.el.querySelector<HTMLElement>('[data-leader-line]');
-          if (leaderEl) {
+          if (leaderEl && (p.visible || underCard)) {
             const dot = leaderDotById.get(id);
             const line = dot && p.visible && p.box ? computeLabelLeaderLine(dot, p.box) : null;
             leaderEl.style.display = line ? 'block' : 'none';
@@ -15206,10 +15224,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             }
           }
           if (!p.visible) {
-            hideLabel(target.el, isPhoneViewportDims(cw, ch));
+            if (underCard) hideLabel(target.el, isPhoneViewportDims(cw, ch));
+            else hideLabel(target.el, false);
             if (target.interactive) {
               target.el.style.pointerEvents = 'none';
             }
+            if (!underCard) return;
             target.el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) ${target.translateAnchor}`;
             return;
           }

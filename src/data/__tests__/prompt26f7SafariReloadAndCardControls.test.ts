@@ -227,7 +227,7 @@ describe('prompt26f7 Safari reload fix (phone texture cap & image release), inli
     const sheetStart = appSrc.indexOf('<HudBottomSheet');
     const sheetSlice = appSrc.slice(sheetStart, sheetStart + 1200);
     expect(sheetSlice).toContain('isPlaying={isPlaying}');
-    expect(sheetSlice).toContain('speedLabel={formatTimeScale(timeScaleDaysPerSec)}');
+    expect(sheetSlice).toContain('speedLabel={formatTimeScale(phoneEclipseSpeed ?? timeScaleDaysPerSec)}');
     expect(sheetSlice).toContain('onTogglePlay={() => setIsPlaying((p) => !p)}');
     // Phone sheet avoids duplicate toggle inside craft subtitle strip
     expect(appSrc).toContain('isPlaying={isPhoneSheetMode ? undefined : isPlaying}');

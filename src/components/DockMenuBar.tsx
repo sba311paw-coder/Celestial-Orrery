@@ -389,10 +389,13 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
     onChangeTimeScale(-timeScaleDaysPerSec);
   }, [onChangeTimeScale, timeScaleDaysPerSec]);
 
+  // A phone shows the speed time really runs at, including eclipse slow motion.
   const liveSpeed =
-    isTimeScaleTransitioning && typeof effectiveTimeScale === 'number'
-      ? effectiveTimeScale
-      : timeScaleDaysPerSec;
+    isPhone && isPlaying && eclipseDilatedSpeed !== null
+      ? eclipseDilatedSpeed
+      : isTimeScaleTransitioning && typeof effectiveTimeScale === 'number'
+        ? effectiveTimeScale
+        : timeScaleDaysPerSec;
   const liveAbs = Math.abs(liveSpeed);
   const liveSpeedPlaying = isPlaying || (isTimeScaleTransitioning && liveAbs > 0.01);
   const speedReadoutLabel = formatSpeedForReadout(liveSpeed, liveSpeedPlaying);

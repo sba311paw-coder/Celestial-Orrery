@@ -13,6 +13,41 @@ export interface ScreenBox {
   bottom: number;
 }
 
+/** Which side of its dot a name sits on. */
+export function labelSide(dot: { x: number; y: number }, box: ScreenBox): 'left' | 'right' | 'above' | 'below' {
+  const dx = (box.left + box.right) / 2 - dot.x;
+  const dy = (box.top + box.bottom) / 2 - dot.y;
+  if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 'left' : 'right';
+  return dy < 0 ? 'above' : 'below';
+}
+
+/** What each name did last frame, so it can stay where it was. */
+export type LabelMemory = Map<
+  string,
+  {
+    /** Offset of the name's anchor from its dot */
+    dx: number;
+    dy: number;
+    side: ReturnType<typeof labelSide>;
+    shown: boolean;
+    box: ScreenBox;
+    switchedAt: number;
+    returnedAt: number;
+    hiddenAt: number;
+  }
+>;
+
+/** A remembered name changes side, or comes back after hiding, at most once in this time. */
+export const LABEL_HOLD_MS = 2000;
+/** A hidden name stays away long enough to finish its CSS fade. */
+const LABEL_FADE_MS = 150;
+
+/** Only planet and moon names are remembered; badges place themselves afresh. */
+const isRemembered = (id: string) => id.startsWith('body:') || id.startsWith('moon:');
+
+/** The point a name's kept offset is measured from: its dot, or else its own anchor. */
+const memoryRef = (c: DeclutterLabelCandidate) => c.leaderTo ?? c.lineTo ?? c;
+
 export interface DeclutterLabelCandidate {
   id: string;
   /** Anchor screen X in CSS pixels */
@@ -105,6 +140,10 @@ export interface DeclutterOptions {
   hudBottomPx?: number;
   /** When true, marks any placement whose box overlaps the top or bottom bar zone as hidden */
   hideInBarZone?: boolean;
+  /** Phones: each name keeps last frame's spot unless it now collides. Updated by every call. */
+  memory?: LabelMemory;
+  /** Frame time in milliseconds, used with `memory` */
+  nowMs?: number;
 }
 
 export interface CachedLabelDimensions {
@@ -528,7 +567,41 @@ export function declutterScreenLabels(
     mayCross.add(hidden.id);
     placements = placeLabels(candidates, options, best.first, spotCache, mayCross);
   }
+  if (options.memory) rememberLabels(options.memory, candidates, placements, options.nowMs ?? 0);
   return placements;
+}
+
+function rememberLabels(
+  memory: LabelMemory,
+  candidates: readonly DeclutterLabelCandidate[],
+  placements: ReadonlyMap<string, DeclutterPlacement>,
+  nowMs: number
+): void {
+  const shown = new Set<string>();
+  for (const c of candidates) {
+    const p = placements.get(c.id);
+    if (!isRemembered(c.id) || !p?.visible || !p.box) continue;
+    shown.add(c.id);
+    const ref = memoryRef(c);
+    const side = labelSide(ref, p.box);
+    const last = memory.get(c.id);
+    memory.set(c.id, {
+      dx: p.x - ref.x,
+      dy: p.y - ref.y,
+      side,
+      shown: true,
+      box: p.box,
+      switchedAt: last && last.side !== side ? nowMs : last?.switchedAt ?? -Infinity,
+      returnedAt: last && !last.shown ? nowMs : last?.returnedAt ?? -Infinity,
+      hiddenAt: last?.hiddenAt ?? -Infinity,
+    });
+  }
+  // Hidden by the layout, or left out of it (a moon behind its planet)
+  for (const [id, last] of memory) {
+    if (shown.has(id) || !last.shown) continue;
+    last.shown = false;
+    last.hiddenAt = nowMs;
+  }
 }
 
 type LabelSpot = { x: number; y: number; offsetY: number; isFallback: boolean };
@@ -561,7 +634,11 @@ function placeLabels(
     const bPinned = b.pinned ? 1 : 0;
     if (bPinned !== aPinned) return bPinned - aPinned;
     if (placeOrder(b) !== placeOrder(a)) return placeOrder(b) - placeOrder(a);
-    if (a.distance !== b.distance) return a.distance - b.distance;
+    // Names already showing go first, and their order ignores distance, which changes as moons orbit.
+    const aShown = options.memory?.get(a.id)?.shown ? 1 : 0;
+    const bShown = options.memory?.get(b.id)?.shown ? 1 : 0;
+    if (bShown !== aShown) return bShown - aShown;
+    if (!aShown && a.distance !== b.distance) return a.distance - b.distance;
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
 
@@ -703,10 +780,37 @@ function placeLabels(
       spotCache.set(key, spots);
     }
 
+    const last = options.memory?.get(c.id);
+    const nowMs = options.nowMs ?? 0;
+    const waiting =
+      last && !last.shown && (nowMs - last.returnedAt < LABEL_HOLD_MS || nowMs - last.hiddenAt < LABEL_FADE_MS);
+    const lockedSide = last && nowMs - last.switchedAt < LABEL_HOLD_MS ? last.side : null;
+    let tries = spots;
+    if (waiting) tries = [];
+    else if (last) {
+      const ref = memoryRef(c);
+      let x = ref.x + last.dx;
+      let y = ref.y + last.dy;
+      if (shouldClampToViewport) {
+        ({ x, y } = clampLabelAnchorToViewport({
+          x,
+          y,
+          width: c.width,
+          height: c.height,
+          anchorX: ax,
+          anchorY: ay,
+          viewportWidth: options.viewportWidth!,
+          viewportHeight: options.viewportHeight!,
+        }));
+      }
+      tries = [{ x, y, offsetY: y - c.y, isFallback: false }, ...spots];
+    }
+
     let placed = false;
-    for (let si = 0; si < spots.length; si++) {
-      const spot = spots[si];
+    for (let si = 0; si < tries.length; si++) {
+      const spot = tries[si];
       const box = computeLabelBox(spot.x, spot.y, c.width, c.height, ax, ay);
+      if (lockedSide && labelSide(memoryRef(c), box) !== lockedSide) continue;
 
       // For shifted/fallback placements, keep inside viewport bounds
       if (spot.isFallback && !isBoxWithinViewport(box, options)) {
