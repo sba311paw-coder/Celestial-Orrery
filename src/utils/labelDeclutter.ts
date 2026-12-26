@@ -517,6 +517,19 @@ export function applyPhonePlanetLabelRules(
   });
 }
 
+/**
+ * Upright phones: the Sun's name follows the planets' close-label rule. It stays just outside
+ * the Sun's glow, takes the shortest leader line and obeys the same line cap. Without this it
+ * only had vertical steps, so a crowded middle threw it far above the Sun.
+ */
+export function applyPhoneStarLabelRules(
+  candidate: DeclutterLabelCandidate,
+  { sunGlow }: { sunGlow: ScreenKeepOutCircle }
+): void {
+  candidate.lineTo = { x: sunGlow.x, y: sunGlow.y };
+  candidate.keepOutDisc = sunGlow;
+}
+
 export function getPlanetLabelPriority(bodyId: string, isFocused: boolean): number {
   if (isFocused) return 1000;
   return PLANET_SIZE_LABEL_PRIORITY[bodyId.toLowerCase()] ?? 750;

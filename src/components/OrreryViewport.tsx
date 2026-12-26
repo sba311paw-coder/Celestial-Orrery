@@ -284,6 +284,7 @@ import {
   CachedLabelDimensions,
   DeclutterLabelCandidate,
   declutterScreenLabels,
+  applyPhoneStarLabelRules,
   boxesOverlapWithPadding,
   type LabelMemory,
   computeSphereScreenRadiusPx,
@@ -12475,6 +12476,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 sunGlowKeepOut ? PHONE_PLANET_LABEL_FALLBACK_OFFSETS : undefined,
                 true
               );
+              if (sunGlowKeepOut && ch > cw) {
+                const starCandidate = solarDeclutterCandidates[solarDeclutterCandidates.length - 1];
+                applyPhoneStarLabelRules(starCandidate, { sunGlow: sunGlowKeepOut });
+                leaderDotById.set(starCandidate.id, starCandidate.lineTo!);
+              }
             } else {
               starEl.style.opacity = '0';
               starEl.style.pointerEvents = 'none';
