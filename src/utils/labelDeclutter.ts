@@ -76,6 +76,10 @@ export interface DeclutterLabelCandidate {
   keepOutDisc?: ScreenKeepOutCircle;
   /** Optional vertical pixel offsets to try if the primary position collides */
   fallbackOffsetY?: readonly number[];
+  /** The only spots this name may take, in order of preference */
+  onlySpots?: ReadonlyArray<{ x: number; y: number }>;
+  /** Clear space this name keeps from planet discs */
+  planetGapPx?: number;
   /** Planet dot this label draws a leader line to; the line must not cross a label, another line or the Sun */
   leaderTo?: { x: number; y: number };
   /** Moon dot: the same leader line and shortest-line spots, without going ahead of other names */
@@ -398,6 +402,12 @@ export const INNER_PLANET_IDS: readonly string[] = ['mercury', 'venus', 'earth',
 export const SUN_GLOW_KEEPOUT_STAR_RADII = 2.2;
 /** Clear space kept between planet names on phones. */
 export const PHONE_PLANET_LABEL_CLEARANCE_PX = 10;
+/** Upright phones: the Sun's name keeps this far from every planet's disc. */
+export const PHONE_PLANET_DISC_GAP_PX = 24;
+/** The Sun's name never starts further than this from the Sun's centre. */
+const SUN_NAME_MAX_GAP_PX = 50;
+/** Distance between the Sun name's spots on one side; coarse, so retries stay cheap. */
+const SUN_NAME_STEP_PX = 4;
 /** Leader lines are never longer than this on a sideways screen. */
 const SIDEWAYS_LEADER_MAX_PX = 150;
 /** Upright phones are narrower, so a moved name stays closer still. The drawn line stops 3 px short: 89 px. */
@@ -518,9 +528,8 @@ export function applyPhonePlanetLabelRules(
 }
 
 /**
- * Upright phones: the Sun's name follows the planets' close-label rule. It stays just outside
- * the Sun's glow, takes the shortest leader line and obeys the same line cap. Without this it
- * only had vertical steps, so a crowded middle threw it far above the Sun.
+ * Upright phones: the Sun's name sits just outside the glow, directly above the Sun, or else
+ * below, left or right of it, well clear of every planet's disc, so it can only belong to the Sun.
  */
 export function applyPhoneStarLabelRules(
   candidate: DeclutterLabelCandidate,
@@ -528,6 +537,27 @@ export function applyPhoneStarLabelRules(
 ): void {
   candidate.lineTo = { x: sunGlow.x, y: sunGlow.y };
   candidate.keepOutDisc = sunGlow;
+  candidate.planetGapPx = PHONE_PLANET_DISC_GAP_PX;
+  const { width, height, anchorX = 0.5, anchorY = 1.0 } = candidate;
+  // Half a pixel past the glow's padding, so rounding never counts as an overlap
+  const out = sunGlow.radius + 4.5;
+  // Above, below, left, right. Each side is tried from the glow outwards before the next one.
+  candidate.onlySpots = [
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+  ].flatMap(([ux, uy]) => {
+    const half = ux ? width / 2 : height / 2;
+    const spots: Array<{ x: number; y: number }> = [];
+    for (let gap = out; gap <= SUN_NAME_MAX_GAP_PX; gap += SUN_NAME_STEP_PX) {
+      spots.push({
+        x: sunGlow.x + ux * (gap + half) + (anchorX - 0.5) * width,
+        y: sunGlow.y + uy * (gap + half) + (anchorY - 0.5) * height,
+      });
+    }
+    return spots;
+  });
 }
 
 export function getPlanetLabelPriority(bodyId: string, isFocused: boolean): number {
@@ -550,6 +580,34 @@ const isInnerLeader = (c: DeclutterLabelCandidate) =>
 export function declutterScreenLabels(
   candidates: readonly DeclutterLabelCandidate[],
   options: DeclutterOptions = {}
+): Map<string, DeclutterPlacement> {
+  let placements = layoutLabels(candidates, options);
+
+  // A name with fixed spots picks first. If that leaves a planet's name hidden, it moves on to its next spot.
+  const fixed = candidates.find((c) => c.onlySpots);
+  const allShown = (p: Map<string, DeclutterPlacement>) =>
+    candidates.every((c) => !(c.leaderTo || c.onlySpots) || p.get(c.id)?.visible);
+  if (fixed?.onlySpots && !allShown(placements)) {
+    // Its remembered spot would otherwise be tried ahead of the next one.
+    const memory = options.memory && new Map(options.memory);
+    memory?.delete(fixed.id);
+    for (let i = 1; i < fixed.onlySpots.length; i++) {
+      const moved = { ...fixed, onlySpots: fixed.onlySpots.slice(i) };
+      const next = layoutLabels(candidates.map((c) => (c === fixed ? moved : c)), { ...options, memory });
+      if (allShown(next)) {
+        placements = next;
+        break;
+      }
+    }
+  }
+  if (options.memory) rememberLabels(options.memory, candidates, placements, options.nowMs ?? 0);
+  return placements;
+}
+
+/** One full layout. Reads the label memory but does not update it. */
+function layoutLabels(
+  candidates: readonly DeclutterLabelCandidate[],
+  options: DeclutterOptions
 ): Map<string, DeclutterPlacement> {
   const first: string[] = [];
   const spotCache = new Map<string, LabelSpot[]>();
@@ -600,7 +658,6 @@ export function declutterScreenLabels(
     if (hiddenTotal() < kept.cost) kept = { placements, cost: hiddenTotal() };
   }
   if (options.leaderMaxPx && kept.cost < hiddenTotal()) placements = kept.placements;
-  if (options.memory) rememberLabels(options.memory, candidates, placements, options.nowMs ?? 0);
   return placements;
 }
 
@@ -659,6 +716,8 @@ function placeLabels(
 
   // Inner-planet names have the fewest clear spots, so they go ahead of the other planets.
   const placeOrder = (c: DeclutterLabelCandidate) => {
+    // A name with a fixed set of spots picks before any other, retries included.
+    if (c.onlySpots) return 1000;
     if (first.includes(c.id)) return 999 - first.indexOf(c.id);
     return isInnerLeader(c)
       ? Math.max(c.priority, 795 + c.priority / 1000)
@@ -760,6 +819,10 @@ function placeLabels(
     let spots = spotCache.get(key);
     const disc = c.keepOutDisc;
     const dot = c.leaderTo ?? c.lineTo;
+    if (!spots && c.onlySpots) {
+      spots = c.onlySpots.map((s) => ({ x: s.x, y: s.y, offsetY: s.y - c.y, isFallback: true }));
+      spotCache.set(key, spots);
+    }
     if (!spots) {
       spots = [
         { x: clampedPrimary.x, y: clampedPrimary.y, offsetY: clampedPrimary.y - c.y, isFallback: false },
@@ -872,7 +935,7 @@ function placeLabels(
       let collides = disc ? boxOverlapsCircleWithPadding(box, disc, paddingPx) : false;
       if (!collides && (c.id.startsWith('body:') || c.id.startsWith('moon:'))) {
         collides = (options.planetDiscs ?? []).some(
-          (other) => other.ownerId !== c.id && boxOverlapsCircleWithPadding(box, other, 0)
+          (other) => other.ownerId !== c.id && boxOverlapsCircleWithPadding(box, other, c.planetGapPx ?? 0)
         );
       }
       if (!c.ignoreKeepOutCircles && options.keepOutCircles && options.keepOutCircles.length > 0) {
