@@ -2,7 +2,7 @@
 
 Checked 26 December 2026 on branch `ios-app`, base commit `dd424d5`. Target: submit by 4 January, 7 January at the latest.
 
-Status key: **pass** = already fine. **fixed** = changed in this check, not committed. **Root's step** = needs you (account, device, App Store Connect or a decision).
+Status key: **pass** = already fine. **fixed** = changed in this check, since committed. **Root's step** = needs you (account, device, App Store Connect or a decision).
 
 ## Do these first
 
@@ -95,9 +95,9 @@ Status: **pass**. The "Working rules" block is present and already committed. No
 
 ## 7. Screenshots
 
-Status: **done** (26 December 2026). iPhone shots from commit `55b65e3`; iPad shots retaken from that commit plus the two uncommitted iPad layout fixes.
+Status: **done** (26 December 2026). iPhone shots from commit `55b65e3`; iPad shots retaken from that commit plus the two iPad layout fixes, since committed in `074fee6`.
 
-Five iPhone 6.9-inch (1320 x 2868) and five iPad 13-inch (2064 x 2752) PNGs without alpha are in `~/orrery-app-store-shots/`, listed in its `README.md`.
+Five iPhone 6.9-inch (1320 x 2868) and five iPad 13-inch (2064 x 2752) PNGs without alpha are in `~/orrery-app-store-shots/`, listed in its `README.md`. **This is the final set to upload.**
 
 | Item | Status | Detail |
 |---|---|---|
@@ -159,7 +159,7 @@ Check sizes with `sips -g pixelWidth -g pixelHeight ~/Desktop/orrery-shots/*.png
 | Export Orbital Data sheet on phone | fixed | Buttons in two columns; title, JD line and file name wrap; Sync Epoch moved from the near-empty top row to the buttons; borderless X. Checked in a browser at 393 x 759. |
 | Long label line, upright opening view | fixed | Upright lines are at most 89 px. A name with no spot that close stays hidden; all nine show at every size and date the tests cover. |
 | `UIRequiredDeviceCapabilities` = `armv7` | Root's step | Old template value. Not changed; consider `arm64` if the upload check objects. |
-| `IOS-APP.md` "Known limits" | Root's step | The note about an upscaled icon looks out of date after `e9b24fb`. Not edited. |
+| `IOS-APP.md` "Known limits" | done | Downloads, app icon and `ALLOWED_ORIGINS` marked as fixed or done. |
 | Other listing fields | Root's step | Description, keywords, support URL, category, age rating, price. |
 
 ## 9. iPhone hand checks
@@ -184,11 +184,3 @@ No Xcode compile or device run was part of this check.
 
 1. On an iPad, upright then sideways: "Celestial Orrery" and the toolbar buttons sit fully below the clock and date.
 2. Tap Jupiter (or any planet whose card shows Retrograde or Stationary): the badge is on its own line and the download button opens the export panel.
-
-## Files to commit
-
-- `ios/App/App/Info.plist`
-- `src/` (all changed and new files)
-- `docs/app-store-readiness.md`
-
-Do **not** commit `ios/App/App.xcodeproj/project.pbxproj` (team ID), `.serena/` or the untracked PNGs.

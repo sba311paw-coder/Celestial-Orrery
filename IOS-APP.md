@@ -38,10 +38,10 @@ npx cap run ios --target-name "iPad Pro 11-inch (M5)"
 
 `npx cap run ios --list` shows the other Simulators. The first load can take up to a minute in the Simulator.
 
-## Before API features work
+## API access
 
-Add `capacitor://localhost` to `ALLOWED_ORIGINS` in the Cloudflare project. Until then the live API
-refuses requests from the app.
+The live API only answers origins listed in `ALLOWED_ORIGINS` in the Cloudflare project.
+`capacitor://localhost`, the app's origin, was added to Production on 25 December 2026.
 
 ## What differs from the website
 
@@ -60,5 +60,6 @@ To test the offline message, turn off the Mac's Wi-Fi: the Simulator uses the Ma
 
 ## Known limits
 
-- File downloads (screenshots, PDF and JSON exports) have not been checked in the app and may not work in WKWebView.
-- The app icon is upscaled from `public/icons/icon-512.png`. Replace it with real 1024×1024 art before an App Store release.
+- **Fixed:** file downloads (screenshots, PDF and JSON exports) open the iOS share sheet. Unit-tested, not yet tried on a device.
+- **Fixed:** the app icon is now 1024×1024 art.
+- **Done:** `capacitor://localhost` is in `ALLOWED_ORIGINS` (Production, 25 December 2026).
