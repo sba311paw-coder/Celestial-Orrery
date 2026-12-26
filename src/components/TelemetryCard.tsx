@@ -1240,7 +1240,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                 </div>
               </button>
 
-              <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                   {!selectedMoonSpec && isApparentRetrograde && apparentMotion && (
                     <span
@@ -1263,7 +1263,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-0.5 shrink-0">
+                <div className="ml-auto flex items-center gap-0.5 shrink-0">
                   {onOpenExport && (
                     <button
                       type="button"

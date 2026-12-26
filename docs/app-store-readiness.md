@@ -95,7 +95,18 @@ Status: **pass**. The "Working rules" block is present and already committed. No
 
 ## 7. Screenshots
 
-Status: **Root's step**. Commands not run.
+Status: **done** (26 December 2026). iPhone shots from commit `55b65e3`; iPad shots retaken from that commit plus the two uncommitted iPad layout fixes.
+
+Five iPhone 6.9-inch (1320 x 2868) and five iPad 13-inch (2064 x 2752) PNGs without alpha are in `~/orrery-app-store-shots/`, listed in its `README.md`.
+
+| Item | Status | Detail |
+|---|---|---|
+| iPhone shots | done | Opening view, Jupiter with moons, Voyager 1, Mars surface, Events sheet. |
+| iPad shots | done | Same five; shot 5 is the Alerts panel, as iPad has no Events sheet. Taken with the simulator set to full-screen apps, so there is no resize corner. |
+| iPad top toolbar under the status bar | fixed | `sm:py-2` replaced the safe-area top padding from 640 px wide up. `src/App.tsx`, tested in `prompt50IpadLayout.test.ts`. |
+| iPad "Retrograde" badge over the download button | fixed | Six 44 pt buttons left the badge no room. The buttons now drop to their own line when needed (`src/components/TelemetryCard.tsx`). |
+
+### How to take them again
 
 | # | Shot | How to get there |
 |---|---|---|
@@ -162,12 +173,17 @@ Check sizes with `sips -g pixelWidth -g pixelHeight ~/Desktop/orrery-shots/*.png
 
 | Command | Status |
 |---|---|
-| `npm test` | pass: 1416 passed, 3 skipped, 179 files |
+| `npm test` | pass: 1540 passed, 3 skipped, 183 files |
 | `npm run build` | pass |
 | `npx cap sync ios` | pass |
 | `npm run ios:build` | pass |
 
 No Xcode compile or device run was part of this check.
+
+## 10. iPad hand checks
+
+1. On an iPad, upright then sideways: "Celestial Orrery" and the toolbar buttons sit fully below the clock and date.
+2. Tap Jupiter (or any planet whose card shows Retrograde or Stationary): the badge is on its own line and the download button opens the export panel.
 
 ## Files to commit
 

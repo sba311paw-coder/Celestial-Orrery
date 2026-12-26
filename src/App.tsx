@@ -6753,7 +6753,7 @@ export default function App() {
         className={`pointer-events-none relative z-30 w-full flex flex-col hud-mount-top ${
           isPhone
             ? 'controls-fold-row-top h-[calc(44px+env(safe-area-inset-top))] justify-center px-2 py-0 pt-[env(safe-area-inset-top)] border-b border-slate-800/80 bg-[#070b14]/92'
-            : 'gap-1.5 px-3 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 sm:py-2'
+            : 'gap-1.5 px-3 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 sm:py-2 sm:pt-[max(0.5rem,env(safe-area-inset-top))]'
         }`}
       >
         {/* Expandable search field — replaces row 1 cleanly on phones and on iPad portrait icon mode */}
