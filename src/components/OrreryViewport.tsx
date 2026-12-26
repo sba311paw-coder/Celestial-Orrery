@@ -12476,7 +12476,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 sunGlowKeepOut ? PHONE_PLANET_LABEL_FALLBACK_OFFSETS : undefined,
                 true
               );
-              if (sunGlowKeepOut && ch > cw) {
+              if (sunGlowKeepOut) {
                 const starCandidate = solarDeclutterCandidates[solarDeclutterCandidates.length - 1];
                 applyPhoneStarLabelRules(starCandidate, { sunGlow: sunGlowKeepOut });
                 leaderDotById.set(starCandidate.id, starCandidate.lineTo!);
@@ -16212,6 +16212,13 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
     const captureCompositedPng = (): { dataUrl: string; aspectRatio: number } | null => {
       if (disposed) return null;
+      // Lay the names out for the screen as it is now (the phone Menu may have just closed).
+      // Done here, within the tap, because iOS only opens the share sheet straight after one.
+      if (!renderer.xr.isPresenting && !isSoftwareGl && !loopPausedForBrowser) {
+        lastKeepOutMeasureMs = -Infinity;
+        cancelAnimationFrame(frameId);
+        tick();
+      }
       const captureScene = activeSurfaceWalk
         ? activeSurfaceWalk.scene
         : activeRealSizeShowcase

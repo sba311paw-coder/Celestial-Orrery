@@ -54,6 +54,41 @@ function parseEffectiveLabelOpacity(el: HTMLElement, computed: CSSStyleDeclarati
 }
 
 /**
+ * A leader line is a rotated 1 px span, so its bounding box says nothing about its shape.
+ * Draw it from the start, length and angle the declutter pass gave it.
+ */
+function paintLeaderLine(
+  ctx: CanvasRenderingContext2D,
+  line: HTMLElement,
+  style: CSSStyleDeclaration,
+  label: HTMLElement,
+  mountRect: DOMRect,
+  scaleX: number,
+  scaleY: number
+): void {
+  const rotate = /rotate\((-?[\d.]+)deg\)/.exec(line.style.transform);
+  const length = parseFloat(line.style.width);
+  if (!rotate || !(length > 0)) return;
+  const labelRect = label.getBoundingClientRect();
+  const labelStyle = window.getComputedStyle(label);
+  const thickness = parseFloat(style.height) || 1;
+  // Positioned inside the label's border; it turns about the middle of its left end.
+  const x = labelRect.left - mountRect.left + (parseFloat(labelStyle.borderLeftWidth) || 0) + (parseFloat(line.style.left) || 0);
+  const y =
+    labelRect.top - mountRect.top + (parseFloat(labelStyle.borderTopWidth) || 0) + (parseFloat(line.style.top) || 0) + thickness / 2;
+  const angle = (parseFloat(rotate[1]) * Math.PI) / 180;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x * scaleX, y * scaleY);
+  ctx.lineTo((x + Math.cos(angle) * length) * scaleX, (y + Math.sin(angle) * length) * scaleY);
+  ctx.lineWidth = thickness * (scaleX + scaleY) * 0.5;
+  ctx.strokeStyle = style.backgroundColor;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
  * Recursively renders visual children (color swatch dots, rings, text spans) of a
  * projected DOM label onto the 2D canvas at their exact computed screen coordinates.
  */
@@ -103,6 +138,11 @@ function paintLabelChildren(
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     const childOp = parseFloat(style.opacity || '1');
     if (Number.isFinite(childOp) && childOp <= 0.02) continue;
+
+    if (childEl.hasAttribute('data-leader-line')) {
+      paintLeaderLine(ctx, childEl, style, parent, mountRect, scaleX, scaleY);
+      continue;
+    }
 
     const rect = childEl.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
@@ -212,7 +252,12 @@ export function compositeWebGlAndLabelsToDataUrl(
   const avgScale = (scaleX + scaleY) * 0.5;
 
   // 2. Paint all visible projected celestial labels from the overlay layer
-  if (includeLabels && labelsContainer && mountRect.width > 0 && mountRect.height > 0) {
+  // The whole layer is hidden with the HUD (zen mode) or behind a close-up; then no name is on screen.
+  const layerStyle = includeLabels && labelsContainer ? window.getComputedStyle(labelsContainer) : null;
+  const layerOnScreen =
+    layerStyle !== null && layerStyle.visibility !== 'hidden' && parseFloat(layerStyle.opacity || '1') > 0.04;
+
+  if (layerOnScreen && labelsContainer && mountRect.width > 0 && mountRect.height > 0) {
     const labelNodes = Array.from(labelsContainer.children) as HTMLElement[];
     for (const el of labelNodes) {
       const style = window.getComputedStyle(el);

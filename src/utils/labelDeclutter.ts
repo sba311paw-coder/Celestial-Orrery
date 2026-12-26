@@ -528,7 +528,7 @@ export function applyPhonePlanetLabelRules(
 }
 
 /**
- * Upright phones: the Sun's name sits just outside the glow, directly above the Sun, or else
+ * Phones, upright or sideways: the Sun's name sits just outside the glow, directly above the Sun, or else
  * below, left or right of it, well clear of every planet's disc, so it can only belong to the Sun.
  */
 export function applyPhoneStarLabelRules(

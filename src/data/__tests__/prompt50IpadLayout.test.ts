@@ -71,7 +71,7 @@ describe('prompt50 iPad planet card', () => {
                   trueAnomalyDeg: 0,
                   distanceAU: planet.semiMajorAxisAU,
                   velocityKmS: 10,
-                  apparentMotion: { state, angularRateDegPerDay: -0.1, observerName: 'Earth' },
+                  apparentMotion: { state, angularRateDegPerDay: -0.1, observerId: 'earth', observerName: 'Earth' },
                 },
               },
               onSelectBody: () => {},

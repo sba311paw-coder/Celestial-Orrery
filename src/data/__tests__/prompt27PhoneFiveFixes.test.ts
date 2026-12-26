@@ -70,11 +70,12 @@ describe('prompt 27: five upright iPhone layout fixes', () => {
   it('(1) upright Menu has Share (native share sheet path) and QR code (QR window)', () => {
     const onShare = vi.fn();
     const onShowQr = vi.fn();
-    const el = PhoneShareMenuItems({ onShare, onShowQr }) as React.ReactElement<{
+    // Prompt 52 order: Screenshot, QR code, Voice, Share.
+    const el = PhoneShareMenuItems({ onScreenshot: () => {}, voice: null, onShare, onShowQr }) as React.ReactElement<{
       children: React.ReactElement<{ onClick: () => void }>[];
     }>;
-    el.props.children[0].props.onClick();
     el.props.children[1].props.onClick();
+    el.props.children[3].props.onClick();
     expect(onShare).toHaveBeenCalledTimes(1);
     expect(onShowQr).toHaveBeenCalledTimes(1);
     const html = renderToStaticMarkup(el);

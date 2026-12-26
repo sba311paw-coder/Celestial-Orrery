@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   SurfaceBodyId,
   SurfaceWalkCommandBridge,
@@ -54,6 +55,7 @@ import {
   Ruler,
   ScrollText,
   Search,
+  Share,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -3732,14 +3734,20 @@ export default function App() {
     }
   }, [focusedBodyId, focusedMoonId]);
 
+  // Phones: the open Menu covers names on screen, so close it before a picture is taken.
+  const closePhoneMenuForCapture = useCallback(() => {
+    if (isPhone) flushSync(() => setToolsMenuOpen(false));
+  }, [isPhone]);
+
   // The share buttons in the bar open the native share sheet in the app and the QR window on the web.
   const handleShareButton = useCallback(() => {
     if (isNativeApp() && window.__orreryShare) {
+      closePhoneMenuForCapture();
       window.__orreryShare(snapshotDataUrlRef.current?.()?.dataUrl);
       return;
     }
     setShareQrOpen(true);
-  }, []);
+  }, [closePhoneMenuForCapture]);
 
   useEffect(() => {
     return () => {
@@ -4697,6 +4705,7 @@ export default function App() {
         ? 'star-cluster'
         : activeSystem.id;
     const filename = `celestial-orrery-${scopeSlug}-${epochPart}.png`;
+    closePhoneMenuForCapture();
     if (capture(filename) && !canShareFilesInApp()) {
       setScreenshotSaved(true);
       if (screenshotTimerRef.current !== null) {
@@ -4713,6 +4722,7 @@ export default function App() {
     displaySettings.starClusterView,
     formattedEpoch,
     galaxyScaleMode,
+    closePhoneMenuForCapture,
   ]);
 
   const handleQuickExportPdf = useCallback(() => {
@@ -7264,7 +7274,7 @@ export default function App() {
               <button
                 type="button"
                 data-testid="phone-top-share-qr"
-                onClick={handleShareButton}
+                onClick={() => setShareQrOpen(true)}
                 title="Share current view via scannable QR code"
                 aria-label="Share current view via QR code"
                 className={`hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
@@ -7284,6 +7294,19 @@ export default function App() {
                   onExecuteAction={handleExecuteVoiceCommand}
                 />
               </Suspense>
+              )}
+
+              {isPhone && phoneTopUtilitySet.has('shareQr') && (
+              <button
+                type="button"
+                data-testid="phone-top-share"
+                onClick={handleShareButton}
+                title="Share"
+                aria-label="Share"
+                className="hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-cyan-300 hover:text-cyan-200 hover:border-cyan-500/45 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+              >
+                <Share className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
+              </button>
               )}
 
               {/* Phone Menu / Desktop Observatory Tools Dropdown Trigger */}
@@ -7381,12 +7404,25 @@ export default function App() {
                 )}
                 {showPhoneShareRows && (
                   <PhoneShareMenuItems
-                    onShare={() => {
-                      handleShareButton();
+                    onScreenshot={() => {
+                      handleExportScreenshot();
                       setToolsMenuOpen(false);
                     }}
+                    screenshotSaved={screenshotSaved}
                     onShowQr={() => {
                       setShareQrOpen(true);
+                      setToolsMenuOpen(false);
+                    }}
+                    voice={
+                      <Suspense fallback={null}>
+                        <VoiceCommandControl
+                          variant="menu"
+                          onExecuteAction={handleExecuteVoiceCommand}
+                        />
+                      </Suspense>
+                    }
+                    onShare={() => {
+                      handleShareButton();
                       setToolsMenuOpen(false);
                     }}
                   />
@@ -7926,7 +7962,7 @@ export default function App() {
                     <span className="font-mono-tabular text-caption-2 text-violet-300/90">3D</span>
                   </button>
 
-                  {isPhone && movedRow1Set.has('screenshot') && (
+                  {isPhone && movedRow1Set.has('screenshot') && isPhoneLandscape && (
                     <button
                       type="button"
                       role="menuitem"
@@ -7958,7 +7994,7 @@ export default function App() {
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        handleShareButton();
+                        setShareQrOpen(true);
                         setToolsMenuOpen(false);
                       }}
                       title="Share current view via scannable QR code"
@@ -7992,7 +8028,7 @@ export default function App() {
                     </Suspense>
                   )}
 
-                  {isPhone && movedRow1Set.has('voice') && (
+                  {isPhone && movedRow1Set.has('voice') && isPhoneLandscape && (
                     <Suspense fallback={null}>
                       <VoiceCommandControl
                         variant="menu"

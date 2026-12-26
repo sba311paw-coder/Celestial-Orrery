@@ -50,11 +50,12 @@ describe('share links', () => {
 describe('top bar Share button', () => {
   it('is main\'s share button: native share sheet in the app, QR window on the web', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
-    expect(app).toMatch(/if \(isNativeApp\(\) && window\.__orreryShare\) \{\s+window\.__orreryShare\(snapshotDataUrlRef\.current\?\.\(\)\?\.dataUrl\);/);
-    // Both bar buttons, both Tools entries and the upright phone Menu's Share row go through it.
+    expect(app).toMatch(/if \(isNativeApp\(\) && window\.__orreryShare\) \{\s+closePhoneMenuForCapture\(\);\s+window\.__orreryShare\(snapshotDataUrlRef\.current\?\.\(\)\?\.dataUrl\);/);
+    // Both bar Share buttons, the Tools entry and the upright phone Menu's Share row go through it.
     expect(app.match(/onClick=\{handleShareButton\}/g)).toHaveLength(2);
-    expect(app.match(/handleShareButton\(\);/g)).toHaveLength(3);
-    expect(app).not.toContain('onClick={() => setShareQrOpen(true)}');
+    expect(app.match(/handleShareButton\(\);/g)).toHaveLength(2);
+    // The sideways phone's QR code button opens the QR window, like the upright Menu's (prompt 53).
+    expect(app.match(/onClick=\{\(\) => setShareQrOpen\(true\)\}/g)).toHaveLength(1);
   });
 });
 
