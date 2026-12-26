@@ -86,6 +86,8 @@ export interface DeclutterOptions {
   viewportWidth?: number;
   /** Optional viewport height for validating shifted fallback positions */
   viewportHeight?: number;
+  /** Phones: keep every label's box on screen, not only planet and spacecraft names */
+  clampAllLabels?: boolean;
   marginX?: number;
   marginTop?: number;
   marginBottom?: number;
@@ -210,6 +212,11 @@ export function clampLabelAnchorToViewport({
   }
 
   return { x: clampedX, y: clampedY };
+}
+
+/** Anchor X that keeps a directly positioned badge inside the screen. */
+export function clampLabelX(x: number, width: number, viewportWidth: number, anchorX = 0.5): number {
+  return clampLabelAnchorToViewport({ x, y: 0, width, height: 0, anchorX, viewportWidth, viewportHeight: 0 }).x;
 }
 
 type ScreenSegment = [{ x: number; y: number }, { x: number; y: number }];
@@ -381,6 +388,25 @@ export function computeOutwardLabelSpots({
 }
 
 /**
+ * Other places for a heliosphere tag (anchored at its centre): above and below its shell, held on screen.
+ */
+export function computeHeliosphereTagSpots({
+  x,
+  y,
+  width,
+  viewportWidth,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  viewportWidth: number;
+}): Array<{ x: number; y: number }> {
+  const half = width / 2 + LABEL_VIEWPORT_MARGIN_PX + 4;
+  const onScreenX = Math.max(half, Math.min(x, viewportWidth - half));
+  return [0, -30, 30, -60, 60, -90, 90, -120, 120, -150, 150].map((dy) => ({ x: onScreenX, y: y + dy }));
+}
+
+/**
  * Leader line from a label box to its planet, in the box's own coordinates.
  * Null when the label already sits next to the planet.
  */
@@ -512,7 +538,7 @@ function placeLabels(
     }
 
     const shouldClampToViewport =
-      (c.id.startsWith('body:') || c.id.startsWith('nasa:')) &&
+      (options.clampAllLabels || c.id.startsWith('body:') || c.id.startsWith('nasa:')) &&
       typeof options.viewportWidth === 'number' &&
       typeof options.viewportHeight === 'number';
     const clampedPrimary = shouldClampToViewport
@@ -687,20 +713,25 @@ function placeLabels(
  * Reads and caches an HTML element's intrinsic layout box once without calling
  * `getBoundingClientRect()` on every animation frame.
  */
+const measuredTextLength = new WeakMap<HTMLElement, number>();
+
 export function getCachedLabelDimensions(
   el: HTMLElement,
   cache: WeakMap<HTMLElement, CachedLabelDimensions>,
   fallbackWidth: number,
   fallbackHeight: number
 ): CachedLabelDimensions {
+  // A badge added later (Doppler speed, light delay) widens the name, so measure it again
+  const textLength = el.textContent?.length ?? 0;
   const existing = cache.get(el);
-  if (existing) return existing;
+  if (existing && (measuredTextLength.get(el) ?? textLength) === textLength) return existing;
 
   const w = el.offsetWidth;
   const h = el.offsetHeight;
   if (w > 4 && h > 4) {
     const dims = { width: w, height: h };
     cache.set(el, dims);
+    measuredTextLength.set(el, textLength);
     return dims;
   }
 

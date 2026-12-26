@@ -228,6 +228,7 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="exportData"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close Keplerian data export dialog"

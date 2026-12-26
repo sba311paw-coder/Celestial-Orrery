@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { Camera, ExternalLink, Maximize2, X } from 'lucide-react';
 import { apiUrl } from '../utils/apiUrl';
 import { buildSpaceImageProxyUrl } from '../three/realSkySphere';
+import { foldPhoneSheetsForSkyTap } from '../data/phoneSheetStack';
+import { FOLDED_SHEET_BOTTOM, usePhoneSheet } from './SheetFold';
 
 export interface SpaceImageSearchResultItem {
   nasaId: string;
@@ -87,6 +89,8 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
 
     return () => controller.abort();
   }, [normalizedQuery]);
+
+  const sheet = usePhoneSheet({ id: 'galleryViewer', open: activePreview !== null, onClose: () => setActivePreview(null) });
 
   useEffect(() => {
     if (!activePreview) return;
@@ -181,12 +185,16 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            {...sheet.rootProps}
+            style={sheet.isPhone ? { bottom: FOLDED_SHEET_BOTTOM, paddingBottom: 0, ...sheet.style } : undefined}
             role="dialog"
             aria-modal="true"
             aria-label={activePreview.title}
             className="fixed inset-0 z-[130] flex flex-col bg-[#03050a]/96 text-slate-100 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pl-[calc(1rem+env(safe-area-inset-left,0px))] pr-[calc(1rem+env(safe-area-inset-right,0px))]"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setActivePreview(null);
+              if (e.target !== e.currentTarget) return;
+              if (sheet.isPhone) foldPhoneSheetsForSkyTap();
+              else setActivePreview(null);
             }}
           >
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
@@ -198,6 +206,7 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
                   {activePreview.title}
                 </h3>
               </div>
+              {sheet.foldButton}
               <button
                 type="button"
                 onClick={() => setActivePreview(null)}
@@ -240,6 +249,7 @@ export const GalaxyRealImagesStrip: React.FC<GalaxyRealImagesStripProps> = ({
           </div>,
           document.body
         )}
+      {sheet.foldedBar}
     </>
   );
 };

@@ -3,6 +3,7 @@ import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { sideSheetPlacement } from '../../components/SheetFold';
 import { NavigationBreadcrumbBar } from '../../components/NavigationBreadcrumbBar';
 import { OrbitalEventTicker } from '../../components/OrbitalEventTicker';
 import {
@@ -68,9 +69,10 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
     expect(panelSrc).toContain('isLandscapePhone(window.innerWidth, window.innerHeight)');
     expect(panelSrc).toContain("window.addEventListener('orientationchange', updatePopoverPosition)");
     expect(panelSrc).toContain('w-[min(50vw,420px)] max-w-[50vw]');
-    expect(panelSrc).toContain("top: 'var(--hud-top, 52px)'");
-    // Prompt 30: a folded side panel drops this anchor so only its header remains.
-    expect(panelSrc).toContain("bottom: isFolded ? undefined : 'var(--hud-ticker-height, 36px)'");
+    expect(panelSrc).toContain('...sideSheetPlacement(isFolded)');
+    expect(sideSheetPlacement(false).top).toBe('var(--hud-top, 52px)');
+    // Prompt 37: a folded side panel drops its top anchor, so only its header remains at the bottom.
+    expect(sideSheetPlacement(true).top).toBeUndefined();
   });
 
   it('(c) on landscape phones Row 1 moves Screenshot, Share QR, Sound, Voice, and Install into Tools so only name, Search, Systems, back chevron, and Tools remain', () => {

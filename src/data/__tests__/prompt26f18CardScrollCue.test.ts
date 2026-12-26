@@ -257,15 +257,11 @@ describe('prompt 26f18: card scroll cues, custom scroll track, one-time peek, an
     expect(html265).not.toContain('translate3d');
     expect(html265).not.toMatch(/style="[^"]*transform\s*:/i);
 
-    // App passes hudBottomPx=0 when sideways card is open with dock collapsed and guards against auto-collapse
+    // Prompt 36: the bottom row stays beside a sideways card, so the panel sits on top of it.
     const appSrc = readSrc('src/App.tsx');
-    expect(appSrc).toContain('hudBottomPx={isSidewaysCardOpen && dockCollapsed ? 0 : hudMetrics.hudBottomPx}');
+    expect(appSrc).toContain('hudBottomPx={hudMetrics.hudBottomPx}');
     expect(appSrc).toContain('userCollapsedSidePanelRef');
     expect(appSrc).toContain('Sideways panel never opens collapsed to its header alone unless the user explicitly collapsed it');
-
-    // BottomControlDock shifts corner up-arrow tab left of the full-height side panel
-    const dockSrc = readSrc('src/components/BottomControlDock.tsx');
-    expect(dockSrc).toContain("marginRight: 'calc(min(360px, 46vw) + 18px)'");
   });
 
   it('(f) leaves iPad and desktop layouts unchanged and keeps main entry chunk under 1.4 MB', () => {

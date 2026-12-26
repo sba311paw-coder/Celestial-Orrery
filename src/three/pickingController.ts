@@ -33,6 +33,57 @@ const _curveScratch = { x: 0, y: 0, z: 0 };
  * Performs Layer-1 raycasting against proxy spheres followed by a screen-space
  * proximity fallback so small orbiting moons and planets remain easy to select.
  */
+/** How far past a world's edge a finger still counts as touching it. */
+const WORLD_TAP_SLOP_PX = 12;
+/** A disc at least this far across (radius, px) is easy to hit, so it needs no wider tap area. */
+const LARGE_WORLD_RADIUS_PX = 40;
+const _discCentre = new THREE.Vector3();
+
+/**
+ * A world seen close up fills so much of the screen that its tap area reaches far into the sky around
+ * it. True for a tap that only landed there: a large world was picked, but the tap is off its disc.
+ */
+export function isTapBesideLargeWorld(params: {
+  event: Pick<PointerEvent, 'clientX' | 'clientY'>;
+  domElement: Pick<HTMLCanvasElement, 'getBoundingClientRect'>;
+  camera: THREE.PerspectiveCamera;
+  builtPlanets: ReadonlyArray<{
+    data: { id: string; visualRadius: number };
+    root: THREE.Object3D;
+    moons: ReadonlyArray<{ spec: { id: string; radiusScene: number }; mesh: THREE.Object3D }>;
+  }>;
+  builtStar: { data: { id: string; visualRadius: number } } | null;
+  picked: PickedCelestialTarget;
+}): boolean {
+  const { event, domElement, camera, picked } = params;
+  const moonId = picked.moonId ?? null;
+
+  const planet = params.builtPlanets.find((bp) => bp.data.id === picked.bodyId);
+  const moon = moonId ? planet?.moons.find((m) => m.spec.id === moonId) : undefined;
+  let radius: number;
+  if (moon) {
+    moon.mesh.getWorldPosition(_discCentre);
+    radius = moon.spec.radiusScene;
+  } else if (planet) {
+    planet.root.getWorldPosition(_discCentre);
+    radius = planet.data.visualRadius;
+  } else if (params.builtStar?.data.id === picked.bodyId) {
+    _discCentre.set(0, 0, 0);
+    radius = params.builtStar.data.visualRadius;
+  } else {
+    return false;
+  }
+
+  const rect = domElement.getBoundingClientRect();
+  const distance = camera.position.distanceTo(_discCentre);
+  const pxPerUnit = rect.height / (2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)));
+  _discCentre.project(camera);
+  const dx = event.clientX - rect.left - ((_discCentre.x + 1) / 2) * rect.width;
+  const dy = event.clientY - rect.top - ((-_discCentre.y + 1) / 2) * rect.height;
+  const radiusPx = radius * pxPerUnit;
+  return radiusPx >= LARGE_WORLD_RADIUS_PX && Math.hypot(dx, dy) > radiusPx + WORLD_TAP_SLOP_PX;
+}
+
 export function pickCelestialTargetAtPointer(params: {
   event: PointerEvent;
   domElement: HTMLCanvasElement;

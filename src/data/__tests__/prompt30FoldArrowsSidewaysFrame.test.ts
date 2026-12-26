@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { HudBottomSheet } from '../../components/HudBottomSheet';
+import { sideSheetPlacement } from '../../components/SheetFold';
 import { TealScrollTrackView } from '../../components/TealScrollTrack';
 import {
   computeOrbitRingCenteredFraming,
@@ -31,8 +32,9 @@ describe('prompt 30 (1): fold arrow beside the X on every phone sheet, upright a
   it('dock panels (Go to, Time, More and sub-panels) fold sideways too, down to the header', () => {
     const panel = read('src/components/DockMenuPanel.tsx');
     expect(panel).toContain('const canFold = isMobileSheet;');
-    // A folded side panel must drop its bottom anchor, or it stays a tall empty box.
-    expect(panel).toContain("bottom: isFolded ? undefined : 'var(--hud-ticker-height, 36px)'");
+    // A folded side panel must drop one anchor, or it stays a tall empty box (prompt 37: the top one).
+    expect(panel).toContain('...sideSheetPlacement(isFolded)');
+    expect(sideSheetPlacement(true).top).toBeUndefined();
   });
 
   it('Events and the star card fold on any phone orientation', () => {

@@ -30,6 +30,7 @@ import {
   MAX_LAGRANGE_GLOW_INTENSITY,
   MIN_LAGRANGE_GLOW_INTENSITY,
 } from '../data/lagrangeNotifications';
+import { usePhoneSheet } from './SheetFold';
 
 export interface LagrangePotentialOverlayProps {
   isOpen: boolean;
@@ -115,6 +116,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
   onInspectInOrrery,
   onClose,
 }) => {
+  const sheet = usePhoneSheet({ id: 'potentialWell', open: isOpen, onClose });
   const clampedGlow = clampLagrangeGlowIntensity(crossingGlowIntensity);
   const glowOpacity = Math.min(1.25, Math.pow(clampedGlow, 0.72));
   const [selectedPlanetId, setSelectedPlanetId] = useState<string>('');
@@ -1030,6 +1032,8 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
 
   return (
     <section
+      {...sheet.rootProps}
+      style={sheet.style}
       aria-label="Lagrange Stability Potential Surface Visualization"
       className="pointer-events-auto fixed top-[var(--hud-top,94px)] left-1/2 -translate-x-1/2 z-30 w-[min(780px,calc(100vw-1.25rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,94px)-var(--hud-bottom,68px)-env(safe-area-inset-bottom,0px))] flex flex-col rounded-xl border border-slate-800/95 bg-[#0a0f1c]/97 text-slate-100 shadow-2xl overflow-hidden"
     >
@@ -1080,15 +1084,18 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand potential surface' : 'Collapse potential surface'}
-            title={collapsed ? 'Expand overlay' : 'Collapse overlay'}
-            className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70"
-          >
-            {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-          </button>
+          {sheet.foldButton}
+          {!sheet.isPhone && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? 'Expand potential surface' : 'Collapse potential surface'}
+              title={collapsed ? 'Expand overlay' : 'Collapse overlay'}
+              className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70"
+            >
+              {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1482,6 +1489,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
           </div>
         </div>
       )}
+      {sheet.foldedBar}
     </section>
   );
 };

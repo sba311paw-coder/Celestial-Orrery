@@ -1318,8 +1318,9 @@ button.hud-touch-target:active {
   .hud-modal-panel {
     width: 100vw !important;
     max-width: none !important;
-    height: 100dvh !important;
-    max-height: 100dvh !important;
+    /* The backdrop is full screen, or ends on the bottom row on a phone */
+    height: 100% !important;
+    max-height: 100% !important;
     border-radius: 0 !important;
     border-left-width: 0 !important;
     border-right-width: 0 !important;

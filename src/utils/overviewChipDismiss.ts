@@ -18,5 +18,7 @@ export function shouldCloseOverviewChipOnPointerDown({
   if (!target) return false;
   if (cardEl?.contains(target)) return false;
   if (chipButtonEl?.contains(target)) return false;
+  // On phones the card lives in the bottom/side sheet, not in cardEl.
+  if ((target as Element).closest?.('[data-testid="hud-bottom-sheet-region"]')) return false;
   return true;
 }

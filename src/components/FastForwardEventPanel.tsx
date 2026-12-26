@@ -12,6 +12,7 @@ import {
   formatFastForwardRate,
 } from '../data/fastForwardEvent';
 import { OrbitalEvent, OrbitalEventCategory } from '../data/orbitalEvents';
+import { usePhoneSheet } from './SheetFold';
 
 function getCategoryAccent(category: OrbitalEventCategory): string {
   switch (category) {
@@ -71,6 +72,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
   onJumpToEvent,
   onClose,
 }) => {
+  const sheet = usePhoneSheet({ id: 'fastForward', open: isOpen, onClose });
   const matchingEvents = useMemo(
     () => filterFutureEventsForFastForward(events, currentSimDays, category),
     [events, currentSimDays, category]
@@ -85,10 +87,12 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
 
   return (
     <section
+      {...sheet.rootProps}
       role="dialog"
       aria-label="Fast Forward to Orbital Event"
       style={{
         bottom: 'calc(var(--hud-bottom, 68px) + 8px)',
+        ...sheet.style,
       }}
       className="pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-40 w-[min(430px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] max-h-[calc(100dvh-var(--hud-top,128px)-var(--hud-bottom,68px)-16px)] flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-shimmer-panel"
     >
@@ -105,6 +109,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
             </p>
           </div>
         </div>
+        {sheet.foldButton}
         <button
           type="button"
           onClick={onClose}
@@ -267,6 +272,7 @@ export const FastForwardEventPanel: React.FC<FastForwardEventPanelProps> = ({
           );
         })}
       </div>
+      {sheet.foldedBar}
     </section>
   );
 };

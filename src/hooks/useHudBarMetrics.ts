@@ -35,6 +35,31 @@ export function measurePhoneBottomBarPx(dockWrapEl: HTMLElement | null): number 
 }
 
 /**
+ * Calls onFound once the element exists. The phone's bottom dock is lazy-loaded, so it is often
+ * not there yet when the bars are first measured.
+ */
+export function observeWhenMounted<T>(
+  get: () => T | null,
+  onFound: (el: T) => void,
+  Observer: new (fn: () => void) => { observe: (node: never, options: object) => void; disconnect: () => void },
+  root: object
+): () => void {
+  const now = get();
+  if (now) {
+    onFound(now);
+    return () => {};
+  }
+  const watch = new Observer(() => {
+    const el = get();
+    if (!el) return;
+    watch.disconnect();
+    onFound(el);
+  });
+  watch.observe(root as never, { childList: true, subtree: true });
+  return () => watch.disconnect();
+}
+
+/**
  * Observes the real rendered height of the top bars (header + breadcrumb bar)
  * and bottom bars (dock + event ticker) via ResizeObserver and publishes
  * `--hud-top` and `--hud-bottom` CSS custom properties on `document.documentElement`.
@@ -157,9 +182,17 @@ export function useHudBarMetrics({
     const observer =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null;
 
+    let stopWaiting = () => {};
     if (observer) {
       if (topBarsRef.current) observer.observe(topBarsRef.current);
-      if (dockWrapRef.current) observer.observe(dockWrapRef.current);
+      if (typeof MutationObserver !== 'undefined') {
+        stopWaiting = observeWhenMounted(
+          () => dockWrapRef.current,
+          (dock) => observer.observe(dock), // observing reports its height straight away
+          MutationObserver,
+          document.body
+        );
+      }
       if (dockTabRef.current) observer.observe(dockTabRef.current);
       if (tickerRef.current) observer.observe(tickerRef.current);
     }
@@ -167,6 +200,7 @@ export function useHudBarMetrics({
     window.addEventListener('resize', measure);
     return () => {
       window.removeEventListener('resize', measure);
+      stopWaiting();
       observer?.disconnect();
     };
   }, [topBarsRef, dockWrapRef, dockTabRef, tickerRef, dockCollapsed, surfaceWalkActive]);

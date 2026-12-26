@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { bvColorIndexToRgb, SelectedHygStar } from '../data/hygStars';
-import { SheetFoldButton } from './SheetFold';
+import { setSheetFolded } from '../data/phoneSheetStack';
+import { FOLDED_SHEET_BOTTOM, SheetFoldButton, sidewaysFoldedCardStyle, usePhoneSheet } from './SheetFold';
 
 interface StarDetailsCardProps {
   star: SelectedHygStar | null;
@@ -16,9 +17,12 @@ function formatMagnitude(mag: number): string {
 }
 
 export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose, foldable = false }) => {
-  const [foldedState, setFolded] = useState(false);
+  const starSheet = usePhoneSheet({ id: 'starCard', open: foldable && star !== null, onClose });
+  // A newly picked star opens, even if the last one was folded
+  useEffect(() => setSheetFolded('starCard', false), [star]);
   if (!star) return null;
-  const folded = foldable && foldedState;
+  const folded = starSheet.folded;
+  const isSideways = typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
 
   const [r, g, b] = bvColorIndexToRgb(star.ci);
   const dotColor = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
@@ -37,8 +41,12 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose,
   return (
     <aside
       data-label-keepout={foldable ? 'true' : undefined}
+      {...starSheet.rootProps}
       aria-label={`Star details: ${star.displayName}`}
-      style={{ bottom: 'calc(var(--hud-bottom, 68px) + 12px)' }}
+      style={{
+        bottom: folded ? FOLDED_SHEET_BOTTOM : 'calc(var(--hud-bottom, 68px) + 12px)',
+        ...sidewaysFoldedCardStyle(folded, isSideways),
+      }}
       className={`fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] sm:left-[max(1rem,env(safe-area-inset-left,0px))] z-30 w-72 max-w-[calc(100vw-2rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] rounded-xl border border-slate-700/80 ${foldable ? 'bg-[#070b14]' : 'bg-[#070b14]/97'} shadow-2xl shadow-black/60 text-slate-100 pointer-events-auto`}
     >
       <div className="flex items-start justify-between gap-2 px-3.5 py-2.5 border-b border-slate-800/90">
@@ -61,7 +69,7 @@ export const StarDetailsCard: React.FC<StarDetailsCardProps> = ({ star, onClose,
         </div>
         {foldable && (
           <span className="ml-auto inline-flex shrink-0">
-            <SheetFoldButton folded={folded} onToggle={() => setFolded((v) => !v)} />
+            <SheetFoldButton folded={folded} onToggle={starSheet.toggle} />
           </span>
         )}
         <button

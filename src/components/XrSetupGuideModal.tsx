@@ -336,6 +336,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="xrGuide"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close WebXR and Apple visionOS setup guide"

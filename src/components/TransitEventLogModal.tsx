@@ -168,6 +168,7 @@ export const TransitEventLogModal: React.FC<TransitEventLogModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="transitLog"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close Transit Event Log"

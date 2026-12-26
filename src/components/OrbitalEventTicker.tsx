@@ -12,7 +12,7 @@ import {
   ScrollText,
   X,
 } from 'lucide-react';
-import { SheetFoldButton } from './SheetFold';
+import { usePhoneSheet, SheetFoldButton, sidewaysFoldedCardStyle } from './SheetFold';
 import { TealScrollTrack } from './TealScrollTrack';
 import {
   ActiveEclipseTelemetry,
@@ -176,11 +176,13 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     recentResonanceAlerts.length +
     recentLagrangeAlerts.length;
   const [filter, setFilter] = useState<TickerFilter>('all');
-  const [eventsFolded, setEventsFolded] = useState(false);
+  const eventsSheet = usePhoneSheet({
+    id: 'events',
+    open: isPhone && phoneEventsOpen,
+    onClose: () => onClosePhoneEvents?.(),
+  });
+  const eventsFolded = eventsSheet.folded;
   const phoneEventsRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!phoneEventsOpen) setEventsFolded(false);
-  }, [phoneEventsOpen]);
   const [tickerPaused, setTickerPaused] = useState<boolean>(false);
   const [badgeHovered, setBadgeHovered] = useState<boolean>(false);
   const [alertsPopoverOpen, setAlertsPopoverOpen] = useState<boolean>(false);
@@ -554,6 +556,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
     return (
       <div
         ref={phoneEventsRef}
+        {...eventsSheet.rootProps}
         role="dialog"
         aria-label="Events"
         data-testid="phone-events-panel"
@@ -563,6 +566,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
           right: 'max(12px, env(safe-area-inset-right, 0px))',
           left: 'max(12px, env(safe-area-inset-left, 0px))',
           maxHeight: 'calc(100dvh - var(--hud-top, 44px) - var(--hud-bottom, 54px) - 16px)',
+          ...sidewaysFoldedCardStyle(eventsFolded, isSideways),
         }}
         className="pointer-events-auto hud-sheet-backing glass-panel fixed z-50 mx-auto max-w-md flex flex-col rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden hud-popover-up-enter"
       >
@@ -577,7 +581,7 @@ export const OrbitalEventTicker: React.FC<OrbitalEventTickerProps> = ({
             )}
           </div>
           <span className="ml-auto inline-flex shrink-0">
-            <SheetFoldButton folded={eventsFolded} onToggle={() => setEventsFolded((v) => !v)} />
+            <SheetFoldButton folded={eventsFolded} onToggle={eventsSheet.toggle} />
           </span>
           <button
             type="button"

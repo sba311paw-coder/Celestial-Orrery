@@ -171,10 +171,11 @@ describe('prompt 27: five upright iPhone layout fixes', () => {
   it('(4) the upright opening screen hides the Phasing and Albedo maps chips', () => {
     const ids = ['phasing', 'albedoMaps', 'eccentricity'] as const;
     const opening = { isUprightPhone: true, hasSelection: false, phasingRevealed: false };
-    expect(filterOpeningScreenBannerIds(ids, opening)).toEqual(['eccentricity']);
+    // Prompt 36: no layer chip at all on a phone opening screen.
+    expect(filterOpeningScreenBannerIds(ids, opening)).toEqual([]);
     expect(filterOpeningScreenBannerIds(ids, { ...opening, hasSelection: true })).toEqual(ids);
-    expect(filterOpeningScreenBannerIds(ids, { ...opening, isUprightPhone: false })).toEqual(ids);
-    expect(filterOpeningScreenBannerIds(ids, { ...opening, phasingRevealed: true })).toEqual(['phasing', 'eccentricity']);
+    expect(filterOpeningScreenBannerIds(ids, { ...opening, isUprightPhone: false })).toEqual(ids); // no isPhone: desktop
+    expect(filterOpeningScreenBannerIds(ids, { ...opening, phasingRevealed: true })).toEqual(['phasing']);
     expect(viewport).toContain('filterOpeningScreenBannerIds(');
     // Still reachable: Albedo maps in More > Look, Phasing in More > Layers.
     expect(read('src/data/lookMenu.ts')).toContain("id: 'surface-material-source'");

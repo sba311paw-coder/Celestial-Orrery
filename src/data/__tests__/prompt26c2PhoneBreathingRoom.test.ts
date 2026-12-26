@@ -39,7 +39,7 @@ describe('Prompt 26c2: Phone breathing room (<= 2 top rows, 35% clear 3D view, s
     expect(appSrc).toContain('id: \'archive\'');
 
     // Full-width expandable phone search replaces Row 1 while active so top stays <= 2 rows
-    expect(appSrc).toContain("phoneSearchOpen ? (isPhone ? 'hidden sm:flex' : 'hidden') : 'flex'");
+    expect(appSrc).toContain("searchFieldShown ? (isPhone ? 'hidden sm:flex' : 'hidden') : 'flex'");
 
     // Breadcrumb stays one 44 px line and shows the last two steps with a back chevron when > 2 steps
     const crumbHtml = renderToStaticMarkup(

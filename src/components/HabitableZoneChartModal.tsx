@@ -361,6 +361,7 @@ const HabitableZoneChartModalImpl: React.FC<HabitableZoneChartModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="hzChart"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close habitable zone clustering chart"

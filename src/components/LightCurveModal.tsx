@@ -38,6 +38,7 @@ import {
   TransitProbabilityResult,
   TransitProbabilityTier,
 } from '../data/transitSnr';
+import { PhoneSheetParents } from './SheetFold';
 
 interface LightCurveModalProps {
   isOpen: boolean;
@@ -111,6 +112,8 @@ function getProbabilityTierVisual(tier: TransitProbabilityTier): {
       return { textClass: 'text-rose-400', glyph: '✕', shortLabel: 'Unlikely' };
   }
 }
+
+const LIGHT_CURVE_SHEET = ['lightCurve'];
 
 export const LightCurveModal: React.FC<LightCurveModalProps> = ({
   isOpen,
@@ -466,6 +469,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
   return (
     <>
       <ModalFrame
+        sheetId="lightCurve"
         isOpen={isOpen}
         onClose={onClose}
         closeLabel="Close light curve modal"
@@ -1433,6 +1437,8 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
           </div>
       </ModalFrame>
 
+      {/* Opened from inside this sheet, so it stays open behind */}
+      <PhoneSheetParents.Provider value={LIGHT_CURVE_SHEET}>
       {/* Signal-to-Noise Ratio (SNR) & Detectability Calculator Overlay */}
       {snrOverlayOpen && selectedPlanet && (
         <Suspense fallback={<LazyOverlayFallback label="Loading SNR calculator…" />}>
@@ -1450,6 +1456,7 @@ export const LightCurveModal: React.FC<LightCurveModalProps> = ({
           />
         </Suspense>
       )}
+      </PhoneSheetParents.Provider>
     </>
   );
 };

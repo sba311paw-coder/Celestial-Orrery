@@ -428,7 +428,7 @@ describe('prompt 26f15: Hubble tap & calm pace, sideways borderless row, card he
 
     const appSrc = readSrc('src/App.tsx');
     expect(appSrc).toContain(
-      'bottomRowVisible={isPhone && !controlsFolded && !(isSidewaysCardOpen && dockCollapsed)}'
+      'bottomRowVisible={isPhone && !controlsFolded}'
     );
   });
 

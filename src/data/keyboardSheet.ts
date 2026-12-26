@@ -20,14 +20,28 @@ interface KeyboardWindow {
     | null;
 }
 
-/** Style that lifts a bottom or side sheet above the keyboard; undefined while it is closed. */
+/**
+ * Style that lifts a bottom or side sheet above the keyboard; undefined while it is closed.
+ * A sideways side sheet has so little room that it takes exactly the visible area.
+ */
 export function computeKeyboardSheetStyle(
   innerHeight: number,
-  vv: VisibleArea | null | undefined
+  vv: VisibleArea | null | undefined,
+  side = false
 ): CSSProperties | undefined {
   if (!vv) return undefined;
   const inset = Math.round(innerHeight - vv.offsetTop - vv.height);
-  if (innerHeight - vv.height < KEYBOARD_MIN_INSET_PX || inset <= 0) return undefined;
+  if (innerHeight - vv.height < KEYBOARD_MIN_INSET_PX) return undefined;
+  if (side) {
+    // iOS may scroll the page to the focused box (offsetTop > 0), so anchor the top there too.
+    return {
+      top: `${Math.round(vv.offsetTop)}px`,
+      bottom: `${Math.max(0, inset)}px`,
+      maxHeight: `${Math.round(vv.height)}px`,
+      paddingBottom: '0px',
+    };
+  }
+  if (inset <= 0) return undefined;
   return {
     bottom: `${inset}px`,
     maxHeight: `${Math.round(vv.height - SHEET_TOP_GAP_PX)}px`,
@@ -35,13 +49,20 @@ export function computeKeyboardSheetStyle(
   };
 }
 
+/** True for a field that brings up the on-screen keyboard when focused. */
+export function opensKeyboard(el: { tagName: string; type?: string }): boolean {
+  if (el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|color|file)$/.test(el.type ?? '');
+}
+
 export function watchKeyboard(
   win: KeyboardWindow,
-  onChange: (style: CSSProperties | undefined) => void
+  onChange: (style: CSSProperties | undefined) => void,
+  side = false
 ): () => void {
   const vv = win.visualViewport;
   if (!vv) return () => {};
-  const sync = () => onChange(computeKeyboardSheetStyle(win.innerHeight, vv));
+  const sync = () => onChange(computeKeyboardSheetStyle(win.innerHeight, vv, side));
   sync();
   vv.addEventListener('resize', sync);
   vv.addEventListener('scroll', sync);

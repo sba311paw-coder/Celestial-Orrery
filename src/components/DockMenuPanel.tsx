@@ -1,14 +1,28 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { isTrueTapOutside } from '../utils/tapGesture';
 import { isLandscapePhone, isPhoneViewport } from '../data/phoneLayout';
-import { watchKeyboard } from '../data/keyboardSheet';
-import { SheetFoldContext } from './SheetFold';
+import { opensKeyboard, watchKeyboard } from '../data/keyboardSheet';
+import type { DockSheetId } from '../data/phoneSheets';
+import {
+  foldPhoneSheetsForSkyTap,
+  isSheetFolded,
+  setSheetFolded,
+  subscribePhoneSheets,
+} from '../data/phoneSheetStack';
+import {
+  FOLDED_SHEET_BOTTOM,
+  PhoneSheetParents,
+  SheetFoldContext,
+  sideSheetPlacement,
+  usePhoneSheetEntry,
+} from './SheetFold';
 import { TealScrollTrack } from './TealScrollTrack';
 
 export const DOCK_SHEET_BREAKPOINT_PX = 640;
 
 export interface DockMenuPanelProps {
+  sheetId: DockSheetId;
   open: boolean;
   id?: string;
   role?: 'menu' | 'dialog';
@@ -46,6 +60,7 @@ function readIsLandscapeSideSheet(): boolean {
  * - Dismisses on Escape, Tab (without stealing focus), or a true tap outside (never drags/pinches).
  */
 export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
+  sheetId,
   open,
   id,
   role = 'menu',
@@ -70,10 +85,12 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   );
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const [folded, setFolded] = useState(false);
   const [keyboardStyle, setKeyboardStyle] = useState<React.CSSProperties | undefined>(undefined);
+  const readFolded = () => isSheetFolded(sheetId);
+  const folded = useSyncExternalStore(subscribePhoneSheets, readFolded, readFolded);
   const canFold = isMobileSheet;
   const isFolded = canFold && folded;
+  const parents = useContext(PhoneSheetParents);
 
   const internalPanelRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRestoreRef = useRef(false);
@@ -122,11 +139,18 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
     [onClose]
   );
 
+  usePhoneSheetEntry({
+    id: sheetId,
+    active: open && isMobileSheet,
+    folded: isFolded,
+    fold: () => setSheetFolded(sheetId, true),
+    close: () => closeWithIntent(false),
+  });
+
   // Restore focus to anchor button after Escape / outside tap dismissal
   useEffect(() => {
     if (!open) {
       setSheetExpanded(false);
-      setFolded(false);
     }
     if (!open && pendingFocusRestoreRef.current) {
       pendingFocusRestoreRef.current = false;
@@ -181,12 +205,12 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   // Phone sheets ride above the on-screen keyboard and drop back when it closes
   useEffect(() => {
     if (!open || !isMobileSheet) return;
-    const stop = watchKeyboard(window, setKeyboardStyle);
+    const stop = watchKeyboard(window, setKeyboardStyle, isLandscapeSideSheet);
     return () => {
       stop();
       setKeyboardStyle(undefined);
     };
-  }, [open, isMobileSheet]);
+  }, [open, isMobileSheet, isLandscapeSideSheet]);
 
   const getFocusableMenuItems = useCallback((): HTMLElement[] => {
     const root = internalPanelRef.current;
@@ -204,24 +228,27 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   useEffect(() => {
     if (!open) return;
     const raf = window.requestAnimationFrame(() => {
-      if (initialFocusRef?.current) {
-        initialFocusRef.current.focus();
+      const wanted = initialFocusRef?.current;
+      // Phones: the keyboard waits until a box is tapped
+      if (wanted && !(isMobileSheet && opensKeyboard(wanted as HTMLInputElement))) {
+        wanted.focus();
       } else if (shouldAutoFocusFirst) {
         const items = getFocusableMenuItems();
         items[0]?.focus();
       } else if (role === 'dialog') {
         const closeBtn = internalPanelRef.current?.querySelector<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled])'
+          'button:not([disabled]), [href]'
         );
         closeBtn?.focus();
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [open, initialFocusRef, shouldAutoFocusFirst, role, getFocusableMenuItems]);
+  }, [open, initialFocusRef, isMobileSheet, shouldAutoFocusFirst, role, getFocusableMenuItems]);
 
-  // Outside dismissal using isTrueTapOutside so orbiting/pinching the 3D scene doesn't close
+  // Outside dismissal using isTrueTapOutside so orbiting/pinching the 3D scene doesn't close.
+  // Phone sheets fold on a sky tap instead (phoneSheetStack).
   useEffect(() => {
-    if (!open) return;
+    if (!open || isMobileSheet) return;
     const state = tapStateRef.current;
     state.active = false;
     state.pointerId = null;
@@ -330,7 +357,7 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
       document.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('pointercancel', onPointerCancel, true);
     };
-  }, [open, anchorRef, closeWithIntent, ignoreOutsideSelector]);
+  }, [open, isMobileSheet, anchorRef, closeWithIntent, ignoreOutsideSelector]);
 
   // Global Escape handler while panel is open
   useEffect(() => {
@@ -394,12 +421,15 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
+    <PhoneSheetParents.Provider value={[...parents, sheetId]}>
     <SheetFoldContext.Provider
-      value={{ canFold, folded: isFolded, toggle: () => setFolded((prev) => !prev) }}
+      value={{ canFold, folded: isFolded, toggle: () => setSheetFolded(sheetId, !isFolded) }}
     >
       {isMobileSheet && !isFolded && (
         <div
           aria-hidden="true"
+          onClick={foldPhoneSheetsForSkyTap}
+          style={{ bottom: FOLDED_SHEET_BOTTOM }}
           className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-[2px] hud-scrim-enter"
         />
       )}
@@ -417,14 +447,15 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
         style={
           isLandscapeSideSheet
             ? {
-                top: 'var(--hud-top, 52px)',
-                bottom: isFolded ? undefined : 'var(--hud-ticker-height, 36px)',
+                ...sideSheetPlacement(isFolded),
                 paddingRight: 'env(safe-area-inset-right, 0px)',
                 ...keyboardStyle,
               }
             : isMobileSheet
               ? {
-                  paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
+                  // Open or folded, the sheet ends on the bottom row instead of covering it.
+                  bottom: FOLDED_SHEET_BOTTOM,
+                  paddingBottom: 0,
                   ...(enableSheetDrag
                     ? { maxHeight: sheetExpanded ? '78dvh' : '52dvh' }
                     : {}),
@@ -434,9 +465,9 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
         }
         className={
           isLandscapeSideSheet
-            ? `glass-panel fixed right-0 z-[91] w-[min(50vw,420px)] max-w-[50vw] rounded-l-2xl border-l border-y ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-enter ${popoverClassName}`
+            ? `glass-panel hud-sheet-backing fixed right-0 z-[91] w-[min(50vw,420px)] max-w-[50vw] rounded-l-2xl border-l border-y ${borderClassName} bg-[#0a0f1c]/98 text-slate-100 shadow-2xl flex flex-col overflow-hidden hud-popover-enter ${popoverClassName}`
             : isMobileSheet
-              ? `glass-panel fixed inset-x-0 bottom-0 z-[91] ${
+              ? `glass-panel hud-sheet-backing fixed inset-x-0 bottom-0 z-[91] ${
                   enableSheetDrag
                     ? 'transition-[max-height] duration-200 ease-out motion-reduce:transition-none'
                     : 'max-h-[70dvh]'
@@ -501,7 +532,8 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
         {children}
         {isLandscapeSideSheet && !isFolded && <TealScrollTrack rootRef={internalPanelRef} />}
       </div>
-    </SheetFoldContext.Provider>,
+    </SheetFoldContext.Provider>
+    </PhoneSheetParents.Provider>,
     document.body
   );
 };

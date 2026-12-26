@@ -27,7 +27,8 @@ describe('prompt 29 (1): sideways phone opening screen has no Albedo maps chip',
   const sideways = { isPhone: true, isUprightPhone: false, hasSelection: false, phasingRevealed: false };
 
   it('hides the chip on the opening screen only', () => {
-    expect(filterOpeningScreenBannerIds(ids, sideways)).toEqual(['eccentricity']);
+    // Prompt 36 extended this to every layer chip.
+    expect(filterOpeningScreenBannerIds(ids, sideways)).toEqual([]);
     expect(filterOpeningScreenBannerIds(ids, { ...sideways, hasSelection: true })).toEqual([...ids]);
     expect(filterOpeningScreenBannerIds(ids, { ...sideways, isPhone: false })).toEqual([...ids]);
   });
@@ -172,10 +173,11 @@ describe('prompt 29 (3): sideways leader lines are short and cross no label', ()
     for (const [name, v] of Object.entries(lengths)) expect(v.sort((a, b) => a - b)[v.length >> 1], name).toBeLessThanOrEqual(65);
   });
 
-  it('viewport passes the planet dot to the declutter when sideways', () => {
+  it('viewport passes the planet dot to the declutter', () => {
     const viewport = read('src/components/OrreryViewport.tsx');
-    expect(viewport).toContain('.leaderTo = cw > ch ? dot : undefined');
-    // The Sun's name may step off a planet's dot sideways.
-    expect(viewport).toContain('sunGlowKeepOut && cw > ch ? PHONE_PLANET_LABEL_FALLBACK_OFFSETS : undefined');
+    // Prompt 35 extended this from sideways only to both orientations.
+    expect(viewport).toContain('.leaderTo = dot;');
+    // The Sun's name may step off a planet's dot.
+    expect(viewport).toContain('sunGlowKeepOut ? PHONE_PLANET_LABEL_FALLBACK_OFFSETS : undefined');
   });
 });

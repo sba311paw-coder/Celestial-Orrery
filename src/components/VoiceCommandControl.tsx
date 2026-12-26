@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { unfoldPhoneSheet } from '../data/phoneSheetStack';
+import { phonePopoverPlacement, usePhoneSheet } from './SheetFold';
 import {
   CheckCircle2,
   CornerDownLeft,
@@ -347,6 +350,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   };
 
   const handleTriggerClick = () => {
+    if (unfoldPhoneSheet('voice')) return;
     const action = resolveVoiceTriggerClickAction({
       isListening,
       panelOpen,
@@ -370,6 +374,19 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
     }
   };
 
+  const sheet = usePhoneSheet({
+    id: 'voice',
+    open: panelOpen,
+    onClose: () => {
+      stopListening();
+      setPanelOpen(false);
+    },
+  });
+  const onPhoneSheet = sheet.isPhone;
+  // The top bar would trap a fixed sheet inside itself, so phones portal it out
+  const portalOnPhone = (node: React.ReactElement) =>
+    onPhoneSheet && typeof document !== 'undefined' ? createPortal(node, document.body) : node;
+
   // Close popover on outside click (if not actively listening) or Escape
   useEffect(() => {
     if (!panelOpen || variant === 'menu') return;
@@ -392,12 +409,13 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('mousedown', onMouseDown);
+    // Phones fold it on a sky tap instead (phoneSheetStack)
+    if (!sheet.isPhone) window.addEventListener('mousedown', onMouseDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onMouseDown);
     };
-  }, [isListening, panelOpen, stopListening, variant]);
+  }, [isListening, panelOpen, sheet.isPhone, stopListening, variant]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -510,13 +528,18 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
         </button>
       )}
 
-      {panelOpen && (
+      {sheet.foldedBar}
+      {panelOpen && portalOnPhone(
         <div
           ref={popoverRef}
-          role={variant === 'menu' ? 'region' : 'dialog'}
+          {...sheet.rootProps}
+          style={onPhoneSheet ? { ...phonePopoverPlacement(sheet.sideways), ...sheet.style } : undefined}
+          role={variant === 'menu' && !onPhoneSheet ? 'region' : 'dialog'}
           aria-label="Voice Command Console"
           className={
-            variant === 'menu'
+            onPhoneSheet
+              ? 'hud-sheet-backing rounded-xl border border-slate-700/90 text-slate-100 shadow-2xl'
+              : variant === 'menu'
               ? 'mt-1.5 rounded-xl border border-slate-700/90 bg-[#070b14] text-slate-100 overflow-hidden'
               : 'absolute right-0 top-full mt-2 w-[316px] sm:w-[354px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50'
           }
@@ -555,6 +578,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                   <VolumeX className="w-3.5 h-3.5" />
                 )}
               </button>
+              {sheet.foldButton}
               <button
                 type="button"
                 onClick={() => {

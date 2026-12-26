@@ -63,6 +63,7 @@ export const BeyondGalaxiesModal: React.FC<BeyondGalaxiesModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="beyondGalaxies"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close Beyond the Galaxies explorer"

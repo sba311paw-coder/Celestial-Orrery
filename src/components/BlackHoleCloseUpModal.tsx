@@ -612,6 +612,7 @@ export const BlackHoleCloseUpModal: React.FC<BlackHoleCloseUpModalProps> = ({
 
   const modalContent = (
     <ModalFrame
+      sheetId="blackHole"
       onClose={onClose}
       ariaLabel={`Close-up black hole view: ${blackHole.name}`}
       closeLabel="Close black hole close-up"

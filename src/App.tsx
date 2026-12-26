@@ -77,6 +77,7 @@ import {
 import type { ResolvedInteriorTarget } from './data/planetaryInteriors';
 import { formatRealSizeBannerText } from './data/realSizeHelpers';
 import { VOYAGER_MISSIONS, VoyagerId } from './data/voyagerMissions';
+import { isSolChipLeavingVoyager, stepVoyagerViewLayers, VOYAGER_LAYER_MEMORY_START } from './data/voyagerView';
 import { copyShareText } from './utils/shareClipboard';
 import { shouldCloseOverviewChipOnPointerDown } from './utils/overviewChipDismiss';
 import { LazyOverlayFallback } from './components/ui/LazyOverlayFallback';
@@ -327,6 +328,8 @@ import {
 } from './data/phoneControlsMap';
 import { useHudBarMetrics } from './hooks/useHudBarMetrics';
 import { useIsPhoneViewport } from './hooks/useIsPhoneViewport';
+import { otherPhoneSheetOpen, unfoldPhoneSheet } from './data/phoneSheetStack';
+import { phonePopoverPlacement, PhoneSheetParents, useAnyPhoneSheetOpen, usePhoneSheet } from './components/SheetFold';
 import { useControlsFold } from './hooks/useControlsFold';
 import {
   getInitialKeepControlsVisible,
@@ -574,6 +577,10 @@ function getDefaultTimeScaleForSystem(systemId: string, system?: StarSystemData)
     }
   }
 }
+
+const MENU_SHEET_PARENTS = ['menu'];
+// The sm: class ignores the bottom row, and a sideways phone is wider than sm
+const PHONE_MENU_MAX_HEIGHT = 'calc(100dvh - var(--hud-top, 44px) - var(--hud-bottom, 44px) - 0.75rem)';
 
 export default function App() {
   const [activeSystemId, setActiveSystemId] = useState<string>('solar');
@@ -871,11 +878,10 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() =>
     loadDockCollapsedPreference()
   );
-  const prevDockCollapsedBeforeSidewaysRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (prevDockCollapsedBeforeSidewaysRef.current !== null) return;
     saveDockCollapsedPreference(dockCollapsed);
   }, [dockCollapsed]);
+  const { isPhone, isPhoneLandscape } = useIsPhoneViewport();
   const [overviewChipExpanded, setOverviewChipExpanded] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -936,8 +942,10 @@ export default function App() {
       }
     };
     window.addEventListener('resize', syncPosition);
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    if (!isPhone) {
+      document.addEventListener('mousedown', onPointerDown);
+      document.addEventListener('touchstart', onPointerDown, { passive: true });
+    }
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('resize', syncPosition);
@@ -945,7 +953,7 @@ export default function App() {
       document.removeEventListener('touchstart', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [overviewChipExpanded, handleCloseOverviewChip]);
+  }, [overviewChipExpanded, handleCloseOverviewChip, isPhone]);
   const [zenMode, setZenMode] = useState<boolean>(false);
   const [comparisonOpen, setComparisonOpen] = useState<boolean>(false);
   const [scaleComparisonOpen, setScaleComparisonOpen] = useState<boolean>(false);
@@ -1136,8 +1144,9 @@ export default function App() {
     []
   );
 
+  // Phones fold the Menu on a sky tap instead (phoneSheetStack)
   useEffect(() => {
-    if (!toolsMenuOpen) return;
+    if (!toolsMenuOpen || isPhone) return;
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node | null;
       if (
@@ -1162,7 +1171,7 @@ export default function App() {
       document.removeEventListener('touchstart', onPointerDown);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [toolsMenuOpen]);
+  }, [toolsMenuOpen, isPhone]);
 
   useEffect(() => {
     if (zenMode) setToolsMenuOpen(false);
@@ -1191,6 +1200,22 @@ export default function App() {
   );
   const [interiorJourneyStep, setInteriorJourneyStep] = useState<number | null>(null);
   const [surfaceWalkBodyId, setSurfaceWalkBodyId] = useState<SurfaceBodyId | null>(null);
+  const menuSheet = usePhoneSheet({
+    id: 'menu',
+    open: toolsMenuOpen && !zenMode,
+    onClose: () => setToolsMenuOpen(false),
+  });
+  const searchSheet = usePhoneSheet({
+    id: 'search',
+    open: phoneSearchOpen && !zenMode,
+    onClose: () => {
+      setSearchDropdownOpen(false);
+      setPhoneSearchOpen(false);
+    },
+  });
+  const sheetOpen = useAnyPhoneSheetOpen();
+  // Folded, the search box is out of the way and the top row is back
+  const searchFieldShown = phoneSearchOpen && !searchSheet.folded;
   const hudMetrics = useHudBarMetrics({
     topBarsRef,
     dockWrapRef: dockWrapMeasureRef,
@@ -1199,7 +1224,6 @@ export default function App() {
     dockCollapsed,
     surfaceWalkActive: Boolean(surfaceWalkBodyId),
   });
-  const { isPhone, isPhoneLandscape } = useIsPhoneViewport();
   const brandLabel = resolvePhoneBrandLabel(hudMetrics.viewportWidth, isPhone);
   const [surfaceWalkTelemetry, setSurfaceWalkTelemetry] = useState<SurfaceWalkTelemetry | null>(
     null
@@ -2874,6 +2898,14 @@ export default function App() {
     setGalaxyFocusSignal((n) => n + 1);
   }, []);
 
+  // Whichever way the Voyager view is closed, put back the layers it was opened over.
+  const voyagerLayerMemoryRef = useRef(VOYAGER_LAYER_MEMORY_START);
+  useEffect(() => {
+    const { memory, restore } = stepVoyagerViewLayers(voyagerLayerMemoryRef.current, displaySettings);
+    voyagerLayerMemoryRef.current = memory;
+    if (restore) setDisplaySettings((prev) => ({ ...prev, ...restore }));
+  }, [displaySettings]);
+
   const handleToggleVoyagerTracker = useCallback(() => {
     const next = !displaySettings.showVoyagerTrajectories;
     if (next) {
@@ -3037,6 +3069,9 @@ export default function App() {
               : prev
           );
         }
+        if (item.kind === 'star' && item.systemId === 'solar') {
+          setDisplaySettings((prev) => ({ ...prev, showVoyagerTrajectories: false }));
+        }
         handleSelectBody(item.bodyId);
         return;
       }
@@ -3109,10 +3144,10 @@ export default function App() {
   }, [systemSearchQuery]);
 
   useEffect(() => {
-    if (!phoneSearchOpen) return;
+    if (!phoneSearchOpen || isPhone) return;
     const id = window.setTimeout(() => phoneSearchInputRef.current?.focus(), 0);
     return () => window.clearTimeout(id);
-  }, [phoneSearchOpen]);
+  }, [phoneSearchOpen, isPhone]);
 
   useEffect(() => {
     if (!searchDropdownOpen) return;
@@ -4072,6 +4107,14 @@ export default function App() {
     );
     setOverviewSignal((n) => n + 1);
   }, []);
+
+  /** Go to > Overview is "Sol System, full view", so it also leaves the Voyager view. */
+  const handleGoToOverview = useCallback(() => {
+    setDisplaySettings((prev) =>
+      prev.showVoyagerTrajectories ? { ...prev, showVoyagerTrajectories: false } : prev
+    );
+    handleResetOverview();
+  }, [handleResetOverview]);
 
   const handleResetEpoch = useCallback(() => {
     const resetDays = activeSystemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
@@ -6014,22 +6057,6 @@ export default function App() {
       overviewChipExpanded ||
       openHudPanelsMeta.some((p) => p.id !== 'telemetry'));
   const isSidewaysCardOpen = isPhone && isPhoneLandscape && hasPhoneSheetShown;
-  const prevSidewaysCardOpenRef = useRef<boolean>(false);
-  useEffect(() => {
-    if (isSidewaysCardOpen && !prevSidewaysCardOpenRef.current) {
-      prevDockCollapsedBeforeSidewaysRef.current = dockCollapsed;
-      if (!dockCollapsed) {
-        setDockCollapsed(true);
-      }
-    } else if (!isSidewaysCardOpen && prevSidewaysCardOpenRef.current) {
-      const saved = prevDockCollapsedBeforeSidewaysRef.current;
-      prevDockCollapsedBeforeSidewaysRef.current = null;
-      if (saved !== null) {
-        setDockCollapsed(saved);
-      }
-    }
-    prevSidewaysCardOpenRef.current = isSidewaysCardOpen;
-  }, [isSidewaysCardOpen, dockCollapsed]);
   const sidePanelWidthPx =
     hasPhoneSheetShown && isPhoneLandscape && hudSheetSnap !== 'collapsed'
       ? computeSidePanelWidthPx(hudMetrics.viewportWidth)
@@ -6043,7 +6070,7 @@ export default function App() {
     isPhone,
     keepControlsVisible,
     menuOpen: toolsMenuOpen || moreSystemsMenuOpen || dockAnyMenuOpen,
-    cardOpen: hasPhoneSheetShown,
+    cardOpen: hasPhoneSheetShown || sheetOpen,
     sidePanelOpen: sidePanelWidthPx > 0,
     eventsOpen: phoneEventsOpen,
     searchOpen: phoneSearchOpen || searchDropdownOpen,
@@ -6101,13 +6128,16 @@ export default function App() {
     prevOverviewChipExpandedRef.current = overviewChipExpanded;
 
     if (hudMetrics.layoutMode === 'phone-sheet') {
-      if (rotatedToSideways && hasPhoneSheetShown) {
+      if (rotatedToSideways && hasPhoneSheetShown && !otherPhoneSheetOpen('card')) {
         userCollapsedSidePanelRef.current = false;
         setHudSheetSnap('full');
       } else if (overviewOpenedNow) {
         userCollapsedSidePanelRef.current = false;
         setActiveBelowLgPanelId('telemetry');
         setHudSheetSnap(hudMetrics.viewportHeight < 500 ? 'full' : 'half');
+      } else if (explicitNewlyOpened.includes('voyager') && !isPhoneLandscape) {
+        // Upright: stays folded so the heliosphere and both probes are not covered
+        setHudSheetSnap('collapsed');
       } else if (explicitNewlyOpened.includes('nasaCraft')) {
         // Open spacecraft cards wide enough to show summary, facts, and buttons immediately
         userCollapsedSidePanelRef.current = false;
@@ -6146,7 +6176,8 @@ export default function App() {
       isPhoneLandscape &&
       hasPhoneSheetShown &&
       hudSheetSnap === 'collapsed' &&
-      !userCollapsedSidePanelRef.current
+      !userCollapsedSidePanelRef.current &&
+      !otherPhoneSheetOpen('card')
     ) {
       setHudSheetSnap('full');
     }
@@ -6154,6 +6185,17 @@ export default function App() {
 
   const handleSelectHudChip = useCallback(
     (panelId: string) => {
+      if (
+        isSolChipLeavingVoyager({
+          panelId,
+          phoneSheet: hudMetrics.layoutMode === 'phone-sheet',
+          voyagerShown: showVoyagerPanel,
+          hasBodySelection: focusedBodyId !== null || focusedMoonId !== null,
+        })
+      ) {
+        handleSelectSystem('solar');
+        setOverviewChipExpanded(true);
+      }
       setActiveBelowLgPanelId(panelId);
       if (panelId === 'telemetry') {
         setTelemetryForceExpandSignal((n) => n + 1);
@@ -6164,7 +6206,14 @@ export default function App() {
         );
       }
     },
-    [hudMetrics.layoutMode, hudMetrics.viewportHeight]
+    [
+      hudMetrics.layoutMode,
+      hudMetrics.viewportHeight,
+      showVoyagerPanel,
+      focusedBodyId,
+      focusedMoonId,
+      handleSelectSystem,
+    ]
   );
 
   return (
@@ -6180,7 +6229,10 @@ export default function App() {
         onSelectBody={handleSelectBody}
         onSelectMoon={handleSelectMoon}
         onSelectParallaxStar={handleSelectParallaxStar}
-        onSelectHygStar={setSelectedHygStar}
+        onSelectHygStar={(star) => {
+          // On phones an empty-sky tap folds the star card instead of closing it
+          if (star || !isPhone) setSelectedHygStar(star);
+        }}
         isPlaying={isPlaying}
         timeScaleDaysPerSec={timeScaleDaysPerSec}
         simDaysRef={simDaysRef}
@@ -6680,9 +6732,12 @@ export default function App() {
         }`}
       >
         {/* Expandable search field — replaces row 1 cleanly on phones and on iPad portrait icon mode */}
+        {searchSheet.foldedBar}
         {phoneSearchOpen && !zenMode && (
           <div
             ref={phoneSearchBoxRef}
+            {...searchSheet.rootProps}
+            style={searchSheet.folded ? searchSheet.style : undefined}
             className={`${
               isPhone ? 'sm:hidden phone:flex!' : 'flex'
             } pointer-events-auto items-center gap-2 min-h-[44px] w-full px-2.5 py-1 rounded-lg border border-cyan-400/65 bg-[#0a0f1c]/98 shadow-xl`}
@@ -6744,6 +6799,7 @@ export default function App() {
                 {celestialSearchResults.length}
               </span>
             )}
+            {searchSheet.foldButton}
             <button
               type="button"
               onClick={() => {
@@ -6762,9 +6818,9 @@ export default function App() {
         <div
           ref={topRow1Ref}
           className={`${
-            phoneSearchOpen ? (isPhone ? 'hidden sm:flex' : 'hidden') : 'flex'
+            searchFieldShown ? (isPhone ? 'hidden sm:flex' : 'hidden') : 'flex'
           } ${
-            phoneSearchOpen ? 'phone:hidden!' : ''
+            searchFieldShown ? 'phone:hidden!' : ''
           } @container flex items-center justify-between gap-1.5 sm:gap-2 min-w-0 w-full`}
         >
           {/* Slot 1: Brand Wordmark */}
@@ -7088,6 +7144,13 @@ export default function App() {
             const currentEntry = navigationHistory.entries[navigationHistory.cursor];
             const backEnabled = canStepBack(navigationHistory);
             if (!currentEntry && !backEnabled) return null;
+            // What the camera flew to, when it is not a place in the history
+            const phoneTitleTarget =
+                  showNasaCraftCard && activeNasaCraftAsset
+                    ? activeNasaCraftAsset.shortLabel
+                    : showBeltAsteroidCard
+                      ? selectedBeltAsteroid?.name
+                      : undefined;
             return (
               <div
                 aria-label="Current location"
@@ -7113,7 +7176,7 @@ export default function App() {
                 </button>
                 {currentEntry && (
                   <span className="text-[11px] font-medium text-cyan-200 whitespace-nowrap truncate min-w-0 leading-snug">
-                    {currentEntry.label}
+                    {phoneTitleTarget ?? currentEntry.label}
                   </span>
                 )}
               </div>
@@ -7140,6 +7203,7 @@ export default function App() {
                   setPhoneEventsOpen(false);
                   setPhoneSearchOpen(true);
                   setSearchDropdownOpen(true);
+                  unfoldPhoneSheet('search');
                 }}
                 aria-label="Open search"
                 title="Search planets, moons, spacecraft, star systems, or galaxies"
@@ -7206,6 +7270,7 @@ export default function App() {
                 aria-haspopup="menu"
                 aria-label={isPhone ? 'Menu' : undefined}
                 onClick={() => {
+                  if (unfoldPhoneSheet('menu')) return;
                   setPhoneEventsOpen(false);
                   setToolsMenuOpen((o) => !o);
                 }}
@@ -7257,9 +7322,12 @@ export default function App() {
             )}
 
             {/* Observatory Tools / Phone Merged Menu Popover */}
+            {menuSheet.foldedBar}
             {toolsMenuOpen && !zenMode && (
               <div
                 ref={toolsMenuRef}
+                {...menuSheet.rootProps}
+                style={{ ...(isPhone ? { maxHeight: PHONE_MENU_MAX_HEIGHT } : {}), ...menuSheet.style }}
                 role="menu"
                 data-testid={isPhone ? 'phone-merged-menu' : undefined}
                 data-label-keepout={isPhone ? 'true' : undefined}
@@ -7268,6 +7336,24 @@ export default function App() {
                   isPhone ? 'hud-sheet-backing' : ''
                 }`}
               >
+                <PhoneSheetParents.Provider value={MENU_SHEET_PARENTS}>
+                {isPhone && (
+                  <div
+                    data-sheet-header
+                    className="sticky top-0 z-10 flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800/90 bg-[#0a0f1c]"
+                  >
+                    <span className="font-display text-xs font-semibold text-white">Menu</span>
+                    {menuSheet.foldButton}
+                    <button
+                      type="button"
+                      onClick={() => setToolsMenuOpen(false)}
+                      aria-label="Close Menu"
+                      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] -my-2 rounded-md text-slate-400 hover:text-white hover:bg-slate-800/80 cursor-pointer touch-manipulation shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
                 {showPhoneShareRows && (
                   <PhoneShareMenuItems
                     onShare={() => {
@@ -8074,6 +8160,7 @@ export default function App() {
                     <span className="font-mono-tabular text-caption-2 text-slate-400">Policy</span>
                   </a>
                 </div>
+                </PhoneSheetParents.Provider>
               </div>
             )}
           </div>
@@ -8726,7 +8813,15 @@ export default function App() {
                 : undefined);
           const resolvedCloseLabel =
             activePanel.closeLabel ??
-            (activePanel.id === 'telemetry' ? `Close ${activePanel.label}` : undefined);
+            `Close ${activePanel.label}`;
+          const closeSelectionCard = () => {
+            if (hasPhoneBodySelection) {
+              handleSelectBody(null);
+              setFocusedMoonId(null);
+            } else if (chips[0]) {
+              handleSelectHudChip(chips[0].id);
+            }
+          };
           return (
             <HudContainerProvider value={{ inSheet: true, layoutMode: 'phone-sheet' }}>
               <HudBottomSheet
@@ -8740,16 +8835,16 @@ export default function App() {
                 viewportWidthPx={hudMetrics.viewportWidth}
                 viewportHeightPx={hudMetrics.viewportHeight}
                 hudTopPx={hudMetrics.hudTopPx}
-                hudBottomPx={isSidewaysCardOpen && dockCollapsed ? 0 : hudMetrics.hudBottomPx}
+                hudBottomPx={hudMetrics.hudBottomPx}
                 reducedMotion={hudMetrics.reducedMotion}
                 chips={chips}
-                onCloseActive={resolvedOnClose}
+                onCloseActive={resolvedOnClose ?? closeSelectionCard}
                 closeLabel={resolvedCloseLabel}
                 zenMode={zenMode}
                 isPlaying={isPlaying}
                 speedLabel={formatTimeScale(timeScaleDaysPerSec)}
                 onTogglePlay={() => setIsPlaying((p) => !p)}
-                bottomRowVisible={isPhone && !controlsFolded && !(isSidewaysCardOpen && dockCollapsed)}
+                bottomRowVisible={isPhone && !controlsFolded}
               >
                 <Suspense
                   fallback={
@@ -8972,7 +9067,7 @@ export default function App() {
           onSelectBody={handleSelectBody}
           onFastTravel={handleFastTravel}
           fastTravelTransit={fastTravelTransit}
-          onResetOverview={handleResetOverview}
+          onResetOverview={handleGoToOverview}
           onFocusSun={handleFocusSun}
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -9036,6 +9131,7 @@ export default function App() {
           phoneEventsOpen={phoneEventsOpen}
           onTogglePhoneEvents={() => {
             setToolsMenuOpen(false);
+            if (unfoldPhoneSheet('events')) return;
             setPhoneEventsOpen((o) => !o);
           }}
           phoneNextEventText={phoneNextEventText}
@@ -9286,6 +9382,7 @@ export default function App() {
       {!surfaceWalkBodyId &&
         !zenMode &&
         searchDropdownOpen &&
+        !searchSheet.folded &&
         systemSearchQuery.trim().length > 0 &&
         searchDropdownRect && (
           <div
@@ -9343,6 +9440,7 @@ export default function App() {
                       onMouseDown={(e) => {
                         e.preventDefault();
                         handleSelectCelestialSearchItem(item);
+                        if (isPhone) setPhoneSearchOpen(false);
                       }}
                       onMouseEnter={() => setSearchActiveIndex(idx)}
                       className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors cursor-pointer ${

@@ -259,16 +259,22 @@ export function computePhoneBannerMaxHeightPx(viewportHeightPx: number): number 
 }
 
 /**
- * A phone opening screen (nothing selected) shows no Albedo maps chip; upright also hides Phasing.
- * Albedo maps stay in More > Look; More > Layers brings the Phasing chip back.
+ * A phone opening screen (nothing selected) and a phone planet view show no layer chip at all,
+ * upright or sideways.
+ * Layers stay in More > Layers and Look; asking there for Phasing brings its chip back.
+ * The galaxy position chip is a view reset, not a layer, so it stays.
  */
 export function filterOpeningScreenBannerIds(
   ids: readonly PhoneBannerId[],
-  state: { isPhone?: boolean; isUprightPhone: boolean; hasSelection: boolean; phasingRevealed: boolean }
+  state: {
+    isPhone?: boolean;
+    isUprightPhone: boolean;
+    hasSelection: boolean;
+    isPlanetView?: boolean;
+    phasingRevealed: boolean;
+  }
 ): PhoneBannerId[] {
-  if (!(state.isPhone || state.isUprightPhone) || state.hasSelection) return [...ids];
-  return ids.filter(
-    (id) =>
-      id !== 'albedoMaps' && (id !== 'phasing' || !state.isUprightPhone || state.phasingRevealed)
-  );
+  const isPhone = state.isPhone || state.isUprightPhone;
+  if (!isPhone || (state.hasSelection && !state.isPlanetView)) return [...ids];
+  return ids.filter((id) => id === 'galaxyPosition' || (id === 'phasing' && state.phasingRevealed));
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Pause, Play, X } from 'lucide-react';
 import {
   computeHudSheetHeights,
@@ -27,6 +27,12 @@ import {
   computeSidePanelWidthPx,
   isLandscapePhone,
 } from '../data/phoneLayout';
+import {
+  FOLDED_SHEET_BOTTOM,
+  PhoneSheetParents,
+  usePhoneKeyboardStyle,
+  usePhoneSheetEntry,
+} from './SheetFold';
 
 export interface HudPanelChipItem {
   id: string;
@@ -139,6 +145,18 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         : 390;
   const isSidePanel = isLandscapePhone(effectiveViewportW, viewportHeightPx);
   const sidePanelWidthPx = isSidePanel ? computeSidePanelWidthPx(effectiveViewportW) : 0;
+  usePhoneSheetEntry({
+    id: 'card',
+    active: !zenMode,
+    keep: true,
+    folded: snap === 'collapsed',
+    fold: () => onChangeSnap('collapsed'),
+    close: () => onCloseActive?.(),
+    presentKey: title,
+  });
+  const keyboardStyle = usePhoneKeyboardStyle(!zenMode, isSidePanel);
+  const parents = useContext(PhoneSheetParents);
+  const sheetBody = <PhoneSheetParents.Provider value={[...parents, 'card']}>{children}</PhoneSheetParents.Provider>;
   const showPlaybackControls = Boolean(
     onTogglePlay && typeof isPlaying === 'boolean' && !bottomRowVisible
   );
@@ -483,7 +501,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
   if (isSidePanel) {
     const isCollapsed = !expanded;
     const toggleSidePanelSnap = () => onChangeSnap(isCollapsed ? 'full' : 'collapsed');
-    const bottomCss = reachesScreenBottom ? '0px' : 'var(--hud-bottom, 44px)';
+    const bottomCss = reachesScreenBottom ? '0px' : FOLDED_SHEET_BOTTOM;
     return (
       <div
         ref={sideRegionRef}
@@ -497,6 +515,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
           right: 'max(12px, env(safe-area-inset-right, 0px))',
           width: `${sidePanelWidthPx}px`,
           maxHeight: `calc(100dvh - var(--hud-top, 44px) - ${bottomCss})`,
+          ...keyboardStyle,
         }}
         className={`pointer-events-none fixed z-[35] flex flex-col ${
           isCollapsed ? 'justify-end' : 'justify-start'
@@ -605,7 +624,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
               >
                 <div data-hud-sheet-content="true" className="w-full">
                   {renderChipRow()}
-                  {children}
+                  {sheetBody}
                 </div>
               </div>
               {renderScrollOverlays(true)}
@@ -628,6 +647,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
         maxHeight: 'calc(100dvh - var(--hud-top, 128px) - var(--hud-bottom, 68px))',
         paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
         paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
+        ...keyboardStyle,
       }}
       className={`pointer-events-none fixed left-0 right-0 z-[35] overflow-hidden flex flex-col justify-end zen-hud-layer ${
         zenMode ? 'zen-hud-hidden zen-hud-offset-bottom' : 'zen-hud-visible'
@@ -757,7 +777,7 @@ export const HudBottomSheet: React.FC<HudBottomSheetProps> = ({
             >
               <div data-hud-sheet-content="true" className="w-full">
                 {renderChipRow()}
-                {children}
+                {sheetBody}
               </div>
             </div>
             {renderScrollOverlays(!isFolded)}

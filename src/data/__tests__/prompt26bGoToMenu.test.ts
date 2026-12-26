@@ -93,7 +93,7 @@ describe('Prompt 26b — Fixed dock menu bar & Go to pull-down / bottom sheet', 
     expect(menuBarSrc).toContain('Travel settings');
     expect(panelSrc).toContain('max-h-[70dvh]');
     expect(panelSrc).toContain('w-[320px] ${popoverMaxHeightClassName}');
-    expect(panelSrc).toContain('env(safe-area-inset-bottom, 0px)');
+    expect(panelSrc).toContain('bottom: FOLDED_SHEET_BOTTOM'); // the bottom row's height, safe area included
 
     // Reduced motion fades instead of sliding
     const cssSrc = readProjectFile('src/index.css');

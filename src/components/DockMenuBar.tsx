@@ -88,6 +88,7 @@ import { hasCustomLookSettings } from '../data/lookMenu';
 import { DockMenuPanel } from './DockMenuPanel';
 import { DockSheetFoldButton } from './SheetFold';
 import { GlassModeControl } from './GlassModeControl';
+import { unfoldPhoneSheet } from '../data/phoneSheetStack';
 
 const LazyLookMenuPanel = lazy(() =>
   import('./LookMenuPanel').then((mod) => ({ default: mod.LookMenuPanel }))
@@ -1078,7 +1079,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isTimeOpen}
                 aria-controls={TIME_MENU_ID}
-                onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('time')) return;
+                  if (isTimeOpen) closeActiveMenu('time', false);
+                  else openSpecificMenu('time');
+                }}
                 title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
@@ -1105,7 +1110,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isGoToOpen}
                 aria-controls={GO_TO_MENU_ID}
-                onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('goto')) return;
+                  if (isGoToOpen) closeActiveMenu('goto', false);
+                  else openSpecificMenu('goto');
+                }}
                 title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
@@ -1180,11 +1189,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-label="More: View, Layers, and Look"
                 aria-haspopup="menu"
                 aria-expanded={isMoreOpen || isViewOpen || isLayersOpen || isLookOpen}
-                onClick={() =>
-                  isMoreOpen || isViewOpen || isLayersOpen || isLookOpen
-                    ? setActiveMenu(null, null)
-                    : openSpecificMenu('more')
-                }
+                onClick={() => {
+                  if (['more', 'view', 'layers', 'look'].some(unfoldPhoneSheet)) return;
+                  if (isMoreOpen || isViewOpen || isLayersOpen || isLookOpen) setActiveMenu(null, null);
+                  else openSpecificMenu('more');
+                }}
                 title="View, Layers, and Look settings"
                 className={`relative hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isPhoneLandscape
@@ -1235,7 +1244,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isGoToOpen}
                 aria-controls={GO_TO_MENU_ID}
-                onClick={() => (isGoToOpen ? closeActiveMenu('goto', false) : openSpecificMenu('goto'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('goto')) return;
+                  if (isGoToOpen) closeActiveMenu('goto', false);
+                  else openSpecificMenu('goto');
+                }}
                 title="Jump to Overview, any body in this system, another star system, or Galaxy & Local Group"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[100px]`
@@ -1269,7 +1282,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isTimeOpen}
                 aria-controls={TIME_MENU_ID}
-                onClick={() => (isTimeOpen ? closeActiveMenu('time', false) : openSpecificMenu('time'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('time')) return;
+                  if (isTimeOpen) closeActiveMenu('time', false);
+                  else openSpecificMenu('time');
+                }}
                 title={`Time (${speedReadoutLabel}) — Simulation speed, direction, date, and positions source`}
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
@@ -1300,7 +1317,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={isViewOpen}
                 aria-controls={VIEW_MENU_ID}
-                onClick={() => (isViewOpen ? closeActiveMenu('view', false) : openSpecificMenu('view'))}
+                onClick={() => {
+                  if (unfoldPhoneSheet('view')) return;
+                  if (isViewOpen) closeActiveMenu('view', false);
+                  else openSpecificMenu('view');
+                }}
                 title="Camera perspective, spring physics, and VR/AR controls"
                 className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
                   isStacked ? buttonDirectionClass : `${buttonDirectionClass} min-w-[96px]`
@@ -1372,12 +1393,13 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Go to menu */}
       <DockMenuPanel
+        sheetId="goto"
         open={isGoToOpen && !dockCollapsed}
         id={GO_TO_MENU_ID}
         role="menu"
         ariaLabel="Go to destination"
         anchorRef={goToBtnRef}
-        initialFocusRef={showFilter ? filterInputRef : undefined}
+        initialFocusRef={showFilter && !(isPhone && isPhoneLandscape) ? filterInputRef : undefined}
         onClose={(restore) => setActiveMenu(null, restore ? 'goto' : null)}
         onKeyDown={handleGoToPanelKeyDown}
         borderClassName="border-sky-400/45"
@@ -1631,6 +1653,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Time menu */}
       <DockMenuPanel
+        sheetId="time"
         open={isTimeOpen && !dockCollapsed}
         id={TIME_MENU_ID}
         role="menu"
@@ -1952,6 +1975,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* View menu */}
       <DockMenuPanel
+        sheetId="view"
         open={isViewOpen && !dockCollapsed}
         id={VIEW_MENU_ID}
         role="menu"
@@ -2276,6 +2300,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Layers menu */}
       <DockMenuPanel
+        sheetId="layers"
         open={isLayersOpen && !dockCollapsed}
         id={LAYERS_MENU_ID}
         role="menu"
@@ -2411,6 +2436,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
       {/* Phone More menu: View, Layers, and Look in one tap */}
       <DockMenuPanel
+        sheetId="more"
         open={isPhone && isMoreOpen && !dockCollapsed}
         id="dock-more-menu"
         role="menu"

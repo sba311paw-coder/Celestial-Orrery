@@ -75,6 +75,7 @@ describe('Prompt 22d: Modals, viewers, Moon walk HUD, short/sideways viewports, 
   it('routes every modal onto the shared ModalFrame and uses 100dvh + env(safe-area-inset-*) instead of vh', () => {
     const modalFrameMarkup = renderToStaticMarkup(
       React.createElement(ModalFrame, {
+        sheetId: 'glossary',
         isOpen: true,
         onClose: () => {},
         title: 'Test Window',
@@ -98,7 +99,8 @@ describe('Prompt 22d: Modals, viewers, Moon walk HUD, short/sideways viewports, 
 
     const cssSrc = readProjectFile('src/index.css');
     expect(cssSrc).toContain('.hud-modal-panel');
-    expect(cssSrc).toContain('height: 100dvh');
+    // Phone panels fill their backdrop, which ends on the bottom row (100dvh would cover it)
+    expect(cssSrc).toContain('height: 100% !important');
     expect(cssSrc).toContain('min(720px, calc(100vw - 2rem))');
     expect(cssSrc).toContain('max-height: calc(100dvh - 2rem');
 

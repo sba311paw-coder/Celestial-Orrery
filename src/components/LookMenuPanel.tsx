@@ -368,6 +368,7 @@ export const LookMenuPanel: React.FC<LookMenuPanelProps> = ({
 
   return (
     <DockMenuPanel
+      sheetId="look"
       open={open}
       id={id}
       role="dialog"

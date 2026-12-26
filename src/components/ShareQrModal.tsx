@@ -156,6 +156,7 @@ export const ShareQrModal: React.FC<ShareQrModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="shareQr"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close Share QR dialog"

@@ -37,6 +37,7 @@ import {
 import { IMAGE_AND_DATA_CREDITS } from '../data/imageAndDataCredits';
 import { detectSystemResonances, shortResonanceBodyName } from '../data/resonances';
 import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
+import { PhoneSheetParents } from './SheetFold';
 
 interface SolarSystemNotesModalProps {
   isOpen: boolean;
@@ -195,6 +196,8 @@ function buildSystemMarkdownSection(
   }
   return lines.join('\n');
 }
+
+const NOTES_SHEET = ['notes'];
 
 export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
   isOpen,
@@ -459,6 +462,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
   return (
     <>
       <ModalFrame
+        sheetId="notes"
         isOpen={isOpen}
         onClose={onClose}
         closeLabel="Close review notes"
@@ -1244,6 +1248,8 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
           </section>
       </ModalFrame>
 
+      {/* Opened from inside this sheet, so it stays open behind */}
+      <PhoneSheetParents.Provider value={NOTES_SHEET}>
       {/* D3 Planetary Chemical Composition Modal */}
       <ChemicalCompositionModal
         isOpen={compositionTarget !== null}
@@ -1254,6 +1260,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
         }
         onClose={() => setCompositionTarget(null)}
       />
+      </PhoneSheetParents.Provider>
     </>
   );
 };

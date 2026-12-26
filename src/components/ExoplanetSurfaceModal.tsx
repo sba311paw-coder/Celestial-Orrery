@@ -916,6 +916,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
 
   return (
     <ModalFrame
+      sheetId="surface3d"
       isOpen={isOpen}
       onClose={onClose}
       closeLabel="Close Exoplanet Surface Viewer"
