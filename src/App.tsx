@@ -258,11 +258,11 @@ const ResonanceNotificationPanel = lazy(() =>
 const SoundscapeControl = lazy(() =>
   import('./components/SoundscapeControl').then((m) => ({ default: m.SoundscapeControl }))
 );
-const VoiceCommandControl = lazy(() =>
-  import('./components/VoiceCommandControl').then((m) => ({ default: m.VoiceCommandControl }))
-);
 import { SelectedHygStar } from './data/hygStars';
 import { PWAInstallButton } from './components/PWAInstallButton';
+// Not lazy: tapping Voice must show its panel at once
+import { VoiceCommandControl } from './components/VoiceCommandControl';
+import type { VoiceCommandHandle } from './components/VoiceCommandControl';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   computeRow1Layout,
@@ -1033,6 +1033,12 @@ export default function App() {
   const [voyageDwellProgress, setVoyageDwellProgress] = useState<number>(0);
   const voyageFocusTimerRef = useRef<number | null>(null);
   const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const voiceHostRef = useRef<VoiceCommandHandle>(null);
+  // Menu first, then Voice, so the two never stack
+  const openVoiceFromMenu = useCallback(() => {
+    setToolsMenuOpen(false);
+    voiceHostRef.current?.open();
+  }, []);
   const [moreSystemsMenuOpen, setMoreSystemsMenuOpen] = useState<boolean>(false);
   const [tickerAlertsPopoverOpen, setTickerAlertsPopoverOpen] = useState<boolean>(false);
   const [tickerFilterMenuOpen, setTickerFilterMenuOpen] = useState<boolean>(false);
@@ -6692,6 +6698,7 @@ export default function App() {
                   <VoiceCommandControl
                     variant="menu"
                     onExecuteAction={handleExecuteVoiceCommand}
+                    onMenuTap={openVoiceFromMenu}
                   />
                 </Suspense>
               </>
@@ -7418,6 +7425,7 @@ export default function App() {
                         <VoiceCommandControl
                           variant="menu"
                           onExecuteAction={handleExecuteVoiceCommand}
+                          onMenuTap={openVoiceFromMenu}
                         />
                       </Suspense>
                     }
@@ -8033,6 +8041,7 @@ export default function App() {
                       <VoiceCommandControl
                         variant="menu"
                         onExecuteAction={handleExecuteVoiceCommand}
+                        onMenuTap={openVoiceFromMenu}
                       />
                     </Suspense>
                   )}
@@ -8233,6 +8242,9 @@ export default function App() {
       </>
         );
       })()}
+
+      {/* The panel the Menu's Voice row opens; outside the Menu, so closing that keeps it */}
+      <VoiceCommandControl ref={voiceHostRef} variant="host" onExecuteAction={handleExecuteVoiceCommand} />
 
       {/* Quiet notice if a landing scene fails to load */}
       {surfaceWalkLoadError && !zenMode && (

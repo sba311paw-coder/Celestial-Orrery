@@ -237,6 +237,7 @@ import {
   stepCameraFlightAndTracking,
   stepFlightDynamicFov,
 } from '../three/cameraController';
+import { cameraArrived } from '../data/cameraArrival';
 import { computeSidePanelWidthPx, isPhoneViewport as isPhoneViewportDims } from '../data/phoneLayout';
 import { getSceneLabelStyle } from '../data/sceneLabelStyle';
 import { computeVoyagerOverviewFraming } from '../data/voyagerView';
@@ -9441,6 +9442,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             propsRef.current.interiorJourneyStep !== null;
 
           if (!isIsolatedShowcaseOrDive) {
+            const wasMoving = cameraFlightRef.current.active || cameraFlightRef.current.pendingInit;
             stepCameraFlightAndTracking({
               flight: cameraFlightRef.current,
               goalInput: {
@@ -9484,6 +9486,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 propsRef.current.onFastTravelComplete?.();
               },
             });
+
+            // Lets a queued voice command start
+            if (wasMoving && !cameraFlightRef.current.active && !cameraFlightRef.current.pendingInit) {
+              cameraArrived();
+            }
 
             stepFlightDynamicFov(
               camera,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { unfoldPhoneSheet } from '../data/phoneSheetStack';
 import { phonePopoverPlacement, usePhoneSheet } from './SheetFold';
@@ -14,38 +14,29 @@ import {
   X,
 } from 'lucide-react';
 import {
+  canRunEarly,
+  describeHeard,
+  endsWithJoiner,
+  matchCommands,
+  type SpokenMatch,
+} from '../data/voiceMatch';
+import {
   parseVoiceCommand,
   VOICE_COMMAND_EXAMPLES,
   VoiceCommandAction,
   VoiceCommandResult,
 } from '../data/voiceCommands';
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<{
-    isFinal: boolean;
-    0: { transcript: string };
-  }>;
-}
-
-interface SpeechRecognitionErrorEventLike {
-  error: string;
-}
-
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onstart: (() => void) | null;
-  onend: (() => void) | null;
-  onerror: ((ev: SpeechRecognitionErrorEventLike) => void) | null;
-  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-
-type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+import {
+  createSpeechSession,
+  isSpeechAvailable,
+  onAppInactive,
+  whenMicReleased,
+  type SpeechResult,
+  type SpeechSession,
+} from '../native/speechAdapter';
+import { holdSoundscape, releaseSoundscape } from '../data/soundscapeEngine';
+import { afterCameraMove } from '../data/cameraArrival';
+import { isNativeApp } from '../native/viewEvent';
 
 export type VoicePermissionPreference = 'unset' | 'once' | 'always' | 'denied';
 
@@ -75,15 +66,6 @@ function saveStoredVoicePermission(pref: VoicePermissionPreference): void {
   }
 }
 
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
 export type VoiceTriggerAction =
   | 'stop'
   | 'open-and-listen'
@@ -111,10 +93,39 @@ export function resolveVoiceTriggerClickAction(state: {
   return 'close';
 }
 
+// Silence after speech before a try is closed: iOS does not always end one itself
+const QUIET_MS = 2000;
+// Time for the final result to arrive once asked to stop
+const FINAL_WAIT_MS = 1500;
+const RESTART_MS = 250;
+// In the app, how long to wait for more words after a command before running what was said
+const AFTER_COMMAND_MS = 1500;
+// In the app, how long to wait for the first word
+const NO_SPEECH_MS = 8000;
+// Lets the app apply one command before the next one in the same utterance
+const NEXT_COMMAND_MS = 100;
+// Longer than any camera move, for when the 3D view never reports the arrival
+const ARRIVAL_WAIT_MS = 8000;
+const movesCamera = ({ type }: VoiceCommandAction) =>
+  type.startsWith('focus-') ||
+  ['select-system', 'reset-overview', 'open-galaxy-view', 'center-galaxy-position'].includes(type);
+
+// Only one voice panel may be open, whichever button opened it
+const openPanels = new Set<() => void>();
+
+export interface VoiceCommandHandle {
+  /** Shows the panel and starts a new try. */
+  open: () => void;
+}
+
 interface VoiceCommandControlProps {
   onExecuteAction: (action: VoiceCommandAction) => void;
   compact?: boolean;
-  variant?: 'header' | 'menu';
+  /** 'menu' is a Menu row, 'host' is the panel that row opens, with no button of its own. */
+  variant?: 'header' | 'menu' | 'host';
+  ref?: React.Ref<VoiceCommandHandle>;
+  /** Menu row only: the app closes the Menu and opens the host panel. */
+  onMenuTap?: () => void;
   initialOpen?: boolean;
   initialShowPermissionPrompt?: boolean;
 }
@@ -125,6 +136,8 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   variant = 'header',
   initialOpen = false,
   initialShowPermissionPrompt = false,
+  ref,
+  onMenuTap,
 }) => {
   const [panelOpen, setPanelOpen] = useState(initialOpen);
   const [permissionMode, setPermissionMode] = useState<VoicePermissionPreference>(() =>
@@ -139,14 +152,26 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   const [lastResult, setLastResult] = useState<VoiceCommandResult | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
 
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const recognitionRef = useRef<SpeechSession | null>(null);
   const continuousModeRef = useRef(continuousMode);
   const permissionModeRef = useRef(permissionMode);
   const shouldKeepListeningRef = useRef(false);
+  const cancelPendingStartRef = useRef<(() => void) | null>(null);
+  const quietTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Commands waiting their turn, and how to stop waiting for the one that just ran
+  const queueRef = useRef<{ action: VoiceCommandAction; summary: string }[]>([]);
+  const stopWaitingRef = useRef<(() => void) | null>(null);
+  // In the app: runs the commands heard so far that are waiting for the speech to end
+  const runWaitingRef = useRef<(() => void) | null>(null);
+  const soundscapeOwnerRef = useRef({});
+  // A session outlives renders, so it calls the handlers of the latest one
+  const executeRef = useRef<(action: VoiceCommandAction, summary: string) => void>(() => {});
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const speechSupported = getSpeechRecognitionCtor() !== null;
+  const speechSupported = isSpeechAvailable();
+  // In the app iOS asks for the microphone itself, so there is no screen of ours first
+  const inApp = isNativeApp();
   const isMuted = !isListening;
 
   useEffect(() => {
@@ -175,8 +200,35 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
     [spokenFeedback]
   );
 
+  /** Forgets the commands still waiting their turn. */
+  const clearQueue = useCallback(() => {
+    queueRef.current = [];
+    stopWaitingRef.current?.();
+    stopWaitingRef.current = null;
+  }, []);
+
+  /** Runs the next waiting command; the one after starts once this one's camera move is over. */
+  const runNext = useCallback(() => {
+    if (stopWaitingRef.current) return;
+    const next = queueRef.current.shift();
+    if (!next) return;
+    const done = () => {
+      stopWaitingRef.current = null;
+      runNext();
+    };
+    // Start waiting first, so an instant arrival is not missed
+    if (movesCamera(next.action)) {
+      stopWaitingRef.current = afterCameraMove(done, ARRIVAL_WAIT_MS);
+    } else {
+      const timer = setTimeout(done, NEXT_COMMAND_MS);
+      stopWaitingRef.current = () => clearTimeout(timer);
+    }
+    executeRef.current(next.action, next.summary);
+  }, []);
+
   const runTranscript = useCallback(
     (rawText: string) => {
+      clearQueue();
       const result = parseVoiceCommand(rawText);
       setLastResult(result);
       if (result.matched) {
@@ -184,30 +236,87 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
         speakResponse(result.summary);
       }
     },
-    [onExecuteAction, speakResponse]
+    [clearQueue, onExecuteAction, speakResponse]
   );
 
-  const stopListening = useCallback(() => {
-    shouldKeepListeningRef.current = false;
-    setIsListening(false);
-    setInterimTranscript('');
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
-      } catch {
-        // Ignore already-stopped recognition
-      }
-      recognitionRef.current = null;
+  executeRef.current = (action, summary) => {
+    onExecuteAction(action);
+    speakResponse(summary);
+  };
+
+  const cancelPendingStart = useCallback(() => {
+    cancelPendingStartRef.current?.();
+    cancelPendingStartRef.current = null;
+  }, []);
+
+  /**
+   * Starting the mic can hold up the page for a moment, so let the panel paint first:
+   * the frame callback runs just before the paint, the timeout just after it.
+   */
+  const startAfterPanelShows = (start: () => void) => {
+    cancelPendingStart();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = () => {
+      timer = setTimeout(start, 0);
+    };
+    const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(later) : undefined;
+    if (frame === undefined) later();
+    cancelPendingStartRef.current = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  };
+
+  /** Runs the matched commands in order and says what was heard. */
+  const runSpoken = useCallback((matches: SpokenMatch[]) => {
+    const first = matches[0].result;
+    if (!first.matched) return;
+    setLastResult({ ...first, transcript: '', summary: matches.map(describeHeard).join(' ') });
+    for (const { result } of matches) {
+      if (result.matched) queueRef.current.push({ action: result.action, summary: result.summary });
+    }
+    runNext();
+  }, [runNext]);
+
+  /** Lets go of the recognizer: nothing it says afterwards is heard, and the mic is released. */
+  const dropRecognizer = useCallback(() => {
+    clearTimeout(quietTimerRef.current);
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    if (!recognition) return;
+    try {
+      recognition.abort();
+    } catch {
+      // Ignore already-stopped recognition
     }
   }, []);
 
+  /** Lets the soundscape back once the mic is free, unless another try has begun. */
+  const releaseSound = useCallback(() => {
+    void whenMicReleased().then(() => {
+      if (!shouldKeepListeningRef.current) releaseSoundscape(soundscapeOwnerRef.current);
+    });
+  }, []);
+
+  /** `keepQueue`: the panel was put away by another sheet, so what was said still runs. */
+  const stopListening = useCallback((keepQueue = false) => {
+    cancelPendingStart();
+    runWaitingRef.current = null;
+    if (!keepQueue) clearQueue();
+    shouldKeepListeningRef.current = false;
+    setIsListening(false);
+    setInterimTranscript('');
+    dropRecognizer();
+    releaseSound();
+  }, [cancelPendingStart, clearQueue, dropRecognizer, releaseSound]);
+
   const startListening = useCallback(
-    (overrideContinuous?: boolean) => {
-      const Ctor = getSpeechRecognitionCtor();
-      if (!Ctor) {
+    (overrideContinuous?: boolean, isRestart = false) => {
+      if (!isSpeechAvailable()) {
         setMicError(
-          'Browser speech recognition is unavailable here. Use the command input or quick chips below.'
+          isNativeApp()
+            ? 'Speech recognition is unavailable on this device. Use the command input or quick chips below.'
+            : 'Browser speech recognition is unavailable here. Use the command input or quick chips below.'
         );
         setPanelOpen(true);
         return;
@@ -216,14 +325,18 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
       setMicError(null);
       setPanelOpen(true);
 
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.onend = null;
-          recognitionRef.current.abort();
-        } catch {
-          // Ignore cleanup errors
-        }
-        recognitionRef.current = null;
+      // A new tap replaces what is still waiting its turn
+      if (!isRestart) clearQueue();
+      // A new tap must not lose what was already said
+      runWaitingRef.current?.();
+      runWaitingRef.current = null;
+      // Every try starts clean, on a recognizer of its own
+      dropRecognizer();
+      holdSoundscape(soundscapeOwnerRef.current);
+      setInterimTranscript('');
+      if (!isRestart) {
+        setIsListening(false);
+        setLastResult(null);
       }
 
       const useContinuous =
@@ -231,95 +344,155 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
           ? overrideContinuous
           : permissionModeRef.current === 'always' && continuousModeRef.current;
 
-      const recognition = new Ctor();
-      recognition.lang = 'en-US';
-      recognition.interimResults = true;
-      recognition.continuous = useContinuous;
-
+      const native = isNativeApp();
       shouldKeepListeningRef.current = true;
 
-      recognition.onstart = () => {
+      // How many commands this recognizer has already run, so none runs twice
+      let ran = 0;
+      // Set once a quiet session has been asked to stop
+      let stopping = false;
+      let heardAnything = false;
+      let recognition: SpeechSession | null = null;
+
+      /** Ends the try after this much silence. */
+      const stopAfter = (ms: number) => {
+        clearTimeout(quietTimerRef.current);
+        quietTimerRef.current = setTimeout(() => {
+          stopping = true;
+          runWaitingRef.current?.();
+          runWaitingRef.current = null;
+          try {
+            recognition?.stop();
+          } catch {
+            // Ignore
+          }
+          // The app's adapter always reports the end itself
+          if (!native) quietTimerRef.current = setTimeout(end, FINAL_WAIT_MS);
+        }, ms);
+      };
+
+      const onStart = () => {
         setIsListening(true);
         setMicError(null);
+        if (native && !heardAnything) stopAfter(NO_SPEECH_MS);
       };
 
-      recognition.onresult = (event) => {
-        let interim = '';
-        let finalChunk = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const res = event.results[i];
-          const phrase = res[0]?.transcript ?? '';
-          if (res.isFinal) {
-            finalChunk += `${phrase} `;
-          } else {
-            interim += phrase;
-          }
-        }
-        setInterimTranscript(interim.trim());
-        if (finalChunk.trim()) {
-          setInterimTranscript('');
-          runTranscript(finalChunk.trim());
-          // For one-time permission, mute immediately after one command completes
-          if (permissionModeRef.current === 'once') {
-            shouldKeepListeningRef.current = false;
-            try {
-              recognition.stop();
-            } catch {
-              // Ignore
-            }
-          }
-        }
-      };
-
-      recognition.onerror = (ev) => {
-        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-          setMicError(
-            'Browser microphone permission was denied. Allow mic access in browser settings or type a command below.'
-          );
-          shouldKeepListeningRef.current = false;
-        } else if (ev.error === 'no-speech') {
-          setMicError('No speech detected. Speak clearly or choose a command below.');
-        } else if (ev.error === 'audio-capture') {
-          setMicError('No microphone detected. You can still type or click any command below.');
-          shouldKeepListeningRef.current = false;
-        } else if (ev.error !== 'aborted') {
-          setMicError(`Voice recognition error (${ev.error}).`);
-        }
-        setIsListening(false);
-      };
-
-      recognition.onend = () => {
+      /** The session is over: restart it in continuous mode, otherwise go quiet. */
+      const end = () => {
+        dropRecognizer();
+        setInterimTranscript('');
         if (
           shouldKeepListeningRef.current &&
           permissionModeRef.current === 'always' &&
           continuousModeRef.current
         ) {
-          try {
-            recognition.start();
-            return;
-          } catch {
-            // Fall through to stopped state
-          }
+          cancelPendingStart();
+          const timer = setTimeout(() => startListening(true, true), RESTART_MS);
+          cancelPendingStartRef.current = () => clearTimeout(timer);
+          return;
         }
         shouldKeepListeningRef.current = false;
         setIsListening(false);
-        setInterimTranscript('');
-        recognitionRef.current = null;
+        releaseSound();
         if (permissionModeRef.current === 'once') {
           setPermissionMode('unset');
         }
       };
 
+      const onResult = (results: SpeechResult[]) => {
+        heardAnything = true;
+        const finals = results.filter((r) => r.isFinal);
+        const interims = results.filter((r) => !r.isFinal);
+        // The k-th guess for a set of results, falling back to each one's best
+        const guesses = (group: typeof results) =>
+          Array.from({ length: Math.max(0, ...group.map((r) => r.length ?? 1)) }, (_, k) =>
+            group
+              .map((r) => (r[k] ?? r[0])?.transcript ?? '')
+              .join(' ')
+              .trim()
+          ).filter(Boolean);
+        // Each finished result is its own utterance; the unfinished parts make up one more
+        const heard = [...finals.map((r) => guesses([r])), guesses(interims)];
+        const commands = heard.flatMap((group, g) =>
+          matchCommands(group).map((match) => ({ match, final: g < finals.length }))
+        );
+        const matched = commands.filter((c) => c.match.result.matched);
+        const trailing = endsWithJoiner(heard.flatMap((group) => group.slice(0, 1)).join(' '));
+
+        const ready: SpokenMatch[] = [];
+        // The app runs commands only when the speech has ended
+        const waiting = native && interims.length > 0;
+        runWaitingRef.current = waiting
+          ? () => {
+              const rest = matched.slice(ran).map((c) => c.match);
+              ran = matched.length;
+              if (!rest.length) return;
+              setInterimTranscript('');
+              runSpoken(rest);
+            }
+          : null;
+        while (!waiting && ran < matched.length) {
+          const { match, final } = matched[ran];
+          // The last command may still be being spoken
+          if (!final && ran === matched.length - 1 && !trailing && !canRunEarly(match)) break;
+          ready.push(match);
+          ran++;
+        }
+
+        const endsOnCommand = commands[commands.length - 1]?.match.result.matched && !trailing;
+        if (!stopping) stopAfter(native && endsOnCommand ? AFTER_COMMAND_MS : QUIET_MS);
+
+        setInterimTranscript(guesses(interims)[0] ?? '');
+        if (ready.length) {
+          setInterimTranscript('');
+          runSpoken(ready);
+        } else if (!interims.length && !matched.length && commands.length) {
+          setLastResult(commands[0].match.result);
+        }
+        // For one-time permission, mute once the utterance is complete
+        if (permissionModeRef.current === 'once' && ran && !interims.length) {
+          shouldKeepListeningRef.current = false;
+          end();
+        }
+      };
+
+      const onError = (error: string) => {
+        if (error === 'not-allowed' || error === 'service-not-allowed') {
+          setMicError(
+            isNativeApp()
+              ? 'Allow Microphone and Speech Recognition for Orrery in Settings, then try again, or type a command below.'
+              : 'Browser microphone permission was denied. Allow mic access in browser settings or type a command below.'
+          );
+          shouldKeepListeningRef.current = false;
+        } else if (error === 'no-speech') {
+          setMicError('No speech detected. Speak clearly or choose a command below.');
+        } else if (error === 'start-failed') {
+          setMicError('Could not start microphone capture. Try again or type a command below.');
+          shouldKeepListeningRef.current = false;
+        } else if (error === 'audio-capture') {
+          setMicError('No microphone detected. You can still type or click any command below.');
+          shouldKeepListeningRef.current = false;
+        } else if (error !== 'aborted') {
+          setMicError(`Voice recognition error (${error}).`);
+        }
+        setIsListening(false);
+      };
+
+      recognition = createSpeechSession(
+        { onStart, onResult, onError, onEnd: end },
+        { continuous: useContinuous }
+      );
       recognitionRef.current = recognition;
       try {
-        recognition.start();
+        recognition?.start();
       } catch {
         setMicError('Could not start microphone capture. Try again or type a command below.');
         setIsListening(false);
         shouldKeepListeningRef.current = false;
+        releaseSound();
       }
     },
-    [runTranscript]
+    [cancelPendingStart, clearQueue, dropRecognizer, releaseSound, runSpoken]
   );
 
   const handleAllowOneTime = () => {
@@ -331,13 +504,19 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
     startListening(false);
   };
 
-  const handleAllowAlways = () => {
+  const handleAllowAlways = (start: () => void = startListening) => {
     setPermissionMode('always');
     permissionModeRef.current = 'always';
     saveStoredVoicePermission('always');
     setShowPermissionPrompt(false);
     setMicError(null);
-    startListening();
+    start();
+  };
+
+  /** The website asks with its own screen; the app goes straight to the iOS prompt. */
+  const requestPermission = (start?: () => void) => {
+    if (inApp) handleAllowAlways(start);
+    else setShowPermissionPrompt(true);
   };
 
   const handleDoNotAllow = () => {
@@ -348,6 +527,17 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
     setShowPermissionPrompt(false);
     setMicError('Microphone access blocked. You can still type or click any command below.');
   };
+
+  useImperativeHandle(ref, () => ({
+    open: () => {
+      unfoldPhoneSheet('voice');
+      setPanelOpen(true);
+      setShowPermissionPrompt(false);
+      const start = () => startAfterPanelShows(() => startListening());
+      if (permissionModeRef.current === 'always' && speechSupported) start();
+      else requestPermission(start);
+    },
+  }));
 
   const handleTriggerClick = () => {
     if (unfoldPhoneSheet('voice')) return;
@@ -363,13 +553,14 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
     } else if (action === 'open-and-listen') {
       setPanelOpen(true);
       setShowPermissionPrompt(false);
-      startListening();
+      startAfterPanelShows(() => startListening());
     } else if (action === 'open-and-prompt') {
       setPanelOpen(true);
-      setShowPermissionPrompt(true);
+      requestPermission(() => startAfterPanelShows(() => startListening()));
     } else if (action === 'show-prompt') {
-      setShowPermissionPrompt(true);
+      requestPermission();
     } else {
+      cancelPendingStart();
       setPanelOpen(false);
     }
   };
@@ -377,8 +568,9 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   const sheet = usePhoneSheet({
     id: 'voice',
     open: panelOpen,
+    // The planet card of the first command closes this sheet, before the second has run
     onClose: () => {
-      stopListening();
+      stopListening(true);
       setPanelOpen(false);
     },
   });
@@ -405,7 +597,10 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
         triggerBtnRef.current &&
         !triggerBtnRef.current.contains(target)
       ) {
-        if (!isListening) setPanelOpen(false);
+        if (!isListening) {
+          cancelPendingStart();
+          setPanelOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -415,21 +610,60 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onMouseDown);
     };
-  }, [isListening, panelOpen, sheet.isPhone, stopListening, variant]);
+  }, [cancelPendingStart, isListening, panelOpen, sheet.isPhone, stopListening, variant]);
+
+  // Stop listening when the app or tab goes to the background; only a tap starts it again
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const leave = () => {
+      continuousModeRef.current = false;
+      setContinuousMode(false);
+      stopListening();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) leave();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', leave);
+    const unwatch = isNativeApp() ? onAppInactive(leave) : undefined;
+    return () => {
+      unwatch?.();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', leave);
+    };
+  }, [stopListening]);
+
+  // Opening one voice panel closes any other
+  useEffect(() => {
+    if (!panelOpen) return;
+    const close = () => {
+      stopListening();
+      setPanelOpen(false);
+    };
+    openPanels.forEach((closeOther) => closeOther());
+    openPanels.add(close);
+    return () => void openPanels.delete(close);
+  }, [panelOpen, stopListening]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.onend = null;
-          recognitionRef.current.abort();
-        } catch {
-          // ignore
-        }
-      }
+      cancelPendingStartRef.current?.();
+      clearQueue();
+      shouldKeepListeningRef.current = false;
+      dropRecognizer();
+      releaseSound();
     };
-  }, []);
+  }, [clearQueue, dropRecognizer, releaseSound]);
+
+  const toggleContinuous = () => {
+    const next = !continuousModeRef.current;
+    continuousModeRef.current = next;
+    setContinuousMode(next);
+    // The button repaints first; starting the mic can hold the page up
+    if (next) startAfterPanelShows(() => startListening(true));
+    else stopListening();
+  };
 
   const handleSubmitTyped = (e: React.FormEvent) => {
     e.preventDefault();
@@ -450,15 +684,15 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
           : 'Muted · Permission required';
 
   return (
-    <div className={variant === 'menu' ? 'w-full' : 'relative shrink-0'}>
-      {variant === 'menu' ? (
+    <div className={variant === 'menu' ? 'w-full' : variant === 'host' ? 'contents' : 'relative shrink-0'}>
+      {variant === 'host' ? null : variant === 'menu' ? (
         <button
           ref={triggerBtnRef}
           type="button"
           role="menuitem"
           aria-expanded={panelOpen}
           aria-pressed={isListening}
-          onClick={handleTriggerClick}
+          onClick={onMenuTap ?? handleTriggerClick}
           aria-label={isListening ? 'Mute voice commands' : 'Voice muted — open voice permissions'}
           className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
             isListening
@@ -533,15 +767,21 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
         <div
           ref={popoverRef}
           {...sheet.rootProps}
-          style={onPhoneSheet ? { ...phonePopoverPlacement(sheet.sideways), ...sheet.style } : undefined}
+          // Solid, so nothing behind it shows through
+          style={{
+            backgroundColor: '#070b14',
+            ...(onPhoneSheet ? { ...phonePopoverPlacement(sheet.sideways), ...sheet.style } : {}),
+          }}
           role={variant === 'menu' && !onPhoneSheet ? 'region' : 'dialog'}
           aria-label="Voice Command Console"
           className={
             onPhoneSheet
               ? 'hud-sheet-backing rounded-xl border border-slate-700/90 text-slate-100 shadow-2xl'
               : variant === 'menu'
-              ? 'mt-1.5 rounded-xl border border-slate-700/90 bg-[#070b14] text-slate-100 overflow-hidden'
-              : 'absolute right-0 top-full mt-2 w-[316px] sm:w-[354px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl overflow-hidden z-50'
+              ? 'mt-1.5 rounded-xl border border-slate-700/90 text-slate-100 overflow-hidden'
+              : variant === 'host'
+              ? 'pointer-events-auto fixed right-3 top-[var(--hud-top,90px)] w-[354px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 text-slate-100 shadow-2xl z-50'
+              : 'absolute right-0 top-full mt-2 w-[316px] sm:w-[354px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700/90 text-slate-100 shadow-2xl overflow-hidden z-50'
           }
         >
           {/* Header */}
@@ -595,7 +835,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
 
           <div className="p-3.5 space-y-3">
             {/* Explicit Microphone Permission Selector */}
-            {showPermissionPrompt ? (
+            {showPermissionPrompt && !inApp ? (
               <div className="rounded-lg border border-slate-700/90 bg-[#070b14] p-3 space-y-2.5">
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -621,7 +861,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
 
                   <button
                     type="button"
-                    onClick={handleAllowAlways}
+                    onClick={() => handleAllowAlways()}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-slate-700/90 bg-slate-900/90 text-slate-100 hover:border-cyan-400/50 hover:text-white text-xs font-medium transition-colors cursor-pointer"
                   >
                     <span>Allow always</span>
@@ -650,7 +890,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                       } else if (permissionMode === 'always') {
                         startListening();
                       } else {
-                        setShowPermissionPrompt(true);
+                        requestPermission();
                       }
                     }}
                     className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
@@ -677,7 +917,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                   {speechSupported && permissionMode === 'always' && (
                     <button
                       type="button"
-                      onClick={() => setContinuousMode((c) => !c)}
+                      onClick={toggleContinuous}
                       aria-pressed={continuousMode}
                       title="Keep listening continuously after each command"
                       className={`px-2.5 py-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
@@ -691,30 +931,32 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between text-caption-2 text-slate-400 px-0.5">
-                  <span>
-                    Mic preference:{' '}
-                    <span className="text-slate-200 font-medium">
-                      {permissionMode === 'always'
-                        ? 'Allow always'
-                        : permissionMode === 'once'
-                          ? 'Allow one time'
-                          : permissionMode === 'denied'
-                            ? 'Do not allow'
-                            : 'Ask every time'}
+                {!inApp && (
+                  <div className="flex items-center justify-between text-caption-2 text-slate-400 px-0.5">
+                    <span>
+                      Mic preference:{' '}
+                      <span className="text-slate-200 font-medium">
+                        {permissionMode === 'always'
+                          ? 'Allow always'
+                          : permissionMode === 'once'
+                            ? 'Allow one time'
+                            : permissionMode === 'denied'
+                              ? 'Do not allow'
+                              : 'Ask every time'}
+                      </span>
                     </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stopListening();
-                      setShowPermissionPrompt(true);
-                    }}
-                    className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
-                  >
-                    Change
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopListening();
+                        setShowPermissionPrompt(true);
+                      }}
+                      className="text-cyan-300 hover:text-cyan-200 underline underline-offset-2 cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -747,9 +989,11 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                   )}
                   <div className="min-w-0">
-                    <div className="text-[11px] text-slate-400 truncate">
-                      “{lastResult.transcript}”
-                    </div>
+                    {lastResult.transcript && (
+                      <div className="text-[11px] text-slate-400 truncate">
+                        “{lastResult.transcript}”
+                      </div>
+                    )}
                     <div className="font-medium mt-0.5">
                       {lastResult.matched ? lastResult.summary : lastResult.suggestion}
                     </div>
