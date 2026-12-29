@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { withKey } from '../native/keyHints';
 import * as d3 from 'd3';
 import { BarChart3, ChevronDown, ChevronUp, X } from 'lucide-react';
 import {
@@ -259,7 +260,7 @@ export const PeriodHistogramOverlay: React.FC<PeriodHistogramOverlayProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Period Histogram"
-            title="Hide Period Histogram (Shift+P)"
+            title={withKey('Hide Period Histogram', 'Shift+P')}
             className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />

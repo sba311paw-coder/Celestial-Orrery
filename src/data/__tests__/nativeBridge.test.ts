@@ -58,6 +58,7 @@ function setup(options: { connected?: boolean; bootLoader?: boolean } = {}) {
   const win = {
     fetch: originalFetch as unknown,
     location: { href: 'capacitor://localhost/', replace: vi.fn() },
+    dispatchEvent: () => true,
     addEventListener: (t: string, fn: (e?: unknown) => void) => winListeners.addEventListener(t, fn),
     HTMLImageElement: FakeImage,
     MutationObserver: class {

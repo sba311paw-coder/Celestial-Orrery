@@ -157,10 +157,8 @@ export const OrbitalExportModal: React.FC<OrbitalExportModalProps> = ({
   }, [serializedJson, byteSize]);
 
   const snapshotEpochLabel = useMemo(() => {
-    const iso = payload?.simulation.epochUtc;
-    if (iso) return iso.slice(0, 10);
     return formattedEpoch || 'snapshot';
-  }, [payload?.simulation.epochUtc, formattedEpoch]);
+  }, [formattedEpoch]);
 
   const filename = useMemo(
     () =>

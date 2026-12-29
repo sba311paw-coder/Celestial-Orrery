@@ -336,7 +336,7 @@ describe('prompt 38: what the browser audit caught', () => {
 
   it('a phone modal panel fills its backdrop, which ends on the bottom row', () => {
     const css = read('src/index.css');
-    const rule = css.slice(css.indexOf('@media (max-width: 639px), (max-height: 499px) {\n  .hud-modal-backdrop'));
+    const rule = css.slice(css.search(/@media \(max-width: 639px\), \(max-height: 499px\)[^{]*\{\n  \.hud-modal-backdrop/));
     const panel = block2(rule, '.hud-modal-panel {');
     expect(panel).toContain('height: 100% !important;');
     expect(panel).not.toContain('100dvh');

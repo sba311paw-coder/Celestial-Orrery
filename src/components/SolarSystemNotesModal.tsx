@@ -34,6 +34,8 @@ import {
   loadUserPlanetNotes,
   saveUserPlanetNote,
 } from '../data/planetaryNotes';
+import { formatSimEpoch } from '../data/simDate';
+import { currentSolarSimDays } from '../data/solarNow';
 import { IMAGE_AND_DATA_CREDITS } from '../data/imageAndDataCredits';
 import { detectSystemResonances, shortResonanceBodyName } from '../data/resonances';
 import { CelestialBodyData, STAR_SYSTEMS, StarSystemData } from '../data/systems';
@@ -422,7 +424,7 @@ export const SolarSystemNotesModal: React.FC<SolarSystemNotesModalProps> = ({
     if (!targetBody || !briefingData?.summary) return;
     const firstBlock = parsedBlocks.find((b) => b.type !== 'heading')?.text ?? briefingData.summary;
     const cleanExcerpt = firstBlock.replace(/\*\*/g, '').slice(0, 220);
-    const dateStamp = new Date().toISOString().slice(0, 10);
+    const dateStamp = formatSimEpoch(currentSolarSimDays());
     const existing = (userNotes[targetBody.id] ?? '').trim();
     const addition = `[${dateStamp} Live] ${cleanExcerpt}`;
     const nextValue = existing ? `${existing} | ${addition}` : addition;

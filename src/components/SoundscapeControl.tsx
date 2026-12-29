@@ -7,6 +7,7 @@ import {
   SoundscapeLayerKey,
   SoundscapeSettings,
 } from '../data/soundscapeEngine';
+import { isAppPhone } from '../native/appPhone';
 
 interface SoundscapeControlProps {
   settings: SoundscapeSettings;
@@ -14,6 +15,7 @@ interface SoundscapeControlProps {
   focusedMoonId?: string | null;
   compact?: boolean;
   variant?: 'header' | 'menu';
+  initialOpen?: boolean;
   onToggleMaster: () => void;
   onChangeVolume: (volume: number) => void;
   onToggleLayer: (layer: SoundscapeLayerKey) => void;
@@ -27,13 +29,14 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
   focusedMoonId = null,
   compact = false,
   variant = 'header',
+  initialOpen = false,
   onToggleMaster,
   onChangeVolume,
   onToggleLayer,
   onEnableAllLayers,
   onMuteAll,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const activeLayerCount = countActiveSoundscapeLayers(settings);
@@ -179,25 +182,27 @@ export const SoundscapeControl: React.FC<SoundscapeControlProps> = ({
             </button>
           </div>
 
-          {/* Master Volume */}
-          <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-[#080d19]">
-            <div className="flex items-center justify-between text-[11px] mb-1.5">
-              <label htmlFor="soundscape-master-volume" className="text-slate-300 font-medium">
-                Master Volume
-              </label>
-              <span className="font-mono-tabular text-teal-300">{volumePercent}%</span>
+          {/* Master Volume: not on iPhone, which locks web volume */}
+          {!isAppPhone() && (
+            <div className="px-3.5 py-2.5 border-b border-slate-800/80 bg-[#080d19]">
+              <div className="flex items-center justify-between text-[11px] mb-1.5">
+                <label htmlFor="soundscape-master-volume" className="text-slate-300 font-medium">
+                  Master Volume
+                </label>
+                <span className="font-mono-tabular text-teal-300">{volumePercent}%</span>
+              </div>
+              <input
+                id="soundscape-master-volume"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={volumePercent}
+                onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
+                className="w-full h-1.5 accent-teal-300 bg-slate-800 rounded-lg cursor-pointer"
+              />
             </div>
-            <input
-              id="soundscape-master-volume"
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={volumePercent}
-              onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
-              className="w-full h-1.5 accent-teal-300 bg-slate-800 rounded-lg cursor-pointer"
-            />
-          </div>
+          )}
 
           {/* Natural Recording Layer Toggles */}
           <div className="p-2.5 space-y-1.5">

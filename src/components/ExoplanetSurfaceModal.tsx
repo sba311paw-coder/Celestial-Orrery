@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { hereName } from '../native/keyHints';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -339,7 +340,7 @@ export const ExoplanetSurfaceModal: React.FC<ExoplanetSurfaceModalProps> = ({
         alpha: false,
       });
     } catch {
-      setWebglError('WebGL context could not be initialized in this browser.');
+      setWebglError(`WebGL context could not be initialized in ${hereName()}.`);
       return;
     }
 

@@ -75,7 +75,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
             <div className="text-[11px] leading-snug text-slate-300 mt-0.5 font-mono-tabular break-words">
               <span>NASA / JPL Horizons</span>
               <span aria-hidden="true"> · </span>
-              <span className="text-amber-300 font-medium">{activeSnapshot.epochIso} UTC</span>
+              <span className="text-amber-300 font-medium">{activeSnapshot.epochIso}</span>
             </div>
           </div>
         ) : (
@@ -94,7 +94,7 @@ export const VoyagerMissionPanel: React.FC<VoyagerMissionPanelProps> = ({
             <div className="text-[11px] text-slate-400 truncate mt-0.5 font-mono-tabular">
               <span>NASA / JPL Horizons</span>
               <span aria-hidden="true"> · </span>
-              <span className="text-amber-300 font-medium">{activeSnapshot.epochIso} UTC</span>
+              <span className="text-amber-300 font-medium">{activeSnapshot.epochIso}</span>
             </div>
           </button>
         )}

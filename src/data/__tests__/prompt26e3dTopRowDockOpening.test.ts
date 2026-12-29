@@ -125,7 +125,7 @@ describe('Prompt 26e3d: Dock Headset on line 1, top-row utility icons, typograph
     expect(pathIdx).toBeGreaterThan(utilIdx);
 
     const utilSlice = appSrc.slice(utilIdx, pathIdx);
-    const screenshotIdx = utilSlice.indexOf('title="Screenshot (S)"');
+    const screenshotIdx = utilSlice.indexOf("title={withKey('Screenshot', 'S')}");
     const shareIdx = utilSlice.indexOf('title="Share QR (QR)"');
     const voiceIdx = utilSlice.indexOf('<VoiceCommandControl');
     expect(screenshotIdx).toBeGreaterThan(-1);

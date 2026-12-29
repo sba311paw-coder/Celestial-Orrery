@@ -6,6 +6,7 @@
  * - Reference anchor calibrated to December 6, 2026 UTC.
  */
 
+import { formatSimEpoch } from './simDate';
 import {
   dateToJd,
   getActiveHorizonsTable,
@@ -347,7 +348,7 @@ export function computeVoyagerSnapshot(
 
   return {
     mission,
-    epochIso: epochDate.toISOString().slice(0, 10),
+    epochIso: formatSimEpoch((epochDate.getTime() - Date.UTC(2000, 0, 1, 12, 0, 0)) / 86400000),
     yearsSinceLaunch,
     sunDistanceAU,
     sunDistanceBillionKm,

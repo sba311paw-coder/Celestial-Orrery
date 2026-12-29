@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { withKey } from '../native/keyHints';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -1130,7 +1131,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     <button
                       type="button"
                       onClick={onOpenExport}
-                      title="Export orbital paths & Keplerian telemetry (JSON / PDF) (Shift+S)"
+                      title={withKey('Export orbital paths & Keplerian telemetry (JSON / PDF)', 'Shift+S')}
                       aria-label="Export orbital paths and Keplerian telemetry"
                       className="hud-touch-target inline-flex items-center justify-center p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
                     >
@@ -1268,7 +1269,7 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
                     <button
                       type="button"
                       onClick={onOpenExport}
-                      title="Export orbital paths & Keplerian telemetry (JSON / PDF) (Shift+S)"
+                      title={withKey('Export orbital paths & Keplerian telemetry (JSON / PDF)', 'Shift+S')}
                       aria-label="Export orbital paths and Keplerian telemetry"
                       className="hud-touch-target inline-flex items-center justify-center p-1.5 text-cyan-400 hover:text-cyan-200 hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
                     >

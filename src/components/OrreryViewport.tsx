@@ -220,7 +220,13 @@ import { crumb } from '../native/crashBreadcrumbs';
 import { wasReloadedAfterCrash } from '../native/crashRecovery';
 import { startHeartbeat } from '../native/modelTelemetry';
 import { isNativeApp } from '../native/viewEvent';
-import { isRenderPaused, RENDER_RESUME_EVENT } from '../native/renderPause';
+import { showKeyHints, withKey } from '../native/keyHints';
+import { nextViewportSize } from '../data/viewportWatch';
+import { addCoveredMs, shouldDrawFrame } from '../three/menuFrameRate';
+import { resumedSimDays } from '../data/simDate';
+import { isRenderPaused, RENDER_PAUSE_EVENT, RENDER_RESUME_EVENT } from '../native/renderPause';
+import { currentSolarSimDays } from '../data/solarNow';
+import { ViewStoppedCard } from './ViewRecovery';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -237,6 +243,7 @@ import {
   stepCameraFlightAndTracking,
   stepFlightDynamicFov,
 } from '../three/cameraController';
+import { cameraArrived } from '../data/cameraArrival';
 import { computeSidePanelWidthPx, isPhoneViewport as isPhoneViewportDims } from '../data/phoneLayout';
 import { getSceneLabelStyle } from '../data/sceneLabelStyle';
 import { computeVoyagerOverviewFraming } from '../data/voyagerView';
@@ -651,6 +658,9 @@ export interface GalaxyZoomCommand {
 }
 
 export interface OrreryViewportProps {
+  onReloadView?: () => void;
+  /** The phone Menu covers most of the view: draw and report less often. */
+  menuCoversView?: boolean;
   system: StarSystemData;
   openingHudRefs?: {
     topBarsRef?: React.RefObject<HTMLElement | null>;
@@ -818,7 +828,6 @@ const _isoForward = new THREE.Vector3();
 const _isoVeilColorA = new THREE.Color();
 const _isoVeilColorB = new THREE.Color();
 const _isoVeilColorMix = new THREE.Color();
-const SOLAR_INITIAL_EPOCH_DAYS = 9836;
 const J2000_EPOCH_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 const _hemiSkyTargetColor = new THREE.Color();
 const _hemiGroundTargetColor = new THREE.Color();
@@ -935,6 +944,8 @@ const EMPTY_CUSTOM_SMALL_BODIES: CustomSmallBody[] = [];
 const DEFAULT_GALAXY_SCREEN_POS = { x: 0, y: 0 };
 
 export const OrreryViewport: React.FC<OrreryViewportProps> = ({
+  onReloadView,
+  menuCoversView,
   system,
   allStarSystems = STAR_SYSTEMS,
   focusedBodyId,
@@ -1095,7 +1106,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   }));
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const syncViewport = () => setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+    const syncViewport = () => setViewportSize((prev) => nextViewportSize(prev, window));
     syncViewport();
     window.addEventListener('resize', syncViewport);
     return () => window.removeEventListener('resize', syncViewport);
@@ -1378,6 +1389,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
   }
   const [contextLost, setContextLost] = useState(false);
+  const [renderStopped, setRenderStopped] = useState(isRenderPaused);
+  useEffect(() => {
+    const sync = () => setRenderStopped(isRenderPaused());
+    window.addEventListener(RENDER_PAUSE_EVENT, sync);
+    window.addEventListener(RENDER_RESUME_EVENT, sync);
+    return () => {
+      window.removeEventListener(RENDER_PAUSE_EVENT, sync);
+      window.removeEventListener(RENDER_RESUME_EVENT, sync);
+    };
+  }, []);
   const [activeResonances, setActiveResonances] = useState<ActiveResonanceSnapshot[]>([]);
   const [activeProximities, setActiveProximities] = useState<ActiveProximitySnapshot[]>([]);
   const [ghostBufferAlerts, setGhostBufferAlerts] = useState<GhostPathProximityAlert[]>([]);
@@ -1487,6 +1508,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     cameraViewMode,
     orbitSnap,
     onEclipseDilationChange,
+    menuCoversView,
     onTelemetryUpdate,
     onParallaxUpdate,
     onDopplerUpdate,
@@ -1575,6 +1597,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     cameraViewMode,
     orbitSnap,
     onEclipseDilationChange,
+    menuCoversView,
     onTelemetryUpdate,
     onParallaxUpdate,
     onDopplerUpdate,
@@ -3530,7 +3553,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const gravityAssistPosMap = new Map<string, THREE.Vector3>();
     const gravityAssistVelMap = new Map<string, THREE.Vector3>();
     let latestGravityAssistAnchors: GravityAssistWorldAnchor[] = [];
-    const voyagerEpochDate = new Date(J2000_EPOCH_UTC_MS + SOLAR_INITIAL_EPOCH_DAYS * 86_400_000);
+    const voyagerEpochDate = new Date(J2000_EPOCH_UTC_MS + currentSolarSimDays() * 86_400_000);
     const _voyagerPickVec = new THREE.Vector3();
     const _voyagerFocusPos = new THREE.Vector3();
     const _customBodyPickVec = new THREE.Vector3();
@@ -5497,6 +5520,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }, 150);
     };
     let pendingResizeRaf = 0;
+    /** -Infinity asks for one frame even while the phone Menu covers the view. */
+    let lastDrawMs = -Infinity;
     const onResize = () => {
       pendingResizeRaf = 0;
       if (disposed || !container) return;
@@ -5556,6 +5581,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         renderer.setPixelRatio(dpr);
       }
       renderer.setSize(w, h);
+      // setSize clears the canvas: draw one fresh frame, also behind the phone Menu
+      lastDrawMs = -Infinity;
       if (composer) {
         // Avoid EffectComposer.setPixelRatio calling setSize twice in a single resize
         if (dprChanged) {
@@ -5601,6 +5628,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const clock = new THREE.Clock();
     let frameId = 0;
     let lastTelemetryPush = 0;
+    let coveredMs = 0;
     let lastEclipseSignature = '';
     let lastPushedSimDays = Number.NaN;
     let lastPushedSystemId = '';
@@ -5822,7 +5850,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (commitPendingDestination && !iso.swapped) {
         iso.swapped = true;
         const destSys = findStarSystemById(iso.toSystemId);
-        const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+        const destStartDays = destSys.id === 'solar' ? currentSolarSimDays() : 0;
         simDaysRef.current = destStartDays;
         prevSystemIdRef.current = destSys.id;
         systemChangeRef.current = null;
@@ -5861,6 +5889,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       const isXrPresenting = renderer.xr.isPresenting;
+      // Behind the phone Menu nothing is drawn; the time spent there is added up for the clock
+      const frameNowMs = performance.now();
+      if (!isXrPresenting && !shouldDrawFrame(frameNowMs, lastDrawMs, propsRef.current.menuCoversView)) {
+        coveredMs = addCoveredMs(coveredMs, clock.getDelta() * 1000);
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+      lastDrawMs = frameNowMs;
+      if (coveredMs > 0 && !propsRef.current.menuCoversView) {
+        simDaysRef.current = resumedSimDays(
+          simDaysRef.current,
+          coveredMs,
+          propsRef.current.timeScaleDaysPerSec,
+          propsRef.current.isPlaying
+        );
+        coveredMs = 0;
+      }
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
       const isoReducedMotion = Boolean(reducedMotionQuery?.matches);
@@ -5881,7 +5926,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         pendingInterstellarReqRef.current = null;
         const destSys = findStarSystemById(req.toSystemId);
         if (isXrPresenting) {
-          const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+          const destStartDays = destSys.id === 'solar' ? currentSolarSimDays() : 0;
           simDaysRef.current = destStartDays;
           prevSystemIdRef.current = destSys.id;
           systemChangeRef.current = null;
@@ -5932,7 +5977,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (activeIsoSample.shouldSwap && !iso.swapped) {
           iso.swapped = true;
           const destSys = findStarSystemById(iso.toSystemId);
-          const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+          const destStartDays = destSys.id === 'solar' ? currentSolarSimDays() : 0;
           simDaysRef.current = destStartDays;
           prevSystemIdRef.current = destSys.id;
           systemChangeRef.current = null;
@@ -9441,6 +9486,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
             propsRef.current.interiorJourneyStep !== null;
 
           if (!isIsolatedShowcaseOrDive) {
+            const wasMoving = cameraFlightRef.current.active || cameraFlightRef.current.pendingInit;
             stepCameraFlightAndTracking({
               flight: cameraFlightRef.current,
               goalInput: {
@@ -9484,6 +9530,11 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 propsRef.current.onFastTravelComplete?.();
               },
             });
+
+            // Lets a queued voice command start
+            if (wasMoving && !cameraFlightRef.current.active && !cameraFlightRef.current.pendingInit) {
+              cameraArrived();
+            }
 
             stepFlightDynamicFov(
               camera,
@@ -18794,7 +18845,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       onClick={() =>
                         onOpenLagrangePotentialSurface(selectedLagrangeTarget ?? 'L2')
                       }
-                      title="Open D3 stability potential well surface around the selected Lagrange point (Shift+U)"
+                      title={withKey('Open D3 stability potential well surface around the selected Lagrange point', 'Shift+U')}
                       className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
                     >
                       Potential Surface
@@ -19612,10 +19663,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 </span>
                 <span className="text-slate-400">·</span>
                 <span className="font-medium text-slate-100">{preset.name}</span>
-                <span className="hidden sm:inline text-slate-400">·</span>
-                <span className="hidden sm:inline font-mono-tabular text-slate-400">
-                  Shift+V to cycle
-                </span>
+                {showKeyHints() && (
+                  <>
+                    <span className="hidden sm:inline text-slate-400">·</span>
+                    <span className="hidden sm:inline font-mono-tabular text-slate-400">Shift+V to cycle</span>
+                  </>
+                )}
               </div>
             );
           })()}
@@ -19974,20 +20027,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           );
         })()}
 
-      {/* Graceful WebGL Context Loss Fallback */}
-      {contextLost && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#05070d]/95 p-6">
-          <div className="max-w-md border border-slate-800 bg-[#0c1220] p-6 text-center rounded-xl">
-            <h2 className="font-display text-lg font-semibold text-slate-100">
-              3D Viewport Paused
-            </h2>
-            <p className="mt-2 text-sm text-slate-400">
-              WebGL rendering context was temporarily interrupted by the browser. Waiting for GPU
-              restoration.
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Lost GPU context or a paused render loop */}
+      {contextLost && <div className="pointer-events-none absolute inset-0 bg-[#05070d]" />}
+      {(contextLost || renderStopped) && <ViewStoppedCard onReload={() => onReloadView?.()} />}
       {/* Optional ?fitdebug=1 opening-fit diagnostic overlay */}
       {fitDebugText !== null && (
         <pre

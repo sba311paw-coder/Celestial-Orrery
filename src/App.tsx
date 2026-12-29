@@ -124,9 +124,18 @@ import { formatTimeScale } from './data/timeScaleEasing';
 import { slowPlanetForFocus, stepPlanetFocusSpeed, type PlanetFocusHold } from './data/planetFocusSpeed';
 import { OfflineBanner } from './components/OfflineBanner';
 import { canShareFilesInApp, isNativeApp, publishView, shareBaseHref, shareFileInApp } from './native/viewEvent';
+import { showKeyHints, withKey } from './native/keyHints';
+import { menuCoversView } from './three/menuFrameRate';
 import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 import { isAppPhone } from './native/appPhone';
 import { crumb } from './native/crashBreadcrumbs';
+import { currentSolarSimDays } from './data/solarNow';
+import { speedChoiceStartsClock } from './data/clockState';
+import { REAL_TIME_DAYS_PER_SEC } from './data/orbitSpeedPresets';
+import { formatSimEpoch, parseEpochDateToSimDays, resumedSimDays } from './data/simDate';
+import { markRunning, viewKeyFromShareUrl, wasSentToDefaultView } from './native/crashRecovery';
+import { reloadView } from './native/viewRestart';
+import { RecoveredNotice } from './components/ViewRecovery';
 import { NasaSpacecraftInspectorCard } from './components/NasaSpacecraftInspectorCard';
 
 const SurfaceWalkHud = lazy(() =>
@@ -255,14 +264,13 @@ const FastForwardWarpHud = lazy(() =>
 const ResonanceNotificationPanel = lazy(() =>
   import('./components/ResonanceNotificationPanel').then((m) => ({ default: m.ResonanceNotificationPanel }))
 );
-const SoundscapeControl = lazy(() =>
-  import('./components/SoundscapeControl').then((m) => ({ default: m.SoundscapeControl }))
-);
-const VoiceCommandControl = lazy(() =>
-  import('./components/VoiceCommandControl').then((m) => ({ default: m.VoiceCommandControl }))
-);
+// Not lazy: it is a Menu row, and rows must not appear late
+import { SoundscapeControl } from './components/SoundscapeControl';
 import { SelectedHygStar } from './data/hygStars';
 import { PWAInstallButton } from './components/PWAInstallButton';
+// Not lazy: tapping Voice must show its panel at once
+import { VoiceCommandControl } from './components/VoiceCommandControl';
+import type { VoiceCommandHandle } from './components/VoiceCommandControl';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   computeRow1Layout,
@@ -522,39 +530,6 @@ import {
 
 // J2000 reference epoch: Jan 1, 2000 12:00 UTC
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
-const INITIAL_SOLAR_OFFSET_DAYS = 9836; // Dec 6, 2026 live epoch offset from J2000
-
-function formatSimEpoch(simDays: number): string {
-  const date = new Date(J2000_MS + simDays * 86400000);
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  if (y < 1 || y > 9999) {
-    return '';
-  }
-  return `${String(y).padStart(4, '0')}-${m}-${d}`;
-}
-
-function parseEpochDateToSimDays(dateStr: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
-    return null;
-  }
-  const utcDate = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  utcDate.setUTCFullYear(year);
-  if (
-    utcDate.getUTCFullYear() !== year ||
-    utcDate.getUTCMonth() !== month - 1 ||
-    utcDate.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return (utcDate.getTime() - J2000_MS) / 86400000;
-}
 
 function getDefaultTimeScaleForSystem(systemId: string, system?: StarSystemData): number {
   switch (systemId) {
@@ -567,7 +542,7 @@ function getDefaultTimeScaleForSystem(systemId: string, system?: StarSystemData)
     case 'cancri55':
       return 1.5;
     case 'solar':
-      return 5.0;
+      return REAL_TIME_DAYS_PER_SEC;
     default: {
       if (system && system.planets.length > 0) {
         const minPeriod = Math.min(...system.planets.map((p) => p.orbitalPeriodDays));
@@ -598,11 +573,11 @@ export default function App() {
   } | null>(null);
   const openedEclipseSeenActiveRef = useRef<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
-  const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(5.0);
+  const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(REAL_TIME_DAYS_PER_SEC);
   const [effectiveTimeScaleState, setEffectiveTimeScaleState] = useState<{
     speed: number;
     isTransitioning: boolean;
-  }>({ speed: 5.0, isTransitioning: false });
+  }>({ speed: REAL_TIME_DAYS_PER_SEC, isTransitioning: false });
   const handleEffectiveTimeScaleChange = useCallback(
     (speed: number, isTransitioning: boolean) => {
       setEffectiveTimeScaleState((prev) =>
@@ -807,6 +782,7 @@ export default function App() {
 
   const handleManualTimeScaleChange = useCallback(
     (nextSpeed: number) => {
+      if (speedChoiceStartsClock(nextSpeed, timeScaleDaysPerSecRef.current)) setIsPlaying(true);
       if (selectedNasaSpacecraftId && isPlaying) {
         const followEval = evaluateSpacecraftFollowState({
           craftId: selectedNasaSpacecraftId,
@@ -1033,6 +1009,12 @@ export default function App() {
   const [voyageDwellProgress, setVoyageDwellProgress] = useState<number>(0);
   const voyageFocusTimerRef = useRef<number | null>(null);
   const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const voiceHostRef = useRef<VoiceCommandHandle>(null);
+  // Menu first, then Voice, so the two never stack
+  const openVoiceFromMenu = useCallback(() => {
+    setToolsMenuOpen(false);
+    voiceHostRef.current?.open();
+  }, []);
   const [moreSystemsMenuOpen, setMoreSystemsMenuOpen] = useState<boolean>(false);
   const [tickerAlertsPopoverOpen, setTickerAlertsPopoverOpen] = useState<boolean>(false);
   const [tickerFilterMenuOpen, setTickerFilterMenuOpen] = useState<boolean>(false);
@@ -1208,6 +1190,23 @@ export default function App() {
     open: toolsMenuOpen && !zenMode,
     onClose: () => setToolsMenuOpen(false),
   });
+  // Open is not the same as on screen, so look for the Menu itself after every render
+  const [menuMounted, setMenuMounted] = useState(false);
+  useLayoutEffect(() => {
+    setMenuMounted(toolsMenuRef.current !== null);
+  });
+  // Breadcrumb for the iOS crash log: how long the phone Menu list is (no-op on the web).
+  const phoneMenuOpen = isPhone && toolsMenuOpen && !zenMode;
+  useEffect(() => {
+    if (!phoneMenuOpen) return;
+    const list = toolsMenuRef.current;
+    crumb('menu-open', {
+      rows: list?.querySelectorAll('[role^="menuitem"]').length ?? 0,
+      scrollHeight: list?.scrollHeight ?? 0,
+      clientHeight: list?.clientHeight ?? 0,
+    });
+    return () => crumb('menu-close');
+  }, [phoneMenuOpen]);
   const searchSheet = usePhoneSheet({
     id: 'search',
     open: phoneSearchOpen && !zenMode,
@@ -1581,7 +1580,7 @@ export default function App() {
   const [webXrStatus, setWebXrStatus] = useState<WebXrStatusSnapshot>(DEFAULT_WEBXR_STATUS);
   const [usdzExporting, setUsdzExporting] = useState<boolean>(false);
 
-  const simDaysRef = useRef<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const simDaysRef = useRef<number>(currentSolarSimDays());
   const screenshotCaptureRef = useRef<((filename?: string) => boolean) | null>(null);
   const snapshotDataUrlRef = useRef<
     (() => { dataUrl: string; aspectRatio: number } | null) | null
@@ -1595,15 +1594,15 @@ export default function App() {
   } | null>(null);
   const isPlayingRef = useRef<boolean>(isPlaying);
   isPlayingRef.current = isPlaying;
-  const [displayDays, setDisplayDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const [displayDays, setDisplayDays] = useState<number>(currentSolarSimDays());
   const [horizonsTable, setHorizonsTable] = useState<HorizonsEphemerisTable | null>(() =>
     getActiveHorizonsTable()
   );
   useEffect(() => subscribeHorizonsTable(setHorizonsTable), []);
-  const [eventAnchorDays, setEventAnchorDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const [eventAnchorDays, setEventAnchorDays] = useState<number>(currentSolarSimDays());
   const [liveTelemetry, setLiveTelemetry] = useState<Record<string, LiveBodyTelemetry>>({});
   const [activeEclipses, setActiveEclipses] = useState<ActiveEclipseTelemetry[]>(() =>
-    detectActiveEclipses(STAR_SYSTEMS[0], INITIAL_SOLAR_OFFSET_DAYS)
+    detectActiveEclipses(STAR_SYSTEMS[0], currentSolarSimDays())
   );
   const [parallaxTelemetry, setParallaxTelemetry] = useState<ParallaxLiveTelemetry | null>(null);
   const [isEditingDate, setIsEditingDate] = useState<boolean>(false);
@@ -2050,6 +2049,25 @@ export default function App() {
   transitAlertSettingsRef.current = transitAlertSettings;
   const timeScaleDaysPerSecRef = useRef<number>(timeScaleDaysPerSec);
   timeScaleDaysPerSecRef.current = timeScaleDaysPerSec;
+  useEffect(() => {
+    let hiddenAt: number | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+      } else if (hiddenAt !== null) {
+        simDaysRef.current = resumedSimDays(
+          simDaysRef.current,
+          Date.now() - hiddenAt,
+          timeScaleDaysPerSecRef.current,
+          isPlayingRef.current
+        );
+        setDisplayDays(simDaysRef.current);
+        hiddenAt = null;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   const focusedBodyIdRef = useRef<string | null>(focusedBodyId);
   focusedBodyIdRef.current = focusedBodyId;
   const showLagrangePathRef = useRef<boolean>(displaySettings.showLagrangePath);
@@ -2314,7 +2332,7 @@ export default function App() {
 
   const handleSelectSystem = useCallback(
     (systemId: string, options?: { instant?: boolean }) => {
-      const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+      const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
       const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
 
       // Launch smooth interstellar camera transition + trajectory particles when switching
@@ -2521,7 +2539,7 @@ export default function App() {
   const handleCommitInterstellarSystem = useCallback(
     (systemId: string, planetId: string | null) => {
       const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
-      const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+      const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
       setActiveSystemId(systemId);
       setFocusedBodyId(planetId);
       setFocusedMoonId(null);
@@ -2934,8 +2952,8 @@ export default function App() {
     if (next) {
       if (activeSystemId !== 'solar') {
         setActiveSystemId('solar');
-        simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-        setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+        simDaysRef.current = currentSolarSimDays();
+        setDisplayDays(currentSolarSimDays());
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
       }
       setFocusedBodyId(null);
@@ -2987,8 +3005,8 @@ export default function App() {
         handlers: {
           onSwitchToSolarSystem: () => {
             setActiveSystemId('solar');
-            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            simDaysRef.current = currentSolarSimDays();
+            setDisplayDays(currentSolarSimDays());
           },
           onEnableLagrangeOverlay: () => {
             setDisplaySettings((prev) => ({
@@ -3047,8 +3065,8 @@ export default function App() {
         if (item.spacecraftId === 'voyager-1' || item.spacecraftId === 'voyager-2') {
           if (activeSystemId !== 'solar') {
             setActiveSystemId('solar');
-            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            simDaysRef.current = currentSolarSimDays();
+            setDisplayDays(currentSolarSimDays());
             setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
           }
           setDisplaySettings((prev) => ({
@@ -3228,8 +3246,8 @@ export default function App() {
     setDisplaySettings((prev) => ({ ...prev, galaxyView: false }));
     if (activeSystemId !== 'solar') {
       setActiveSystemId('solar');
-      simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-      setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+      simDaysRef.current = currentSolarSimDays();
+      setDisplayDays(currentSolarSimDays());
       setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
     }
     setFocusedBodyId(null);
@@ -3262,8 +3280,8 @@ export default function App() {
 
     if (activeSystemId !== 'solar') {
       setActiveSystemId('solar');
-      simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-      setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+      simDaysRef.current = currentSolarSimDays();
+      setDisplayDays(currentSolarSimDays());
       setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
     }
 
@@ -3718,6 +3736,23 @@ export default function App() {
     return buildViewShareUrl(shareBaseHref(), shareViewSnapshot, { includeOrbitPath: true });
   }, [shareViewSnapshot]);
 
+  // A new key throws the 3D view away and builds it again; the rest of the app stays as it is.
+  const [viewportKey, setViewportKey] = useState(0);
+  const handleReloadView = useCallback(() => {
+    reloadView({
+      doc: document,
+      remount: () => setViewportKey((k) => k + 1),
+      reloadPage: () => {
+        // A reload the user asked for is not a crash.
+        markRunning(window.localStorage, false);
+        const view = viewKeyFromShareUrl(telemetryShareUrl);
+        window.history.replaceState(null, '', `${window.location.pathname}${view}`);
+        window.location.reload();
+      },
+    });
+  }, [telemetryShareUrl]);
+  const [showRecoveredNotice, setShowRecoveredNotice] = useState(wasSentToDefaultView);
+
   // Lets the iOS app share this view and tap haptics on selection.
   useEffect(() => {
     publishView({
@@ -3973,7 +4008,7 @@ export default function App() {
 
       const leavingGalaxy = displaySettings.galaxyView;
       if (entry.systemId !== activeSystemId) {
-        const startDays = entry.systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = entry.systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === entry.systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(entry.systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(entry.systemId, targetSys));
@@ -4146,14 +4181,14 @@ export default function App() {
   }, [handleResetOverview]);
 
   const handleResetEpoch = useCallback(() => {
-    const resetDays = activeSystemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+    const resetDays = currentSolarSimDays();
     simDaysRef.current = resetDays;
     setDisplayDays(resetDays);
     setEventAnchorDays(resetDays);
     setIsEditingDate(false);
     setResetTrailsSignal((n) => n + 1);
     syncEclipsesForEpoch(activeSystem, resetDays);
-  }, [activeSystem, activeSystemId, syncEclipsesForEpoch]);
+  }, [activeSystem, syncEclipsesForEpoch]);
 
   const handleJumpToDate = useCallback(
     (dateStr: string) => {
@@ -4743,9 +4778,7 @@ export default function App() {
         focusedMoonId,
         liveTelemetry,
       });
-      const epochLabel = payload.simulation.epochUtc
-        ? payload.simulation.epochUtc.slice(0, 10)
-        : formattedEpoch || 'snapshot';
+      const epochLabel = formattedEpoch || 'snapshot';
       const pdfFilename = exportMod.buildOrbitalPdfFilename(
         activeSystem.id,
         epochLabel,
@@ -4900,8 +4933,8 @@ export default function App() {
           setCelestialVoyageActive(false);
           if (activeSystemId !== 'solar') {
             setActiveSystemId('solar');
-            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            simDaysRef.current = currentSolarSimDays();
+            setDisplayDays(currentSolarSimDays());
             setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
           }
           setDisplaySettings((prev) => ({
@@ -5298,7 +5331,7 @@ export default function App() {
   const handleInspectFromModal = useCallback(
     (systemId: string, bodyId?: string) => {
       if (systemId !== activeSystemId) {
-        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
@@ -5338,7 +5371,7 @@ export default function App() {
   const handleInspectFromScaleOverlay = useCallback(
     (systemId: string, bodyId: string) => {
       if (systemId !== activeSystemId) {
-        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
@@ -5357,7 +5390,7 @@ export default function App() {
   const handleInspectMoonFromModal = useCallback(
     (systemId: string, bodyId: string, moonId: string) => {
       if (systemId !== activeSystemId) {
-        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
@@ -6255,6 +6288,15 @@ export default function App() {
     <main className="relative w-screen h-[100dvh] overflow-hidden bg-[#05070d] text-slate-100">
       {/* Full-Bleed Interactive 3D Three.js Orrery */}
       <OrreryViewport
+        key={viewportKey}
+        onReloadView={handleReloadView}
+        menuCoversView={menuCoversView({
+          isPhone,
+          open: toolsMenuOpen && !zenMode,
+          mounted: menuMounted,
+          sheetFolded: menuSheet.folded,
+          controlsFolded,
+        })}
         system={activeSystem}
         openingHudRefs={openingHudRefs}
         allStarSystems={allStarSystems}
@@ -6540,7 +6582,7 @@ export default function App() {
           {
             id: 'galaxy',
             label: 'Galaxy',
-            title: 'Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\\)',
+            title: withKey('Expand to Milky Way Galaxy & Neighboring Galaxies', 'Shift+\\'),
             active: displaySettings.galaxyView && !celestialVoyageActive,
             activeClass: 'bg-violet-500/25 text-violet-100 border border-violet-400/70',
             icon: (
@@ -6649,7 +6691,7 @@ export default function App() {
                     handleExportScreenshot();
                     setToolsMenuOpen(false);
                   }}
-                  title="Export PNG screenshot (S)"
+                  title={withKey('Export PNG screenshot', 'S')}
                   className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                     screenshotSaved
                       ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/50'
@@ -6664,7 +6706,7 @@ export default function App() {
                     )}
                     <span>{screenshotSaved ? 'Saved' : 'Screenshot'}</span>
                   </span>
-                  <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>
+                  {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>}
                 </button>
 
                 <button
@@ -6692,6 +6734,7 @@ export default function App() {
                   <VoiceCommandControl
                     variant="menu"
                     onExecuteAction={handleExecuteVoiceCommand}
+                    onMenuTap={openVoiceFromMenu}
                   />
                 </Suspense>
               </>
@@ -7017,7 +7060,7 @@ export default function App() {
                       setCelestialVoyageActive(false);
                       handleToggleGalaxyView();
                     }}
-                    title="Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\)"
+                    title={withKey('Expand to Milky Way Galaxy & Neighboring Galaxies', 'Shift+\\')}
                     aria-label="Galaxy"
                     className={`hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] sm:min-h-[36px] px-2 rounded-lg border text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
                       displaySettings.galaxyView && !celestialVoyageActive
@@ -7119,8 +7162,8 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleExportScreenshot}
-                    title="Screenshot (S)"
-                    aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot (S)'}
+                    title={withKey('Screenshot', 'S')}
+                    aria-label={screenshotSaved ? 'Screenshot saved' : withKey('Export PNG screenshot', 'S')}
                     className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] p-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                       screenshotSaved
                         ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
@@ -7254,7 +7297,7 @@ export default function App() {
                 type="button"
                 data-testid="phone-top-screenshot"
                 onClick={handleExportScreenshot}
-                title="Export PNG screenshot (S)"
+                title={withKey('Export PNG screenshot', 'S')}
                 aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot'}
                 className={`hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   screenshotSaved
@@ -7354,7 +7397,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setZenMode((z) => !z)}
-                title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
+                title={withKey(zenMode ? 'Show HUD' : 'Hide HUD for clean view', 'H')}
                 aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
                 className="hud-touch-target flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
               >
@@ -7380,7 +7423,7 @@ export default function App() {
                 data-testid={isPhone ? 'phone-merged-menu' : undefined}
                 data-label-keepout={isPhone ? 'true' : undefined}
                 aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}
-                className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
+                className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overscroll-contain hud-menu-scroll overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
                   isPhone ? 'hud-sheet-backing' : ''
                 }`}
               >
@@ -7418,6 +7461,7 @@ export default function App() {
                         <VoiceCommandControl
                           variant="menu"
                           onExecuteAction={handleExecuteVoiceCommand}
+                          onMenuTap={openVoiceFromMenu}
                         />
                       </Suspense>
                     }
@@ -7434,7 +7478,7 @@ export default function App() {
                     data-testid="phone-menu-systems-section"
                     className="p-2.5 border-b border-slate-800/90 bg-[#070b14] space-y-1"
                   >
-                    <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
+                    <div className="hud-menu-label">
                       Systems
                     </div>
                     {sharedSystemsOverflowActions.map((item) => (
@@ -7535,7 +7579,7 @@ export default function App() {
                     htmlFor="epoch-date-picker"
                     className="flex items-center justify-between gap-2 text-xs text-slate-300"
                   >
-                    <span className="text-slate-400 font-medium">Epoch (UTC)</span>
+                    <span className="text-slate-400 font-medium">Epoch</span>
                     <input
                       id="epoch-date-picker"
                       type="date"
@@ -7575,7 +7619,7 @@ export default function App() {
 
                 {/* Section 1: Science & Analysis */}
                 <div className="p-2.5 border-b border-slate-800/80 space-y-1.5">
-                  <div className="px-1.5 text-[11px] font-medium text-slate-400">
+                  <div className="hud-menu-label">
                     Analysis &amp; Visualizations
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -7597,7 +7641,7 @@ export default function App() {
                         <Radar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                         <span className="sm:truncate text-left">Discovery</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">/</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">/</span>}
                     </button>
 
                     <button
@@ -7619,7 +7663,7 @@ export default function App() {
                         <Ruler className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                         <span className="sm:truncate text-left">Scale</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">=</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">=</span>}
                     </button>
 
                     <button
@@ -7735,7 +7779,7 @@ export default function App() {
                         <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span className="sm:truncate text-left">Compare</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">C</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">C</span>}
                     </button>
 
                     <button
@@ -7878,7 +7922,7 @@ export default function App() {
 
                 {/* Section 2: Export & Reference */}
                 <div className="p-2.5 space-y-1 bg-[#070b14]">
-                  <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
+                  <div className="hud-menu-label">
                     Export &amp; Reference
                   </div>
 
@@ -7926,7 +7970,7 @@ export default function App() {
                       handleToggleStarClusterView();
                       setToolsMenuOpen(false);
                     }}
-                    title="Toggle Star Cluster View navigational neighboring stars (\)"
+                    title={withKey('Toggle Star Cluster View navigational neighboring stars', '\\')}
                     className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                       displaySettings.starClusterView
                         ? 'bg-indigo-500/20 text-indigo-100 border border-indigo-400/50'
@@ -7937,7 +7981,7 @@ export default function App() {
                       <Network className="w-3.5 h-3.5 text-indigo-400" />
                       <span>Star Cluster</span>
                     </span>
-                    <span className="font-mono-tabular text-caption-2 text-indigo-300/90">\</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-indigo-300/90">\</span>}
                   </button>
 
                   <button
@@ -7970,7 +8014,7 @@ export default function App() {
                         handleExportScreenshot();
                         setToolsMenuOpen(false);
                       }}
-                      title="Export PNG screenshot (S)"
+                      title={withKey('Export PNG screenshot', 'S')}
                       className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                         screenshotSaved
                           ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/50'
@@ -7985,7 +8029,7 @@ export default function App() {
                         )}
                         <span>{screenshotSaved ? 'Saved' : 'Screenshot'}</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>}
                     </button>
                   )}
 
@@ -8033,6 +8077,7 @@ export default function App() {
                       <VoiceCommandControl
                         variant="menu"
                         onExecuteAction={handleExecuteVoiceCommand}
+                        onMenuTap={openVoiceFromMenu}
                       />
                     </Suspense>
                   )}
@@ -8052,14 +8097,14 @@ export default function App() {
                         setToolsMenuOpen(false);
                         setZenMode(true);
                       }}
-                      title="Hide HUD for clean view (H)"
+                      title={withKey('Hide HUD for clean view', 'H')}
                       className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
                         <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                         <span>Hide HUD</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">H</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">H</span>}
                     </button>
                   )}
 
@@ -8132,7 +8177,7 @@ export default function App() {
                       <FileJson className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Export Orbital Data (JSON / PDF)</span>
                     </span>
-                    <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+S</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+S</span>}
                   </button>
 
                   <button
@@ -8164,7 +8209,7 @@ export default function App() {
                       <BookOpen className="w-3.5 h-3.5 text-amber-400" />
                       <span>Review &amp; Reference Notes</span>
                     </span>
-                    <span className="font-mono-tabular text-caption-2 text-slate-400">N</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">N</span>}
                   </button>
 
                   <button
@@ -8190,21 +8235,23 @@ export default function App() {
                     />
                   )}
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setShortcutsOpen(true);
-                      setToolsMenuOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Keyboard className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Keyboard Shortcuts</span>
-                    </span>
-                    <span className="font-mono-tabular text-caption-2 text-slate-400">?</span>
-                  </button>
+                  {showKeyHints() && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShortcutsOpen(true);
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Keyboard className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Keyboard Shortcuts</span>
+                      </span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">?</span>
+                    </button>
+                  )}
 
                   <a
                     href="/privacy.html"
@@ -8233,6 +8280,9 @@ export default function App() {
       </>
         );
       })()}
+
+      {/* The panel the Menu's Voice row opens; outside the Menu, so closing that keeps it */}
+      <VoiceCommandControl ref={voiceHostRef} variant="host" onExecuteAction={handleExecuteVoiceCommand} />
 
       {/* Quiet notice if a landing scene fails to load */}
       {surfaceWalkLoadError && !zenMode && (
@@ -9889,6 +9939,8 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {showRecoveredNotice && <RecoveredNotice onClose={() => setShowRecoveredNotice(false)} />}
 
       {/* Calm Offline Notice Banner */}
       <OfflineBanner />

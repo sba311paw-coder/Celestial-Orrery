@@ -5,6 +5,7 @@
  * URL query parameters suitable for direct link sharing and scannable QR codes.
  */
 
+import { REAL_TIME_DAYS_PER_SEC } from './orbitSpeedPresets';
 import { hasCustomOrbitColor, isValidHexColor, resolveOrbitColorHex } from './orbitAppearance';
 import { STAR_SYSTEMS, StarSystemData } from './systems';
 import { OrreryDisplaySettings } from '../types/displaySettings';
@@ -214,7 +215,11 @@ export function parseOrbitPathParams(
   if (rawSpeed !== null) {
     const parsedSpeed = Number(rawSpeed);
     if (Number.isFinite(parsedSpeed) && Math.abs(parsedSpeed) <= 730) {
-      timeScaleDaysPerSec = parsedSpeed;
+      // Real time is written with six decimals; read it back as exactly 1x.
+      timeScaleDaysPerSec =
+        Math.abs(Math.abs(parsedSpeed) - REAL_TIME_DAYS_PER_SEC) < 1e-6
+          ? Math.sign(parsedSpeed) * REAL_TIME_DAYS_PER_SEC
+          : parsedSpeed;
     }
   }
 

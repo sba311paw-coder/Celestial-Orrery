@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { showKeyHints, withKey } from '../native/keyHints';
 import {
   ArrowLeft,
   ArrowRight,
@@ -154,8 +155,8 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
             aria-pressed={showInterior}
             title={
               showInterior
-                ? 'Close cutaway and show full planetary exterior (Shift+Q)'
-                : 'Open 3D interior cutaway (Shift+Q)'
+                ? withKey('Close cutaway and show full planetary exterior', 'Shift+Q')
+                : withKey('Open 3D interior cutaway', 'Shift+Q')
             }
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-caption-2 font-medium transition-colors cursor-pointer whitespace-nowrap ${
               showInterior
@@ -258,9 +259,11 @@ export const PlanetInteriorOverlay: React.FC<PlanetInteriorOverlayProps> = ({
                   </button>
                 </div>
                 <div className="text-caption-2 text-amber-200/75 text-center">
-                  <span className="hud-fine-pointer-only">
-                    Use ← / → arrow keys to step deeper or shallower (Esc to exit)
-                  </span>
+                  {showKeyHints() && (
+                    <span className="hud-fine-pointer-only">
+                      Use ← / → arrow keys to step deeper or shallower (Esc to exit)
+                    </span>
+                  )}
                   <span className="hud-coarse-pointer-only">
                     Tap Shallower or Deeper to explore each layer
                   </span>

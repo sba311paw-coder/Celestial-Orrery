@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { withKey } from '../native/keyHints';
 import * as d3 from 'd3';
 import {
   ArrowLeftRight,
@@ -1025,7 +1026,7 @@ export const ScaleComparisonOverlay: React.FC<ScaleComparisonOverlayProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close scale comparison overlay"
-            title="Close (=)"
+            title={withKey('Close', '=')}
             className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />

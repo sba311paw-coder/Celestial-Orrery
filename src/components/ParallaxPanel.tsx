@@ -1,4 +1,5 @@
 import React from 'react';
+import { withKey } from '../native/keyHints';
 import { ArrowLeftRight, Crosshair, RotateCcw, Sparkles, X } from 'lucide-react';
 import { ParallaxLiveTelemetry } from '../data/parallax';
 import { useHudContainer } from './HudContainerContext';
@@ -81,7 +82,7 @@ export const ParallaxPanel: React.FC<ParallaxPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Disable Parallax View"
-            title="Exit Parallax View (P)"
+            title={withKey('Exit Parallax View', 'P')}
             className="p-1 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />

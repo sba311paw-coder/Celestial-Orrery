@@ -132,7 +132,7 @@ describe('prompt 43: wiring', () => {
 
   it('the phone shows the eclipse slow-motion speed while it is in force', () => {
     for (const file of ['src/components/DockMenuBar.tsx', 'src/components/BottomControlDock.tsx']) {
-      expect(read(file), file).toContain('isPhone && isPlaying && eclipseDilatedSpeed !== null');
+      expect(read(file), file).toContain('eclipseSpeed: isPhone ? eclipseDilatedSpeed : null');
     }
     expect(app).toContain('speedLabel={formatTimeScale(phoneEclipseSpeed ?? timeScaleDaysPerSec)}');
   });

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { hereName } from '../native/keyHints';
 import {
   ExternalLink,
   Loader2,
@@ -75,7 +76,7 @@ export const RealSpaceAudioPlayer: React.FC<RealSpaceAudioPlayerProps> = ({ reco
       setIsPlaying(true);
     } catch {
       setIsPlaying(false);
-      setErrorMessage('Could not stream the archive clip in this browser.');
+      setErrorMessage(`Could not stream the archive clip in ${hereName()}.`);
     } finally {
       setIsLoading(false);
     }

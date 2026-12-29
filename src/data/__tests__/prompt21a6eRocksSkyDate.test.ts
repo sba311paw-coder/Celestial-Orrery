@@ -193,9 +193,10 @@ describe('Prompt 21a6e: real-looking Moon rocks and an honest sky date', () => {
     }
   });
 
-  it('shows 20 July 1969 only in Apollo 11 mode, the live UTC date otherwise, and matches the 1969 Earth phase in Apollo mode', () => {
+  it('shows 20 July 1969 only in Apollo 11 mode, the live local date otherwise, and matches the 1969 Earth phase in Apollo mode', () => {
     const liveSimDays = 9836; // 6 Dec 2026 12:00 UTC
-    expect(formatSurfaceSkyDateLabel(liveSimDays, false, '20 July 1969')).toBe('6 Dec 2026 · 12:00 UTC');
+    vi.stubEnv('TZ', 'UTC');
+    expect(formatSurfaceSkyDateLabel(liveSimDays, false, '20 July 1969')).toBe('6 Dec 2026 · 12:00');
     expect(formatSurfaceSkyDateLabel(liveSimDays, false, '20 July 1969')).not.toContain('1969');
     expect(formatSurfaceSkyDateLabel(liveSimDays, true, '20 July 1969')).toBe('20 July 1969');
 
@@ -203,6 +204,7 @@ describe('Prompt 21a6e: real-looking Moon rocks and an honest sky date', () => {
     expect(apolloEarthLit).toBeGreaterThan(0.55);
     expect(apolloEarthLit).toBeLessThan(0.75);
     expect(apolloEarthLit).toBeCloseTo(0.644, 2);
+    vi.unstubAllEnvs();
 
     const liveSky = computeLunarSurfaceSkyState(STAR_SYSTEMS[0], liveSimDays, 0.674, 23.473);
     expect(Math.abs(apolloEarthLit - liveSky.earthLitFraction)).toBeGreaterThan(0.1);

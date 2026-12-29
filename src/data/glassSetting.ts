@@ -1,3 +1,5 @@
+import { isPhoneViewport } from './phoneLayout';
+
 export const GLASS_MODES = ['clear', 'tinted', 'solid'] as const;
 
 export type GlassMode = (typeof GLASS_MODES)[number];
@@ -154,7 +156,7 @@ export function applyGlassModeToRoot(
     options?.isPhone !== undefined
       ? options.isPhone
       : typeof window !== 'undefined'
-        ? window.innerWidth <= 639 || window.innerHeight <= 499
+        ? isPhoneViewport(window.innerWidth, window.innerHeight)
         : false;
   const cfg = getGlassModeConfig(mode, { isPhone });
 

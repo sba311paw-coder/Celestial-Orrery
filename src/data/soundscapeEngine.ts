@@ -132,6 +132,20 @@ export function countActiveSoundscapeLayers(settings: SoundscapeSettings): numbe
   );
 }
 
+// Voice controls that are listening right now; the soundscape stays quiet until none are
+const voiceHolds = new Set<object>();
+const engines = new Set<SpaceSoundscapeEngine>();
+
+export function holdSoundscape(owner: object): void {
+  voiceHolds.add(owner);
+  engines.forEach((engine) => engine.pauseForVoice());
+}
+
+export function releaseSoundscape(owner: object): void {
+  if (!voiceHolds.delete(owner) || voiceHolds.size) return;
+  engines.forEach((engine) => engine.resumeAfterVoice());
+}
+
 /**
  * Natural spacecraft audio player managing looped playback of verified NASA / ESA
  * archive recordings with smooth volume fades. Never generates synthetic audio.
@@ -144,6 +158,20 @@ export class SpaceSoundscapeEngine {
   >();
   private fadeTimer: number | null = null;
   private disposed = false;
+
+  constructor() {
+    engines.add(this);
+  }
+
+  public pauseForVoice(): void {
+    for (const entry of this.tracks.values()) entry.audio.pause();
+  }
+
+  public resumeAfterVoice(): void {
+    for (const entry of this.tracks.values()) {
+      if (entry.targetVolume > 0 && entry.audio.paused) entry.audio.play().catch(() => {});
+    }
+  }
 
   private ensureTrack(
     layer: SoundscapeLayerKey,
@@ -181,19 +209,15 @@ export class SpaceSoundscapeEngine {
     this.fadeTimer = window.setInterval(() => {
       let anyMoving = false;
       for (const entry of this.tracks.values()) {
-        const diff = entry.targetVolume - entry.audio.volume;
+        if (entry.targetVolume <= 0.001) continue; // switched off and already paused
+        const before = entry.audio.volume;
+        const diff = entry.targetVolume - before;
         if (Math.abs(diff) <= 0.015) {
           entry.audio.volume = Math.max(0, Math.min(1, entry.targetVolume));
-          if (entry.targetVolume <= 0.001 && !entry.audio.paused) {
-            try {
-              entry.audio.pause();
-            } catch {
-              // Ignore pause errors
-            }
-          }
         } else {
-          entry.audio.volume = Math.max(0, Math.min(1, entry.audio.volume + diff * 0.25));
-          anyMoving = true;
+          entry.audio.volume = Math.max(0, Math.min(1, before + diff * 0.25));
+          // A locked volume never moves, so it must not keep the timer running
+          if (entry.audio.volume !== before) anyMoving = true;
         }
       }
       if (!anyMoving && this.fadeTimer !== null) {
@@ -225,6 +249,12 @@ export class SpaceSoundscapeEngine {
         const existing = this.tracks.get(layer.key);
         if (existing) {
           existing.targetVolume = 0;
+          // Pause now: iPhone locks volume at 1, so a fade down to 0 would never finish
+          existing.audio.pause();
+          if (this.fadeTimer !== null) {
+            window.clearInterval(this.fadeTimer);
+            this.fadeTimer = null;
+          }
         }
         continue;
       }
@@ -233,7 +263,7 @@ export class SpaceSoundscapeEngine {
       if (!entry) continue;
 
       entry.targetVolume = Math.max(0, Math.min(1, masterVol * layer.mixWeight));
-      if (entry.audio.paused) {
+      if (entry.audio.paused && !voiceHolds.size) {
         entry.audio.play().catch(() => {
           // Autoplay will resume cleanly on the next user gesture
         });
@@ -245,6 +275,7 @@ export class SpaceSoundscapeEngine {
 
   public dispose(): void {
     this.disposed = true;
+    engines.delete(this);
     if (this.fadeTimer !== null && typeof window !== 'undefined') {
       window.clearInterval(this.fadeTimer);
       this.fadeTimer = null;

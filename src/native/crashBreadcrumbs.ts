@@ -66,8 +66,9 @@ export function printCrumbsAfterCrash(
 ): number {
   const lines = lastCrumbLines(store, n);
   if (lines.length === 0) return 0;
-  log(`[CelestialOrrery] previous run was cut off; last ${lines.length} breadcrumbs:`);
-  lines.forEach((line) => log(line));
+  // Every line carries the same word, so filtering the Xcode log for it shows them all
+  log(`[breadcrumb] [CelestialOrrery] previous run was cut off; last ${lines.length} breadcrumbs:`);
+  lines.forEach((line) => log(`[breadcrumb] ${line}`));
   return lines.length;
 }
 

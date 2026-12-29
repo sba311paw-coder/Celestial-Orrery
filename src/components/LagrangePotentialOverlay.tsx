@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { withKey } from '../native/keyHints';
 import * as d3 from 'd3';
 import {
   ChevronDown,
@@ -1101,7 +1102,7 @@ export const LagrangePotentialOverlay: React.FC<LagrangePotentialOverlayProps> =
             type="button"
             onClick={onClose}
             aria-label="Close Lagrange potential surface overlay"
-            title="Close (Shift+U)"
+            title={withKey('Close', 'Shift+U')}
             className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70"
           >
             <X className="w-3.5 h-3.5" />

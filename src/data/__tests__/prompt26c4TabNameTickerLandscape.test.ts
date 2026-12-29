@@ -41,7 +41,8 @@ describe('Prompt 26c4: Collapsed tab anchor, unclipped brand name, phone ticker 
     expect(cssSrc).toContain('@slot;');
     const menuPanelSrc = readProjectFile('src/components/DockMenuPanel.tsx');
     expect(menuPanelSrc).toContain('isPhoneViewport(window.innerWidth, window.innerHeight)');
-    expect(menuPanelSrc).toContain('orientationchange');
+    // watchViewport listens for resize and orientationchange (tested in prompt65)
+    expect(menuPanelSrc).toContain('watchViewport(window, updatePopoverPosition)');
 
     // Landscape phones stay on 1 top row and keep dock compact in App.tsx
     const appSrc = readProjectFile('src/App.tsx');

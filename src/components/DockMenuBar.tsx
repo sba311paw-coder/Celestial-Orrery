@@ -59,6 +59,7 @@ import {
   LayerMenuItem,
 } from '../data/layersMenu';
 import { isAppPhone } from '../native/appPhone';
+import { showKeyHints, withKey } from '../native/keyHints';
 import {
   computeMenuBarLayout,
   MENU_BAR_BREAKPOINT_PX,
@@ -77,6 +78,7 @@ import {
   getQuickTimePresetLabel,
 } from '../data/timeMenu';
 import { sliderToSpeed, speedToSlider } from '../data/timeScaleEasing';
+import { readClock } from '../data/clockState';
 import { VrEnvironmentId, VrEnvironmentPreset } from '../data/vrEnvironments';
 import {
   BooleanDisplaySettingKey,
@@ -145,7 +147,6 @@ export interface DockMenuBarProps {
   effectiveTimeScale?: number;
   isTimeScaleTransitioning?: boolean;
   onChangeTimeScale: (val: number) => void;
-  activeSpeedPreset?: OrbitSpeedPreset | null;
   onResetEpoch: () => void;
   formattedEpoch?: string;
   onJumpToDate?: (dateStr: string) => void;
@@ -232,7 +233,6 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   effectiveTimeScale,
   isTimeScaleTransitioning = false,
   onChangeTimeScale,
-  activeSpeedPreset = null,
   onResetEpoch,
   formattedEpoch = '',
   onJumpToDate,
@@ -306,6 +306,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
   const internalLayersBtnRef = useRef<HTMLButtonElement | null>(null);
   const lookBtnRef = useRef<HTMLButtonElement | null>(null);
   const speedSliderRef = useRef<HTMLInputElement | null>(null);
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const layersSearchInputRef = useRef<HTMLInputElement | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
@@ -384,25 +385,28 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
   const direction = timeScaleDaysPerSec < 0 ? -1 : 1;
   const absSpeed = Math.abs(timeScaleDaysPerSec);
-  const sliderVal = speedToSlider(absSpeed);
   const handleFlipDirection = useCallback(() => {
     onChangeTimeScale(-timeScaleDaysPerSec);
   }, [onChangeTimeScale, timeScaleDaysPerSec]);
 
   // A phone shows the speed time really runs at, including eclipse slow motion.
-  const liveSpeed =
-    isPhone && isPlaying && eclipseDilatedSpeed !== null
-      ? eclipseDilatedSpeed
-      : isTimeScaleTransitioning && typeof effectiveTimeScale === 'number'
-        ? effectiveTimeScale
-        : timeScaleDaysPerSec;
-  const liveAbs = Math.abs(liveSpeed);
-  const liveSpeedPlaying = isPlaying || (isTimeScaleTransitioning && liveAbs > 0.01);
-  const speedReadoutLabel = formatSpeedForReadout(liveSpeed, liveSpeedPlaying);
-  const speedAriaValueText = formatSpeedAriaValueText(timeScaleDaysPerSec, isPlaying);
-  const isRealtimeSelected =
-    activeSpeedPreset?.id === 'realtime' || (absSpeed > 0 && absSpeed <= 0.0002);
+  const clock = readClock({
+    isPlaying,
+    speed: timeScaleDaysPerSec,
+    eclipseSpeed: isPhone ? eclipseDilatedSpeed : null,
+  });
+  const speedReadoutLabel = clock.label;
+  const speedAriaValueText = formatSpeedAriaValueText(clock.shownSpeed, isPlaying);
+  const sliderVal = clock.sliderValue;
+  const isRealtimeSelected = clock.isRealtime;
   const shortSpeedReadout = formatShortSpeedReadout(speedReadoutLabel);
+
+  // iPhone keeps the date field focused after a button tap, so drop its draft by hand.
+  const handleResetToToday = () => {
+    setIsEditingDate(false);
+    dateInputRef.current?.blur();
+    onResetEpoch();
+  };
 
   const fullMenuData = useMemo(
     () =>
@@ -696,7 +700,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               <span className="text-[13px] font-medium text-slate-100 leading-snug">
                 Surface colours
               </span>
-              {item.shortcut && (
+              {item.shortcut && showKeyHints() && (
                 <kbd className="font-mono-tabular text-caption-2 leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
                   {item.shortcut}
                 </kbd>
@@ -715,7 +719,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               type="button"
               onClick={() => onUpdateSettings({ surfaceColorMode: 'true-color' })}
               aria-pressed={mode === 'true-color'}
-              title="Natural true surface colour rendering (M)"
+              title={withKey('Natural true surface colour rendering', 'M')}
               className={`hud-touch-target min-h-[44px] px-2 py-1.5 rounded-md text-xs font-medium leading-tight text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 mode === 'true-color'
                   ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
@@ -728,7 +732,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               type="button"
               onClick={() => onUpdateSettings({ surfaceColorMode: 'false-albedo' })}
               aria-pressed={mode === 'false-albedo'}
-              title="False colour albedo reflectivity mapping (M)"
+              title={withKey('False colour albedo reflectivity mapping', 'M')}
               className={`hud-touch-target min-h-[44px] px-2 py-1.5 rounded-md text-xs font-medium leading-tight text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
                 mode === 'false-albedo'
                   ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
@@ -807,7 +811,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               <span className="text-[13px] font-medium leading-snug whitespace-normal break-words">
                 {item.label}
               </span>
-              {item.shortcut && (
+              {item.shortcut && showKeyHints() && (
                 <kbd className="font-mono-tabular text-caption-2 leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
                   {item.shortcut}
                 </kbd>
@@ -1052,7 +1056,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-            title={isPlaying ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
+            title={withKey(isPlaying ? 'Pause simulation' : 'Play simulation', 'Space')}
             className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
               isPhone
                 ? isPhoneLandscape
@@ -1727,7 +1731,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 title={
                   isTimeScaleTransitioning
                     ? `Easing time scale toward ${formatSpeedForReadout(timeScaleDaysPerSec, isPlaying)}`
-                    : `Simulation speed: ${formatSpeedForReadout(timeScaleDaysPerSec, isPlaying)}`
+                    : `Simulation speed: ${speedReadoutLabel}`
                 }
                 className={`font-mono-tabular text-sm font-semibold whitespace-nowrap transition-colors ${
                   isTimeScaleTransitioning
@@ -1781,7 +1785,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
 
             <div className="grid grid-cols-3 gap-1.5 px-1">
               {INLINE_ORBIT_SPEED_PRESETS.filter((preset) => preset.id !== 'realtime').map((preset) => {
-                const isSelected = activeSpeedPreset?.id === preset.id;
+                const isSelected = clock.presetId === preset.id;
                 const pillLabel = getQuickTimePresetLabel(preset.id, preset.shortLabel);
                 return (
                   <button
@@ -1862,7 +1866,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[13px] font-medium leading-snug">Reverse time</span>
-                    <span className="font-mono-tabular text-[11px] text-slate-400">R</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-[11px] text-slate-400">R</span>}
                   </div>
                   <div className="text-[11px] text-slate-400 leading-tight">
                     Play orbits backward or forward in time
@@ -1900,10 +1904,11 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                       Date
                     </div>
                     <div className="text-[11px] text-slate-400 leading-tight">
-                      Jump straight to any calendar date (UTC)
+                      Jump straight to any calendar date
                     </div>
                   </div>
                   <input
+                    ref={dateInputRef}
                     id="dock-time-date-picker"
                     type="date"
                     min="0001-01-01"
@@ -1932,7 +1937,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             <button
               type="button"
               role="menuitem"
-              onClick={onResetEpoch}
+              onClick={handleResetToToday}
               className="hud-touch-target w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400/70"
             >
               <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -1940,10 +1945,10 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[13px] font-medium leading-snug">Reset to today</span>
-                    <span className="font-mono-tabular text-[11px] text-slate-400">0</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-[11px] text-slate-400">0</span>}
                   </div>
                   <div className="text-[11px] text-slate-400 leading-tight">
-                    Return planets to the starting date
+                    Set the date back to today
                   </div>
                 </div>
               </div>
@@ -2071,7 +2076,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[13px] font-medium leading-snug">Lock distance</span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+M</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+M</span>}
                     </div>
                     <div className="text-[11px] text-slate-400 leading-tight">
                       Keep distance locked to the orbit size

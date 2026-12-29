@@ -42,8 +42,8 @@ Before each commit, run `git status`. Leave `project.pbxproj` out if the team li
 The app keeps a short log of its recent steps. If the last run was cut off, it prints that log on the next start.
 
 1. Run the app from Xcode.
-2. Type `breadcrumb` in the filter box of the Xcode log. You will see the line "previous run was cut off" if there was a crash.
-3. Clear the filter and read the lines just below it. They do not contain the word "breadcrumb", so the filter hides them.
+2. Type `[breadcrumb]` in the filter box of the Xcode log. If there was a crash, you will see the line "previous run was cut off" and, under it, the last steps before the crash. Each of these lines starts with `[breadcrumb]`.
+3. Opening the phone Menu writes `menu-open` (number of rows, list height and visible height). Closing it writes `menu-close`.
 
 The code is in [crashBreadcrumbs.ts](../../src/native/crashBreadcrumbs.ts).
 

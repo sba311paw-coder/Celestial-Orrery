@@ -3,6 +3,7 @@ import {
   buildOrbitalPdfFilename,
   OrbitalSystemExportPayload,
 } from './orbitalExport';
+import { formatSimEpoch } from './simDate';
 import { TransitLogEntry } from './transitEventLog';
 import { canShareFilesInApp, shareFileInApp } from '../native/viewEvent';
 
@@ -334,9 +335,9 @@ export function generateOrbitalSystemPdfDoc(
     contentWidth: pageWidth - margin * 2,
   };
 
-  const epochLabel = payload.simulation.epochUtc
-    ? payload.simulation.epochUtc.slice(0, 19).replace('T', ' ') + ' UTC'
-    : `J2000 + ${payload.simulation.epochSimDaysJ2000.toFixed(2)} d`;
+  const epochLabel =
+    formatSimEpoch(payload.simulation.epochSimDaysJ2000) ||
+    `J2000 + ${payload.simulation.epochSimDaysJ2000.toFixed(2)} d`;
 
   const scopeLabel =
     payload.simulation.exportScope === 'focused' && payload.bodies.length === 1
@@ -620,7 +621,7 @@ export function generateOrbitalSystemPdfDoc(
         { header: 'Source', width: 20 },
         { header: 'Event', width: 32 },
         { header: 'Bodies', width: 42 },
-        { header: 'Epoch (UTC)', width: 32 },
+        { header: 'Epoch', width: 32 },
         { header: 'Impact b', width: 16, align: 'right' },
         { header: 'Depth / Phase', width: 22, align: 'right' },
         { header: 'Duration', width: 18, align: 'right' },
@@ -703,7 +704,7 @@ export function generateTransitEventLogPdfDoc(
         { header: 'Source', width: 20 },
         { header: 'Event', width: 32 },
         { header: 'Bodies', width: 42 },
-        { header: 'Epoch (UTC)', width: 32 },
+        { header: 'Epoch', width: 32 },
         { header: 'Impact b', width: 16, align: 'right' },
         { header: 'Depth / Phase', width: 22, align: 'right' },
         { header: 'Duration', width: 18, align: 'right' },

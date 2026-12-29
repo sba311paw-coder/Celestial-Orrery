@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { showKeyHints } from '../native/keyHints';
 import { ArrowUp, ChevronDown, ChevronUp, Compass, FastForward, Sparkles, Sun } from 'lucide-react';
 import {
   NASA_MOON_MAP_ATTRIBUTION,
@@ -460,17 +461,19 @@ export const SurfaceWalkHud: React.FC<SurfaceWalkHudProps> = ({
                 />
               </div>
 
-              <div className="hud-fine-pointer-only hud-hint-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 max-w-full rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
-                <span className="whitespace-nowrap">WASD / Up-Down walk</span>
-                <span className="text-slate-400">·</span>
-                <span className="whitespace-nowrap">Q E / Left-Right turn</span>
-                <span className="text-slate-400">·</span>
-                <span className="whitespace-nowrap">Drag / R-F look</span>
-                <span className="text-slate-400">·</span>
-                <span className="whitespace-nowrap">Space bounce</span>
-                <span className="text-slate-400">·</span>
-                <span className="whitespace-nowrap">Esc orbit</span>
-              </div>
+              {showKeyHints() && (
+                <div className="hud-fine-pointer-only hud-hint-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 max-w-full rounded-lg border border-slate-800/90 bg-[#070d1b]/88 px-3 py-1.5 text-[11px] text-slate-300 font-mono-tabular">
+                  <span className="whitespace-nowrap">WASD / Up-Down walk</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="whitespace-nowrap">Q E / Left-Right turn</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="whitespace-nowrap">Drag / R-F look</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="whitespace-nowrap">Space bounce</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="whitespace-nowrap">Esc orbit</span>
+                </div>
+              )}
             </div>
 
             <button

@@ -58,7 +58,7 @@ export const PHONE_CONTROLS_MAP: readonly PhoneControlEntry[] = [
   { id: 'hide-hud', label: 'Hide HUD', previousSurface: 'top-row', newSurface: 'menu', section: 'Quick actions', tapsFromScreen: 1 },
 
   // Tools contents inside Menu
-  { id: 'tools-epoch', label: 'Epoch (UTC)', previousSurface: 'top-row', newSurface: 'menu', section: 'Epoch', tapsFromScreen: 1 },
+  { id: 'tools-epoch', label: 'Epoch', previousSurface: 'top-row', newSurface: 'menu', section: 'Epoch', tapsFromScreen: 1 },
   { id: 'tools-discovery', label: 'Discovery', previousSurface: 'top-row', newSurface: 'menu', section: 'Analysis & Visualizations', tapsFromScreen: 1 },
   { id: 'tools-scale', label: 'Scale', previousSurface: 'top-row', newSurface: 'menu', section: 'Analysis & Visualizations', tapsFromScreen: 1 },
   { id: 'tools-potential-well', label: 'Potential Well', previousSurface: 'top-row', newSurface: 'menu', section: 'Analysis & Visualizations', tapsFromScreen: 1 },

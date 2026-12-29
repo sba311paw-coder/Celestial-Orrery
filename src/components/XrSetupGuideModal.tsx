@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { withoutKeyHint } from '../native/keyHints';
 import {
   CheckCircle2,
   Download,
@@ -550,7 +551,7 @@ export const XrSetupGuideModal: React.FC<XrSetupGuideModalProps> = ({
                       className="grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1 sm:gap-4 px-4 py-3 text-sm"
                     >
                       <div className="font-medium text-cyan-200">{ctrl.action}</div>
-                      <div className="text-slate-300 leading-relaxed">{ctrl.description}</div>
+                      <div className="text-slate-300 leading-relaxed">{withoutKeyHint(ctrl.description)}</div>
                     </div>
                   ))}
                 </div>
