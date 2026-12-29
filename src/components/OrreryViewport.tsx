@@ -220,7 +220,9 @@ import { crumb } from '../native/crashBreadcrumbs';
 import { wasReloadedAfterCrash } from '../native/crashRecovery';
 import { startHeartbeat } from '../native/modelTelemetry';
 import { isNativeApp } from '../native/viewEvent';
-import { isRenderPaused, RENDER_RESUME_EVENT } from '../native/renderPause';
+import { isRenderPaused, RENDER_PAUSE_EVENT, RENDER_RESUME_EVENT } from '../native/renderPause';
+import { currentSolarSimDays } from '../data/solarNow';
+import { ViewStoppedCard } from './ViewRecovery';
 import {
   getActiveHorizonsTable,
   HorizonsStateVector,
@@ -652,6 +654,7 @@ export interface GalaxyZoomCommand {
 }
 
 export interface OrreryViewportProps {
+  onReloadView?: () => void;
   system: StarSystemData;
   openingHudRefs?: {
     topBarsRef?: React.RefObject<HTMLElement | null>;
@@ -819,7 +822,6 @@ const _isoForward = new THREE.Vector3();
 const _isoVeilColorA = new THREE.Color();
 const _isoVeilColorB = new THREE.Color();
 const _isoVeilColorMix = new THREE.Color();
-const SOLAR_INITIAL_EPOCH_DAYS = 9836;
 const J2000_EPOCH_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 const _hemiSkyTargetColor = new THREE.Color();
 const _hemiGroundTargetColor = new THREE.Color();
@@ -936,6 +938,7 @@ const EMPTY_CUSTOM_SMALL_BODIES: CustomSmallBody[] = [];
 const DEFAULT_GALAXY_SCREEN_POS = { x: 0, y: 0 };
 
 export const OrreryViewport: React.FC<OrreryViewportProps> = ({
+  onReloadView,
   system,
   allStarSystems = STAR_SYSTEMS,
   focusedBodyId,
@@ -1379,6 +1382,16 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
   }
   const [contextLost, setContextLost] = useState(false);
+  const [renderStopped, setRenderStopped] = useState(isRenderPaused);
+  useEffect(() => {
+    const sync = () => setRenderStopped(isRenderPaused());
+    window.addEventListener(RENDER_PAUSE_EVENT, sync);
+    window.addEventListener(RENDER_RESUME_EVENT, sync);
+    return () => {
+      window.removeEventListener(RENDER_PAUSE_EVENT, sync);
+      window.removeEventListener(RENDER_RESUME_EVENT, sync);
+    };
+  }, []);
   const [activeResonances, setActiveResonances] = useState<ActiveResonanceSnapshot[]>([]);
   const [activeProximities, setActiveProximities] = useState<ActiveProximitySnapshot[]>([]);
   const [ghostBufferAlerts, setGhostBufferAlerts] = useState<GhostPathProximityAlert[]>([]);
@@ -3531,7 +3544,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const gravityAssistPosMap = new Map<string, THREE.Vector3>();
     const gravityAssistVelMap = new Map<string, THREE.Vector3>();
     let latestGravityAssistAnchors: GravityAssistWorldAnchor[] = [];
-    const voyagerEpochDate = new Date(J2000_EPOCH_UTC_MS + SOLAR_INITIAL_EPOCH_DAYS * 86_400_000);
+    const voyagerEpochDate = new Date(J2000_EPOCH_UTC_MS + currentSolarSimDays() * 86_400_000);
     const _voyagerPickVec = new THREE.Vector3();
     const _voyagerFocusPos = new THREE.Vector3();
     const _customBodyPickVec = new THREE.Vector3();
@@ -5823,7 +5836,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       if (commitPendingDestination && !iso.swapped) {
         iso.swapped = true;
         const destSys = findStarSystemById(iso.toSystemId);
-        const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+        const destStartDays = destSys.id === 'solar' ? currentSolarSimDays() : 0;
         simDaysRef.current = destStartDays;
         prevSystemIdRef.current = destSys.id;
         systemChangeRef.current = null;
@@ -5882,7 +5895,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         pendingInterstellarReqRef.current = null;
         const destSys = findStarSystemById(req.toSystemId);
         if (isXrPresenting) {
-          const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+          const destStartDays = destSys.id === 'solar' ? currentSolarSimDays() : 0;
           simDaysRef.current = destStartDays;
           prevSystemIdRef.current = destSys.id;
           systemChangeRef.current = null;
@@ -5933,7 +5946,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         if (activeIsoSample.shouldSwap && !iso.swapped) {
           iso.swapped = true;
           const destSys = findStarSystemById(iso.toSystemId);
-          const destStartDays = destSys.id === 'solar' ? SOLAR_INITIAL_EPOCH_DAYS : 0;
+          const destStartDays = destSys.id === 'solar' ? currentSolarSimDays() : 0;
           simDaysRef.current = destStartDays;
           prevSystemIdRef.current = destSys.id;
           systemChangeRef.current = null;
@@ -19981,20 +19994,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
           );
         })()}
 
-      {/* Graceful WebGL Context Loss Fallback */}
-      {contextLost && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#05070d]/95 p-6">
-          <div className="max-w-md border border-slate-800 bg-[#0c1220] p-6 text-center rounded-xl">
-            <h2 className="font-display text-lg font-semibold text-slate-100">
-              3D Viewport Paused
-            </h2>
-            <p className="mt-2 text-sm text-slate-400">
-              WebGL rendering context was temporarily interrupted by the browser. Waiting for GPU
-              restoration.
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Lost GPU context or a paused render loop */}
+      {contextLost && <div className="pointer-events-none absolute inset-0 bg-[#05070d]" />}
+      {(contextLost || renderStopped) && <ViewStoppedCard onReload={() => onReloadView?.()} />}
       {/* Optional ?fitdebug=1 opening-fit diagnostic overlay */}
       {fitDebugText !== null && (
         <pre

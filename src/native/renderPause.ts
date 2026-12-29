@@ -4,6 +4,8 @@
  */
 export const RENDER_RESUME_EVENT = 'orrery:render-resume';
 
+export const RENDER_PAUSE_EVENT = 'orrery:render-pause';
+
 let paused = false;
 
 export function isRenderPaused(): boolean {
@@ -13,5 +15,5 @@ export function isRenderPaused(): boolean {
 export function setRenderPaused(next: boolean, win: Pick<Window, 'dispatchEvent'> = window): void {
   if (paused === next) return;
   paused = next;
-  if (!next) win.dispatchEvent(new Event(RENDER_RESUME_EVENT));
+  win.dispatchEvent(new Event(next ? RENDER_PAUSE_EVENT : RENDER_RESUME_EVENT));
 }

@@ -37,8 +37,8 @@ if (isNativeApp) {
   if (cutOff) printCrumbsAfterCrash(window.localStorage);
   installCrashLogging(window);
   // If iOS killed the web view, reopen on the last view instead of the start screen.
-  const restore = consumeCrashRestore(window.localStorage, window.location.search);
-  if (restore) {
+  const restore = consumeCrashRestore(window.localStorage, window.location.search, window.sessionStorage);
+  if (restore !== null) {
     window.history.replaceState(null, '', `${window.location.pathname}${restore}`);
   }
   // Already installed, so the "Install app" menu entry must not appear.

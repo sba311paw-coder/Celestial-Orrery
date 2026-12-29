@@ -127,6 +127,10 @@ import { canShareFilesInApp, isNativeApp, publishView, shareBaseHref, shareFileI
 import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 import { isAppPhone } from './native/appPhone';
 import { crumb } from './native/crashBreadcrumbs';
+import { currentSolarSimDays } from './data/solarNow';
+import { markRunning, viewKeyFromShareUrl, wasSentToDefaultView } from './native/crashRecovery';
+import { reloadView } from './native/viewRestart';
+import { RecoveredNotice } from './components/ViewRecovery';
 import { NasaSpacecraftInspectorCard } from './components/NasaSpacecraftInspectorCard';
 
 const SurfaceWalkHud = lazy(() =>
@@ -522,7 +526,6 @@ import {
 
 // J2000 reference epoch: Jan 1, 2000 12:00 UTC
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
-const INITIAL_SOLAR_OFFSET_DAYS = 9836; // Dec 6, 2026 live epoch offset from J2000
 
 function formatSimEpoch(simDays: number): string {
   const date = new Date(J2000_MS + simDays * 86400000);
@@ -1587,7 +1590,7 @@ export default function App() {
   const [webXrStatus, setWebXrStatus] = useState<WebXrStatusSnapshot>(DEFAULT_WEBXR_STATUS);
   const [usdzExporting, setUsdzExporting] = useState<boolean>(false);
 
-  const simDaysRef = useRef<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const simDaysRef = useRef<number>(currentSolarSimDays());
   const screenshotCaptureRef = useRef<((filename?: string) => boolean) | null>(null);
   const snapshotDataUrlRef = useRef<
     (() => { dataUrl: string; aspectRatio: number } | null) | null
@@ -1601,15 +1604,15 @@ export default function App() {
   } | null>(null);
   const isPlayingRef = useRef<boolean>(isPlaying);
   isPlayingRef.current = isPlaying;
-  const [displayDays, setDisplayDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const [displayDays, setDisplayDays] = useState<number>(currentSolarSimDays());
   const [horizonsTable, setHorizonsTable] = useState<HorizonsEphemerisTable | null>(() =>
     getActiveHorizonsTable()
   );
   useEffect(() => subscribeHorizonsTable(setHorizonsTable), []);
-  const [eventAnchorDays, setEventAnchorDays] = useState<number>(INITIAL_SOLAR_OFFSET_DAYS);
+  const [eventAnchorDays, setEventAnchorDays] = useState<number>(currentSolarSimDays());
   const [liveTelemetry, setLiveTelemetry] = useState<Record<string, LiveBodyTelemetry>>({});
   const [activeEclipses, setActiveEclipses] = useState<ActiveEclipseTelemetry[]>(() =>
-    detectActiveEclipses(STAR_SYSTEMS[0], INITIAL_SOLAR_OFFSET_DAYS)
+    detectActiveEclipses(STAR_SYSTEMS[0], currentSolarSimDays())
   );
   const [parallaxTelemetry, setParallaxTelemetry] = useState<ParallaxLiveTelemetry | null>(null);
   const [isEditingDate, setIsEditingDate] = useState<boolean>(false);
@@ -2320,7 +2323,7 @@ export default function App() {
 
   const handleSelectSystem = useCallback(
     (systemId: string, options?: { instant?: boolean }) => {
-      const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+      const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
       const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
 
       // Launch smooth interstellar camera transition + trajectory particles when switching
@@ -2527,7 +2530,7 @@ export default function App() {
   const handleCommitInterstellarSystem = useCallback(
     (systemId: string, planetId: string | null) => {
       const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
-      const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+      const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
       setActiveSystemId(systemId);
       setFocusedBodyId(planetId);
       setFocusedMoonId(null);
@@ -2940,8 +2943,8 @@ export default function App() {
     if (next) {
       if (activeSystemId !== 'solar') {
         setActiveSystemId('solar');
-        simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-        setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+        simDaysRef.current = currentSolarSimDays();
+        setDisplayDays(currentSolarSimDays());
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
       }
       setFocusedBodyId(null);
@@ -2993,8 +2996,8 @@ export default function App() {
         handlers: {
           onSwitchToSolarSystem: () => {
             setActiveSystemId('solar');
-            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            simDaysRef.current = currentSolarSimDays();
+            setDisplayDays(currentSolarSimDays());
           },
           onEnableLagrangeOverlay: () => {
             setDisplaySettings((prev) => ({
@@ -3053,8 +3056,8 @@ export default function App() {
         if (item.spacecraftId === 'voyager-1' || item.spacecraftId === 'voyager-2') {
           if (activeSystemId !== 'solar') {
             setActiveSystemId('solar');
-            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            simDaysRef.current = currentSolarSimDays();
+            setDisplayDays(currentSolarSimDays());
             setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
           }
           setDisplaySettings((prev) => ({
@@ -3234,8 +3237,8 @@ export default function App() {
     setDisplaySettings((prev) => ({ ...prev, galaxyView: false }));
     if (activeSystemId !== 'solar') {
       setActiveSystemId('solar');
-      simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-      setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+      simDaysRef.current = currentSolarSimDays();
+      setDisplayDays(currentSolarSimDays());
       setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
     }
     setFocusedBodyId(null);
@@ -3268,8 +3271,8 @@ export default function App() {
 
     if (activeSystemId !== 'solar') {
       setActiveSystemId('solar');
-      simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-      setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+      simDaysRef.current = currentSolarSimDays();
+      setDisplayDays(currentSolarSimDays());
       setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
     }
 
@@ -3724,6 +3727,23 @@ export default function App() {
     return buildViewShareUrl(shareBaseHref(), shareViewSnapshot, { includeOrbitPath: true });
   }, [shareViewSnapshot]);
 
+  // A new key throws the 3D view away and builds it again; the rest of the app stays as it is.
+  const [viewportKey, setViewportKey] = useState(0);
+  const handleReloadView = useCallback(() => {
+    reloadView({
+      doc: document,
+      remount: () => setViewportKey((k) => k + 1),
+      reloadPage: () => {
+        // A reload the user asked for is not a crash.
+        markRunning(window.localStorage, false);
+        const view = viewKeyFromShareUrl(telemetryShareUrl);
+        window.history.replaceState(null, '', `${window.location.pathname}${view}`);
+        window.location.reload();
+      },
+    });
+  }, [telemetryShareUrl]);
+  const [showRecoveredNotice, setShowRecoveredNotice] = useState(wasSentToDefaultView);
+
   // Lets the iOS app share this view and tap haptics on selection.
   useEffect(() => {
     publishView({
@@ -3979,7 +3999,7 @@ export default function App() {
 
       const leavingGalaxy = displaySettings.galaxyView;
       if (entry.systemId !== activeSystemId) {
-        const startDays = entry.systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = entry.systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === entry.systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(entry.systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(entry.systemId, targetSys));
@@ -4152,7 +4172,7 @@ export default function App() {
   }, [handleResetOverview]);
 
   const handleResetEpoch = useCallback(() => {
-    const resetDays = activeSystemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+    const resetDays = activeSystemId === 'solar' ? currentSolarSimDays() : 0;
     simDaysRef.current = resetDays;
     setDisplayDays(resetDays);
     setEventAnchorDays(resetDays);
@@ -4906,8 +4926,8 @@ export default function App() {
           setCelestialVoyageActive(false);
           if (activeSystemId !== 'solar') {
             setActiveSystemId('solar');
-            simDaysRef.current = INITIAL_SOLAR_OFFSET_DAYS;
-            setDisplayDays(INITIAL_SOLAR_OFFSET_DAYS);
+            simDaysRef.current = currentSolarSimDays();
+            setDisplayDays(currentSolarSimDays());
             setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem('solar'));
           }
           setDisplaySettings((prev) => ({
@@ -5304,7 +5324,7 @@ export default function App() {
   const handleInspectFromModal = useCallback(
     (systemId: string, bodyId?: string) => {
       if (systemId !== activeSystemId) {
-        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
@@ -5344,7 +5364,7 @@ export default function App() {
   const handleInspectFromScaleOverlay = useCallback(
     (systemId: string, bodyId: string) => {
       if (systemId !== activeSystemId) {
-        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
@@ -5363,7 +5383,7 @@ export default function App() {
   const handleInspectMoonFromModal = useCallback(
     (systemId: string, bodyId: string, moonId: string) => {
       if (systemId !== activeSystemId) {
-        const startDays = systemId === 'solar' ? INITIAL_SOLAR_OFFSET_DAYS : 0;
+        const startDays = systemId === 'solar' ? currentSolarSimDays() : 0;
         const targetSys = allStarSystems.find((s) => s.id === systemId) ?? STAR_SYSTEMS[0];
         setActiveSystemId(systemId);
         setTimeScaleDaysPerSec(getDefaultTimeScaleForSystem(systemId, targetSys));
@@ -6261,6 +6281,8 @@ export default function App() {
     <main className="relative w-screen h-[100dvh] overflow-hidden bg-[#05070d] text-slate-100">
       {/* Full-Bleed Interactive 3D Three.js Orrery */}
       <OrreryViewport
+        key={viewportKey}
+        onReloadView={handleReloadView}
         system={activeSystem}
         openingHudRefs={openingHudRefs}
         allStarSystems={allStarSystems}
@@ -9901,6 +9923,8 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {showRecoveredNotice && <RecoveredNotice onClose={() => setShowRecoveredNotice(false)} />}
 
       {/* Calm Offline Notice Banner */}
       <OfflineBanner />
