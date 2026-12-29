@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { withKey } from '../native/keyHints';
 import {
   ChevronDown,
   ChevronUp,
@@ -370,7 +371,7 @@ export const LagrangePotentialSparklineOverlay: React.FC<
             type="button"
             onClick={onClose}
             aria-label="Close L1–L5 potential history overlay"
-            title="Close (Shift+K)"
+            title={withKey('Close', 'Shift+K')}
             className="p-1 rounded-md border border-slate-800 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70"
           >
             <X className="w-3.5 h-3.5" />

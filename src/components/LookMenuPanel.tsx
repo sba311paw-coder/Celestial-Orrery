@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { withoutKeyHint } from '../native/keyHints';
 import { RotateCcw, SlidersHorizontal, Sparkles, Sun, X } from 'lucide-react';
 import {
   buildSurfaceMaterialPatch,
@@ -337,7 +338,7 @@ export const LookMenuPanel: React.FC<LookMenuPanelProps> = ({
                   key={choice.value}
                   type="button"
                   aria-pressed={isSelected}
-                  title={choice.title}
+                  title={choice.title && withoutKeyHint(choice.title)}
                   onClick={() => handleSelectChoice(choice.value)}
                   className={`hud-touch-target min-h-[44px] flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium leading-tight text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                     isSelected

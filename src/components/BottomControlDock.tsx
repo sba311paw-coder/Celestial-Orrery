@@ -104,6 +104,7 @@ import {
 } from '../three/spacecraftPicking';
 import { readClock } from '../data/clockState';
 import { isNativeApp } from '../native/viewEvent';
+import { showKeyHints, withKey } from '../native/keyHints';
 
 interface BottomControlDockProps {
   system: StarSystemData;
@@ -1496,7 +1497,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                       </span>
                     </div>
                     <p className="text-caption-2 text-slate-400 truncate">
-                      Taper older swept trail &amp; orbit segments smoothly (Shift+O)
+                      Taper older swept trail &amp; orbit segments smoothly{showKeyHints() && ' (Shift+O)'}
                     </p>
                   </div>
                   <button
@@ -1618,7 +1619,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                     />
                   </div>
                   <p className="text-caption-2 text-slate-400 truncate">
-                    Attenuate distant 3D trail &amp; orbit portions by camera depth (Shift+D)
+                    Attenuate distant 3D trail &amp; orbit portions by camera depth{showKeyHints() && ' (Shift+D)'}
                   </p>
                 </div>
                 <button
@@ -2220,7 +2221,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
             <div className="px-3.5 py-2 border-t border-slate-800/80 bg-[#070b14]/70 flex items-center justify-between gap-2 text-caption-2 text-slate-400">
               <span>Applied automatically in WebXR VR</span>
-              <span className="font-mono-tabular text-slate-400">Shift+V cycle</span>
+              {showKeyHints() && <span className="font-mono-tabular text-slate-400">Shift+V cycle</span>}
             </div>
         </div>
       </DockMenuPanel>
@@ -2565,7 +2566,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               type="button"
               onClick={() => onToggleSetting('showBloomLensFlares')}
               aria-pressed={showBloomLensFlares}
-              title={`Toggle HDR post-processing bloom & dynamic camera-angle lens flares · ${activeStarOptics.shortLabel} (Shift+B)`}
+              title={withKey(`Toggle HDR post-processing bloom & dynamic camera-angle lens flares · ${activeStarOptics.shortLabel}`, 'Shift+B')}
               className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
                 showBloomLensFlares
                   ? 'bg-amber-500/15 text-amber-200 border border-amber-400/40'
@@ -2666,7 +2667,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             type="button"
             onClick={() => onToggleSetting('dynamicLighting')}
             aria-pressed={dynamicLighting}
-            title="Toggle ray-traced planetary, ring & moon eclipse shadows (Y)"
+            title={withKey('Toggle ray-traced planetary, ring & moon eclipse shadows', 'Y')}
             className={`flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
               dynamicLighting
                 ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
@@ -2688,7 +2689,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             type="button"
             onClick={() => onToggleSetting('ambientLightEnabled')}
             aria-pressed={ambientLightEnabled}
-            title="Toggle ambient starlight fill on planet night sides (A)"
+            title={withKey('Toggle ambient starlight fill on planet night sides', 'A')}
             className={`flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
               ambientLightEnabled
                 ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200'
@@ -2750,7 +2751,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 })
               }
               aria-pressed={surfaceMaterialSource === 'procedural'}
-              title="Use real-time procedural planetary surface textures (Shift+M)"
+              title={withKey('Use real-time procedural planetary surface textures', 'Shift+M')}
               className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 surfaceMaterialSource === 'procedural'
                   ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
@@ -2768,7 +2769,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 })
               }
               aria-pressed={surfaceMaterialSource === 'albedo-map'}
-              title="Switch major Solar System planets and moons to real-world planetary albedo maps (Shift+M)"
+              title={withKey('Switch major Solar System planets and moons to real-world planetary albedo maps', 'Shift+M')}
               className={`px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 ${
                 surfaceMaterialSource === 'albedo-map'
                   ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/55'

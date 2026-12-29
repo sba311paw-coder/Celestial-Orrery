@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { isTrueTapOutside } from '../utils/tapGesture';
 import { isLandscapePhone, isPhoneViewport } from '../data/phoneLayout';
 import { opensKeyboard, watchKeyboard } from '../data/keyboardSheet';
+import { watchViewport } from '../data/viewportWatch';
 import type { DockSheetId } from '../data/phoneSheets';
 import {
   foldPhoneSheetsForSkyTap,
@@ -158,6 +159,16 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
     }
   }, [open, anchorRef]);
 
+  // Keeps the same object while the popover has not moved, so nothing re-renders
+  const place = useCallback((leftPx: number, bottomPx: number, widthPx: number) => {
+    const left = `${Math.round(leftPx)}px`;
+    const bottom = `${Math.round(bottomPx)}px`;
+    const width = `${Math.round(widthPx)}px`;
+    setPopoverStyle((prev) =>
+      prev?.left === left && prev.bottom === bottom && prev.width === width ? prev : { left, bottom, width }
+    );
+  }, []);
+
   // Switch between bottom sheet (<640px) and anchored popover (>=640px)
   const updatePopoverPosition = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -172,33 +183,29 @@ export const DockMenuPanel: React.FC<DockMenuPanelProps> = ({
     const clampedWidth = Math.min(popoverWidthPx, window.innerWidth - 24);
     const btn = anchorRef.current;
     if (!btn) {
-      setPopoverStyle({
-        left: `${Math.round(Math.max(12, (window.innerWidth - clampedWidth) / 2))}px`,
-        bottom: '12px',
-        width: `${Math.round(clampedWidth)}px`,
-      });
+      place(Math.max(12, (window.innerWidth - clampedWidth) / 2), 12, clampedWidth);
       return;
     }
     const rect = btn.getBoundingClientRect();
     const left = Math.min(Math.max(12, rect.left), window.innerWidth - clampedWidth - 12);
     const bottom = Math.max(12, window.innerHeight - rect.top + 8);
-    setPopoverStyle({
-      left: `${Math.round(left)}px`,
-      bottom: `${Math.round(bottom)}px`,
-      width: `${Math.round(clampedWidth)}px`,
-    });
-  }, [anchorRef, popoverWidthPx]);
+    place(left, bottom, clampedWidth);
+  }, [anchorRef, popoverWidthPx, place]);
 
   useLayoutEffect(() => {
     if (!open) return;
     updatePopoverPosition();
-    window.addEventListener('resize', updatePopoverPosition);
-    window.addEventListener('orientationchange', updatePopoverPosition);
-    window.addEventListener('scroll', updatePopoverPosition, true);
+    // Resize and rotation commit at once, so the old side or bottom layout is never painted
+    const stopWatching = watchViewport(window, updatePopoverPosition);
+    // Scrolling the panel's own list cannot move the panel
+    const onScroll = (e: Event) => {
+      if (internalPanelRef.current?.contains(e.target as Node)) return;
+      updatePopoverPosition();
+    };
+    window.addEventListener('scroll', onScroll, true);
     return () => {
-      window.removeEventListener('resize', updatePopoverPosition);
-      window.removeEventListener('orientationchange', updatePopoverPosition);
-      window.removeEventListener('scroll', updatePopoverPosition, true);
+      stopWatching();
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, updatePopoverPosition]);
 

@@ -59,6 +59,7 @@ import {
   LayerMenuItem,
 } from '../data/layersMenu';
 import { isAppPhone } from '../native/appPhone';
+import { showKeyHints, withKey } from '../native/keyHints';
 import {
   computeMenuBarLayout,
   MENU_BAR_BREAKPOINT_PX,
@@ -699,7 +700,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               <span className="text-[13px] font-medium text-slate-100 leading-snug">
                 Surface colours
               </span>
-              {item.shortcut && (
+              {item.shortcut && showKeyHints() && (
                 <kbd className="font-mono-tabular text-caption-2 leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
                   {item.shortcut}
                 </kbd>
@@ -718,7 +719,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               type="button"
               onClick={() => onUpdateSettings({ surfaceColorMode: 'true-color' })}
               aria-pressed={mode === 'true-color'}
-              title="Natural true surface colour rendering (M)"
+              title={withKey('Natural true surface colour rendering', 'M')}
               className={`hud-touch-target min-h-[44px] px-2 py-1.5 rounded-md text-xs font-medium leading-tight text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                 mode === 'true-color'
                   ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
@@ -731,7 +732,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               type="button"
               onClick={() => onUpdateSettings({ surfaceColorMode: 'false-albedo' })}
               aria-pressed={mode === 'false-albedo'}
-              title="False colour albedo reflectivity mapping (M)"
+              title={withKey('False colour albedo reflectivity mapping', 'M')}
               className={`hud-touch-target min-h-[44px] px-2 py-1.5 rounded-md text-xs font-medium leading-tight text-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 ${
                 mode === 'false-albedo'
                   ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
@@ -810,7 +811,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
               <span className="text-[13px] font-medium leading-snug whitespace-normal break-words">
                 {item.label}
               </span>
-              {item.shortcut && (
+              {item.shortcut && showKeyHints() && (
                 <kbd className="font-mono-tabular text-caption-2 leading-none px-1.5 py-0.5 rounded border border-slate-700/80 bg-slate-900/90 text-slate-300 shrink-0">
                   {item.shortcut}
                 </kbd>
@@ -1055,7 +1056,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-            title={isPlaying ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
+            title={withKey(isPlaying ? 'Pause simulation' : 'Play simulation', 'Space')}
             className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] ${
               isPhone
                 ? isPhoneLandscape
@@ -1865,7 +1866,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[13px] font-medium leading-snug">Reverse time</span>
-                    <span className="font-mono-tabular text-[11px] text-slate-400">R</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-[11px] text-slate-400">R</span>}
                   </div>
                   <div className="text-[11px] text-slate-400 leading-tight">
                     Play orbits backward or forward in time
@@ -1944,7 +1945,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[13px] font-medium leading-snug">Reset to today</span>
-                    <span className="font-mono-tabular text-[11px] text-slate-400">0</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-[11px] text-slate-400">0</span>}
                   </div>
                   <div className="text-[11px] text-slate-400 leading-tight">
                     Set the date back to today
@@ -2075,7 +2076,7 @@ export const DockMenuBar: React.FC<DockMenuBarProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[13px] font-medium leading-snug">Lock distance</span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+M</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+M</span>}
                     </div>
                     <div className="text-[11px] text-slate-400 leading-tight">
                       Keep distance locked to the orbit size

@@ -38,6 +38,8 @@ describe('crash breadcrumbs', () => {
     expect(printCrumbsAfterCrash(store, (l) => printed.push(l))).toBe(20);
     expect(printed).toHaveLength(21);
     expect(printed[0]).toContain('cut off');
+    // One filter word in the Xcode log finds every line
+    expect(printed.every((l) => l.startsWith('[breadcrumb] '))).toBe(true);
   });
 
   it('prints nothing when there are no breadcrumbs, and survives broken storage', () => {
@@ -93,6 +95,8 @@ describe('crash breadcrumbs', () => {
     expect(read('src/three/planetaryAlbedoTextures.ts')).toContain("crumb('map-release'");
     expect(read('src/components/OrreryViewport.tsx')).toContain("crumb('shadow-map'");
     expect(read('src/App.tsx')).toContain("crumb('sheet-open'");
+    expect(read('src/App.tsx')).toContain("crumb('menu-open', {");
+    expect(read('src/App.tsx')).toContain("crumb('menu-close')");
     expect(read('src/native/crashBreadcrumbs.ts')).toMatch(/!isNativeApp\(\)\) return/);
     expect(read('src/main.tsx')).toContain('printCrumbsAfterCrash');
   });

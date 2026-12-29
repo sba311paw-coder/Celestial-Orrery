@@ -124,6 +124,8 @@ import { formatTimeScale } from './data/timeScaleEasing';
 import { slowPlanetForFocus, stepPlanetFocusSpeed, type PlanetFocusHold } from './data/planetFocusSpeed';
 import { OfflineBanner } from './components/OfflineBanner';
 import { canShareFilesInApp, isNativeApp, publishView, shareBaseHref, shareFileInApp } from './native/viewEvent';
+import { showKeyHints, withKey } from './native/keyHints';
+import { menuCoversView } from './three/menuFrameRate';
 import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 import { isAppPhone } from './native/appPhone';
 import { crumb } from './native/crashBreadcrumbs';
@@ -262,9 +264,8 @@ const FastForwardWarpHud = lazy(() =>
 const ResonanceNotificationPanel = lazy(() =>
   import('./components/ResonanceNotificationPanel').then((m) => ({ default: m.ResonanceNotificationPanel }))
 );
-const SoundscapeControl = lazy(() =>
-  import('./components/SoundscapeControl').then((m) => ({ default: m.SoundscapeControl }))
-);
+// Not lazy: it is a Menu row, and rows must not appear late
+import { SoundscapeControl } from './components/SoundscapeControl';
 import { SelectedHygStar } from './data/hygStars';
 import { PWAInstallButton } from './components/PWAInstallButton';
 // Not lazy: tapping Voice must show its panel at once
@@ -1189,6 +1190,23 @@ export default function App() {
     open: toolsMenuOpen && !zenMode,
     onClose: () => setToolsMenuOpen(false),
   });
+  // Open is not the same as on screen, so look for the Menu itself after every render
+  const [menuMounted, setMenuMounted] = useState(false);
+  useLayoutEffect(() => {
+    setMenuMounted(toolsMenuRef.current !== null);
+  });
+  // Breadcrumb for the iOS crash log: how long the phone Menu list is (no-op on the web).
+  const phoneMenuOpen = isPhone && toolsMenuOpen && !zenMode;
+  useEffect(() => {
+    if (!phoneMenuOpen) return;
+    const list = toolsMenuRef.current;
+    crumb('menu-open', {
+      rows: list?.querySelectorAll('[role^="menuitem"]').length ?? 0,
+      scrollHeight: list?.scrollHeight ?? 0,
+      clientHeight: list?.clientHeight ?? 0,
+    });
+    return () => crumb('menu-close');
+  }, [phoneMenuOpen]);
   const searchSheet = usePhoneSheet({
     id: 'search',
     open: phoneSearchOpen && !zenMode,
@@ -6272,6 +6290,13 @@ export default function App() {
       <OrreryViewport
         key={viewportKey}
         onReloadView={handleReloadView}
+        menuCoversView={menuCoversView({
+          isPhone,
+          open: toolsMenuOpen && !zenMode,
+          mounted: menuMounted,
+          sheetFolded: menuSheet.folded,
+          controlsFolded,
+        })}
         system={activeSystem}
         openingHudRefs={openingHudRefs}
         allStarSystems={allStarSystems}
@@ -6557,7 +6582,7 @@ export default function App() {
           {
             id: 'galaxy',
             label: 'Galaxy',
-            title: 'Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\\)',
+            title: withKey('Expand to Milky Way Galaxy & Neighboring Galaxies', 'Shift+\\'),
             active: displaySettings.galaxyView && !celestialVoyageActive,
             activeClass: 'bg-violet-500/25 text-violet-100 border border-violet-400/70',
             icon: (
@@ -6666,7 +6691,7 @@ export default function App() {
                     handleExportScreenshot();
                     setToolsMenuOpen(false);
                   }}
-                  title="Export PNG screenshot (S)"
+                  title={withKey('Export PNG screenshot', 'S')}
                   className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                     screenshotSaved
                       ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/50'
@@ -6681,7 +6706,7 @@ export default function App() {
                     )}
                     <span>{screenshotSaved ? 'Saved' : 'Screenshot'}</span>
                   </span>
-                  <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>
+                  {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>}
                 </button>
 
                 <button
@@ -7035,7 +7060,7 @@ export default function App() {
                       setCelestialVoyageActive(false);
                       handleToggleGalaxyView();
                     }}
-                    title="Expand to Milky Way Galaxy & Neighboring Galaxies (Shift+\)"
+                    title={withKey('Expand to Milky Way Galaxy & Neighboring Galaxies', 'Shift+\\')}
                     aria-label="Galaxy"
                     className={`hud-touch-target inline-flex items-center justify-center gap-1 min-h-[44px] sm:min-h-[36px] px-2 rounded-lg border text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/60 ${
                       displaySettings.galaxyView && !celestialVoyageActive
@@ -7137,8 +7162,8 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleExportScreenshot}
-                    title="Screenshot (S)"
-                    aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot (S)'}
+                    title={withKey('Screenshot', 'S')}
+                    aria-label={screenshotSaved ? 'Screenshot saved' : withKey('Export PNG screenshot', 'S')}
                     className={`hud-touch-target inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] p-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                       screenshotSaved
                         ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
@@ -7272,7 +7297,7 @@ export default function App() {
                 type="button"
                 data-testid="phone-top-screenshot"
                 onClick={handleExportScreenshot}
-                title="Export PNG screenshot (S)"
+                title={withKey('Export PNG screenshot', 'S')}
                 aria-label={screenshotSaved ? 'Screenshot saved' : 'Export PNG screenshot'}
                 className={`hud-touch-target inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 ${
                   screenshotSaved
@@ -7372,7 +7397,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setZenMode((z) => !z)}
-                title={zenMode ? 'Show HUD (H)' : 'Hide HUD for clean view (H)'}
+                title={withKey(zenMode ? 'Show HUD' : 'Hide HUD for clean view', 'H')}
                 aria-label={zenMode ? 'Show HUD' : 'Hide HUD'}
                 className="hud-touch-target flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-800/90 bg-[#0a0f1c]/95 text-xs font-medium text-slate-300 hover:text-white hover:border-slate-700 transition-colors cursor-pointer whitespace-nowrap shrink-0 hud-btn-interactive"
               >
@@ -7398,7 +7423,7 @@ export default function App() {
                 data-testid={isPhone ? 'phone-merged-menu' : undefined}
                 data-label-keepout={isPhone ? 'true' : undefined}
                 aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}
-                className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
+                className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overscroll-contain hud-menu-scroll overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
                   isPhone ? 'hud-sheet-backing' : ''
                 }`}
               >
@@ -7453,7 +7478,7 @@ export default function App() {
                     data-testid="phone-menu-systems-section"
                     className="p-2.5 border-b border-slate-800/90 bg-[#070b14] space-y-1"
                   >
-                    <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
+                    <div className="hud-menu-label">
                       Systems
                     </div>
                     {sharedSystemsOverflowActions.map((item) => (
@@ -7594,7 +7619,7 @@ export default function App() {
 
                 {/* Section 1: Science & Analysis */}
                 <div className="p-2.5 border-b border-slate-800/80 space-y-1.5">
-                  <div className="px-1.5 text-[11px] font-medium text-slate-400">
+                  <div className="hud-menu-label">
                     Analysis &amp; Visualizations
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -7616,7 +7641,7 @@ export default function App() {
                         <Radar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                         <span className="sm:truncate text-left">Discovery</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">/</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">/</span>}
                     </button>
 
                     <button
@@ -7638,7 +7663,7 @@ export default function App() {
                         <Ruler className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                         <span className="sm:truncate text-left">Scale</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">=</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">=</span>}
                     </button>
 
                     <button
@@ -7754,7 +7779,7 @@ export default function App() {
                         <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                         <span className="sm:truncate text-left">Compare</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">C</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">C</span>}
                     </button>
 
                     <button
@@ -7897,7 +7922,7 @@ export default function App() {
 
                 {/* Section 2: Export & Reference */}
                 <div className="p-2.5 space-y-1 bg-[#070b14]">
-                  <div className="px-1.5 pb-0.5 text-[11px] font-medium text-slate-400">
+                  <div className="hud-menu-label">
                     Export &amp; Reference
                   </div>
 
@@ -7945,7 +7970,7 @@ export default function App() {
                       handleToggleStarClusterView();
                       setToolsMenuOpen(false);
                     }}
-                    title="Toggle Star Cluster View navigational neighboring stars (\)"
+                    title={withKey('Toggle Star Cluster View navigational neighboring stars', '\\')}
                     className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                       displaySettings.starClusterView
                         ? 'bg-indigo-500/20 text-indigo-100 border border-indigo-400/50'
@@ -7956,7 +7981,7 @@ export default function App() {
                       <Network className="w-3.5 h-3.5 text-indigo-400" />
                       <span>Star Cluster</span>
                     </span>
-                    <span className="font-mono-tabular text-caption-2 text-indigo-300/90">\</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-indigo-300/90">\</span>}
                   </button>
 
                   <button
@@ -7989,7 +8014,7 @@ export default function App() {
                         handleExportScreenshot();
                         setToolsMenuOpen(false);
                       }}
-                      title="Export PNG screenshot (S)"
+                      title={withKey('Export PNG screenshot', 'S')}
                       className={`hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                         screenshotSaved
                           ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/50'
@@ -8004,7 +8029,7 @@ export default function App() {
                         )}
                         <span>{screenshotSaved ? 'Saved' : 'Screenshot'}</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">S</span>}
                     </button>
                   )}
 
@@ -8072,14 +8097,14 @@ export default function App() {
                         setToolsMenuOpen(false);
                         setZenMode(true);
                       }}
-                      title="Hide HUD for clean view (H)"
+                      title={withKey('Hide HUD for clean view', 'H')}
                       className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
                         <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                         <span>Hide HUD</span>
                       </span>
-                      <span className="font-mono-tabular text-caption-2 text-slate-400">H</span>
+                      {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">H</span>}
                     </button>
                   )}
 
@@ -8152,7 +8177,7 @@ export default function App() {
                       <FileJson className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Export Orbital Data (JSON / PDF)</span>
                     </span>
-                    <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+S</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">Shift+S</span>}
                   </button>
 
                   <button
@@ -8184,7 +8209,7 @@ export default function App() {
                       <BookOpen className="w-3.5 h-3.5 text-amber-400" />
                       <span>Review &amp; Reference Notes</span>
                     </span>
-                    <span className="font-mono-tabular text-caption-2 text-slate-400">N</span>
+                    {showKeyHints() && <span className="font-mono-tabular text-caption-2 text-slate-400">N</span>}
                   </button>
 
                   <button
@@ -8210,21 +8235,23 @@ export default function App() {
                     />
                   )}
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setShortcutsOpen(true);
-                      setToolsMenuOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Keyboard className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Keyboard Shortcuts</span>
-                    </span>
-                    <span className="font-mono-tabular text-caption-2 text-slate-400">?</span>
-                  </button>
+                  {showKeyHints() && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShortcutsOpen(true);
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Keyboard className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Keyboard Shortcuts</span>
+                      </span>
+                      <span className="font-mono-tabular text-caption-2 text-slate-400">?</span>
+                    </button>
+                  )}
 
                   <a
                     href="/privacy.html"

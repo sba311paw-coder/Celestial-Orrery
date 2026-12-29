@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { withKey } from '../native/keyHints';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -137,7 +138,7 @@ export const StarClusterPanel: React.FC<StarClusterPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="Exit Star Cluster View (\)"
+            title={withKey('Exit Star Cluster View', '\\')}
             aria-label="Exit Star Cluster View"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >

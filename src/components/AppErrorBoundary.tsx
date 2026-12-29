@@ -1,6 +1,7 @@
 import React from 'react';
 import {
-  BOOT_LOADER_WEBGL_ERROR_MESSAGE,
+  getWebGlErrorMessage,
+  getWebGlErrorTitle,
   failBootLoader,
   getFriendlyBootErrorMessage,
   isWebGlContextError,
@@ -34,7 +35,7 @@ export class AppErrorBoundary extends React.Component<
     return {
       hasError: true,
       errorMessage: webGl
-        ? BOOT_LOADER_WEBGL_ERROR_MESSAGE
+        ? getWebGlErrorMessage()
         : error?.message || 'An unexpected rendering error occurred.',
       isWebGlError: webGl,
     };
@@ -65,7 +66,7 @@ export class AppErrorBoundary extends React.Component<
             </p>
             <h1 className="text-lg font-semibold text-white mb-2">
               {this.state.isWebGlError
-                ? "This browser or device can't show 3D graphics"
+                ? getWebGlErrorTitle()
                 : 'The 3D Orrery hit a temporary error'}
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed mb-4">

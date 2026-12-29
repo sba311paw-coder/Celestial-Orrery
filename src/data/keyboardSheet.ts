@@ -62,7 +62,15 @@ export function watchKeyboard(
 ): () => void {
   const vv = win.visualViewport;
   if (!vv) return () => {};
-  const sync = () => onChange(computeKeyboardSheetStyle(win.innerHeight, vv, side));
+  let last: string | undefined;
+  // The visual viewport also reports while things merely scroll: pass on real changes only.
+  const sync = () => {
+    const style = computeKeyboardSheetStyle(win.innerHeight, vv, side);
+    const key = JSON.stringify(style) ?? '';
+    if (key === last) return;
+    last = key;
+    onChange(style);
+  };
   sync();
   vv.addEventListener('resize', sync);
   vv.addEventListener('scroll', sync);

@@ -936,6 +936,12 @@ input[type='date'].orrery-date-input::-webkit-calendar-picker-indicator:hover {
   animation: hud-popover-in 175ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* The phone Menu scrolls itself: once it has faded in, don't leave it on a transform layer. */
+.hud-menu-scroll.hud-popover-enter {
+  will-change: auto;
+  animation-fill-mode: backwards;
+}
+
 .hud-popover-up-enter {
   transform-origin: bottom center;
   will-change: opacity, transform;
@@ -1644,5 +1650,72 @@ button.hud-touch-target:active {
   }
   .text-orange-200 {
     color: #fed7aa;
+  }
+}
+
+/* Prompt 68: one row style for the phone Menu (raised boxes). In the components layer, so a row
+   that is open or active keeps its own colour. */
+@layer components {
+  [data-testid='phone-merged-menu'] [role^='menuitem'],
+  [data-testid='phone-merged-menu'] label[for='epoch-date-picker'] {
+    min-height: 44px;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--color-slate-800);
+    border-radius: var(--radius-lg);
+    background-color: color-mix(in oklab, var(--color-slate-900) 70%, transparent);
+    font-weight: 500;
+  }
+}
+
+/* No darker band behind some sections */
+[data-testid='phone-merged-menu'] > div:not([data-sheet-header]) {
+  background-color: transparent;
+}
+
+.hud-menu-label {
+  padding: 0 0.375rem 0.125rem;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-slate-400);
+}
+
+/* Room after the last row, so it scrolls clear of the panel edge and the home indicator */
+[data-testid='phone-merged-menu'] {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+}
+
+/* iOS app: the page never scrolls, so nothing slides up under the status bar */
+html.native-app,
+html.native-app body {
+  overflow: hidden;
+}
+html.native-app body {
+  position: fixed;
+  inset: 0;
+}
+/* clip, unlike hidden, also stops scrollIntoView and focus from moving it */
+html.native-app main {
+  overflow: clip;
+}
+
+/* Prompt 67: blank rows while swiping on iOS. The Menu is solid and only fades, and the header
+   around it keeps no transform or will-change layer once it has slid in. */
+@media (pointer: coarse) {
+  .hud-menu-scroll.hud-popover-enter {
+    background-color: #0a0f1c;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: hud-sheet-fade-in 175ms ease-out backwards;
+  }
+  header.hud-mount-top {
+    animation-fill-mode: backwards;
+  }
+  header.controls-fold-row-top {
+    will-change: auto;
+  }
+  /* Lists inside the Menu open out in full, so only the Menu scrolls */
+  .hud-menu-scroll .overflow-y-auto {
+    max-height: none;
+    overflow-y: visible;
   }
 }

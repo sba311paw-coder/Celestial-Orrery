@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isNativeApp } from '../native/viewEvent';
+import { hereName } from '../native/keyHints';
 import {
   CosmicScaleMode,
   evaluateSpiralArmPoint,
@@ -278,7 +279,7 @@ export function getArUnavailableReason(
     return 'Passthrough AR permission was unavailable. Ensure Meta Quest Passthrough is enabled in Horizon OS Browser settings.';
   }
   if (platform === 'google-xr') {
-    return 'AR passthrough is unavailable on this browser. Open in Chrome on Google Android XR or an ARCore-supported device to place the orrery in your room.';
+    return `AR passthrough is unavailable on ${hereName()}. Open in Chrome on Google Android XR or an ARCore-supported device to place the orrery in your room.`;
   }
   return 'No WebXR AR device detected. Open on Google Android XR, Meta Quest (Passthrough), or use Spatial AR Quick Look (.usdz) on Apple Vision Pro.';
 }

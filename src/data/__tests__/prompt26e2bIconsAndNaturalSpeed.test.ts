@@ -57,7 +57,7 @@ describe('Prompt 26e2b — Keep top-row icons visible, easy real time, and smoot
     expect(appSrc).toContain('aria-label="Galaxy"');
     expect(appSrc).toContain('aria-label="Voyager 1 & 2"');
     expect(appSrc).toContain('aria-label="A Celestial Voyage"');
-    expect(appSrc).toContain('title="Expand to Milky Way Galaxy');
+    expect(appSrc).toContain("title={withKey('Expand to Milky Way Galaxy");
     expect(appSrc).toContain('title="Live NASA/JPL Voyager 1 & 2');
     expect(appSrc).toContain('title="Start a guided journey');
   });

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { showKeyHints, withKey } from '../native/keyHints';
 import {
   ArrowDownLeft,
   ArrowLeft,
@@ -880,7 +881,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="Exit Galactic View (Shift+\)"
+            title={withKey('Exit Galactic View', 'Shift+\\')}
             aria-label="Exit Galactic View"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >
@@ -1090,7 +1091,7 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     type="button"
                     aria-pressed={galaxyPositionMode}
                     onClick={() => onToggleGalaxyPositionMode?.(!galaxyPositionMode)}
-                    title="Enable direct canvas dragging to position the galaxy anywhere on screen (or hold Shift + Drag anytime)"
+                    title={`Enable direct canvas dragging to position the galaxy anywhere on screen${showKeyHints() ? ' (or hold Shift + Drag anytime)' : ''}`}
                     className={`inline-flex items-center gap-1.5 px-2 py-1 rounded text-caption-2 font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                       galaxyPositionMode
                         ? 'border-violet-400/65 bg-violet-500/24 text-violet-100'
@@ -1177,8 +1178,15 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
 
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="text-caption-2 text-slate-400 leading-snug">
-                      Drag pad, toggle <span className="text-violet-200">Move</span>, or hold{' '}
-                      <span className="font-mono-tabular text-slate-300">Shift+Drag</span>.
+                      Drag pad{showKeyHints() ? ', toggle ' : ' or toggle '}
+                      <span className="text-violet-200">Move</span>
+                      {showKeyHints() && (
+                        <>
+                          , or hold{' '}
+                          <span className="font-mono-tabular text-slate-300">Shift+Drag</span>
+                        </>
+                      )}
+                      .
                     </div>
                     <div className="font-mono-tabular text-caption-2 text-slate-300 flex items-center gap-2">
                       <span>

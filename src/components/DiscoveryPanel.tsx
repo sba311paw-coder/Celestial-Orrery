@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { withKey } from '../native/keyHints';
 import {
   ChevronDown,
   ChevronLeft,
@@ -204,7 +205,7 @@ export const DiscoveryPanel: React.FC<DiscoveryPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="Exit Discovery Mode (/)"
+            title={withKey('Exit Discovery Mode', '/')}
             aria-label="Exit Discovery Mode"
             className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800/70 rounded transition-colors cursor-pointer"
           >

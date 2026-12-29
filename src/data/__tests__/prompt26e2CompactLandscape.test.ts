@@ -67,7 +67,7 @@ describe('Prompt 26e2: Compact landscape phones, full desktop Systems label, and
 
     const panelSrc = readProjectFile('src/components/DockMenuPanel.tsx');
     expect(panelSrc).toContain('isLandscapePhone(window.innerWidth, window.innerHeight)');
-    expect(panelSrc).toContain("window.addEventListener('orientationchange', updatePopoverPosition)");
+    expect(panelSrc).toContain('watchViewport(window, updatePopoverPosition)');
     expect(panelSrc).toContain('w-[min(50vw,420px)] max-w-[50vw]');
     expect(panelSrc).toContain('...sideSheetPlacement(isFolded)');
     expect(sideSheetPlacement(false).top).toBe('var(--hud-top, 52px)');

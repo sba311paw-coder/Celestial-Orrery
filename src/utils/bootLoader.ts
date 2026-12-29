@@ -1,9 +1,27 @@
+import { hereName, showKeyHints } from '../native/keyHints';
+
 export const BOOT_LOADER_ID = 'boot-loader';
 export const BOOT_LOADER_FADE_MS = 300;
 export const BOOT_LOADER_FALLBACK_MS = 10_000;
 export const BOOT_LOADER_ERROR_MESSAGE = 'Something went wrong. Please reload.';
 export const BOOT_LOADER_WEBGL_ERROR_MESSAGE =
   "This browser or device can't show 3D graphics. Try turning on hardware acceleration, or open the Orrery in another browser.";
+
+/** The website names the browser; the iOS app and touch devices must not. */
+export function getWebGlErrorMessage(): string {
+  if (showKeyHints()) return BOOT_LOADER_WEBGL_ERROR_MESSAGE;
+  return hereName() === 'the app'
+    ? "The app can't show 3D graphics on this device. Close the app and open it again."
+    : "This device can't show 3D graphics. Try another device or a desktop computer.";
+}
+
+export function getWebGlErrorTitle(): string {
+  const here = hereName();
+  if (here === 'the app') return "The app can't show 3D graphics";
+  return here === 'this device'
+    ? "This device can't show 3D graphics"
+    : "This browser or device can't show 3D graphics";
+}
 
 export function isWebGlContextError(errorOrMessage: unknown): boolean {
   const msg =
@@ -17,7 +35,7 @@ export function isWebGlContextError(errorOrMessage: unknown): boolean {
 
 export function getFriendlyBootErrorMessage(errorOrMessage: unknown): string {
   return isWebGlContextError(errorOrMessage)
-    ? BOOT_LOADER_WEBGL_ERROR_MESSAGE
+    ? getWebGlErrorMessage()
     : BOOT_LOADER_ERROR_MESSAGE;
 }
 

@@ -220,6 +220,10 @@ import { crumb } from '../native/crashBreadcrumbs';
 import { wasReloadedAfterCrash } from '../native/crashRecovery';
 import { startHeartbeat } from '../native/modelTelemetry';
 import { isNativeApp } from '../native/viewEvent';
+import { showKeyHints, withKey } from '../native/keyHints';
+import { nextViewportSize } from '../data/viewportWatch';
+import { addCoveredMs, shouldDrawFrame } from '../three/menuFrameRate';
+import { resumedSimDays } from '../data/simDate';
 import { isRenderPaused, RENDER_PAUSE_EVENT, RENDER_RESUME_EVENT } from '../native/renderPause';
 import { currentSolarSimDays } from '../data/solarNow';
 import { ViewStoppedCard } from './ViewRecovery';
@@ -655,6 +659,8 @@ export interface GalaxyZoomCommand {
 
 export interface OrreryViewportProps {
   onReloadView?: () => void;
+  /** The phone Menu covers most of the view: draw and report less often. */
+  menuCoversView?: boolean;
   system: StarSystemData;
   openingHudRefs?: {
     topBarsRef?: React.RefObject<HTMLElement | null>;
@@ -939,6 +945,7 @@ const DEFAULT_GALAXY_SCREEN_POS = { x: 0, y: 0 };
 
 export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   onReloadView,
+  menuCoversView,
   system,
   allStarSystems = STAR_SYSTEMS,
   focusedBodyId,
@@ -1099,7 +1106,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   }));
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const syncViewport = () => setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+    const syncViewport = () => setViewportSize((prev) => nextViewportSize(prev, window));
     syncViewport();
     window.addEventListener('resize', syncViewport);
     return () => window.removeEventListener('resize', syncViewport);
@@ -1501,6 +1508,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     cameraViewMode,
     orbitSnap,
     onEclipseDilationChange,
+    menuCoversView,
     onTelemetryUpdate,
     onParallaxUpdate,
     onDopplerUpdate,
@@ -1589,6 +1597,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     cameraViewMode,
     orbitSnap,
     onEclipseDilationChange,
+    menuCoversView,
     onTelemetryUpdate,
     onParallaxUpdate,
     onDopplerUpdate,
@@ -5511,6 +5520,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }, 150);
     };
     let pendingResizeRaf = 0;
+    /** -Infinity asks for one frame even while the phone Menu covers the view. */
+    let lastDrawMs = -Infinity;
     const onResize = () => {
       pendingResizeRaf = 0;
       if (disposed || !container) return;
@@ -5570,6 +5581,8 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         renderer.setPixelRatio(dpr);
       }
       renderer.setSize(w, h);
+      // setSize clears the canvas: draw one fresh frame, also behind the phone Menu
+      lastDrawMs = -Infinity;
       if (composer) {
         // Avoid EffectComposer.setPixelRatio calling setSize twice in a single resize
         if (dprChanged) {
@@ -5615,6 +5628,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     const clock = new THREE.Clock();
     let frameId = 0;
     let lastTelemetryPush = 0;
+    let coveredMs = 0;
     let lastEclipseSignature = '';
     let lastPushedSimDays = Number.NaN;
     let lastPushedSystemId = '';
@@ -5875,6 +5889,23 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       }
 
       const isXrPresenting = renderer.xr.isPresenting;
+      // Behind the phone Menu nothing is drawn; the time spent there is added up for the clock
+      const frameNowMs = performance.now();
+      if (!isXrPresenting && !shouldDrawFrame(frameNowMs, lastDrawMs, propsRef.current.menuCoversView)) {
+        coveredMs = addCoveredMs(coveredMs, clock.getDelta() * 1000);
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+      lastDrawMs = frameNowMs;
+      if (coveredMs > 0 && !propsRef.current.menuCoversView) {
+        simDaysRef.current = resumedSimDays(
+          simDaysRef.current,
+          coveredMs,
+          propsRef.current.timeScaleDaysPerSec,
+          propsRef.current.isPlaying
+        );
+        coveredMs = 0;
+      }
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
       const isoReducedMotion = Boolean(reducedMotionQuery?.matches);
@@ -18814,7 +18845,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                       onClick={() =>
                         onOpenLagrangePotentialSurface(selectedLagrangeTarget ?? 'L2')
                       }
-                      title="Open D3 stability potential well surface around the selected Lagrange point (Shift+U)"
+                      title={withKey('Open D3 stability potential well surface around the selected Lagrange point', 'Shift+U')}
                       className="px-2 py-0.5 rounded border border-cyan-400/55 bg-cyan-500/15 hover:bg-cyan-500/25 text-caption-2 font-medium text-cyan-200 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
                     >
                       Potential Surface
@@ -19632,10 +19663,12 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
                 </span>
                 <span className="text-slate-400">·</span>
                 <span className="font-medium text-slate-100">{preset.name}</span>
-                <span className="hidden sm:inline text-slate-400">·</span>
-                <span className="hidden sm:inline font-mono-tabular text-slate-400">
-                  Shift+V to cycle
-                </span>
+                {showKeyHints() && (
+                  <>
+                    <span className="hidden sm:inline text-slate-400">·</span>
+                    <span className="hidden sm:inline font-mono-tabular text-slate-400">Shift+V to cycle</span>
+                  </>
+                )}
               </div>
             );
           })()}
