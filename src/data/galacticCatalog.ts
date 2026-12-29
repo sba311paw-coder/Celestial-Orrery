@@ -1029,7 +1029,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     coreColorHex: '#e0f2fe',
     companionId: 'gal-smc',
     notes:
-      'Most massive Milky Way satellite; ESA Gaia DR4 (Dec 2026) resolved its 3D internal velocity field and tidal "potato-chip" warp alongside the Tarantula Nebula.',
+      'Most massive Milky Way satellite; ESA Gaia DR4 (Dec 2026) mapped its warped "potato-chip" disk in 3D alongside the Tarantula Nebula.',
     planetaryData: {
       planetStatus: 'disks-observed',
       planetStatusLabel: 'None Confirmed · Planet Disks Seen',
@@ -1448,7 +1448,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     coreColorHex: '#fef3c7',
     companionId: 'gal-milky-way',
     notes:
-      'Largest Local Group galaxy, approaching at −301 km/s heliocentric (~−110 km/s galactocentric). ESA Gaia DR4 (Dec 2026) directly measured M31’s 3D stellar rotation across its disk alongside a ~50% MW–M31 merger probability within 10 Gyr.',
+      'Largest Local Group galaxy, approaching at −301 km/s heliocentric (~−110 km/s galactocentric). ESA Gaia DR4 (Dec 2026) measured the positions and motions of tens of thousands of M31 stars, alongside a ~50% MW–M31 merger probability within 10 Gyr.',
     planetaryData: {
       planetStatus: 'candidate',
       planetStatusLabel: '1 Candidate (PA-99-N2 b)',
@@ -1525,7 +1525,7 @@ export const NEIGHBOR_GALAXIES_CATALOG: NeighborGalaxyRecord[] = [
     coreColorHex: '#e0f2fe',
     companionId: 'gal-andromeda',
     notes:
-      'Third-largest Local Group member; ESA Gaia DR4 (Dec 2026) refined M33’s direct 3D proper-motion rotation curve and first-infall trajectory toward Andromeda.',
+      'Third-largest Local Group member; ESA Gaia DR4 (Dec 2026) measured the positions and motions of tens of thousands of M33 stars on its first infall toward Andromeda.',
     planetaryData: {
       planetStatus: 'none-detected',
       planetStatusLabel: 'No Confirmed Planets',
@@ -3010,7 +3010,7 @@ export const COSMIC_WEB_NODES: CosmicWebRecord[] = [
     colorHex: '#22d3ee',
     coreColorHex: '#cffafe',
     notes:
-      'Showcased in ESA Euclid DR1-Foundation (Nov 2026): wide-field weak-lensing maps trace invisible dark-matter bridges connecting Abell 3128 to the Horologium–Reticulum web.',
+      'Showcased in ESA Euclid DR1-Foundation (Nov 2026): wide-field weak-lensing maps trace invisible dark-matter bridges connecting Abell 3128 to the Horologium–Reticulum web. The release holds over 900 million galaxies and about 15,000 strong gravitational lens candidates (released Nov 12 2026).',
     dataSource: 'ESA Euclid DR1-Foundation (Nov 2026)',
   },
   {

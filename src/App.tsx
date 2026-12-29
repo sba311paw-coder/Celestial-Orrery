@@ -136,8 +136,7 @@ import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 import { isAppPhone } from './native/appPhone';
 import { crumb } from './native/crashBreadcrumbs';
 import { currentSolarSimDays } from './data/solarNow';
-import { followSlowdownOnTick, restoreFollowSpeed, speedChoiceStartsClock } from './data/clockState';
-import { REAL_TIME_DAYS_PER_SEC } from './data/orbitSpeedPresets';
+import { followSlowdownOnTick, OPENING_DAYS_PER_SEC, restoreFollowSpeed, speedChoiceStartsClock } from './data/clockState';
 import { formatSimEpoch, parseEpochDateToSimDays, resumedSimDays } from './data/simDate';
 import { markRunning, viewKeyFromShareUrl, wasSentToDefaultView } from './native/crashRecovery';
 import { reloadView } from './native/viewRestart';
@@ -548,7 +547,7 @@ function getDefaultTimeScaleForSystem(systemId: string, system?: StarSystemData)
     case 'cancri55':
       return 1.5;
     case 'solar':
-      return REAL_TIME_DAYS_PER_SEC;
+      return OPENING_DAYS_PER_SEC;
     default: {
       if (system && system.planets.length > 0) {
         const minPeriod = Math.min(...system.planets.map((p) => p.orbitalPeriodDays));
@@ -579,11 +578,11 @@ export default function App() {
   } | null>(null);
   const openedEclipseSeenActiveRef = useRef<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
-  const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(REAL_TIME_DAYS_PER_SEC);
+  const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(OPENING_DAYS_PER_SEC);
   const [effectiveTimeScaleState, setEffectiveTimeScaleState] = useState<{
     speed: number;
     isTransitioning: boolean;
-  }>({ speed: REAL_TIME_DAYS_PER_SEC, isTransitioning: false });
+  }>({ speed: OPENING_DAYS_PER_SEC, isTransitioning: false });
   const handleEffectiveTimeScaleChange = useCallback(
     (speed: number, isTransitioning: boolean) => {
       setEffectiveTimeScaleState((prev) =>

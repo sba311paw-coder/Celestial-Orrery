@@ -87,6 +87,7 @@ import { getNasaSupernovaAssetByLandmarkId } from '../data/nasa3dResources';
 import { BlackHoleCloseUpModal } from './BlackHoleCloseUpModal';
 import { GalaxyRealImagesStrip } from './GalaxyRealImagesStrip';
 import { RealAstronomyPhotoCard } from './RealAstronomyPhotoCard';
+import { SeenByRomanButton } from './SeenByRomanButton';
 import { useHudContainer } from './HudContainerContext';
 
 const SIMBAD_QUICK_EXAMPLES = ['NGC 1275', '3C 273', 'Abell 2218', 'Betelgeuse'] as const;
@@ -1962,6 +1963,8 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     {selectedBlackHole.highlights}
                   </p>
 
+                  <SeenByRomanButton entityId={selectedBlackHole.id} />
+
                   <button
                     type="button"
                     onClick={onFlyToTarget}
@@ -2073,6 +2076,8 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                     accent="violet"
                     compact
                   />
+
+                  <SeenByRomanButton entityId={selectedLandmark.id} />
 
                   <PlanetaryAtmosphereTelemetry
                     data={selectedLandmark.planetaryData}
@@ -2239,6 +2244,8 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 compact
               />
 
+              <SeenByRomanButton entityId={selectedGalaxyNode.galaxy.id} />
+
               <GalaxyRealImagesStrip
                 query={getGalaxyImageSearchQuery(selectedGalaxyNode.galaxy)}
               />
@@ -2388,6 +2395,8 @@ export const GalaxyExplorerPanel: React.FC<GalaxyExplorerPanelProps> = ({
                 accent="violet"
                 compact
               />
+
+              <SeenByRomanButton entityId={selectedCosmicWebNode.record.id} />
 
               <p className="text-[11px] text-slate-300 leading-relaxed">
                 {selectedCosmicWebNode.record.notes}

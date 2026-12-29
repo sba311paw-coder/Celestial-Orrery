@@ -728,7 +728,7 @@ export const ASTRONOMY_GLOSSARY_ENTRIES: GlossaryEntry[] = [
     shortDefinition:
       'A collapsed remnant of a massive star that is not actively feeding on gas and therefore emits no X-rays.',
     detailedExplanation:
-      'Unlike X-ray binaries such as Cygnus X-1, dormant black holes sit in wide orbits around ordinary companion stars without mass transfer. ESA’s Gaia mission revolutionized their discovery—detecting Gaia BH1, BH2, the 33 M☉ metal-poor giant Gaia BH3, and Gaia DR4’s nearby Gaia BH21 through ultra-precise astrometric star wobbles.',
+      'Unlike X-ray binaries such as Cygnus X-1, dormant black holes sit in wide orbits around ordinary companion stars without mass transfer. ESA’s Gaia mission revolutionized their discovery—detecting Gaia BH1, BH2, the 33 M☉ metal-poor giant Gaia BH3, and Gaia DR4’s nearby Gaia BH21 through ultra-precise astrometric star wobbles. Gaia DR4 (2 December 2026, 66 months of data on about 2.8 billion objects) revealed 23 new dormant black holes, bringing Gaia’s total to 26.',
     relatedTermIds: ['schwarzschild-radius', 'stellar-parallax', 'supermassive-black-hole'],
     resources: [
       {

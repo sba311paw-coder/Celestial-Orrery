@@ -252,17 +252,17 @@ export const CELESTIAL_VOYAGE_STOPS: CelestialVoyageStop[] = [
     order: 9,
     chapter: 'milky-way',
     chapterLabel: 'Milky Way',
-    title: 'Gaia BH21 — Nearest Known Black Hole',
+    title: 'Gaia BH21 — Closest Confirmed Black Hole',
     subtitle: 'Dormant Stellar-Mass Black Hole · ESA Gaia DR4',
-    distanceFromEarthLabel: '1,250 light-years',
+    distanceFromEarthLabel: '650 light-years',
     brief:
-      'Revealed in ESA’s Gaia DR4 astrometric catalog, Gaia BH21 is a dark 8.9-solar-mass stellar black hole detected solely by the subtle orbital wobble of its quiet solar-type companion star.',
+      'Revealed in ESA’s Gaia DR4 astrometric catalog, Gaia BH21 is a dark ~10-solar-mass stellar black hole with a ~0.37 solar-mass white dwarf companion—the first confirmed black hole + white dwarf pair.',
     factHighlight:
       'Because it is not accreting gas, Gaia BH21 emits no X-rays—proving millions of silent black holes populate the Milky Way disk.',
     metrics: [
-      { label: 'Distance', value: '1,250 ly' },
-      { label: 'Mass', value: '8.9 M☉' },
-      { label: 'Event Horizon', value: '26.3 km' },
+      { label: 'Distance', value: '650 ly' },
+      { label: 'Mass', value: '~10 M☉' },
+      { label: 'Event Horizon', value: '29.5 km' },
     ],
     dwellSeconds: 9,
     target: { kind: 'mw-black-hole', scaleMode: 'milky-way', blackHoleId: 'bh-gaia-bh21' },

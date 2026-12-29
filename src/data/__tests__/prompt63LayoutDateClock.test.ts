@@ -9,6 +9,9 @@ import { formatSimEpoch, parseEpochDateToSimDays, resumedSimDays } from '../simD
 import { formatSurfaceSkyDateLabel } from '../../surface/surfaceAstronomy';
 import { parseOrbitPathParams } from '../orbitPathShare';
 import { REAL_TIME_DAYS_PER_SEC } from '../orbitSpeedPresets';
+import { followSlowdownOnTick, OPENING_DAYS_PER_SEC, readClock, restoreFollowSpeed } from '../clockState';
+import { slowPlanetForFocus, stepPlanetFocusSpeed } from '../planetFocusSpeed';
+import { STAR_SYSTEMS } from '../systems';
 
 const read = (file: string) => fs.readFileSync(path.join(__dirname, '../../..', file), 'utf8');
 
@@ -123,12 +126,40 @@ describe('shown date is the device local date', () => {
   });
 });
 
-describe('the clock opens at Real time', () => {
+describe('the clock opens at 1 day per second', () => {
   const app = () => read('src/App.tsx');
 
-  it('starts at 1x and the Solar System default is 1x', () => {
-    expect(app()).toContain('useState<number>(REAL_TIME_DAYS_PER_SEC)');
-    expect(app()).toMatch(/case 'solar':\s*return REAL_TIME_DAYS_PER_SEC;/);
+  it('fails if the opening speed changes from 1 d/s', () => {
+    expect(OPENING_DAYS_PER_SEC).toBe(1);
+    expect(readClock({ isPlaying: true, speed: OPENING_DAYS_PER_SEC })).toMatchObject({
+      shortLabel: '1 d/s', presetId: 'daily', isRealtime: false,
+    });
+  });
+
+  it('is the one opening speed, the same on phone, iPad and desktop', () => {
+    expect(app()).toContain('useState<number>(OPENING_DAYS_PER_SEC)');
+    expect(app()).toContain('({ speed: OPENING_DAYS_PER_SEC, isTransitioning: false })');
+    expect(app()).toMatch(/case 'solar':\s*return OPENING_DAYS_PER_SEC;/);
+    expect(app()).not.toContain('REAL_TIME_DAYS_PER_SEC');
+  });
+
+  it('slows to 0.25 d/s when a phone lands on a planet and returns to 1 d/s on leaving', () => {
+    const solar = STAR_SYSTEMS[0];
+    const planetId = slowPlanetForFocus(solar, 'jupiter', true);
+    expect(planetId).toBe('jupiter');
+    const input = { systemId: solar.id, speed: OPENING_DAYS_PER_SEC, isPlaying: true };
+    const landed = stepPlanetFocusSpeed(null, { ...input, planetId });
+    expect(landed.speed).toBe(0.25);
+    const left = stepPlanetFocusSpeed(landed.hold, { ...input, speed: 0.25, planetId: null });
+    expect(left.speed).toBe(OPENING_DAYS_PER_SEC);
+  });
+
+  it('comes back with Restore speed after time slowed for a spacecraft', () => {
+    const slowed = followSlowdownOnTick({
+      craftId: 'hubble', speed: OPENING_DAYS_PER_SEC, isPlaying: true, override: null, releasedCraftId: null,
+    });
+    expect(slowed!.slowedTimeScaleDaysPerSec).toBeLessThan(OPENING_DAYS_PER_SEC);
+    expect(restoreFollowSpeed(slowed)!.speed).toBe(OPENING_DAYS_PER_SEC);
   });
 
   it('keeps the speed and date a shared link sets', () => {

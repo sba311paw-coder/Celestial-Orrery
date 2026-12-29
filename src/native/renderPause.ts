@@ -1,6 +1,6 @@
 /**
- * The in-app Safari view (used for VR on iPad and Vision Pro) sits on top of the web view.
- * The render loop stops while it is open and starts again when it closes.
+ * The in-app Safari view (external links, and VR on iPad and Vision Pro) sits on top of the web view.
+ * The render loop stops while it is open and starts again when it closes (see viewReturn.ts).
  */
 export const RENDER_RESUME_EVENT = 'orrery:render-resume';
 

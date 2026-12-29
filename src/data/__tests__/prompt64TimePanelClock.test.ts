@@ -4,7 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DockMenuBar } from '../../components/DockMenuBar';
-import { readClock, speedChoiceStartsClock } from '../clockState';
+import { OPENING_DAYS_PER_SEC, readClock, speedChoiceStartsClock } from '../clockState';
 import { REAL_TIME_DAYS_PER_SEC } from '../orbitSpeedPresets';
 import { formatSimEpoch } from '../simDate';
 import { currentSolarSimDays } from '../solarNow';
@@ -100,14 +100,14 @@ describe('one clock state for bar, speed label, slider and preset highlight', ()
 });
 
 describe('the bottom bar is the same upright and sideways', () => {
-  const bar = (isPlaying: boolean, speed: number, isPhoneLandscape: boolean) => {
+  const barButtons = (isPlaying: boolean, speed: number, isPhoneLandscape: boolean, isPhone = true) => {
     const html = renderToStaticMarkup(
       React.createElement(DockMenuBar, {
         system: STAR_SYSTEMS[0],
         systems: STAR_SYSTEMS,
         isPlaying,
         timeScaleDaysPerSec: speed,
-        isPhone: true,
+        isPhone,
         isPhoneLandscape,
         displaySettings: {},
         webXrStatus: { support: 'unsupported', arSupport: 'unsupported' },
@@ -118,9 +118,11 @@ describe('the bottom bar is the same upright and sideways', () => {
       } as never)
     );
     const start = html.indexOf('data-testid="dock-menu-bar"');
-    const buttons = html.slice(start).match(/<button[\s\S]*?<\/button>/g)!.slice(0, 2);
+    const buttons = html.slice(start).match(/<button[\s\S]*?<\/button>/g)!;
     return buttons.map((b) => b.replace(/<[^>]+>/g, ''));
   };
+  const bar = (isPlaying: boolean, speed: number, isPhoneLandscape: boolean) =>
+    barButtons(isPlaying, speed, isPhoneLandscape).slice(0, 2);
 
   it('shows the same Pause/Play and speed buttons', () => {
     for (const [isPlaying, speed, expected] of [
@@ -131,5 +133,12 @@ describe('the bottom bar is the same upright and sideways', () => {
       expect(bar(isPlaying, speed, false)).toEqual(expected);
       expect(bar(isPlaying, speed, true)).toEqual(expected);
     }
+  });
+
+  it('opens showing 1 d/s on phone, and on iPad and desktop', () => {
+    expect(bar(true, OPENING_DAYS_PER_SEC, false)).toEqual(['Pause', '1 d/s']);
+    expect(bar(true, OPENING_DAYS_PER_SEC, true)).toEqual(['Pause', '1 d/s']);
+    // The wider iPad and desktop bar spells the label out
+    expect(barButtons(true, OPENING_DAYS_PER_SEC, false, false)).toContain('Time · 1 day/s');
   });
 });

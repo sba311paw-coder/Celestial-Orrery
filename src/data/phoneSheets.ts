@@ -83,6 +83,7 @@ const OWN = sheets('own', [
   ['voice', 'Voice commands', 'VoiceCommandControl'],
   ['photoViewer', 'NASA photo viewer', 'RealAstronomyPhotoCard'],
   ['galleryViewer', 'Galaxy photo viewer', 'GalaxyRealImagesStrip'],
+  ['romanViewer', 'Roman image viewer', 'RomanFirstImages'],
 ]);
 
 export const PHONE_SHEETS = [...DOCK, ...CARD, ...MODAL, ...OWN];

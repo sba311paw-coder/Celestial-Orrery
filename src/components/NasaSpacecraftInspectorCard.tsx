@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import {
   Crosshair,
   Maximize2,
@@ -13,6 +13,8 @@ import { NasaSpacecraftAsset } from '../data/nasa3dResources';
 import { formatSpacecraftInfoCard } from '../data/infoCardFormatter';
 import { useHudContainer } from './HudContainerContext';
 import { CompactPlaybackToggle } from './HudBottomSheet';
+
+const RomanFirstImages = lazy(() => import('./RomanFirstImages'));
 
 interface NasaSpacecraftInspectorCardProps {
   asset: NasaSpacecraftAsset;
@@ -333,6 +335,12 @@ export const NasaSpacecraftInspectorCard: React.FC<NasaSpacecraftInspectorCardPr
               ))}
             </ul>
           </div>
+        )}
+
+        {asset.id === 'roman' && (
+          <Suspense fallback={null}>
+            <RomanFirstImages />
+          </Suspense>
         )}
 
         {/* 6. Status */}
