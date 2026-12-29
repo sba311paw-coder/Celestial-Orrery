@@ -146,7 +146,7 @@ export const VOYAGER_MISSIONS: VoyagerMissionSpec[] = [
       { dateIso: '1980-11-12', label: 'Saturn & Titan Flyby', distanceAU: 9.5 },
       { dateIso: '2004-12-16', label: 'Termination Shock', distanceAU: 94.0 },
       { dateIso: '2012-08-25', label: 'Entered Interstellar Space', distanceAU: 121.6 },
-      { dateIso: '2026-11-15', label: '1 Light-Day from Earth', distanceAU: 173.14 },
+      { dateIso: '2026-11-18', label: '1 Light-Day from Earth', distanceAU: 173.14 },
     ],
     publicDomainSource: 'NASA / JPL Horizons Ephemeris (Public Domain)',
   },

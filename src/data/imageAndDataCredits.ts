@@ -168,11 +168,31 @@ export const IMAGE_AND_DATA_CREDITS: ImageAndDataCreditEntry[] = [
     id: 'catalogs-and-ephemerides',
     title: 'Orbital, Stellar, Extragalactic & Black Hole Catalogs',
     category: 'Scientific Data',
-    credit: 'NASA/JPL Horizons & SBDB, NASA Exoplanet Archive, ESA Gaia DR3, CDS SIMBAD, Cosmicflows-4, BeSSeL',
+    credit: 'NASA/JPL Horizons & SBDB, NASA Exoplanet Archive, ESA Gaia DR3, ESA Gaia DR4, CDS SIMBAD, Cosmicflows-4, BeSSeL',
     license: 'Public Scientific Archives',
     description:
       `Heliocentric orbital elements, Voyager 1 & 2 trajectories, 51 nearby stars, ${NEIGHBOR_GALAXIES_CATALOG.length} extragalactic coordinates, and ${COSMIC_WEB_NODES.length} Cosmic Web / JWST landmarks.`,
     url: 'https://exoplanetarchive.ipac.caltech.edu/',
+  },
+  {
+    id: 'esa-gaia-dr4',
+    title: 'ESA Gaia Data Release 4',
+    category: 'Scientific Data',
+    credit: 'ESA, Gaia DPAC',
+    license: 'CC BY-NC 3.0 IGO',
+    description:
+      'Black hole astrometry from Gaia DR4 (2 December 2026), including Gaia BH21.',
+    url: 'https://www.cosmos.esa.int/web/gaia/data-release-4',
+  },
+  {
+    id: 'roman-first-images',
+    title: 'Nancy Grace Roman Space Telescope First Images (7 December 2026)',
+    category: 'Real Photo / Mosaic',
+    credit: 'NASA, STScI, Caltech/IPAC',
+    license: 'Not copyrighted (NASA/STScI), credit required',
+    description:
+      'Loaded from NASA’s image server only when you ask to see them. Use here does not imply NASA endorsement.',
+    url: 'https://science.nasa.gov/mission/roman-space-telescope/first-images/',
   },
   {
     id: 'gr-and-procedural-simulations',

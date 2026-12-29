@@ -224,7 +224,8 @@ import { showKeyHints, withKey } from '../native/keyHints';
 import { nextViewportSize } from '../data/viewportWatch';
 import { addCoveredMs, shouldDrawFrame } from '../three/menuFrameRate';
 import { resumedSimDays } from '../data/simDate';
-import { isRenderPaused, RENDER_PAUSE_EVENT, RENDER_RESUME_EVENT } from '../native/renderPause';
+import { isRenderPaused, RENDER_RESUME_EVENT } from '../native/renderPause';
+import { showsStoppedCard, watchViewReturn, type ViewState } from '../native/viewReturn';
 import { currentSolarSimDays } from '../data/solarNow';
 import { ViewStoppedCard } from './ViewRecovery';
 import {
@@ -1389,16 +1390,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
   }
   const [contextLost, setContextLost] = useState(false);
-  const [renderStopped, setRenderStopped] = useState(isRenderPaused);
-  useEffect(() => {
-    const sync = () => setRenderStopped(isRenderPaused());
-    window.addEventListener(RENDER_PAUSE_EVENT, sync);
-    window.addEventListener(RENDER_RESUME_EVENT, sync);
-    return () => {
-      window.removeEventListener(RENDER_PAUSE_EVENT, sync);
-      window.removeEventListener(RENDER_RESUME_EVENT, sync);
-    };
-  }, []);
+  const [viewState, setViewState] = useState<ViewState>('ok');
+  const onReloadViewRef = useRef(onReloadView);
+  onReloadViewRef.current = onReloadView;
   const [activeResonances, setActiveResonances] = useState<ActiveResonanceSnapshot[]>([]);
   const [activeProximities, setActiveProximities] = useState<ActiveProximitySnapshot[]>([]);
   const [ghostBufferAlerts, setGhostBufferAlerts] = useState<GhostPathProximityAlert[]>([]);
@@ -5880,6 +5874,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     let recentGpuBodies: string[] = [];
     // iPad / Vision Pro app: the render loop stops while the in-app Safari view is open.
     let loopPausedForBrowser = false;
+    let loopPasses = 0;
 
     function tick() {
       if (disposed) return;
@@ -5887,6 +5882,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
         loopPausedForBrowser = true;
         return;
       }
+      loopPasses += 1;
 
       const isXrPresenting = renderer.xr.isPresenting;
       // Behind the phone Menu nothing is drawn; the time spent there is added up for the clock
@@ -16334,6 +16330,14 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
       frameId = requestAnimationFrame(tick);
     };
     window.addEventListener(RENDER_RESUME_EVENT, resumeRenderLoop);
+    const stopWatchingReturn = watchViewReturn({
+      win: window,
+      doc: document,
+      frameCount: () => loopPasses,
+      isContextLost: () => renderer.getContext().isContextLost(),
+      restartView: () => onReloadViewRef.current?.(),
+      onState: setViewState,
+    });
 
     if (isSoftwareGl) {
       renderer.render(scene, camera);
@@ -16346,6 +16350,7 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     return () => {
       disposed = true;
       window.removeEventListener(RENDER_RESUME_EVENT, resumeRenderLoop);
+      stopWatchingReturn();
       cancelLagrangeTooltipHide();
       if (lagrangeCsvResetTimerRef.current !== null) {
         window.clearTimeout(lagrangeCsvResetTimerRef.current);
@@ -20029,7 +20034,9 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
 
       {/* Lost GPU context or a paused render loop */}
       {contextLost && <div className="pointer-events-none absolute inset-0 bg-[#05070d]" />}
-      {(contextLost || renderStopped) && <ViewStoppedCard onReload={() => onReloadView?.()} />}
+      {showsStoppedCard(viewState, contextLost) && (
+        <ViewStoppedCard onReload={() => onReloadView?.()} />
+      )}
       {/* Optional ?fitdebug=1 opening-fit diagnostic overlay */}
       {fitDebugText !== null && (
         <pre

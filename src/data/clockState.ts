@@ -9,6 +9,9 @@ import { findMatchingOrbitSpeedPreset, ORBIT_SPEED_PRESETS, OrbitSpeedPreset } f
 import { formatShortSpeedReadout, formatSpeedForReadout } from './timeMenu';
 import { speedToSlider } from './timeScaleEasing';
 
+/** The speed the app and website open with, on every screen size, in days per second. */
+export const OPENING_DAYS_PER_SEC = 1;
+
 export interface ClockInput {
   isPlaying: boolean;
   /** Chosen speed in days per second; negative runs backwards. */

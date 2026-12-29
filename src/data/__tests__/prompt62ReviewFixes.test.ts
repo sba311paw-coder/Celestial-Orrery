@@ -126,7 +126,7 @@ describe('Reload view', () => {
     expect(html).toContain('pointer-events-none');
   });
 
-  it('announces a pause so the card can appear', () => {
+  it('announces a pause so the view watcher hears it', () => {
     const seen: string[] = [];
     const win = { dispatchEvent: (e: Event) => (seen.push(e.type), true) };
     setRenderPaused(true, win);
@@ -155,10 +155,12 @@ describe('Reload view', () => {
     expect(d.remount).not.toHaveBeenCalled();
   });
 
-  it('is wired to the lost-context and paused states', () => {
+  it('is wired to the lost-context and stalled states', () => {
     const vp = read('src/components/OrreryViewport.tsx');
-    expect(vp).toContain('{(contextLost || renderStopped) && <ViewStoppedCard');
-    expect(vp).toContain('window.addEventListener(RENDER_PAUSE_EVENT');
+    expect(vp).toContain('{showsStoppedCard(viewState, contextLost) && (');
+    expect(vp).toContain('watchViewReturn({');
+    expect(vp).toContain('restartView: () => onReloadViewRef.current?.()');
+    expect(vp).toContain('loopPasses += 1;');
     // A lost canvas can turn white, so it is covered with the app's dark colour.
     expect(vp).toContain('{contextLost && <div className="pointer-events-none absolute inset-0 bg-[#05070d]" />}');
     expect(read('src/App.tsx')).toContain('key={viewportKey}');

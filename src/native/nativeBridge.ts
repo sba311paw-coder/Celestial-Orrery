@@ -2,6 +2,7 @@
  * All native-app behaviour lives here. src/main.tsx imports this file only when
  * Capacitor.isNativePlatform() is true, so none of it runs on the website.
  */
+import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { Network } from '@capacitor/network';
@@ -11,7 +12,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { PUBLIC_SITE_URL, type OrreryViewDetail } from './viewEvent';
 import { markRunning, saveLastView } from './crashRecovery';
 import { crumb } from './crashBreadcrumbs';
-import { setRenderPaused } from './renderPause';
+import { isRenderPaused, setRenderPaused } from './renderPause';
 import { startupMark } from '../utils/startupTimeline';
 
 export { PUBLIC_SITE_URL };
@@ -25,6 +26,7 @@ export interface NativeBridgeDeps {
   statusBar: Pick<typeof StatusBar, 'setStyle'>;
   network: Pick<typeof Network, 'getStatus'>;
   browser: Pick<typeof Browser, 'open'> & Partial<Pick<typeof Browser, 'addListener'>>;
+  app?: Pick<typeof App, 'addListener'>;
 }
 
 function defaultDeps(): NativeBridgeDeps {
@@ -37,6 +39,7 @@ function defaultDeps(): NativeBridgeDeps {
     statusBar: StatusBar,
     network: Network,
     browser: Browser,
+    app: App,
   };
 }
 
@@ -115,11 +118,30 @@ export function initNativeBridge(deps: NativeBridgeDeps = defaultDeps()): void {
   });
 
   // The in-app Safari view covers the web view, so the render loop stops until it closes.
-  deps.browser.addListener?.('browserFinished', () => setRenderPaused(false, win))?.catch?.(ignore);
-  const openInApp = (url: string): void => {
-    setRenderPaused(true, win);
-    deps.browser.open({ url }).catch(() => setRenderPaused(false, win));
+  // Every external link goes through openInApp, and every sign of being back through returned.
+  const returned = (): void => {
+    if (!isRenderPaused()) return;
+    crumb('external-page-returned');
+    setRenderPaused(false, win);
   };
+  const openInApp = (url: string): void => {
+    crumb('external-page-opened');
+    setRenderPaused(true, win);
+    deps.browser.open({ url }).catch(returned);
+  };
+  // browserFinished alone is not enough: Done on iPhone has left the view paused.
+  deps.browser.addListener?.('browserFinished', returned)?.catch?.(ignore);
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState !== 'hidden') returned();
+  });
+  // The app can become active with the page still on top; the web view then stays hidden.
+  deps.app
+    ?.addListener('appStateChange', ({ isActive }) => {
+      if (isActive && doc.visibilityState !== 'hidden') returned();
+    })
+    ?.catch?.(ignore);
+  // The page covers the whole app, so a touch that reaches the app means it has closed.
+  doc.addEventListener('pointerdown', returned, true);
 
   // A page that is still marked running at the next launch was cut off by iOS (see main.tsx).
   const syncRunning = (): void => markRunning(win.localStorage, doc.visibilityState !== 'hidden');
