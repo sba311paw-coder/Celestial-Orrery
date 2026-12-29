@@ -14,6 +14,17 @@ It is one app for iPhone, iPad and Apple Vision Pro. The Xcode project targets i
 | Name on the home screen | Orrery |
 | Name in the App Store | Celestial Orrery |
 
+## Decisions from prompts 62–71 (December 2026)
+
+- **Opening state:** today's local date, at 1 day/s.
+- **Layout:** one width rule. Foldables count as phones; iPad layout starts above 743 px.
+- **In the app:** no keyboard hints. After an outside page closes, the 3D view resumes.
+- **Stability:** a crash-loop guard and a Reload view button. The Menu scroll and safe areas are fixed.
+- **Minimum iOS:** 16.4. `scripts/pin-ios-version.mjs` restores it after Capacitor updates.
+- **Support:** the `/support` page, opened from the Help & Support row.
+- **Content:** updated moon counts, Titan facts, BH4, BH21, STORM 58, Voyager 1 light-day wording, Gaia wording on M31, M33 and the LMC, Gaia DR4 credits, the Euclid line on Abell 3128, and the Roman first images gallery with "Seen by Roman" buttons.
+- **Real size:** Cassini and Parker fixes, then placement and lines for all spacecraft.
+
 ## All iOS docs
 
 In this folder:

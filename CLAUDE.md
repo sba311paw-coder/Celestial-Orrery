@@ -2,6 +2,14 @@
 
 - Run tests with `npm test`.
 
+## Build
+- Use npm and `package-lock.json`. Never re-add `bun.lock`: it breaks Cloudflare builds.
+
+## Product decisions
+- Foldables get the phone layout. The iOS app shows no keyboard hints.
+- A moon card never shows its planet's review notes.
+- More from prompts 62-71: `docs/ios/README.md`.
+
 ## Working rules
 - Before coding, name the test or check that proves the task is done. Finish only when it passes.
 - Never skip, slow down or retry a flaky test. Fix the cause, or delete the test with a one-line note.
