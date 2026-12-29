@@ -92,8 +92,8 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     // Speed slider with VoiceOver label & valuetext using formatSpeedForReadout
     expect(timeSrc).toContain('aria-label="Simulation speed"');
     expect(timeSrc).toContain('aria-valuetext={speedAriaValueText}');
-    expect(menuBarSrc).toContain('formatSpeedForReadout(liveSpeed, liveSpeedPlaying)');
-    expect(menuBarSrc).toContain('formatSpeedAriaValueText(timeScaleDaysPerSec, isPlaying)');
+    expect(menuBarSrc).toContain('const speedReadoutLabel = clock.label;');
+    expect(menuBarSrc).toContain('formatSpeedAriaValueText(clock.shownSpeed, isPlaying)');
 
     // Quick speed presets as 44 px menuitemradio pills (close menu on select)
     expect(timeSrc).toContain('role="menuitemradio"');
@@ -115,7 +115,7 @@ describe('Prompt 26d — Time pull-down menu & playback-and-speed migration', ()
     expect(timeSrc).toContain('type="date"');
     expect(timeSrc).toContain('onJumpToDate');
     expect(timeSrc).toContain('Reset to today');
-    expect(timeSrc).toContain('onResetEpoch');
+    expect(timeSrc).toContain('handleResetToToday');
     expect(timeSrc).toContain('>0<');
     expect(timeSrc).toContain('data-testid="time-menu-positions-source"');
     expect(timeSrc).toContain('Positions: NASA JPL Horizons');

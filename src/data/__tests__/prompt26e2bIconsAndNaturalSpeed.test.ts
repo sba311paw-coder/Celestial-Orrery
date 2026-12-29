@@ -84,7 +84,7 @@ describe('Prompt 26e2b — Keep top-row icons visible, easy real time, and smoot
 
   it('(c) dock Time button displays the live speed from formatSpeedForReadout on desktop and short form on phones with full aria-label', () => {
     const menuBarSrc = readProjectFile('src/components/DockMenuBar.tsx');
-    expect(menuBarSrc).toContain('const speedReadoutLabel = formatSpeedForReadout(liveSpeed, liveSpeedPlaying);');
+    expect(menuBarSrc).toContain('const speedReadoutLabel = clock.label;');
     expect(menuBarSrc).toContain('aria-label={`Time, ${speedReadoutLabel}`}');
     expect(menuBarSrc).toContain('{isCompactPhoneBar ? shortSpeedReadout : `Time · ${speedReadoutLabel}`}');
     expect(formatSpeedForReadout(REAL_TIME_DAYS_PER_SEC, true)).toBe('Real time');

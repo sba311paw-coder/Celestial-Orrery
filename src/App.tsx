@@ -128,6 +128,9 @@ import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 import { isAppPhone } from './native/appPhone';
 import { crumb } from './native/crashBreadcrumbs';
 import { currentSolarSimDays } from './data/solarNow';
+import { speedChoiceStartsClock } from './data/clockState';
+import { REAL_TIME_DAYS_PER_SEC } from './data/orbitSpeedPresets';
+import { formatSimEpoch, parseEpochDateToSimDays, resumedSimDays } from './data/simDate';
 import { markRunning, viewKeyFromShareUrl, wasSentToDefaultView } from './native/crashRecovery';
 import { reloadView } from './native/viewRestart';
 import { RecoveredNotice } from './components/ViewRecovery';
@@ -527,38 +530,6 @@ import {
 // J2000 reference epoch: Jan 1, 2000 12:00 UTC
 const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 
-function formatSimEpoch(simDays: number): string {
-  const date = new Date(J2000_MS + simDays * 86400000);
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  if (y < 1 || y > 9999) {
-    return '';
-  }
-  return `${String(y).padStart(4, '0')}-${m}-${d}`;
-}
-
-function parseEpochDateToSimDays(dateStr: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
-    return null;
-  }
-  const utcDate = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  utcDate.setUTCFullYear(year);
-  if (
-    utcDate.getUTCFullYear() !== year ||
-    utcDate.getUTCMonth() !== month - 1 ||
-    utcDate.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return (utcDate.getTime() - J2000_MS) / 86400000;
-}
-
 function getDefaultTimeScaleForSystem(systemId: string, system?: StarSystemData): number {
   switch (systemId) {
     case 'trappist1':
@@ -570,7 +541,7 @@ function getDefaultTimeScaleForSystem(systemId: string, system?: StarSystemData)
     case 'cancri55':
       return 1.5;
     case 'solar':
-      return 5.0;
+      return REAL_TIME_DAYS_PER_SEC;
     default: {
       if (system && system.planets.length > 0) {
         const minPeriod = Math.min(...system.planets.map((p) => p.orbitalPeriodDays));
@@ -601,11 +572,11 @@ export default function App() {
   } | null>(null);
   const openedEclipseSeenActiveRef = useRef<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
-  const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(5.0);
+  const [timeScaleDaysPerSec, setTimeScaleDaysPerSec] = useState<number>(REAL_TIME_DAYS_PER_SEC);
   const [effectiveTimeScaleState, setEffectiveTimeScaleState] = useState<{
     speed: number;
     isTransitioning: boolean;
-  }>({ speed: 5.0, isTransitioning: false });
+  }>({ speed: REAL_TIME_DAYS_PER_SEC, isTransitioning: false });
   const handleEffectiveTimeScaleChange = useCallback(
     (speed: number, isTransitioning: boolean) => {
       setEffectiveTimeScaleState((prev) =>
@@ -810,6 +781,7 @@ export default function App() {
 
   const handleManualTimeScaleChange = useCallback(
     (nextSpeed: number) => {
+      if (speedChoiceStartsClock(nextSpeed, timeScaleDaysPerSecRef.current)) setIsPlaying(true);
       if (selectedNasaSpacecraftId && isPlaying) {
         const followEval = evaluateSpacecraftFollowState({
           craftId: selectedNasaSpacecraftId,
@@ -2059,6 +2031,25 @@ export default function App() {
   transitAlertSettingsRef.current = transitAlertSettings;
   const timeScaleDaysPerSecRef = useRef<number>(timeScaleDaysPerSec);
   timeScaleDaysPerSecRef.current = timeScaleDaysPerSec;
+  useEffect(() => {
+    let hiddenAt: number | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+      } else if (hiddenAt !== null) {
+        simDaysRef.current = resumedSimDays(
+          simDaysRef.current,
+          Date.now() - hiddenAt,
+          timeScaleDaysPerSecRef.current,
+          isPlayingRef.current
+        );
+        setDisplayDays(simDaysRef.current);
+        hiddenAt = null;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   const focusedBodyIdRef = useRef<string | null>(focusedBodyId);
   focusedBodyIdRef.current = focusedBodyId;
   const showLagrangePathRef = useRef<boolean>(displaySettings.showLagrangePath);
@@ -4172,14 +4163,14 @@ export default function App() {
   }, [handleResetOverview]);
 
   const handleResetEpoch = useCallback(() => {
-    const resetDays = activeSystemId === 'solar' ? currentSolarSimDays() : 0;
+    const resetDays = currentSolarSimDays();
     simDaysRef.current = resetDays;
     setDisplayDays(resetDays);
     setEventAnchorDays(resetDays);
     setIsEditingDate(false);
     setResetTrailsSignal((n) => n + 1);
     syncEclipsesForEpoch(activeSystem, resetDays);
-  }, [activeSystem, activeSystemId, syncEclipsesForEpoch]);
+  }, [activeSystem, syncEclipsesForEpoch]);
 
   const handleJumpToDate = useCallback(
     (dateStr: string) => {
@@ -4769,9 +4760,7 @@ export default function App() {
         focusedMoonId,
         liveTelemetry,
       });
-      const epochLabel = payload.simulation.epochUtc
-        ? payload.simulation.epochUtc.slice(0, 10)
-        : formattedEpoch || 'snapshot';
+      const epochLabel = formattedEpoch || 'snapshot';
       const pdfFilename = exportMod.buildOrbitalPdfFilename(
         activeSystem.id,
         epochLabel,
@@ -7565,7 +7554,7 @@ export default function App() {
                     htmlFor="epoch-date-picker"
                     className="flex items-center justify-between gap-2 text-xs text-slate-300"
                   >
-                    <span className="text-slate-400 font-medium">Epoch (UTC)</span>
+                    <span className="text-slate-400 font-medium">Epoch</span>
                     <input
                       id="epoch-date-picker"
                       type="date"

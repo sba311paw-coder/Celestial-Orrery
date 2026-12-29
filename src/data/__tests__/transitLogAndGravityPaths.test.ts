@@ -98,7 +98,7 @@ describe('Transit Event Log solver & CSV export', () => {
     const entries = buildPredictedTransitLog(trappist, 0, 5);
     const csv = buildTransitEventLogCsv(entries, (d) => `2026-01-${String(Math.floor(d) + 1).padStart(2, '0')}`);
     const lines = csv.split('\n');
-    expect(lines[0]).toContain('Source,System,Event Type,Bodies,Epoch Date (UTC)');
+    expect(lines[0]).toContain('Source,System,Event Type,Bodies,Epoch Date (local)');
     expect(lines.length).toBe(entries.length + 1);
   });
 });

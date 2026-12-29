@@ -124,12 +124,12 @@ describe('Prompt 26e3: One-row top bar on iPad and desktop', () => {
   it('(b) Screenshot, Share QR, Sound, Voice, and Install are inside the top Quick actions section of Tools menu and not separate buttons on iPad/desktop', () => {
     const appSrc = readProjectFile('src/App.tsx');
 
-    // Quick actions section sits at the very top of the Tools menu before Epoch (UTC)
+    // Quick actions section sits at the very top of the Tools menu before Epoch
     const toolsMenuStart = appSrc.indexOf(
       "aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}"
     );
     const quickActionsIdx = appSrc.indexOf('Quick actions', toolsMenuStart);
-    const epochIdx = appSrc.indexOf('Epoch (UTC)', toolsMenuStart);
+    const epochIdx = appSrc.indexOf('>Epoch</span>', toolsMenuStart);
     expect(toolsMenuStart).toBeGreaterThan(-1);
     expect(quickActionsIdx).toBeGreaterThan(toolsMenuStart);
     expect(epochIdx).toBeGreaterThan(quickActionsIdx);

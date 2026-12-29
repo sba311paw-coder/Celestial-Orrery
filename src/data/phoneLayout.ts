@@ -120,18 +120,33 @@ export function computeSheetHeightPx({
 }
 
 export const PHONE_SHORT_SIDE_MAX_PX = 499;
+export const PHONE_MAX_WIDTH_PX = 639;
+/** Unfolded foldable phones are under this on their short side; the smallest iPad is 744. */
+export const FOLDABLE_SHORT_SIDE_MAX_PX = 743;
 
 /**
- * Single phone viewport rule shared by layout code, hooks, and tests:
- * returns true whenever the shorter viewport side is under 500 px
- * (covers portrait phones like 390 x 844 and landscape phones like 844 x 390,
- * while returning false for iPad 820 x 1180 / 1180 x 820 and desktop 1440 x 900).
+ * A touch device whose screen is too small to be an iPad, such as an unfolded foldable phone.
+ * The screen, not the window, so rotation and iPad split view do not change the answer.
+ * src/index.css has the same rule as media queries.
+ */
+export function isFoldablePhoneScreen(): boolean {
+  if (typeof window === 'undefined' || !window.screen || !window.matchMedia) return false;
+  if (!window.matchMedia('(pointer: coarse)').matches) return false;
+  return Math.min(window.screen.width, window.screen.height) <= FOLDABLE_SHORT_SIDE_MAX_PX;
+}
+
+/**
+ * Single phone rule shared by layout code, hooks, and tests: at most 639 px wide,
+ * or under 500 px tall (sideways phones), or an unfolded foldable phone.
+ * False for iPad 744 x 1133 / 1180 x 820 and desktop 1440 x 900.
  */
 export function isPhoneViewport(widthPx: number, heightPx: number): boolean {
   if (!Number.isFinite(widthPx) || !Number.isFinite(heightPx) || widthPx <= 0 || heightPx <= 0) {
     return false;
   }
-  return Math.min(widthPx, heightPx) <= PHONE_SHORT_SIDE_MAX_PX;
+  return (
+    widthPx <= PHONE_MAX_WIDTH_PX || heightPx <= PHONE_SHORT_SIDE_MAX_PX || isFoldablePhoneScreen()
+  );
 }
 
 export function isPhoneLandscapeViewport(widthPx: number, heightPx: number): boolean {
@@ -140,7 +155,7 @@ export function isPhoneLandscapeViewport(widthPx: number, heightPx: number): boo
 
 /**
  * Single landscape-phone rule shared across layout code, hooks, and tests:
- * true when the viewport is a phone (short side < 500 px) and wider than tall.
+ * true when the viewport is a phone (see isPhoneViewport) and wider than tall.
  */
 export function isLandscapePhone(widthPx: number, heightPx: number): boolean {
   return isPhoneViewport(widthPx, heightPx) && widthPx > heightPx;

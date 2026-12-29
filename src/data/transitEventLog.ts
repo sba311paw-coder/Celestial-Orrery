@@ -314,7 +314,7 @@ export function buildTransitEventLogCsv(
     'System',
     'Event Type',
     'Bodies',
-    'Epoch Date (UTC)',
+    'Epoch Date (local)',
     'Sim Days (J2000)',
     'Impact Parameter (b)',
     'Depth / Phase',

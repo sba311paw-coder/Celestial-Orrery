@@ -89,7 +89,6 @@ import {
 } from '../data/colorTooltips';
 import {
   buildSystemOrbitSpeedPresets,
-  findMatchingOrbitSpeedPreset,
   ORBIT_SPEED_PRESETS,
   OrbitSpeedPreset,
 } from '../data/orbitSpeedPresets';
@@ -103,7 +102,7 @@ import {
   formatSpacecraftSlowChipText,
   type SpacecraftSpeedOverride,
 } from '../three/spacecraftPicking';
-import { formatSpeedForReadout } from '../data/timeMenu';
+import { readClock } from '../data/clockState';
 import { isNativeApp } from '../native/viewEvent';
 
 interface BottomControlDockProps {
@@ -708,10 +707,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     [systemSyncedSpeedPresets]
   );
 
-  const activeSpeedPreset = useMemo(
-    () => findMatchingOrbitSpeedPreset(absSpeed, allSpeedPresets),
-    [absSpeed, allSpeedPresets]
-  );
+  const clock = readClock({
+    isPlaying,
+    speed: timeScaleDaysPerSec,
+    eclipseSpeed: isPhone ? eclipseDilatedSpeed : null,
+    presets: allSpeedPresets,
+  });
 
   const starGlowTooltipSpec = useMemo(
     () => buildStarGlowTooltipSpec(system.star.name, system.starTempK, activeStarGlow),
@@ -755,21 +756,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
     Math.abs(directionalSunlightIntensity - DEFAULT_DIRECTIONAL_SUNLIGHT_INTENSITY) > 0.01 ||
     !ambientLightEnabled;
 
-  const phoneCapsuleSpeedLabel = useMemo(
-    () =>
-      formatSpeedForReadout(
-        isPhone && isPlaying && eclipseDilatedSpeed !== null
-          ? eclipseDilatedSpeed
-          : isTimeScaleTransitioning
-            ? (effectiveTimeScale ?? timeScaleDaysPerSec)
-            : timeScaleDaysPerSec,
-        isPlaying
-      )
-        .replace(/^Paused\b/, '')
-        .replace(/^·\s*/, '')
-        .trim() || formatSpeedForReadout(timeScaleDaysPerSec, true),
-    [eclipseDilatedSpeed, effectiveTimeScale, isPhone, isPlaying, isTimeScaleTransitioning, timeScaleDaysPerSec]
-  );
+  const phoneCapsuleSpeedLabel = clock.label;
 
   useEffect(() => {
     onAnyDockMenuOpenChange?.(
@@ -1772,7 +1759,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {systemSyncedSpeedPresets.map((preset) => {
-                  const isSelected = activeSpeedPreset?.id === preset.id;
+                  const isSelected = clock.presetId === preset.id;
                   return (
                     <button
                       key={preset.id}
@@ -1820,7 +1807,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <div className="text-[11px] font-medium text-slate-400">{group.title}</div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {items.map((preset) => {
-                    const isSelected = activeSpeedPreset?.id === preset.id;
+                    const isSelected = clock.presetId === preset.id;
                     return (
                       <button
                         key={preset.id}
@@ -2388,7 +2375,6 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
           effectiveTimeScale={effectiveTimeScale}
           isTimeScaleTransitioning={isTimeScaleTransitioning}
           onChangeTimeScale={onChangeTimeScale}
-          activeSpeedPreset={activeSpeedPreset}
           onResetEpoch={onResetEpoch}
           formattedEpoch={formattedEpoch}
           onJumpToDate={onJumpToDate}

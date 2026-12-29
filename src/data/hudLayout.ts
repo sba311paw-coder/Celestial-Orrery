@@ -1,9 +1,15 @@
+import {
+  isFoldablePhoneScreen,
+  PHONE_MAX_WIDTH_PX,
+  PHONE_SHORT_SIDE_MAX_PX,
+} from './phoneLayout';
+
 export type HudLayoutMode = 'phone-sheet' | 'tablet-single' | 'desktop';
 
 export type HudSheetSnap = 'collapsed' | 'peek' | 'half' | 'full';
 
-export const HUD_PHONE_MAX_WIDTH = 639;
-export const HUD_SHORT_MAX_HEIGHT = 499;
+export const HUD_PHONE_MAX_WIDTH = PHONE_MAX_WIDTH_PX;
+export const HUD_SHORT_MAX_HEIGHT = PHONE_SHORT_SIDE_MAX_PX;
 export const HUD_TABLET_MAX_WIDTH = 1023;
 export const HUD_DESKTOP_MIN_WIDTH = 1024;
 
@@ -26,13 +32,13 @@ export function isShortViewport(heightPx?: number): boolean {
 
 /**
  * Pure responsive layout classification for HUD info panels:
- * - < 640 px wide OR < 500 px tall (sideways phones): phone bottom sheet (one expanded panel + title chips above)
+ * - < 640 px wide OR < 500 px tall (sideways phones) OR an unfolded foldable phone: phone bottom sheet (one expanded panel + title chips above)
  * - 640–1023 px (and >= 500 px tall): tablet left/right cards, single expanded panel at a time
  * - >= 1024 px (and >= 500 px tall): desktop left + right panel columns simultaneously
  */
 export function getHudLayout(widthPx: number, heightPx?: number): HudLayoutRule {
   const safeWidth = Number.isFinite(widthPx) ? Math.max(0, widthPx) : HUD_DESKTOP_MIN_WIDTH;
-  if (safeWidth < 640 || isShortViewport(heightPx)) {
+  if (safeWidth <= HUD_PHONE_MAX_WIDTH || isShortViewport(heightPx) || isFoldablePhoneScreen()) {
     return {
       widthPx: safeWidth,
       heightPx,

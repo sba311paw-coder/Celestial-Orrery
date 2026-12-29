@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useId, useRef, useState, useSyncExternalS
 import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
 import { HUD_PHONE_MAX_WIDTH, isShortViewport } from '../../data/hudLayout';
+import { isFoldablePhoneScreen } from '../../data/phoneLayout';
 import { PHONE_SHEETS, type ModalSheetId } from '../../data/phoneSheets';
 import {
   foldPhoneSheetsForSkyTap,
@@ -26,7 +27,7 @@ let savedHtmlOverflow = '';
 const activeModalStack: symbol[] = [];
 
 export function isCompactModalViewport(widthPx: number, heightPx?: number): boolean {
-  return widthPx <= HUD_PHONE_MAX_WIDTH || isShortViewport(heightPx);
+  return widthPx <= HUD_PHONE_MAX_WIDTH || isShortViewport(heightPx) || isFoldablePhoneScreen();
 }
 
 function readCompactModalViewport(): boolean {

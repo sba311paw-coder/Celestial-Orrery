@@ -48,12 +48,12 @@ export function formatSurfaceSkyDateLabel(
     return apolloDateLabel;
   }
   const dt = new Date(J2000_EPOCH_UTC_MS + simDays * 86_400_000);
-  const day = dt.getUTCDate();
-  const mon = SHORT_MONTHS[dt.getUTCMonth()] ?? 'Jan';
-  const yr = dt.getUTCFullYear();
-  const hh = String(dt.getUTCHours()).padStart(2, '0');
-  const mm = String(dt.getUTCMinutes()).padStart(2, '0');
-  return `${day} ${mon} ${yr} · ${hh}:${mm} UTC`;
+  const day = dt.getDate();
+  const mon = SHORT_MONTHS[dt.getMonth()] ?? 'Jan';
+  const yr = dt.getFullYear();
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  return `${day} ${mon} ${yr} · ${hh}:${mm}`;
 }
 
 export interface Vec3Tuple {
