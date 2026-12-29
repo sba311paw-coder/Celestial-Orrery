@@ -136,7 +136,7 @@ export const CELESTIAL_VOYAGE_STOPS: CelestialVoyageStop[] = [
     metrics: [
       { label: 'Mass', value: '317.8 M⊕' },
       { label: 'Orbital Period', value: '11.86 yr' },
-      { label: 'Known Moons', value: '95+' },
+      { label: 'Known Moons', value: '101' },
     ],
     dwellSeconds: 8,
     target: { kind: 'body', systemId: 'solar', bodyId: 'jupiter' },

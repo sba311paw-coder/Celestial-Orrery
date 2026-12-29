@@ -277,7 +277,7 @@ export function scaleObjectToRealSizeMeters(
 
 /**
  * Builds a clean, plain matte dark museum display stand rising from y = 0.0
- * up to `supportTopY` so boom-underslung spacecraft (Parker, Cassini) never float.
+ * up to `supportTopY` so stand-mounted spacecraft (Parker, Cassini) never float.
  */
 function buildPlainDisplayStand(
   supportTopY: number,

@@ -179,6 +179,43 @@ describe.each(FLEET.map((a) => [a.id, a] as const))('Real size: %s', (_id, asset
 
 const FAST_DAYS_PER_SEC = 500;
 
+describe('Real size: Parker without its magnetometer boom', () => {
+  const parker = NASA_SPACECRAFT_ASSETS['parker-solar-probe'];
+  const boomParts = ['boom', 'magnetometers'];
+  let showcase: BuiltRealSizeShowcase;
+  beforeAll(async () => {
+    showcase = await openRealSize(parker);
+  }, 30000);
+  afterAll(() => showcase.dispose());
+
+  it('hides the boom and its magnetometers', () => {
+    expect(drawnCraftMeshes(showcase).filter((m) => isNamed(m, boomParts))).toEqual([]);
+  });
+
+  it('rests its body on the stand top, centred', () => {
+    const meshes = drawnCraftMeshes(showcase);
+    const stand = showcase.getStandBoundingBox()!;
+    const body = vertexBox(meshes.filter((m) => isNamed(m, ['BUS'])));
+    expect(Math.abs(body.min.y - stand.max.y)).toBeLessThanOrEqual(TOLERANCE_M);
+
+    const support = stand.getCenter(new THREE.Vector3());
+    const centre = vertexBox(meshes).getCenter(new THREE.Vector3());
+    expect(Math.abs(centre.x - support.x)).toBeLessThanOrEqual(TOLERANCE_M);
+    expect(Math.abs(centre.z - support.z)).toBeLessThanOrEqual(TOLERANCE_M);
+  });
+
+  it('keeps the boom in the normal view', async () => {
+    const normal = await loadNormalizedGlbModel(resolveNasaAssetUrls(parker.repoPath!), {
+      targetRadius: 0.5,
+    });
+    const shown: string[] = [];
+    normal!.traverseVisible((o) => {
+      if (isNamed(o, boomParts)) shown.push(o.userData.name);
+    });
+    expect(shown).toEqual(boomParts);
+  });
+});
+
 describe.each(FLEET.map((a) => [a.id, a] as const))('Restore speed: %s', (id) => {
   function follow(speedBefore: number) {
     let speed = speedBefore;

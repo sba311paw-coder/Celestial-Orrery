@@ -147,7 +147,7 @@ export const MOON_DETAILS: Record<string, MoonPhysicalDetail> = {
     meanTempK: 94,
     discoveryInfo: 'Christiaan Huygens · 1655 · 1.45 bar N₂/CH₄ Air',
     features:
-      'Enveloped in golden-orange photochemical tholin haze concealing liquid methane/ethane seas (Kraken Mare, Ligeia Mare) and water-ice bedrock.',
+      'Enveloped in golden-orange photochemical tholin haze concealing liquid methane/ethane seas (Kraken Mare, Ligeia Mare) and water-ice bedrock. Plains have two organic layers, a light “fluffy snow” top over a denser ground layer (JGR Planets, Apr 2026). The surface is young, about 300 to 340 million years (GRL 2026). JWST found an unknown 5.11 µm surface signal on Titan and Pluto (A&A, Jul 2026).',
   },
   titania: {
     id: 'titania',
@@ -235,7 +235,7 @@ export const BODY_FIELD_NOTES: Record<string, BodyFieldNote> = {
       'UV/IR band contrast: indigo cyclonic belts, cyan shear boundaries, lime-gold reflective ammonia clouds, and crimson Great Red Spot storm core.',
     atmosphereAndRings: 'H₂/He envelope + faint gossamer dust rings; 9.93 h spin induces noticeable equatorial oblateness.',
     scienceHighlights: 'At 317.8 M⊕, sculpts the Asteroid Belt Kirkwood gaps and binds Io, Europa, and Ganymede in a 4:2:1 Laplace resonance.',
-    moonCountLabel: '95 Known Moons (4 Galilean modeled)',
+    moonCountLabel: '101 Known Moons (4 Galilean modeled)',
   },
   saturn: {
     trueColorFeatures:
@@ -244,7 +244,7 @@ export const BODY_FIELD_NOTES: Record<string, BodyFieldNote> = {
       'Enhances subtle zonal wind shear and isolates the north polar hexagonal storm cell in crimson against indigo/teal/gold latitude bands.',
     atmosphereAndRings: 'H₂/He envelope (~0.687 g/cm³ mean density); water-ice ring system at 26.73° axial tilt.',
     scienceHighlights: 'Most oblate major planet (~10% equatorial bulge) with iconic seasonal ring plane illumination.',
-    moonCountLabel: '146+ Known Moons (Enceladus, Titan modeled)',
+    moonCountLabel: '285 Known Moons (Enceladus, Titan modeled)',
   },
   uranus: {
     trueColorFeatures:
@@ -253,7 +253,7 @@ export const BODY_FIELD_NOTES: Record<string, BodyFieldNote> = {
       'Amplifies faint zonal methane-haze banding from deep cobalt to cyan and lime across its sideways rolling hemispheres.',
     atmosphereAndRings: 'H₂/He + ~2.3% methane atmosphere + narrow charcoal-dark ring system.',
     scienceHighlights: 'Extreme 97.77° axial obliquity subjects each pole to 42 continuous years of sunlight followed by 42 years of darkness.',
-    moonCountLabel: '28 Known Moons (Titania modeled)',
+    moonCountLabel: '29 Known Moons (Titania modeled)',
   },
   neptune: {
     trueColorFeatures:

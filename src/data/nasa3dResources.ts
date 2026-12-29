@@ -470,7 +470,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
       measureAxis: 'y',
       measurePartNames: ['BUS'],
       usesStand: true,
-      hiddenPartNames: ['electricAntennas'],
+      hiddenPartNames: ['electricAntennas', 'boom'],
     },
     sizeApproximate: true,
     instruments: ['FIELDS', 'IS☉IS', 'SWEAP', 'WISPR'],
