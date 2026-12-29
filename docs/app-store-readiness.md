@@ -69,6 +69,8 @@ None of these is needed to submit. Applying them close to the deadline adds risk
 | App Store name | Root's step | Enter "Celestial Orrery" in App Store Connect. Availability is only known then. |
 | Debug or test text on screen | pass | Source search found none shown in normal use. The fit-debug overlay needs `?fitdebug=1`; crash breadcrumbs go to the console; the "Install app" item is hidden in the app. This was a code search, not a walk through every screen. |
 
+Since that check (prompts 62-71): minimum iOS is 16.4, and the app has a crash-loop guard, a Reload view button and a Help & Support row. Other changes are listed in [the iOS docs](ios/README.md). None of these was re-checked on a device here.
+
 ## 5. Guideline 4.2: native features
 
 Status: **pass** (features exist; Apple still judges 4.2).
@@ -160,7 +162,7 @@ Check sizes with `sips -g pixelWidth -g pixelHeight ~/Desktop/orrery-shots/*.png
 | Long label line, upright opening view | fixed | Upright lines are at most 89 px. A name with no spot that close stays hidden; all nine show at every size and date the tests cover. |
 | `UIRequiredDeviceCapabilities` = `armv7` | Root's step | Old template value. Not changed; consider `arm64` if the upload check objects. |
 | `IOS-APP.md` "Known limits" | done | Downloads, app icon and `ALLOWED_ORIGINS` marked as fixed or done. |
-| Support URL | Root's step | `public/support.html`. Support URL = https://celestial-orrery.pages.dev/support (live only after this reaches `main`; check it shows the Help page before submitting). Marketing URL unchanged. |
+| Support URL | Root's step | `public/support.html`. Support URL = https://celestial-orrery.pages.dev/support (the page is on `main` since `fa590be`; check it shows the Help page before submitting). Marketing URL unchanged. |
 | Other listing fields | Root's step | Description, keywords, category, age rating, price. |
 
 ## 9. iPhone hand checks
@@ -174,7 +176,7 @@ Check sizes with `sips -g pixelWidth -g pixelHeight ~/Desktop/orrery-shots/*.png
 
 | Command | Status |
 |---|---|
-| `npm test` | pass: 1540 passed, 3 skipped, 183 files |
+| `npm test` | pass: 1916 passed, 3 skipped, 207 files (rerun after prompts 62-71) |
 | `npm run build` | pass |
 | `npx cap sync ios` | pass |
 | `npm run ios:build` | pass |

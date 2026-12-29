@@ -1062,7 +1062,10 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
   const selectedMoonDetail = selectedMoonSpec
     ? getMoonDetail(selectedMoonSpec, activeBody.id)
     : null;
-  const activeFieldNote = getBodyFieldNote(activeBody);
+  // Field notes are written for planets and stars only; a moon's own facts are in its satellite panel.
+  const activeFieldNote = selectedMoonSpec ? null : getBodyFieldNote(activeBody);
+  // A moon's air is recorded in its discovery line, e.g. "… · 1.45 bar N₂/CH₄ Air".
+  const selectedMoonAir = selectedMoonDetail?.discoveryInfo.match(/· ([^·]+) Air$/)?.[1];
   const handleNoteChange = (nextText: string) => {
     setDraftNote(nextText);
     if (activeNoteTargetId) {
@@ -1825,6 +1828,13 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               <p className="text-[11px] text-slate-200 leading-relaxed pt-1 border-t border-sky-500/20">
                 {selectedMoonDetail.features}
               </p>
+
+              {selectedMoonAir && (
+                <p className="text-[11px] text-slate-200">
+                  <span className="text-slate-400">Atmosphere: </span>
+                  {selectedMoonAir}
+                </p>
+              )}
 
               {realAudioRecording && realAudioRecording.moonId === selectedMoonSpec.id && (
                 <div className="pt-1.5 border-t border-sky-500/20">
@@ -3219,11 +3229,13 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             </div>
           )}
 
-          {/* Discovery / Summary */}
-          <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
-            <div className="text-[11px] font-medium text-slate-400">{activeBody.discoveryInfo}</div>
-            <p className="text-xs text-slate-300 leading-relaxed">{activeBody.summary}</p>
-          </div>
+          {/* Discovery / Summary (the planet's, so never on a moon card) */}
+          {!selectedMoonSpec && (
+            <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
+              <div className="text-[11px] font-medium text-slate-400">{activeBody.discoveryInfo}</div>
+              <p className="text-xs text-slate-300 leading-relaxed">{activeBody.summary}</p>
+            </div>
+          )}
 
           {/* Field & Albedo Review Notes + Personal Saved Study Note */}
           <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
@@ -3242,20 +3254,22 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
               )}
             </div>
 
-            <div className="rounded-lg border border-slate-800/80 bg-[#060a14] p-2.5 space-y-1.5 text-[11px] leading-relaxed text-slate-300">
-              <p>
-                <span className="text-slate-100 font-medium">Surface View: </span>
-                {activeFieldNote.trueColorFeatures}
-              </p>
-              <p>
-                <span className="text-amber-300 font-medium">False Color Albedo: </span>
-                {activeFieldNote.falseAlbedoInterpretation}
-              </p>
-              <p className="text-slate-400">
-                <span className="text-slate-300 font-medium">Highlights: </span>
-                {activeFieldNote.scienceHighlights}
-              </p>
-            </div>
+            {activeFieldNote && (
+              <div className="rounded-lg border border-slate-800/80 bg-[#060a14] p-2.5 space-y-1.5 text-[11px] leading-relaxed text-slate-300">
+                <p>
+                  <span className="text-slate-100 font-medium">Surface View: </span>
+                  {activeFieldNote.trueColorFeatures}
+                </p>
+                <p>
+                  <span className="text-amber-300 font-medium">False Color Albedo: </span>
+                  {activeFieldNote.falseAlbedoInterpretation}
+                </p>
+                <p className="text-slate-400">
+                  <span className="text-slate-300 font-medium">Highlights: </span>
+                  {activeFieldNote.scienceHighlights}
+                </p>
+              </div>
+            )}
 
             <label className="block space-y-1">
               <span className="flex items-center justify-between text-caption-2 text-slate-400">

@@ -58,7 +58,7 @@ No account, no ads.
 | Field | Value |
 |---|---|
 | Categories | Education and Reference |
-| Support URL | https://celestial-orrery.pages.dev |
+| Support URL | https://celestial-orrery.pages.dev/support |
 | Privacy Policy URL | https://celestial-orrery.pages.dev/privacy |
 | Copyright | 2027 Cosmoroot |
 | Price | Free |
