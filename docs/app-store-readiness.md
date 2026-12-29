@@ -160,7 +160,8 @@ Check sizes with `sips -g pixelWidth -g pixelHeight ~/Desktop/orrery-shots/*.png
 | Long label line, upright opening view | fixed | Upright lines are at most 89 px. A name with no spot that close stays hidden; all nine show at every size and date the tests cover. |
 | `UIRequiredDeviceCapabilities` = `armv7` | Root's step | Old template value. Not changed; consider `arm64` if the upload check objects. |
 | `IOS-APP.md` "Known limits" | done | Downloads, app icon and `ALLOWED_ORIGINS` marked as fixed or done. |
-| Other listing fields | Root's step | Description, keywords, support URL, category, age rating, price. |
+| Support URL | Root's step | `public/support.html`. Support URL = https://celestial-orrery.pages.dev/support (live only after this reaches `main`; check it shows the Help page before submitting). Marketing URL unchanged. |
+| Other listing fields | Root's step | Description, keywords, category, age rating, price. |
 
 ## 9. iPhone hand checks
 

@@ -43,6 +43,7 @@ import {
   Glasses,
   Keyboard,
   Layers,
+  LifeBuoy,
   Mountain,
   Network,
   Orbit,
@@ -123,7 +124,14 @@ import {
 import { formatTimeScale } from './data/timeScaleEasing';
 import { slowPlanetForFocus, stepPlanetFocusSpeed, type PlanetFocusHold } from './data/planetFocusSpeed';
 import { OfflineBanner } from './components/OfflineBanner';
-import { canShareFilesInApp, isNativeApp, publishView, shareBaseHref, shareFileInApp } from './native/viewEvent';
+import {
+  canShareFilesInApp,
+  isNativeApp,
+  PUBLIC_SITE_URL,
+  publishView,
+  shareBaseHref,
+  shareFileInApp,
+} from './native/viewEvent';
 import { showKeyHints, withKey } from './native/keyHints';
 import { menuCoversView } from './three/menuFrameRate';
 import { NativeVrMenuItem } from './native/NativeVrMenuItem';
@@ -8266,6 +8274,21 @@ export default function App() {
                       <span>Privacy</span>
                     </span>
                     <span className="font-mono-tabular text-caption-2 text-slate-400">Policy</span>
+                  </a>
+
+                  <a
+                    href={isNativeApp() ? `${PUBLIC_SITE_URL}/support` : '/support'}
+                    target="_blank"
+                    rel="noopener"
+                    role="menuitem"
+                    onClick={() => setToolsMenuOpen(false)}
+                    className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <LifeBuoy className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                      <span>Help &amp; Support</span>
+                    </span>
+                    <span className="font-mono-tabular text-caption-2 text-slate-400">Email</span>
                   </a>
                 </div>
                 </PhoneSheetParents.Provider>
