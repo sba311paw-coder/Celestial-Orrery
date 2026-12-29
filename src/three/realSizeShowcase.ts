@@ -10,9 +10,8 @@
  * Features:
  * - Scales each spacecraft by its listed NASA reference dimension (not blindly
  *   by the longest antenna or boom).
- * - Orients upright craft (+Y up), rests floor-standing craft flush at y = 0,
- *   and supports boom-underslung craft (Parker, Cassini) on a plain display stand
- *   from y = 0 up to the solid body underside so nothing floats or sinks below the floor.
+ * - Orients upright craft (+Y up) and rests each craft's lowest drawn point on the floor,
+ *   or on a plain display stand (Parker, Cassini), with its body centred over it.
  * - Places the 1.7 m human outline >= 1.0 m from the nearest craft part on the floor
  *   and frames both with zero 2D screen-space overlap on desktop and phone portrait.
  */
@@ -31,8 +30,10 @@ export interface RealSizeMeasurement {
   boundingBox: THREE.Box3;
   measuredMaxDimMeters: number;
   measuredReferenceMeters: number;
-  solidBodyMinY: number;
 }
+
+/** Height of the display stand's top: the lowest point of a stand-mounted craft rests here. */
+export const REAL_SIZE_STAND_TOP_METERS = 0.6;
 
 export interface RealSizeScaleOptions {
   spec?: SpacecraftRealSizeSpec;
@@ -117,6 +118,30 @@ function readBoxAxisSpan(box: THREE.Box3, axis: SpacecraftRealSizeMeasureAxis): 
 }
 
 /**
+ * Matches a node by its GLB name. GLTFLoader renames "Mesh #29-2" to "Mesh_#29-2" and keeps the
+ * original in userData.name, so both forms are checked.
+ */
+function hasPartName(obj: THREE.Object3D, wanted: ReadonlySet<string>): boolean {
+  return wanted.has(obj.name) || wanted.has(obj.userData.name);
+}
+
+/** Box of the drawn vertices only: hidden parts (and `skip` parts) do not count. */
+function drawnBox(root: THREE.Object3D, skip: ReadonlyArray<string> = []): THREE.Box3 {
+  const skipped = new Set(skip);
+  const box = new THREE.Box3();
+  const point = new THREE.Vector3();
+  root.updateMatrixWorld(true);
+  root.traverseVisible((obj) => {
+    if (!(obj instanceof THREE.Mesh) || hasPartName(obj, skipped)) return;
+    const position = obj.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      box.expandByPoint(point.fromBufferAttribute(position, i).applyMatrix4(obj.matrixWorld));
+    }
+  });
+  return box;
+}
+
+/**
  * Measures the world-space bounding box of ONLY the specified named mesh(es)' own
  * geometries (never recursing into child booms or antennas parented under those nodes).
  */
@@ -133,12 +158,12 @@ export function measureNamedMeshesOwnBox(
   root.updateMatrixWorld(true);
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
-    const directMatch = wanted.has(obj.name);
+    const directMatch = hasPartName(obj, wanted);
     const parentPrimitiveMatch =
       !directMatch &&
       Boolean(
         obj.parent &&
-          wanted.has(obj.parent.name) &&
+          hasPartName(obj.parent, wanted) &&
           (obj.name === '' || obj.name.startsWith(obj.parent.name))
       );
     if (!directMatch && !parentPrimitiveMatch) return;
@@ -157,9 +182,9 @@ export function measureNamedMeshesOwnBox(
 /**
  * Orients (when `spec` is supplied) and uniformly scales `object` so its listed NASA
  * reference dimension matches `targetRealSizeMeters` (or `spec.measurePartTargetMeters`
- * when measuring a rigid sub-assembly), centers it horizontally at X=0, Z=0, and grounds
- * its lowest vertex at `y = floorClearanceMeters` (default 0.0 for floor-standing craft,
- * or 0.04 m for craft mounted on a plain display stand).
+ * when measuring a rigid sub-assembly), hides its wire antennas, centers its body (booms
+ * left out) at X=0, Z=0, and puts its lowest drawn vertex at `y = floorClearanceMeters`
+ * (default 0 for floor-standing craft, the stand top for stand-mounted craft).
  */
 export function scaleObjectToRealSizeMeters(
   object: THREE.Object3D,
@@ -172,7 +197,7 @@ export function scaleObjectToRealSizeMeters(
       : floorClearanceOrOptions;
   const spec = opts.spec;
   const applyUpRotation = opts.applyUpRotation ?? Boolean(spec);
-  const defaultClearance = spec?.usesStand ? 0.04 : 0.0;
+  const defaultClearance = spec?.usesStand ? REAL_SIZE_STAND_TOP_METERS : 0.0;
   const floorClearanceMeters = opts.floorClearanceMeters ?? defaultClearance;
 
   object.scale.setScalar(1);
@@ -186,9 +211,13 @@ export function scaleObjectToRealSizeMeters(
   } else if (!spec) {
     object.rotation.set(0, 0, 0);
   }
+  const hidden = new Set(spec?.hiddenPartNames ?? []);
+  object.traverse((obj) => {
+    if (hasPartName(obj, hidden)) obj.visible = false;
+  });
   object.updateMatrixWorld(true);
 
-  const initialFullBox = new THREE.Box3().setFromObject(object);
+  const initialFullBox = drawnBox(object);
   const axis: SpacecraftRealSizeMeasureAxis = spec?.measureAxis ?? 'max';
 
   let usedPartBox = false;
@@ -212,11 +241,10 @@ export function scaleObjectToRealSizeMeters(
   object.scale.setScalar(scaleFactor);
   object.updateMatrixWorld(true);
 
-  const scaledBox = new THREE.Box3().setFromObject(object);
-  const center = new THREE.Vector3();
-  scaledBox.getCenter(center);
+  const scaledBox = drawnBox(object);
+  const center = drawnBox(object, spec?.boomPartNames).getCenter(new THREE.Vector3());
 
-  // Center horizontally at X=0, Z=0 and ground min.y at y = floorClearanceMeters (0 for floor craft)
+  // Body centred at X=0, Z=0; lowest drawn point on the floor or on the stand top
   object.position.set(
     -center.x,
     floorClearanceMeters - scaledBox.min.y,
@@ -224,7 +252,7 @@ export function scaleObjectToRealSizeMeters(
   );
   object.updateMatrixWorld(true);
 
-  const finalBox = new THREE.Box3().setFromObject(object);
+  const finalBox = drawnBox(object);
   const finalSize = new THREE.Vector3();
   finalBox.getSize(finalSize);
   const measuredMaxDimMeters = Math.max(finalSize.x, finalSize.y, finalSize.z);
@@ -237,29 +265,11 @@ export function scaleObjectToRealSizeMeters(
     }
   }
 
-  // Locate solid body underside so display stands support the bus rather than thin booms
-  let solidBodyMinY = finalBox.min.y;
-  if (spec?.usesStand) {
-    let resolved = false;
-    if (spec.solidBodyPartNames && spec.solidBodyPartNames.length > 0) {
-      const solidBox = measureNamedMeshesOwnBox(object, spec.solidBodyPartNames);
-      if (solidBox && solidBox.min.y > finalBox.min.y + 0.08) {
-        solidBodyMinY = solidBox.min.y;
-        resolved = true;
-      }
-    }
-    if (!resolved) {
-      const frac = THREE.MathUtils.clamp(spec.standSupportHeightFraction ?? 0.35, 0.12, 0.65);
-      solidBodyMinY = finalBox.min.y + finalSize.y * frac;
-    }
-  }
-
   return {
     scaleFactor,
     boundingBox: finalBox,
     measuredMaxDimMeters,
     measuredReferenceMeters,
-    solidBodyMinY,
   };
 }
 
@@ -741,6 +751,8 @@ export function buildRealSizeShowcase(
   if (opts.environment) {
     showcaseScene.environment = opts.environment;
   }
+  // Low fill (environment + hemisphere) against one key light, or pale craft wash out to flat white
+  showcaseScene.environmentIntensity = 0.3;
 
   const starDome = buildShowcaseStarDome(smoothMode);
   showcaseScene.add(starDome.points);
@@ -812,7 +824,7 @@ export function buildRealSizeShowcase(
     const sz = new THREE.Vector3();
     measurement.boundingBox.getSize(sz);
     const bodyWidth = Math.max(1.2, Math.min(sz.x, sz.z));
-    activeStand = buildPlainDisplayStand(measurement.solidBodyMinY, bodyWidth);
+    activeStand = buildPlainDisplayStand(REAL_SIZE_STAND_TOP_METERS, bodyWidth);
     standHolder.add(activeStand.group);
   };
 
@@ -846,7 +858,7 @@ export function buildRealSizeShowcase(
 
   const getCraftBoundingBox = (out = new THREE.Box3()): THREE.Box3 => {
     root.updateMatrixWorld(true);
-    return out.setFromObject(activeCraftObj);
+    return out.copy(drawnBox(activeCraftObj));
   };
 
   const getHumanBoundingBox = (out = new THREE.Box3()): THREE.Box3 => {
@@ -902,7 +914,7 @@ export function buildRealSizeShowcase(
   keyLight.position.set(targetMeters * 1.4 + 4, targetMeters * 1.5 + 5, targetMeters * 1.2 + 4);
   root.add(keyLight);
 
-  const studioHemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.05);
+  const studioHemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.5);
   root.add(studioHemi);
 
   const rimFillLight = new THREE.DirectionalLight(0x93c5fd, 0.58);

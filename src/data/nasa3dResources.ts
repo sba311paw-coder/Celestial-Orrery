@@ -68,12 +68,12 @@ export interface SpacecraftRealSizeSpec {
   readonly measurePartNames?: ReadonlyArray<string>;
   /** Optional target meters for `measurePartNames` when scaling from a known rigid sub-assembly. */
   readonly measurePartTargetMeters?: number;
-  /** True when thin booms/antennas extend below the solid body so the craft sits on a plain display stand. */
+  /** True when the craft sits on a plain display stand: its lowest point rests on the stand top. */
   readonly usesStand: boolean;
-  /** Optional named mesh(es) identifying the solid body base for positioning the display stand top. */
-  readonly solidBodyPartNames?: ReadonlyArray<string>;
-  /** Fallback fractional height from overall min.y to solid body bottom when `usesStand` is true. */
-  readonly standSupportHeightFraction?: number;
+  /** Wire antennas in the GLB that look like stray lines; hidden in Real size only. */
+  readonly hiddenPartNames?: ReadonlyArray<string>;
+  /** Long booms: still shown, but left out when centring the craft over its stand or floor spot. */
+  readonly boomPartNames?: ReadonlyArray<string>;
 }
 
 export interface NasaSpacecraftAsset {
@@ -470,8 +470,7 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
       measureAxis: 'y',
       measurePartNames: ['BUS'],
       usesStand: true,
-      solidBodyPartNames: ['BUS'],
-      standSupportHeightFraction: 0.52,
+      hiddenPartNames: ['electricAntennas'],
     },
     sizeApproximate: true,
     instruments: ['FIELDS', 'IS☉IS', 'SWEAP', 'WISPR'],
@@ -715,7 +714,13 @@ export const NASA_SPACECRAFT_ASSETS: Readonly<Record<NasaSpacecraftId, NasaSpace
       measurePartNames: ['Mesh #29-2'],
       measurePartTargetMeters: 4.0,
       usesStand: true,
-      standSupportHeightFraction: 0.33,
+      hiddenPartNames: [
+        'Mesh #13-1', 'Mesh #14-1', 'Mesh #15-1', 'Mesh #16-1', 'Mesh #17-1', 'Mesh #18-1',
+      ],
+      boomPartNames: [
+        '119', '123', 'Mesh #91-1', 'Mesh #92-1', 'Mesh #93-1', 'Mesh #94-1',
+        'Mesh #95-1', 'Mesh #96-1', 'Mesh #97-1', 'Mesh #98-1',
+      ],
     },
     instruments: [
       'Imaging Science Subsystem cameras',
