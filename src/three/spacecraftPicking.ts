@@ -603,8 +603,10 @@ export function shouldShowSpacecraftParentFollowChip(params: {
   selectedSpacecraftId: NasaSpacecraftId | null;
   inRealSize?: boolean;
   zenMode?: boolean;
+  /** The user pressed Restore speed: time is not slowed, so no "Time slowed" note. */
+  releasedByRestore?: boolean;
 }): boolean {
-  if (params.override) return false;
+  if (params.override || params.releasedByRestore) return false;
   if (!params.selectedSpacecraftId || !params.followEval) return false;
   if (params.followEval.craftId !== params.selectedSpacecraftId) return false;
   if (!params.followEval.tooFastToFollow || !params.followEval.noteText) return false;

@@ -582,7 +582,7 @@ export const MILKY_WAY_LANDMARKS: MilkyWayLandmarkRecord[] = [
     massLabel: '~2,000 M☉ ionized cloud',
     ageOrPeriodLabel: '~1–3 Myr Trapezium',
     highlights:
-      'Closest massive star-forming region to Earth along the Radcliffe Wave; JWST NIRCam resolved hundreds of protoplanetary disks (proplyds) and Jupiter-mass binary objects.',
+      'Closest massive star-forming region to Earth along the Radcliffe Wave; JWST NIRCam resolved hundreds of protoplanetary disks (proplyds) and Jupiter-mass binary objects. STORM 58, a young ~8 Jupiter-mass world here, may have 3 moons (JWST, ApJL, Dec 9 2026; candidates, not confirmed).',
     planetaryData: {
       planetStatus: 'disks-observed',
       planetStatusLabel: '180+ Proplyd Disks Imaged',

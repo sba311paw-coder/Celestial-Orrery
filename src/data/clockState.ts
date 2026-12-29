@@ -1,3 +1,10 @@
+import type { NasaSpacecraftId } from './nasa3dResources';
+import {
+  computeSpacecraftFocusTimeScale,
+  evaluateSpacecraftFollowState,
+  resolveRestoreSpacecraftSpeed,
+  type SpacecraftSpeedOverride,
+} from '../three/spacecraftPicking';
 import { findMatchingOrbitSpeedPreset, ORBIT_SPEED_PRESETS, OrbitSpeedPreset } from './orbitSpeedPresets';
 import { formatShortSpeedReadout, formatSpeedForReadout } from './timeMenu';
 import { speedToSlider } from './timeScaleEasing';
@@ -26,6 +33,46 @@ export function readClock({ isPlaying, speed, eclipseSpeed = null, presets = ORB
     presetId,
     isRealtime: presetId === 'realtime',
     sliderValue: isPlaying ? speedToSlider(Math.abs(shownSpeed)) : 0,
+  };
+}
+
+/**
+ * Restore speed: the speed from before following, plus the craft the user has released, so the
+ * app does not slow time for it again straight away. Null when nothing was slowed.
+ */
+export function restoreFollowSpeed(override: SpacecraftSpeedOverride | null) {
+  const speed = resolveRestoreSpacecraftSpeed(override);
+  if (!override || speed === null) return null;
+  return { speed, releasedCraftId: override.craftId };
+}
+
+/**
+ * Re-check after a speed, play or selection change: the slowdown to apply for the followed
+ * craft, or null to leave the clock alone.
+ */
+export function followSlowdownOnTick(params: {
+  craftId: NasaSpacecraftId;
+  speed: number;
+  isPlaying: boolean;
+  override: SpacecraftSpeedOverride | null;
+  releasedCraftId: NasaSpacecraftId | null;
+}): SpacecraftSpeedOverride | null {
+  const { craftId, speed, isPlaying, override, releasedCraftId } = params;
+  if (!isPlaying || craftId === releasedCraftId) return null;
+  const followEval = evaluateSpacecraftFollowState({
+    craftId,
+    timeScaleDaysPerSec: speed,
+    isPlaying: true,
+  });
+  if (!followEval?.tooFastToFollow) return null;
+  const plan = computeSpacecraftFocusTimeScale(craftId, speed);
+  if (!plan.shouldSlow) return null;
+  return {
+    craftId,
+    craftName: plan.craftName,
+    orbitPeriodLabel: plan.orbitPeriodLabel,
+    previousTimeScaleDaysPerSec: override?.previousTimeScaleDaysPerSec ?? speed,
+    slowedTimeScaleDaysPerSec: plan.targetTimeScaleDaysPerSec,
   };
 }
 

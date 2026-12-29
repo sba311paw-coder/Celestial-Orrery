@@ -1557,14 +1557,14 @@ function getSolarSystemInteriorSpec(planet: CelestialBodyData): InteriorSpecResu
 
   if (planet.id === 'titan') {
     return {
-      label: 'Organic-Haze Ocean Moon (Cassini–Huygens)',
+      label: 'Organic-Haze Icy Moon (Cassini–Huygens)',
       usesNamedSolarSystemProfile: true,
       coreTempK: 900,
       corePressureGPa: 4,
       coreTempDisplay: '~600–1,200 K',
       corePressureDisplay: '~3.5–4.5 GPa',
       howWeKnow:
-        'Cassini tidal gravity measurements (Love number k2 ≈ 0.6) showed Titan flexes strongly over its orbit, requiring a global liquid ocean under its rigid ice shell; Huygens profiled the dense atmosphere.',
+        'Cassini tidal gravity measurements (Love number k2 ≈ 0.6) showed Titan flexes strongly over its orbit. This was long read as a global ocean, but a 2025 Nature study (NASA JPL, Dec 17 2025) finds slush layers with warm water pockets may fit better. Huygens profiled the dense atmosphere.',
       magneticDynamo: 'None detected (sits inside Saturn’s magnetosphere)',
       primarySource: 'Cassini Radio Science & Huygens Probe (Iess et al. 2012)',
       templates: [
@@ -1598,7 +1598,7 @@ function getSolarSystemInteriorSpec(planet: CelestialBodyData): InteriorSpecResu
           tempRangeK: '~260–320 K',
           pressureRangeGPa: '~0.4–0.8 GPa',
           densityRangeGCm3: '1.30–1.35 g/cm³',
-          composition: 'Dense high-pressure water-ice mantle separating the rocky core from the liquid ocean',
+          composition: 'Dense high-pressure water-ice mantle separating the rocky core from the slush or water layers above',
           source: 'Cassini Interior Structure Models',
           confidence: 'model',
           colorHex: '#1e40af',
@@ -1610,16 +1610,17 @@ function getSolarSystemInteriorSpec(planet: CelestialBodyData): InteriorSpecResu
         },
         {
           id: 'subsurface-ocean',
-          name: 'Global Water–Ammonia Ocean',
+          name: 'Slush or Water–Ammonia Ocean',
           state: 'Liquid Ocean',
+          stateDisplay: 'Slush with warm water pockets, or an ocean',
           approximateBounds: true,
           innerFrac: 0.87,
           outerFrac: 0.96,
           tempRangeK: '~255–270 K',
           pressureRangeGPa: '~0.1–0.4 GPa',
           densityRangeGCm3: '1.05–1.2 g/cm³',
-          composition: 'Global salty liquid water ocean (possibly enriched with ammonia) confirmed by Cassini tidal flexing',
-          source: 'Cassini Tidal Gravity (Iess et al. 2012)',
+          composition: 'Salty water, possibly with ammonia: Cassini tidal flexing was long read as an ocean; slush with warm water pockets may fit better',
+          source: 'Cassini Tidal Gravity (Iess et al. 2012); NASA JPL, Nature (2025)',
           confidence: 'inferred',
           colorHex: '#0369a1',
           secondaryColorHex: '#0284c7',
@@ -2585,9 +2586,9 @@ const PROFILED_MOON_METADATA: Record<string, MoonPhysicalMetadata> = {
     massEarth: 0.0225,
     meanTempK: 94,
     gravityG: 0.138,
-    spectralOrClass: 'Atmospheric Ocean Moon',
+    spectralOrClass: 'Dense-Atmosphere Icy Moon',
     discoveryInfo: 'Christiaan Huygens (1655) · Explored by Cassini–Huygens',
-    summary: 'Dense nitrogen–methane atmosphere over a water-ice crust and global subsurface ocean.',
+    summary: 'Dense nitrogen–methane atmosphere over a water-ice crust, with slush or ocean layers below.',
     axialTiltDeg: 0.3,
   },
   titania: {

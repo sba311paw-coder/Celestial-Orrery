@@ -496,7 +496,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
         meanTempK: 165,
         gravityG: 2.528,
         spectralOrClass: 'Hydrogen-Helium Gas Giant',
-        discoveryInfo: 'Classical Planet · 95 Known Moons',
+        discoveryInfo: 'Classical Planet · 101 Known Moons',
         summary: 'Dominant gas giant sculpting the Solar System dynamics, featuring banded ammonia cloud belts and the anticyclonic Great Red Spot.',
       },
       {
@@ -553,7 +553,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
         meanTempK: 134,
         gravityG: 1.065,
         spectralOrClass: 'Ringed Gas Giant',
-        discoveryInfo: 'Classical Planet · 146+ Moons · Ice Ring System',
+        discoveryInfo: 'Classical Planet · 285 Moons · Ice Ring System',
         summary: 'Low-density gas giant crowned by a persistent north polar hexagonal jet stream and encircled by a vast water-ice ring system divided by the Cassini Division.',
       },
       {
@@ -599,7 +599,7 @@ export const STAR_SYSTEMS: StarSystemData[] = [
         meanTempK: 76,
         gravityG: 0.886,
         spectralOrClass: 'Methane-Water Ice Giant',
-        discoveryInfo: 'Herschel · 1781 · 28 Moons · 13 Dark Rings',
+        discoveryInfo: 'Herschel · 1781 · 29 Moons · 13 Dark Rings',
         summary: 'Tilted nearly sideways at 97.77 degrees with 13 dark narrow rings, driving extreme 42-year polar seasons across its cyan methane-tinted upper atmosphere.',
       },
       {

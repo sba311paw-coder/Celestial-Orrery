@@ -114,9 +114,7 @@ import {
   evaluateSpacecraftFollowState,
   focusSpacecraftAction,
   formatShownSlowedNote,
-  formatSpacecraftSlowChipText,
-  resolveRestoreSpacecraftSpeed,
-  shouldShowSpacecraftParentFollowChip,
+  formatSpacecraftSlowChipText,  shouldShowSpacecraftParentFollowChip,
   shouldShowSpacecraftSlowChip,
   type SpacecraftFocusSource,
   type SpacecraftSpeedOverride,
@@ -138,7 +136,7 @@ import { NativeVrMenuItem } from './native/NativeVrMenuItem';
 import { isAppPhone } from './native/appPhone';
 import { crumb } from './native/crashBreadcrumbs';
 import { currentSolarSimDays } from './data/solarNow';
-import { speedChoiceStartsClock } from './data/clockState';
+import { followSlowdownOnTick, restoreFollowSpeed, speedChoiceStartsClock } from './data/clockState';
 import { REAL_TIME_DAYS_PER_SEC } from './data/orbitSpeedPresets';
 import { formatSimEpoch, parseEpochDateToSimDays, resumedSimDays } from './data/simDate';
 import { markRunning, viewKeyFromShareUrl, wasSentToDefaultView } from './native/crashRecovery';
@@ -773,24 +771,30 @@ export default function App() {
   const spacecraftSpeedOverrideRef = useRef<SpacecraftSpeedOverride | null>(null);
   spacecraftSpeedOverrideRef.current = spacecraftSpeedOverride;
 
+  // Craft whose slowdown the user undid with Restore speed; it is not slowed again until re-picked
+  const releasedCraftRef = useRef<NasaSpacecraftId | null>(null);
+
   const clearSpacecraftSpeedOverride = useCallback(() => {
+    releasedCraftRef.current = null;
     spacecraftSpeedOverrideRef.current = null;
     setSpacecraftSpeedOverride(null);
   }, []);
 
   const restoreSpacecraftSpeedIfNeeded = useCallback(() => {
     const active = spacecraftSpeedOverrideRef.current;
-    const restoredSpeed = resolveRestoreSpacecraftSpeed(active);
-    if (restoredSpeed === null) return;
+    const restored = restoreFollowSpeed(active);
+    if (!restored) return;
+    releasedCraftRef.current = restored.releasedCraftId;
     spacecraftSpeedOverrideRef.current = null;
     setSpacecraftSpeedOverride(null);
     setSpacecraftRestoreSignal((n) => n + 1);
-    setTimeScaleDaysPerSec(restoredSpeed);
+    setTimeScaleDaysPerSec(restored.speed);
   }, []);
 
   const handleManualTimeScaleChange = useCallback(
     (nextSpeed: number) => {
       if (speedChoiceStartsClock(nextSpeed, timeScaleDaysPerSecRef.current)) setIsPlaying(true);
+      releasedCraftRef.current = null;
       if (selectedNasaSpacecraftId && isPlaying) {
         const followEval = evaluateSpacecraftFollowState({
           craftId: selectedNasaSpacecraftId,
@@ -831,29 +835,17 @@ export default function App() {
     if (realSizeSpacecraftId !== selectedNasaSpacecraftId) {
       setRealSizeSpacecraftId(null);
     }
-    if (isPlaying) {
-      const followEval = evaluateSpacecraftFollowState({
-        craftId: selectedNasaSpacecraftId,
-        timeScaleDaysPerSec,
-        isPlaying: true,
-      });
-      if (followEval?.tooFastToFollow) {
-        const plan = computeSpacecraftFocusTimeScale(selectedNasaSpacecraftId, timeScaleDaysPerSec);
-        if (plan.shouldSlow) {
-          const prevSaved =
-            spacecraftSpeedOverrideRef.current?.previousTimeScaleDaysPerSec ?? timeScaleDaysPerSec;
-          const nextOverride: SpacecraftSpeedOverride = {
-            craftId: selectedNasaSpacecraftId,
-            craftName: plan.craftName,
-            orbitPeriodLabel: plan.orbitPeriodLabel,
-            previousTimeScaleDaysPerSec: prevSaved,
-            slowedTimeScaleDaysPerSec: plan.targetTimeScaleDaysPerSec,
-          };
-          spacecraftSpeedOverrideRef.current = nextOverride;
-          setSpacecraftSpeedOverride(nextOverride);
-          setTimeScaleDaysPerSec(plan.targetTimeScaleDaysPerSec);
-        }
-      }
+    const slowdown = followSlowdownOnTick({
+      craftId: selectedNasaSpacecraftId,
+      speed: timeScaleDaysPerSec,
+      isPlaying,
+      override: spacecraftSpeedOverrideRef.current,
+      releasedCraftId: releasedCraftRef.current,
+    });
+    if (slowdown) {
+      spacecraftSpeedOverrideRef.current = slowdown;
+      setSpacecraftSpeedOverride(slowdown);
+      setTimeScaleDaysPerSec(slowdown.slowedTimeScaleDaysPerSec);
     }
   }, [
     selectedNasaSpacecraftId,
@@ -1816,7 +1808,10 @@ export default function App() {
       return formatSpacecraftInfoCard(NASA_SPACECRAFT_ASSETS[selectedNasaSpacecraftId], {
         inRealSize: realSizeSpacecraftId === selectedNasaSpacecraftId,
         timeSlowedNotice: activeSlowNotice,
-        followNotice: !activeSlowNotice ? (xrFollowEval?.noteText ?? null) : null,
+        followNotice:
+          !activeSlowNotice && releasedCraftRef.current !== selectedNasaSpacecraftId
+            ? (xrFollowEval?.noteText ?? null)
+            : null,
       });
     }
     if (displaySettings.galaxyView) {
@@ -3038,6 +3033,7 @@ export default function App() {
             }));
           },
           onSelectCraft: (id) => {
+            releasedCraftRef.current = null;
             setSelectedNasaSpacecraftId(id);
           },
           onTriggerCameraFocus: () => {
@@ -8727,6 +8723,7 @@ export default function App() {
                   selectedSpacecraftId: selectedNasaSpacecraftId,
                   inRealSize: Boolean(realSizeSpacecraftId),
                   zenMode,
+                  releasedByRestore: releasedCraftRef.current === selectedNasaSpacecraftId,
                 }) && Boolean(followEval?.noteText);
               const inlineCraftNotice =
                 showCardSlowNotice && spacecraftSpeedOverride
