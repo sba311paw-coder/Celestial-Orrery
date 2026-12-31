@@ -97,7 +97,7 @@ test('Events lists items and tapping one jumps there', async ({ page }) => {
   const panel = page.getByTestId('phone-events-panel');
   await expect(panel.getByRole('button', { name: /(Eclipse|Transit|:\d).*·/ }).first()).toBeVisible();
   // Reads "Next: Earth · Luna in 13 d" or "Saturn–Enceladus in 1 h".
-  const next = panel.getByRole('button', { name: / in \d/ }).first();
+  const next = panel.getByRole('button', { name: / (in \d|now\b)/ }).first(); // "now" under ~30 min away
   const body = (await next.innerText()).replace(/^Next: /, '').match(/^[A-Za-z]+/)?.[0];
   expect(body, 'the next event names a body').toBeTruthy();
   await next.click();

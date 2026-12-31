@@ -1667,8 +1667,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const prevCameraViewSignalRef = useRef<number>(cameraViewSignal);
   const prevResetTrailsSignalRef = useRef<number>(resetTrailsSignal);
   const prevShowTrailsRef = useRef<boolean>(showTrails);
-  const prevShowHillSphereRef = useRef<boolean>(showHillSphere);
-  const prevShowHeliopauseRef = useRef<boolean>(showHeliopause);
   const prevShowVoyagerRef = useRef<boolean>(showVoyagerTrajectories);
   const prevVoyagerFocusSignalRef = useRef<number>(voyagerFocusSignal);
   const pendingVoyagerFocusRef = useRef<VoyagerId | 'overview' | null>(null);
@@ -1678,9 +1676,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
   const spacecraftRestoreEaseSecRef = useRef<number>(0);
   const prevCustomBodyFocusSignalRef = useRef<number>(customBodyFocusSignal);
   const pendingCustomBodyFocusRef = useRef<string | null>(null);
-  const prevShowVelocityVectorsRef = useRef<boolean>(showVelocityVectors);
-  const prevShowTidalForcesRef = useRef<boolean>(showTidalForces);
-  const prevShowPlanetInteriorRef = useRef<boolean>(showPlanetInterior);
   const prevAimClusterSignalRef = useRef<number>(aimClusterStarSignal);
   const prevStarClusterViewRef = useRef<boolean>(starClusterView);
   const prevGalaxyViewRef = useRef<boolean>(galaxyView);
@@ -2128,65 +2123,6 @@ export const OrreryViewport: React.FC<OrreryViewportProps> = ({
     }
     prevShowTrailsRef.current = showTrails;
   }, [showTrails]);
-
-  useEffect(() => {
-    if (prevShowHillSphereRef.current !== showHillSphere) {
-      prevShowHillSphereRef.current = showHillSphere;
-      if (focusedBodyId && focusedBodyId !== system.star.id) {
-        cameraFlightRef.current.flightKind = 'interplanetary';
-        cameraFlightRef.current.useCustomGoal = false;
-        cameraFlightRef.current.pendingInit = true;
-      }
-    }
-  }, [showHillSphere, focusedBodyId, system.star.id]);
-
-  useEffect(() => {
-    if (prevShowHeliopauseRef.current !== showHeliopause) {
-      prevShowHeliopauseRef.current = showHeliopause;
-      if (!focusedBodyId) {
-        cameraFlightRef.current.flightKind = 'interplanetary';
-        cameraFlightRef.current.useCustomGoal = false;
-        cameraFlightRef.current.pendingInit = true;
-      }
-    }
-  }, [showHeliopause, focusedBodyId]);
-
-  useEffect(() => {
-    if (prevShowVelocityVectorsRef.current !== showVelocityVectors) {
-      prevShowVelocityVectorsRef.current = showVelocityVectors;
-      if (focusedBodyId && focusedBodyId !== system.star.id) {
-        cameraFlightRef.current.flightKind = 'interplanetary';
-        cameraFlightRef.current.useCustomGoal = false;
-        cameraFlightRef.current.pendingInit = true;
-      }
-    }
-  }, [showVelocityVectors, focusedBodyId, system.star.id]);
-
-  useEffect(() => {
-    if (prevShowTidalForcesRef.current !== showTidalForces) {
-      prevShowTidalForcesRef.current = showTidalForces;
-      if (focusedBodyId && focusedBodyId !== system.star.id) {
-        cameraFlightRef.current.flightKind = 'interplanetary';
-        cameraFlightRef.current.useCustomGoal = false;
-        cameraFlightRef.current.pendingInit = true;
-      }
-    }
-  }, [showTidalForces, focusedBodyId, system.star.id]);
-
-  useEffect(() => {
-    if (prevShowPlanetInteriorRef.current !== showPlanetInterior) {
-      prevShowPlanetInteriorRef.current = showPlanetInterior;
-      if (
-        focusedBodyId &&
-        focusedBodyId !== system.star.id &&
-        propsRef.current.interiorJourneyStep === null
-      ) {
-        cameraFlightRef.current.flightKind = 'interplanetary';
-        cameraFlightRef.current.useCustomGoal = false;
-        cameraFlightRef.current.pendingInit = true;
-      }
-    }
-  }, [showPlanetInterior, focusedBodyId, system.star.id]);
 
   useEffect(() => {
     const container = mountRef.current;
