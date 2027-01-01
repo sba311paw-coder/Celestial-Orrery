@@ -113,6 +113,9 @@ const movesCamera = ({ type }: VoiceCommandAction) =>
 // Only one voice panel may be open, whichever button opened it
 const openPanels = new Set<() => void>();
 
+// iOS refused the mic in the host panel; the Menu row is another instance, and it draws the icon
+let micRefused = false;
+
 export interface VoiceCommandHandle {
   /** Shows the panel and starts a new try. */
   open: () => void;
@@ -172,7 +175,6 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
   const speechSupported = isSpeechAvailable();
   // In the app iOS asks for the microphone itself, so there is no screen of ours first
   const inApp = isNativeApp();
-  const isMuted = !isListening;
 
   useEffect(() => {
     continuousModeRef.current = continuousMode;
@@ -372,6 +374,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
       };
 
       const onStart = () => {
+        micRefused = false;
         setIsListening(true);
         setMicError(null);
         if (native && !heardAnything) stopAfter(NO_SPEECH_MS);
@@ -458,6 +461,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
 
       const onError = (error: string) => {
         if (error === 'not-allowed' || error === 'service-not-allowed') {
+          micRefused = true;
           setMicError(
             isNativeApp()
               ? 'Allow Microphone and Speech Recognition for Orrery in Settings, then try again, or type a command below.'
@@ -683,6 +687,22 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
           ? 'Muted · Microphone blocked'
           : 'Muted · Permission required';
 
+  // One icon rule for the Menu row and the top-bar button
+  const micIcon =
+    !isListening && (!speechSupported || permissionMode === 'denied' || micRefused) ? (
+      <MicOff
+        className={`w-3.5 h-3.5 shrink-0 ${
+          permissionMode === 'denied' ? 'text-rose-400' : 'text-slate-400'
+        }`}
+        aria-hidden="true"
+      />
+    ) : (
+      <Mic
+        className={`w-3.5 h-3.5 shrink-0 ${isListening ? 'text-cyan-300' : 'text-slate-400'}`}
+        aria-hidden="true"
+      />
+    );
+
   return (
     <div className={variant === 'menu' ? 'w-full' : variant === 'host' ? 'contents' : 'relative shrink-0'}>
       {variant === 'host' ? null : variant === 'menu' ? (
@@ -703,16 +723,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
           }`}
         >
           <span className="flex items-center gap-2">
-            {isMuted ? (
-              <MicOff
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  permissionMode === 'denied' ? 'text-rose-400' : 'text-slate-400'
-                }`}
-                aria-hidden="true"
-              />
-            ) : (
-              <Mic className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
-            )}
+            {micIcon}
             <span>{isListening ? 'Listening…' : 'Voice'}</span>
           </span>
           <span className="font-mono-tabular text-caption-2 text-slate-400">
@@ -748,16 +759,7 @@ export const VoiceCommandControl: React.FC<VoiceCommandControlProps> = ({
                   : 'border-slate-800/90 bg-[#0a0f1c]/95 text-slate-300 hover:text-white hover:border-cyan-500/45'
           }`}
         >
-          {isMuted ? (
-            <MicOff
-              className={`w-3.5 h-3.5 shrink-0 ${
-                permissionMode === 'denied' ? 'text-rose-400' : 'text-slate-400'
-              }`}
-              aria-hidden="true"
-            />
-          ) : (
-            <Mic className="w-3.5 h-3.5 text-cyan-300 shrink-0" aria-hidden="true" />
-          )}
+          {micIcon}
           {!compact && <span className="hidden sm:inline">{isListening ? 'Listening…' : 'Voice'}</span>}
         </button>
       )}

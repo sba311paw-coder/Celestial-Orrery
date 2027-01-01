@@ -157,6 +157,66 @@ async function openFromMenu() {
   return view;
 }
 
+describe('the Menu Voice row icon', () => {
+  const row = () => renderToStaticMarkup(
+    createElement(VoiceCommandControl, { variant: 'menu', onExecuteAction: vi.fn() })
+  );
+  const stored = (value: string | null) => ((window as any).localStorage.getItem = () => value);
+  const plain = /lucide-mic(?!-off)/;
+
+  it.each([
+    ['Ready', 'always', '>Ready<'],
+    ['not asked yet', null, '>Mic<'],
+  ])('shows a plain mic when %s', (_name, value, text) => {
+    stored(value);
+    expect(row()).toContain(text);
+    expect(row()).toMatch(plain);
+    expect(row()).not.toContain('lucide-mic-off');
+  });
+
+  it('shows a crossed-out mic when denied on the website screen', () => {
+    stored('denied');
+    expect(row()).toContain('lucide-mic-off');
+  });
+
+  it('shows a crossed-out mic when speech is unsupported', () => {
+    setUp('https:');
+    delete (window as any).SpeechRecognition;
+    expect(row()).toContain('lucide-mic-off');
+  });
+
+  it('uses the same rule on the top-bar button', async () => {
+    const bar = () => renderToStaticMarkup(
+      createElement(VoiceCommandControl, { onExecuteAction: vi.fn() })
+    );
+    for (const value of ['always', null]) {
+      stored(value);
+      expect(bar()).toMatch(plain);
+      expect(bar()).not.toContain('lucide-mic-off');
+    }
+    stored('denied');
+    expect(bar()).toContain('lucide-mic-off');
+    stored('always');
+    native.state.permission = 'denied';
+    await openFromMenu();
+    expect(bar()).toContain('lucide-mic-off');
+    native.state.permission = 'granted';
+    await openFromMenu();
+    setUp('https:');
+    delete (window as any).SpeechRecognition;
+    expect(bar()).toContain('lucide-mic-off');
+  });
+
+  it('shows a crossed-out mic after iOS refuses, until a try starts again', async () => {
+    native.state.permission = 'denied';
+    await openFromMenu();
+    expect(row()).toContain('lucide-mic-off');
+    native.state.permission = 'granted';
+    await openFromMenu();
+    expect(row()).not.toContain('lucide-mic-off');
+  });
+});
+
 describe('(a) the app uses the native plugin, never web speech', () => {
   it('asks permission, then starts the plugin with partial results', async () => {
     await openFromMenu();
