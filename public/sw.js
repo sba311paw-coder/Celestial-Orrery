@@ -20,6 +20,13 @@ const PRECACHE_URLS = /*__ORRERY_PRECACHE_URLS__*/ [
 
 const STATIC_ASSET_EXTENSIONS = /\.(?:js|css|png|ico|webmanifest)$/i;
 
+// A precached page that the host redirected (x.html to /x) cannot answer a page load as it is.
+function unredirected(response) {
+  if (!response || !response.redirected) return response;
+  const { status, statusText, headers } = response;
+  return new Response(response.body, { status, statusText, headers });
+}
+
 async function trimCache(cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
@@ -147,9 +154,12 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => {
             clearTimeout(timer);
+            // The host serves guide.html at /guide, so both addresses share one cached copy.
+            const isGuide = url.pathname === '/guide' || url.pathname === '/guide.html';
             return caches
-              .match(request)
-              .then((cached) => cached || caches.match('/offline.html'));
+              .match(isGuide ? '/guide.html' : request)
+              .then((cached) => cached || caches.match('/offline.html'))
+              .then(unredirected);
           });
       })()
     );

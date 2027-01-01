@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#05070d" />
+    <title>User Guide — Celestial Orrery</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background-color: #05070d;
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.6;
+      }
+      body {
+        padding: 32px 20px 56px;
+        background-image: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.1), transparent 52%);
+      }
+      main {
+        width: 100%;
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 28px;
+        border-radius: 16px;
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        background: rgba(15, 23, 42, 0.78);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      }
+      header {
+        margin-bottom: 24px;
+        padding-bottom: 18px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      }
+      .back-link {
+        display: inline-block;
+        margin-bottom: 12px;
+        font-size: 0.875rem;
+        color: #7dd3fc;
+        text-decoration: none;
+      }
+      .back-link:hover,
+      .back-link:focus-visible {
+        text-decoration: underline;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 1.75rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #f8fafc;
+      }
+      .updated {
+        margin: 0;
+        font-size: 0.875rem;
+        color: #94a3b8;
+      }
+      h2 {
+        margin: 26px 0 8px;
+        font-size: 1.125rem;
+        font-weight: 600;
+        color: #67e8f9;
+      }
+      p,
+      li {
+        margin: 0 0 12px;
+        font-size: 0.95rem;
+        color: #cbd5e1;
+      }
+      ul {
+        margin: 0 0 12px;
+        padding-left: 20px;
+      }
+      li {
+        margin-bottom: 6px;
+      }
+      a {
+        color: #7dd3fc;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      a:hover,
+      a:focus-visible {
+        color: #bae6fd;
+      }
+      footer {
+        margin-top: 28px;
+        padding-top: 16px;
+        border-top: 1px solid rgba(148, 163, 184, 0.18);
+        font-size: 0.85rem;
+        color: #94a3b8;
+      }
+      @media (max-width: 520px) {
+        body {
+          padding: 16px 12px 40px;
+        }
+        main {
+          padding: 22px 18px;
+        }
+      }
+      #app:target ~ main .back-link {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <span id="app"></span>
+    <main>
+      <header>
+        <a class="back-link" href="/">← Back to Celestial Orrery</a>
+        <h1>User guide</h1>
+        <p class="updated">Celestial Orrery in plain words.</p>
+      </header>
+
+      <h2>What it is</h2>
+      <ul>
+        <li>A live 3D model of the Solar System and beyond.</li>
+        <li>You can fly to planets, watch them move, and visit other stars.</li>
+      </ul>
+
+      <h2>Getting started</h2>
+      <ul>
+        <li>It opens on today’s date, and time is moving.</li>
+        <li>On iPad and computers, tap <strong>Show Controls</strong> at the bottom first.</li>
+        <li><strong>Pause</strong> stops time. <strong>Play</strong> starts it again.</li>
+        <li>The clock button (<strong>Time</strong> on iPad and computers) sets the speed: <strong>Daily</strong> (1 d/s) or <strong>Real time (1×)</strong>.</li>
+        <li><strong>Reset to today</strong>, in the same panel, brings back today’s date.</li>
+      </ul>
+
+      <h2>Moving around</h2>
+      <ul>
+        <li>Drag to turn the view. Pinch, or scroll, to zoom.</li>
+        <li>Name tags for space probes appear as you zoom in.</li>
+        <li>Tap or click a planet or probe to open its card.</li>
+        <li>On a phone, the bars shrink to a small pill while you pinch, and come back after.</li>
+      </ul>
+
+      <h2>Go to a planet and its card</h2>
+      <ul>
+        <li>Tap <strong>Go to</strong>, then <strong>Jupiter</strong>. The view flies there and the Jupiter card opens.</li>
+        <li>Time can slow so you can watch the moons, for example to <strong>0.12 d/s</strong>.</li>
+        <li>The <strong>X</strong> button closes the card, and time goes back to <strong>1 d/s</strong>.</li>
+      </ul>
+
+      <h2>Land on a world</h2>
+      <ul>
+        <li id="land-wide">On a computer or iPad, two cards open. Use the card on the <strong>left</strong>, headed <strong>Mars</strong>. Tap its down arrow, then <strong>Land on Mars</strong>.</li>
+        <li id="land-other">The card on the <strong>right</strong>, headed <strong>Moon Phases</strong>, shows the planet’s moons.</li>
+        <li id="land-phone">On a phone, one card opens at the <strong>bottom</strong> (on the right when sideways), headed <strong>Mars</strong>. Tap <strong>Land on Mars</strong>.</li>
+        <li>Venus works the same way, but has no right card, as it has no moons. For the Moon, go to <strong>Earth</strong> and tap <strong>Moon</strong> in its card. For Titan, go to <strong>Saturn</strong> and tap <strong>Titan</strong> under Moon Phases (on a phone, tap <strong>Saturn Moons</strong> first).</li>
+        <li><strong>Skip to surface</strong> jumps to the ground. <strong>Back to orbit</strong> takes you back to space.</li>
+      </ul>
+
+      <h2>Search</h2>
+      <ul>
+        <li>On a phone, tap the magnifying glass left of <strong>Menu</strong>. On iPad and computers, use <strong>Search worlds, Hubble…</strong> or the magnifying glass.</li>
+        <li>Try <strong>Voyager 1</strong>. On a phone its card opens folded, so tap its up arrow.</li>
+        <li>The card shows distances, radio travel time and speed.</li>
+      </ul>
+
+      <h2>Events</h2>
+      <ul>
+        <li>On a phone, tap the bell, <strong>Events</strong>. Under <strong>Next event</strong>, tap the box with the arrow to jump there.</li>
+        <li>On iPad and computers, coming events run along the bottom. Tap one to jump there.</li>
+      </ul>
+
+      <h2>Other star systems</h2>
+      <ul>
+        <li>Tap <strong>Go to</strong>, find <strong>Other star systems</strong>, and pick <strong>TRAPPIST-1</strong> or <strong>Kepler-186</strong>.</li>
+        <li>To come home, tap <strong>Go to</strong> and pick <strong>Solar System</strong> in that same list.</li>
+      </ul>
+
+      <h2>Voice</h2>
+      <ul>
+        <li>On a phone, open <strong>Menu</strong> and tap <strong>Voice</strong>. On iPad and computers, tap the microphone at the top, or <strong>Voice</strong> in <strong>Tools</strong>.</li>
+        <li>Allow the microphone when asked.</li>
+        <li>Then say “Go to Saturn”.</li>
+      </ul>
+
+      <h2>Screenshot and Share</h2>
+      <ul>
+        <li>On a phone, open <strong>Menu</strong> and tap <strong>Screenshot</strong>, <strong>Share</strong> or <strong>QR code</strong>.</li>
+        <li>On bigger screens, use the camera and QR buttons at the top, or <strong>Screenshot</strong> and <strong>Share QR</strong> in <strong>Tools</strong>.</li>
+        <li>Swipe the share sheet down to close it.</li>
+      </ul>
+
+      <h2>Save a PDF report</h2>
+      <ul>
+        <li>Open <strong>Menu</strong> (<strong>Tools</strong> on iPad and computers), find <strong>Export &amp; Reference</strong>, and tap <strong>Download PDF Data Report</strong>.</li>
+        <li>On iPhone, choose <strong>Save to Files</strong>. On Android or a computer, it goes to <strong>Downloads</strong>.</li>
+      </ul>
+
+      <h2>Sideways phone and bigger screens</h2>
+      <ul>
+        <li>Turn your phone sideways for a wider view. Names sit beside the icons, and more buttons appear at the top.</li>
+        <li>On iPad and computers, the <strong>Menu</strong> button is called <strong>Tools</strong>.</li>
+      </ul>
+
+      <h2>Leaving and coming back</h2>
+      <ul>
+        <li>Switch to another app whenever you like.</li>
+        <li>When you come back, you see the same view, still moving.</li>
+      </ul>
+
+      <h2>If something looks out of date</h2>
+      <ul>
+        <li>Close the app fully.</li>
+        <li>Then open it again.</li>
+      </ul>
+
+      <h2>Help &amp; Support and Privacy</h2>
+      <ul>
+        <li><strong>Help &amp; Support</strong> and <strong>Privacy</strong> are in <strong>Menu</strong> or <strong>Tools</strong>.</li>
+        <li><strong>Replay walkthrough</strong> and <strong>User guide</strong> are at the top of the same menu.</li>
+        <li>Email: <a href="mailto:sba311paw@gmail.com">sba311paw@gmail.com</a></li>
+      </ul>
+
+      <footer>Celestial Orrery · This page loads no scripts and no outside fonts.</footer>
+    </main>
+  </body>
+</html>

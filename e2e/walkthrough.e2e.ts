@@ -41,6 +41,8 @@ test('no box or alert on opening', async ({ page }) => {
 });
 
 test('pinch zooms and the Juno and Cassini labels appear', async ({ page }) => {
+  // The planets measured below must be on screen, which depends on the date.
+  await page.clock.setFixedTime(new Date('2026-12-29T12:00:00Z'));
   await openApp(page);
   const saturn = page.getByRole('button', { name: 'Saturn', exact: true });
   const neptune = page.getByRole('button', { name: 'Neptune', exact: true });
@@ -96,8 +98,8 @@ test('Events lists items and tapping one jumps there', async ({ page }) => {
   await bar(page).events.click();
   const panel = page.getByTestId('phone-events-panel');
   await expect(panel.getByRole('button', { name: /(Eclipse|Transit|:\d).*·/ }).first()).toBeVisible();
-  // Reads "Next: Earth · Luna in 13 d" or "Saturn–Enceladus in 1 h".
-  const next = panel.getByRole('button', { name: / in \d/ }).first();
+  // Reads "Next: Earth · Luna in 13 d", "Saturn–Enceladus in 1 h" or "Next: Mars · Deimos now".
+  const next = panel.getByRole('button', { name: / in \d| now$/ }).first(); // "now" while one is happening
   const body = (await next.innerText()).replace(/^Next: /, '').match(/^[A-Za-z]+/)?.[0];
   expect(body, 'the next event names a body').toBeTruthy();
   await next.click();
@@ -208,3 +210,225 @@ test('speed control and Pause work', async ({ page }) => {
   await bar(page).playPause.click();
   await expect.poll(() => shownDate(page), { intervals: [1000] }).not.toBe(paused);
 });
+
+// These start with empty storage (no openApp), as a first-time visitor does.
+const tour = (page: Page) => page.getByRole('dialog', { name: 'Walkthrough' });
+const viewer = (page: Page) => page.getByRole('dialog', { name: 'User guide' });
+const guideTitle = (page: Page) =>
+  page.frameLocator('iframe[title="User guide"]').getByRole('heading', { level: 1, name: 'User guide' });
+
+async function firstVisit(page: Page) {
+  await page.goto('/');
+  await ready(page);
+  await expect(tour(page)).toBeVisible();
+}
+
+async function lastStep(page: Page) {
+  for (let i = 0; i < 4; i++) await tour(page).getByRole('button', { name: 'Next' }).click();
+}
+
+test('the walkthrough shows on a first visit, with five steps that fit the screen', async ({ page }) => {
+  await firstVisit(page);
+  const dots = tour(page).getByTestId('walkthrough-dot');
+  await expect(dots).toHaveCount(5);
+  for (let step = 1; step <= 5; step++) {
+    await expect(tour(page)).toContainText(`Step ${step} of 5`);
+    for (const button of await tour(page).getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      const size = page.viewportSize()!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+    }
+    if (step < 5) await tour(page).getByRole('button', { name: 'Next' }).click();
+  }
+  await tour(page).getByRole('button', { name: 'Back' }).click();
+  await expect(tour(page)).toContainText('Step 4 of 5');
+});
+
+test('the walkthrough keeps focus inside and app shortcuts off', async ({ page }) => {
+  await firstVisit(page);
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    expect(await tour(page).evaluate((d) => d.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(tour(page)).toBeVisible();
+});
+
+for (const how of ['Skip', 'Escape']) {
+  test(`${how} closes the walkthrough and it stays closed after a reload`, async ({ page }) => {
+    await firstVisit(page);
+    if (how === 'Skip') await tour(page).getByRole('button', { name: 'Skip' }).click();
+    else await page.keyboard.press('Escape');
+    await expect(tour(page)).toHaveCount(0);
+    await page.reload();
+    await ready(page);
+    await page.waitForTimeout(1500); // the walkthrough loads after the app
+    await expect(tour(page)).toHaveCount(0);
+  });
+}
+
+test('Menu, Replay walkthrough shows it again from step 1', async ({ page }) => {
+  await openApp(page);
+  await openFromMenu(page, /^Replay walkthrough$/);
+  await expect(tour(page)).toContainText('Step 1 of 5');
+  await tour(page).getByRole('button', { name: 'Skip' }).click();
+  await expect(tour(page)).toHaveCount(0);
+});
+
+test('See the full guide opens the guide and Close returns to the app', async ({ page }) => {
+  await firstVisit(page);
+  await lastStep(page);
+  await tour(page).getByRole('button', { name: 'See the full guide' }).click();
+  await expect(tour(page)).toHaveCount(0);
+  await expect(guideTitle(page)).toBeVisible();
+  const close = viewer(page).getByRole('button', { name: 'Close' });
+  expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await close.click();
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(bar(page).goTo).toBeVisible();
+});
+
+test('Start exploring closes the walkthrough', async ({ page }) => {
+  await firstVisit(page);
+  await lastStep(page);
+  await tour(page).getByRole('button', { name: 'Start exploring' }).click();
+  await expect(tour(page)).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('orrery.walkthroughSeen.v1'))).not.toBeNull();
+});
+
+test('Menu, User guide opens the guide, and Escape inside it closes it', async ({ page }) => {
+  await openApp(page);
+  await goToBody(page, 'Jupiter');
+  await openFromMenu(page, /^User guide$/);
+  await expect(guideTitle(page)).toBeVisible();
+  await guideTitle(page).click();
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(crumb(page, 'Jupiter')).toBeVisible(); // the 3D view kept its place
+});
+
+test('Tab stays in the open guide, and focus returns to Menu on close', async ({ page }) => {
+  await openApp(page);
+  await openFromMenu(page, /^User guide$/);
+  await expect(guideTitle(page)).toBeVisible();
+  // Nothing behind the guide can take focus.
+  expect(
+    await page.evaluate(() => {
+      const menu = document.querySelector<HTMLElement>('[data-testid="phone-menu-button"]')!;
+      menu.focus();
+      return document.activeElement === menu;
+    })
+  ).toBe(false);
+  await viewer(page).getByRole('button', { name: 'Close' }).click();
+  await expect(bar(page).menu).toBeFocused();
+});
+
+test.describe('iPad size', () => {
+  // The screen too: a touch device with a small screen gets the phone layout (foldables).
+  test.use({ viewport: { width: 1024, height: 1366 }, screen: { width: 1024, height: 1366 } });
+
+  test('the walkthrough and the menu use the names on this screen', async ({ page }) => {
+    await page.goto('/');
+    await expect(tour(page)).toBeVisible({ timeout: 45_000 });
+    for (let i = 0; i < 2; i++) await tour(page).getByRole('button', { name: 'Next' }).click();
+    await expect(tour(page)).toContainText('Show Controls');
+    await tour(page).getByRole('button', { name: 'Next' }).click();
+    await expect(tour(page)).toContainText('Tools');
+    await tour(page).getByRole('button', { name: 'Skip' }).click();
+    await page.getByRole('button', { name: /^Tools/ }).click();
+    await expect(page.getByRole('menuitem', { name: 'Replay walkthrough' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'User guide' }).click();
+    await expect(guideTitle(page)).toBeVisible();
+  });
+});
+
+const DESKTOP = { viewport: { width: 1440, height: 900 }, screen: { width: 1440, height: 900 }, isMobile: false, hasTouch: false };
+const IPAD = { viewport: { width: 1024, height: 1366 }, screen: { width: 1024, height: 1366 } };
+const UPRIGHT = { viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 } };
+const SIDEWAYS = { viewport: { width: 844, height: 390 }, screen: { width: 844, height: 390 } };
+
+/** Opens the app as a returning visitor. iPad and desktop start with the controls hidden. */
+async function openAnySize(page: Page, wide: boolean) {
+  await page.addInitScript(() => localStorage.setItem('orrery.walkthroughSeen.v1', '1'));
+  await page.goto('/');
+  await expect(page.locator('#boot-loader:not(.is-hidden)')).toHaveCount(0, { timeout: 45_000 });
+  if (wide) await page.getByRole('button', { name: 'Show Controls' }).click();
+  await ready(page);
+}
+
+/** The bold words in one line of the guide, in reading order. */
+const guideWords = (page: Page, id: string) =>
+  page.evaluate(async (lineId) => {
+    const html = await (await fetch('/guide.html')).text();
+    const line = new DOMParser().parseFromString(html, 'text/html').getElementById(lineId);
+    return [...(line?.querySelectorAll('strong') ?? [])].map((s) => s.textContent ?? '');
+  }, id);
+
+for (const [size, screen, wide] of [
+  ['desktop', DESKTOP, true],
+  ['iPad', IPAD, true],
+  ['upright phone', UPRIGHT, false],
+] as const) {
+  test.describe(`landing, ${size}`, () => {
+    test.use(screen);
+
+    test('Land on Mars is in the card, and on the side, that the guide names', async ({ page }) => {
+      await openAnySize(page, wide);
+      const [side, heading, button] = await guideWords(page, wide ? 'land-wide' : 'land-phone');
+      expect(side).toBe(wide ? 'left' : 'bottom');
+      await goToBody(page, 'Mars');
+      const card = page
+        .locator('[data-hud-card="telemetry"], [data-testid="hud-bottom-sheet"]')
+        .filter({ has: page.getByText(heading, { exact: true }), visible: true });
+      await expect(card).toHaveCount(1);
+      // On a wide screen the card starts folded, and the guide says to open it.
+      if (wide) await card.getByRole('button', { name: 'Expand telemetry' }).click();
+      const land = card.getByRole('button', { name: button });
+      await expect(land).toBeInViewport({ ratio: 1 });
+      const box = (await land.boundingBox())!;
+      if (side === 'left') expect(box.x + box.width).toBeLessThan(screen.viewport.width / 2);
+      else expect(box.y).toBeGreaterThan(screen.viewport.height / 2);
+
+      if (wide) {
+        const [otherSide, otherHeading] = await guideWords(page, 'land-other');
+        expect(otherSide).toBe('right');
+        const other = page.locator('[data-hud-right-stack]').getByText(otherHeading, { exact: true });
+        await expect(other).toBeInViewport();
+        expect((await other.boundingBox())!.x).toBeGreaterThan(screen.viewport.width / 2);
+      }
+    });
+  });
+}
+
+for (const [size, screen, wide] of [
+  ['desktop', DESKTOP, true],
+  ['iPad', IPAD, true],
+  ['upright phone', UPRIGHT, false],
+  ['sideways phone', SIDEWAYS, false],
+] as const) {
+  test.describe(`menu, ${size}`, () => {
+    test.use(screen);
+
+    test('Replay walkthrough and User guide show without scrolling', async ({ page }) => {
+      await openAnySize(page, wide);
+      await page.locator('[data-menu-button]').click();
+      const replay = page.getByRole('menuitem', { name: 'Replay walkthrough' });
+      const guide = page.getByRole('menuitem', { name: 'User guide' });
+      for (const row of [replay, guide]) {
+        await expect(row).toHaveCount(1);
+        await expect(row).toBeInViewport({ ratio: 1 });
+        if (screen !== DESKTOP) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      if (wide) {
+        const sound = page.getByRole('menuitem', { name: /Soundscape/ });
+        const y = async (row: typeof replay) => (await row.boundingBox())!.y;
+        expect(await y(sound)).toBeLessThan(await y(replay));
+        expect(await y(replay)).toBeLessThan(await y(guide));
+      }
+    });
+  });
+}

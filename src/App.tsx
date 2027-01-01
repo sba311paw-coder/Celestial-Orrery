@@ -52,6 +52,7 @@ import {
   Plus,
   QrCode,
   Radar,
+  RotateCcw,
   Rocket,
   Ruler,
   ScrollText,
@@ -269,6 +270,23 @@ const FastForwardWarpHud = lazy(() =>
 const ResonanceNotificationPanel = lazy(() =>
   import('./components/ResonanceNotificationPanel').then((m) => ({ default: m.ResonanceNotificationPanel }))
 );
+const FirstVisitWalkthrough = lazy(() =>
+  loadOrFallBack<{ default: React.ComponentType<React.ComponentProps<typeof import('./components/FirstVisitWalkthrough').FirstVisitWalkthrough>> }>(
+    () => import('./components/FirstVisitWalkthrough').then((m) => ({ default: m.FirstVisitWalkthrough })),
+    { default: () => null }
+  )
+);
+// Offline with the viewer's code not cached yet: show the precached guide page itself.
+function OpenGuidePage(_props: { onClose: () => void }) {
+  useEffect(() => window.location.assign('/guide.html'), []);
+  return null;
+}
+const GuideViewer = lazy(() =>
+  loadOrFallBack<{ default: React.ComponentType<{ onClose: () => void }> }>(
+    () => import('./components/GuideViewer').then((m) => ({ default: m.GuideViewer })),
+    { default: OpenGuidePage }
+  )
+);
 // Not lazy: it is a Menu row, and rows must not appear late
 import { SoundscapeControl } from './components/SoundscapeControl';
 import { SelectedHygStar } from './data/hygStars';
@@ -287,6 +305,12 @@ import {
   type TopBarQuickButtonsMode,
 } from './data/topBarResponsive';
 import { markAppBooted } from './utils/bootRecovery';
+import {
+  hasSeenWalkthrough,
+  loadOrFallBack,
+  markWalkthroughSeen,
+  whenBootLoaderHidden,
+} from './data/walkthrough';
 import { scheduleIdleMenuPrefetch } from './utils/idlePrefetch';
 import {
   dedupeAlertsByKeyAndSignature,
@@ -1008,6 +1032,14 @@ export default function App() {
   const [voyageDwellProgress, setVoyageDwellProgress] = useState<number>(0);
   const voyageFocusTimerRef = useRef<number | null>(null);
   const [toolsMenuOpen, setToolsMenuOpen] = useState<boolean>(false);
+  const [walkthroughWanted, setWalkthroughWanted] = useState<boolean>(() => !hasSeenWalkthrough());
+  const [bootLoaderHidden, setBootLoaderHidden] = useState<boolean>(false);
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  useEffect(() => whenBootLoaderHidden(document, () => setBootLoaderHidden(true)), []);
+  const closeWalkthrough = useCallback(() => {
+    markWalkthroughSeen();
+    setWalkthroughWanted(false);
+  }, []);
   const voiceHostRef = useRef<VoiceCommandHandle>(null);
   // Menu first, then Voice, so the two never stack
   const openVoiceFromMenu = useCallback(() => {
@@ -6287,6 +6319,35 @@ export default function App() {
     ]
   );
 
+  // The walkthrough waits while something else fills the screen.
+  const walkthroughBlocked =
+    Boolean(surfaceWalkBodyId) ||
+    interiorJourneyStep !== null ||
+    webXrStatus.isPresenting ||
+    webXrStatus.isTransitioning ||
+    fastTravelTransit !== null ||
+    [
+      guideOpen,
+      celestialVoyageActive,
+      surfaceViewerOpen,
+      comparisonOpen,
+      scaleComparisonOpen,
+      lagrangePotentialOpen,
+      hzChartOpen,
+      notesOpen,
+      lightCurveOpen,
+      shortcutsOpen,
+      exportModalOpen,
+      glossaryOpen,
+      extraDimensionsOpen,
+      stringTheoryViewOpen,
+      beyondGalaxiesOpen,
+      xrGuideOpen,
+      shareQrOpen,
+      transitLogOpen,
+      exoplanetArchiveOpen,
+    ].some(Boolean);
+
   return (
     <main className="relative w-screen h-[100dvh] overflow-hidden bg-[#05070d] text-slate-100">
       {/* Full-Bleed Interactive 3D Three.js Orrery */}
@@ -6683,6 +6744,41 @@ export default function App() {
         const showUtilitiesInTools =
           isPhone || topBarLayout.topRowUtilitiesMode === 'tools';
 
+        // Top of the menu: inside Quick actions on iPad and desktop, above Systems on phones
+        const renderHelpRows = () => (
+          <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setWalkthroughWanted(true);
+                  setToolsMenuOpen(false);
+                }}
+                className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <RotateCcw className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+                  <span>Replay walkthrough</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setGuideOpen(true);
+                  setToolsMenuOpen(false);
+                }}
+                className="hud-touch-target w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <BookOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                  <span>User guide</span>
+                </span>
+              </button>
+          </>
+        );
+
         const renderQuickActionsItems = () => (
           <>
             {showUtilitiesInTools && (
@@ -6756,6 +6852,8 @@ export default function App() {
                 onMuteAll={handleMuteSoundscape}
               />
             </Suspense>
+
+            {renderHelpRows()}
 
             <PWAInstallButton
               variant="menu"
@@ -7360,6 +7458,7 @@ export default function App() {
                 ref={toolsBtnRef}
                 type="button"
                 data-testid={isPhone ? 'phone-menu-button' : undefined}
+                data-menu-button
                 aria-expanded={toolsMenuOpen}
                 aria-haspopup="menu"
                 aria-label={isPhone ? 'Menu' : undefined}
@@ -7426,7 +7525,7 @@ export default function App() {
                 data-testid={isPhone ? 'phone-merged-menu' : undefined}
                 data-label-keepout={isPhone ? 'true' : undefined}
                 aria-label={isPhone ? 'Systems, tools, and utilities' : 'Observatory tools and utilities'}
-                className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-1rem)] overscroll-contain hud-menu-scroll overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
+                className={`absolute right-0 top-full mt-1.5 w-[min(312px,calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)))] sm:w-[320px] max-w-[calc(100vw-1.5rem-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px))] max-h-[calc(100dvh-var(--hud-top,44px)-var(--hud-bottom,44px)-0.75rem)] sm:max-h-[calc(100dvh-var(--hud-top,90px)-var(--hud-bottom,44px)-1rem)] overscroll-contain hud-menu-scroll overflow-y-auto orrery-scroll rounded-xl border border-slate-700/90 bg-[#0a0f1c]/98 text-slate-100 shadow-2xl z-50 hud-popover-enter ${
                   isPhone ? 'hud-sheet-backing' : ''
                 }`}
               >
@@ -7473,6 +7572,10 @@ export default function App() {
                       setToolsMenuOpen(false);
                     }}
                   />
+                )}
+
+                {isPhone && (
+                  <div className="p-2.5 border-b border-slate-800/90 bg-[#070b14] space-y-1">{renderHelpRows()}</div>
                 )}
 
                 {/* Phone Systems section (merged from standalone Systems button) */}
@@ -9956,6 +10059,25 @@ export default function App() {
             foldable={isPhone}
             onClose={() => setSelectedHygStar(null)}
           />
+        </Suspense>
+      )}
+
+      {walkthroughWanted && bootLoaderHidden && !walkthroughBlocked && (
+        <Suspense fallback={null}>
+          <FirstVisitWalkthrough
+            isPhone={isPhone}
+            onClose={closeWalkthrough}
+            onOpenGuide={() => {
+              closeWalkthrough();
+              setGuideOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {guideOpen && (
+        <Suspense fallback={null}>
+          <GuideViewer onClose={() => setGuideOpen(false)} />
         </Suspense>
       )}
 

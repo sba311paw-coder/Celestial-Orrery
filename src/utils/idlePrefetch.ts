@@ -45,6 +45,9 @@ export const IDLE_PREFETCH_LOADERS: ReadonlyArray<{
   { key: 'tools-glossary', load: () => import('../components/GlossaryModal') },
   { key: 'tools-shortcuts', load: () => import('../components/KeyboardShortcutsModal') },
   { key: 'layers-custom-orbits', load: () => import('../components/CustomBodiesPanel') },
+  // Fetched early so the service worker holds them when the website or Android app is offline.
+  { key: 'menu-guide', load: () => import('../components/GuideViewer') },
+  { key: 'menu-walkthrough', load: () => import('../components/FirstVisitWalkthrough') },
 ];
 
 export function scheduleIdleMenuPrefetch(

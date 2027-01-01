@@ -9,6 +9,7 @@ import {defineConfig} from 'vite';
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig(({ command }) => {
+  let outDir = path.resolve(rootDir, 'dist');
   return {
     define:
       command === 'build'
@@ -42,11 +43,14 @@ export default defineConfig(({ command }) => {
       {
         name: 'stamp-pwa-service-worker',
         apply: 'build' as const,
+        configResolved(resolved: {root: string; build: {outDir: string}}): void {
+          outDir = path.resolve(resolved.root, resolved.build.outDir);
+        },
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
-          const distDir = path.resolve(rootDir, 'dist');
+          const distDir = outDir;
           const swPath = path.join(distDir, 'sw.js');
           if (!fs.existsSync(swPath)) {
             return;
@@ -55,6 +59,7 @@ export default defineConfig(({ command }) => {
             '/',
             '/index.html',
             '/offline.html',
+            '/guide.html',
             '/manifest.webmanifest',
             '/apple-touch-icon.png',
             '/icons/icon-192.png',
@@ -74,6 +79,11 @@ export default defineConfig(({ command }) => {
           const offlinePath = path.join(distDir, 'offline.html');
           if (fs.existsSync(offlinePath)) {
             hasher.update(fs.readFileSync(offlinePath));
+          }
+          // The guide is precached by a fixed name, so its text must change the cache name.
+          const guidePath = path.join(distDir, 'guide.html');
+          if (fs.existsSync(guidePath)) {
+            hasher.update(fs.readFileSync(guidePath));
           }
           hasher.update(JSON.stringify(precacheUrls));
           const versionHash = hasher.digest('hex').slice(0, 10);

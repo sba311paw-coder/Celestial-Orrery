@@ -111,6 +111,8 @@ describe('prompt 38: the list is complete, so a new sheet cannot skip the rules'
   /** Dialogs and menus that are not phone sheets. Each needs a reason. */
   const NOT_SHEETS: Record<string, string> = {
     'Earlier path locations': 'three-line history list under the top title',
+    Walkthrough: 'first-visit tour over the whole screen, with its own Skip',
+    'User guide': 'full-screen page viewer with its own Close',
     'Interactive 3D String Theory View': 'full-screen 3D view with its own exit, like Surface Walk',
     'Filter orbital events': 'events bar popover, iPad and desktop only',
     'Transit Orbit Alerts Settings': 'events bar popover, iPad and desktop only',

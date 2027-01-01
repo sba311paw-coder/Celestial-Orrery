@@ -56,6 +56,8 @@ export const bar = (page: Page) => ({
 });
 
 export async function openApp(page: Page) {
+  // A returning visitor, so the first-visit walkthrough does not cover the app.
+  await page.addInitScript(() => localStorage.setItem('orrery.walkthroughSeen.v1', '1'));
   await page.goto('/');
   await ready(page);
 }
